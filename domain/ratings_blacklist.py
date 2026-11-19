@@ -3,15 +3,18 @@
 Signaturen und Docstrings aus aufteilung.pdf, Abschnitt 5.4. Annahmen, die die
 Angabe offen lässt, sind mit [assumption] markiert.
 """
+import calendar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from domain.types import Booking, Point, Rating, Reason
+from domain.types import POINTS, Booking, Point, Rating, Reason
 
 RATING_WINDOW = timedelta(days=7)  # FR-14
 SCORE_FIELDS = ("punctuality", "engagement", "preparation", "performance")
 PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
+MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
+SUSPENSION_MONTHS = 4  # FR-28: one semester
 
 
 @dataclass(frozen=True)
@@ -95,4 +98,36 @@ def status(points: list[Point], now: datetime) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
     suspended for 4 months from that moment; when the suspension
     ends, the points go back to 0."""
-    raise NotImplementedError
+    total = 0
+    suspended_until = None
+
+    # [assumption] points after `now` do not count yet
+    for point in sorted((p for p in points if p.at <= now), key=lambda p: p.at):
+        if suspended_until is not None:
+            if point.at < suspended_until:
+                # Decided by Aurel: points during a suspension are ignored;
+                # they neither count nor extend the suspension.
+                continue
+            # FR-30: the suspension ended before this point -> start at 0
+            total, suspended_until = 0, None
+
+        total += POINTS[point.reason]
+        if total > MAX_POINTS:
+            # FR-28: four months from the moment the limit is exceeded
+            suspended_until = _add_months(point.at, SUSPENSION_MONTHS)
+
+    # FR-30: [assumption] the suspension is over exactly at its end date
+    if suspended_until is not None and now >= suspended_until:
+        total, suspended_until = 0, None
+
+    return Status(points=total, suspended_until=suspended_until)
+
+
+def _add_months(moment: datetime, months: int) -> datetime:
+    """Calendar months with the standard library only (no python-dateutil).
+    [assumption] A day missing in the target month is clipped to its last
+    day: 31.10. + 4 months = 28.2."""
+    month_index = moment.month - 1 + months
+    year, month = moment.year + month_index // 12, month_index % 12 + 1
+    day = min(moment.day, calendar.monthrange(year, month)[1])
+    return moment.replace(year=year, month=month, day=day)
