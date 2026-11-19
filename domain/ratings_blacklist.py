@@ -4,9 +4,12 @@ Signaturen und Docstrings aus aufteilung.pdf, Abschnitt 5.4. Annahmen, die die
 Angabe offen lässt, sind mit [assumption] markiert.
 """
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from domain.types import Booking, Point, Rating, Reason
+
+RATING_WINDOW = timedelta(days=7)  # FR-14
+SCORE_FIELDS = ("punctuality", "engagement", "preparation", "performance")
 
 
 @dataclass(frozen=True)
@@ -20,7 +23,46 @@ def validate_rating(rating: Rating, booking: Booking,
     """FR-13, FR-14, FR-26: error messages, [] if valid. Only the two
     participants, one rating per rater and booking, within 7 days after
     the end; no_show -> all scores None, otherwise all four scores 1-5."""
-    raise NotImplementedError
+    errors = []
+    owner, booker = booking.slot.owner_id, booking.booker_id
+
+    if rating.booking_id != booking.booking_id:
+        errors.append("Rating does not belong to this booking.")
+
+    # FR-14: only the two participants, and only about each other [assumption]
+    if rating.rater_id not in (owner, booker):
+        errors.append("Only the two participants may rate this session.")
+    elif rating.rated_id != (booker if rating.rater_id == owner else owner):
+        errors.append("A participant may only rate the other participant.")
+
+    # FR-13: after the scheduled end; FR-14: within 7 days (boundary
+    # included [assumption])
+    end = booking.slot.start + booking.slot.duration
+    if rating.submitted < end:
+        errors.append("The session can only be rated after it has ended.")
+    elif rating.submitted > end + RATING_WINDOW:
+        errors.append("The rating period of 7 days has expired.")
+
+    # FR-14: one rating per rater and booking
+    if any(r.booking_id == booking.booking_id and r.rater_id == rating.rater_id
+           for r in existing):
+        errors.append("This session has already been rated by this student.")
+
+    # FR-26: no-show -> no scores; FR-13: otherwise all four scores 1-5
+    values = [getattr(rating, f) for f in SCORE_FIELDS]
+    if rating.no_show:
+        if any(v is not None for v in values):
+            errors.append("A no-show rating must not contain scores.")
+    elif not all(_is_score(v) for v in values):
+        errors.append("All four scores must be whole numbers from 1 to 5.")
+
+    return errors
+
+
+def _is_score(value) -> bool:
+    # bool is a subclass of int in Python; True must not count as 1.
+    return (isinstance(value, int) and not isinstance(value, bool)
+            and 1 <= value <= 5)
 
 
 def scores(received: list[Rating]) -> dict[str, float] | None:
