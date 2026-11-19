@@ -6,7 +6,7 @@ Angabe offen lässt, sind mit [assumption] markiert.
 from dataclasses import dataclass
 from datetime import datetime
 
-from domain.types import Booking, Point, Rating
+from domain.types import Booking, Point, Rating, Reason
 
 
 @dataclass(frozen=True)
@@ -33,7 +33,11 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
 def point_from_rating(rating: Rating) -> Point | None:
     """FR-26: no_show -> a NO_SHOW point for the rated student.
     """
-    raise NotImplementedError
+    if not rating.no_show:
+        return None
+    # [assumption] Zeitpunkt des Punkts = Zeitpunkt der Bewertung.
+    return Point(student_id=rating.rated_id, reason=Reason.NO_SHOW,
+                 booking_id=rating.booking_id, at=rating.submitted)
 
 
 def status(points: list[Point], now: datetime) -> Status:
