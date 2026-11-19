@@ -10,6 +10,8 @@ from domain.types import Booking, Point, Rating, Reason
 
 RATING_WINDOW = timedelta(days=7)  # FR-14
 SCORE_FIELDS = ("punctuality", "engagement", "preparation", "performance")
+PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
+MIN_RATINGS_FOR_SCORES = 3  # FR-15
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,14 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist.
     """
-    raise NotImplementedError
+    # Only ratings already accepted by validate_rating are passed in, so
+    # every rating that is not a no-show has all scores set.
+    with_scores = [r for r in received if not r.no_show]
+    if len(with_scores) < MIN_RATINGS_FOR_SCORES:
+        return None
+    # performance stays private (FR-16) and is not part of the public scores
+    return {field: sum(getattr(r, field) for r in with_scores) / len(with_scores)
+            for field in PUBLIC_SCORES}
 
 
 def point_from_rating(rating: Rating) -> Point | None:
