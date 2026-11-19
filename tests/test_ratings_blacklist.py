@@ -244,11 +244,12 @@ def test_fr30_suspension_ends_exactly_at_end_date():
     assert status(R1_POINTS + [R1_FOURTH], SUSPENDED_UNTIL) == Status(0, None)
 
 
-def test_fr28_point_during_suspension_counts_but_does_not_extend():
-    """[assumption] Punkte während der Sperre zählen mit, verlängern sie
-    nicht und verfallen beim Reset."""
+def test_fr28_point_during_suspension_is_ignored():
+    """Entscheidung Aurel: massgeblich ist der Moment, in dem 3 Punkte
+    überschritten werden; ab dort 4 Monate Sperre, danach 0. Punkte, die
+    während der Sperre dazukommen, zählen nicht und verlängern nichts."""
     points = R1_POINTS + [R1_FOURTH, no_show(at(1, 12), booking_id=4)]
-    assert status(points, at(2, 12)) == Status(6, SUSPENDED_UNTIL)
+    assert status(points, at(2, 12)) == Status(4, SUSPENDED_UNTIL)
     assert status(points, at(11, 3, 2027)) == Status(0, None)
 
 
