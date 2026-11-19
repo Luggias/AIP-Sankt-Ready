@@ -125,6 +125,12 @@ def test_fr13_score_outside_1_to_5_is_invalid(value):
     assert validate_rating(rating(p=value), BOOKING, []) != []
 
 
+@pytest.mark.parametrize("value", [True, 3.5, "4"])
+def test_fr13_score_must_be_a_whole_number(value):
+    """Kaputte Eingabe: True wäre in Python sonst gleich 1."""
+    assert validate_rating(rating(p=value), BOOKING, []) != []
+
+
 @pytest.mark.parametrize("value", [1, 5])
 def test_fr13_score_boundaries_1_and_5_are_valid(value):
     assert validate_rating(rating(p=value, e=value, pr=value, perf=value),
