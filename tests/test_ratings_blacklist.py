@@ -1,0 +1,270 @@
+"""Tests für domain/ratings_blacklist.py (BWL 3).
+
+Die erwarteten Werte kommen aus den FRs und den Testfällen R-1 bis R-4
+(aufteilung.pdf, Abschnitt 5.4), nicht aus dem Code. Annahmen, die die Angabe
+offen lässt, sind mit [assumption] markiert (siehe CLAUDE.md).
+Ausführen: .venv/bin/python -m pytest
+"""
+from datetime import datetime, timedelta
+
+import pytest
+
+from domain.ratings_blacklist import (Status, point_from_rating, scores,
+                                      status, validate_rating)
+from domain.types import POINTS, Booking, Point, Rating, Reason, Slot
+
+# Gemeinsame Testdaten: Student 1 besitzt den Slot, Student 2 hat ihn gebucht,
+# Student 3 ist unbeteiligt. Session 10.12.2026 14:00-15:00.
+OWNER, BOOKER, OUTSIDER = 1, 2, 3
+START = datetime(2026, 12, 10, 14, 0)
+END = START + timedelta(hours=1)
+SLOT = Slot(slot_id=10, owner_id=OWNER, start=START,
+            duration=timedelta(hours=1), online=True, booked=True)
+BOOKING = Booking(booking_id=100, slot=SLOT, booker_id=BOOKER,
+                  agreed=frozenset({OWNER, BOOKER}))
+
+
+def rating(rater=BOOKER, rated=OWNER, submitted=END + timedelta(days=1),
+           booking_id=100, no_show=False, p=4, e=4, pr=4, perf=4):
+    """Bewertung mit vier Scores; bei no_show=True ohne Scores."""
+    if no_show:
+        return Rating(booking_id, rater, rated, submitted, no_show=True)
+    return Rating(booking_id, rater, rated, submitted, punctuality=p,
+                  engagement=e, preparation=pr, performance=perf)
+
+
+# --- validate_rating: FR-13, FR-14, FR-26 ----------------------------------
+
+def test_fr14_valid_rating_has_no_errors():
+    assert validate_rating(rating(), BOOKING, []) == []
+
+
+def test_fr14_owner_may_rate_booker():
+    assert validate_rating(rating(rater=OWNER, rated=BOOKER), BOOKING, []) == []
+
+
+def test_r4_fr14_rating_8_days_after_end():
+    """R-4: Bewertung 8 Tage nach Ende -> genau eine Fehlermeldung."""
+    late = rating(submitted=END + timedelta(days=8))
+    assert len(validate_rating(late, BOOKING, [])) == 1
+
+
+def test_r4_fr14_second_rating_same_rater_same_booking():
+    """R-4: zweite Bewertung derselben Person für dieselbe Buchung ->
+    genau eine Fehlermeldung."""
+    first = rating()
+    second = rating(submitted=END + timedelta(days=2))
+    assert len(validate_rating(second, BOOKING, [first])) == 1
+
+
+def test_fr14_exactly_7_days_after_end_is_valid():
+    """[assumption] "within 7 days" schliesst die Grenze ein."""
+    assert validate_rating(rating(submitted=END + timedelta(days=7)),
+                           BOOKING, []) == []
+
+
+def test_fr14_one_minute_after_7_days_is_invalid():
+    late = rating(submitted=END + timedelta(days=7, minutes=1))
+    assert validate_rating(late, BOOKING, []) != []
+
+
+def test_fr13_rating_before_end_is_invalid():
+    """FR-13: Bewertung erst nach dem geplanten Ende."""
+    early = rating(submitted=START + timedelta(minutes=30))
+    assert validate_rating(early, BOOKING, []) != []
+
+
+def test_fr13_rating_exactly_at_end_is_valid():
+    assert validate_rating(rating(submitted=END), BOOKING, []) == []
+
+
+def test_fr14_outsider_may_not_rate():
+    assert validate_rating(rating(rater=OUTSIDER, rated=OWNER),
+                           BOOKING, []) != []
+
+
+def test_fr14_rated_must_be_the_other_participant():
+    """[assumption] Selbstbewertung und Bewertung Dritter sind ungültig."""
+    assert validate_rating(rating(rater=BOOKER, rated=BOOKER),
+                           BOOKING, []) != []
+    assert validate_rating(rating(rater=BOOKER, rated=OUTSIDER),
+                           BOOKING, []) != []
+
+
+def test_fr14_rating_for_other_booking_is_invalid():
+    assert validate_rating(rating(booking_id=999), BOOKING, []) != []
+
+
+def test_fr14_other_participants_rating_does_not_block():
+    """Die andere Person hat schon bewertet: das zählt nicht als Duplikat."""
+    other = rating(rater=OWNER, rated=BOOKER)
+    assert validate_rating(rating(), BOOKING, [other]) == []
+
+
+def test_fr14_same_rater_other_booking_does_not_block():
+    other_booking = rating(booking_id=200)
+    assert validate_rating(rating(), BOOKING, [other_booking]) == []
+
+
+def test_fr26_no_show_without_scores_is_valid():
+    assert validate_rating(rating(no_show=True), BOOKING, []) == []
+
+
+def test_fr26_no_show_with_a_score_is_invalid():
+    bad = Rating(100, BOOKER, OWNER, END + timedelta(days=1),
+                 no_show=True, punctuality=3)
+    assert validate_rating(bad, BOOKING, []) != []
+
+
+def test_fr13_missing_score_is_invalid():
+    assert validate_rating(rating(perf=None), BOOKING, []) != []
+
+
+@pytest.mark.parametrize("value", [0, 6, -1])
+def test_fr13_score_outside_1_to_5_is_invalid(value):
+    assert validate_rating(rating(p=value), BOOKING, []) != []
+
+
+@pytest.mark.parametrize("value", [1, 5])
+def test_fr13_score_boundaries_1_and_5_are_valid(value):
+    assert validate_rating(rating(p=value, e=value, pr=value, perf=value),
+                           BOOKING, []) == []
+
+
+# --- scores: FR-15 ---------------------------------------------------------
+
+def test_r3_fr15_no_show_does_not_count():
+    """R-3: 3 erhaltene Bewertungen, davon 1 No-Show -> None."""
+    received = [rating(p=5), rating(p=4), rating(no_show=True)]
+    assert scores(received) is None
+
+
+def test_r3_fr15_punctuality_average():
+    """R-3: 3 Bewertungen mit Pünktlichkeit 5, 4, 3 -> 4.0."""
+    received = [rating(p=5), rating(p=4), rating(p=3)]
+    assert scores(received)["punctuality"] == 4.0
+
+
+def test_fr15_no_ratings_gives_none():
+    assert scores([]) is None
+
+
+def test_fr15_only_three_public_scores():
+    """FR-15/FR-16: Performance ist privat und erscheint nicht."""
+    received = [rating(), rating(), rating()]
+    assert set(scores(received)) == {"punctuality", "engagement",
+                                     "preparation"}
+
+
+def test_fr15_averages_all_three_criteria():
+    received = [rating(p=5, e=2, pr=1), rating(p=5, e=3, pr=1),
+                rating(p=4, e=4, pr=2), rating(no_show=True)]
+    result = scores(received)
+    assert result["punctuality"] == pytest.approx(14 / 3)
+    assert result["engagement"] == pytest.approx(3.0)
+    assert result["preparation"] == pytest.approx(4 / 3)
+
+
+# --- point_from_rating: FR-26 ----------------------------------------------
+
+def test_fr26_no_show_gives_point_for_rated_student():
+    """[assumption] Zeitpunkt des Punkts = Zeitpunkt der Bewertung."""
+    r = rating(no_show=True)
+    assert point_from_rating(r) == Point(student_id=OWNER,
+                                         reason=Reason.NO_SHOW,
+                                         booking_id=100, at=r.submitted)
+
+
+def test_fr26_no_show_is_worth_2_points():
+    assert POINTS[point_from_rating(rating(no_show=True)).reason] == 2
+
+
+def test_fr26_normal_rating_gives_no_point():
+    assert point_from_rating(rating()) is None
+
+
+# --- status: FR-28, FR-29, FR-30 -------------------------------------------
+
+def at(day, month, year=2026):
+    return datetime(year, month, day, 12, 0)
+
+
+def late(when, booking_id=1):
+    return Point(OWNER, Reason.LATE_CANCELLATION, booking_id, when)
+
+
+def no_show(when, booking_id=2):
+    return Point(OWNER, Reason.NO_SHOW, booking_id, when)
+
+
+R1_POINTS = [late(at(1, 11)), no_show(at(5, 11))]
+R1_FOURTH = late(at(10, 11), booking_id=3)
+SUSPENDED_UNTIL = at(10, 3, 2027)
+
+
+def test_fr28_no_points():
+    assert status([], at(1, 11)) == Status(0, None)
+
+
+def test_r1_fr28_three_points_not_suspended():
+    """R-1: späte Absage 1.11. (1), No-Show 5.11. (2), now 6.11.
+    -> 3 Punkte, nicht gesperrt."""
+    assert status(R1_POINTS, at(6, 11)) == Status(3, None)
+
+
+def test_r1_fr28_fourth_point_suspends_4_months():
+    """R-1: zusätzlich späte Absage 10.11., now 10.11.
+    -> 4 Punkte, gesperrt bis 10.3.2027."""
+    assert status(R1_POINTS + [R1_FOURTH], at(10, 11)) == \
+        Status(4, SUSPENDED_UNTIL)
+
+
+def test_r2_fr30_points_reset_after_suspension():
+    """R-2: Punkte wie R-1, now 11.3.2027 -> 0 Punkte, nicht gesperrt."""
+    assert status(R1_POINTS + [R1_FOURTH], at(11, 3, 2027)) == Status(0, None)
+
+
+def test_fr28_order_of_input_does_not_matter():
+    shuffled = [R1_FOURTH, R1_POINTS[1], R1_POINTS[0]]
+    assert status(shuffled, at(10, 11)) == Status(4, SUSPENDED_UNTIL)
+
+
+def test_fr28_future_points_are_ignored():
+    """[assumption] Punkte nach `now` zählen noch nicht."""
+    assert status(R1_POINTS + [R1_FOURTH], at(9, 11)) == Status(3, None)
+
+
+def test_fr28_still_suspended_one_minute_before_end():
+    now = SUSPENDED_UNTIL - timedelta(minutes=1)
+    assert status(R1_POINTS + [R1_FOURTH], now) == Status(4, SUSPENDED_UNTIL)
+
+
+def test_fr30_suspension_ends_exactly_at_end_date():
+    """[assumption] Genau am Enddatum ist die Sperre vorbei."""
+    assert status(R1_POINTS + [R1_FOURTH], SUSPENDED_UNTIL) == Status(0, None)
+
+
+def test_fr28_point_during_suspension_counts_but_does_not_extend():
+    """[assumption] Punkte während der Sperre zählen mit, verlängern sie
+    nicht und verfallen beim Reset."""
+    points = R1_POINTS + [R1_FOURTH, no_show(at(1, 12), booking_id=4)]
+    assert status(points, at(2, 12)) == Status(6, SUSPENDED_UNTIL)
+    assert status(points, at(11, 3, 2027)) == Status(0, None)
+
+
+def test_fr30_points_count_again_after_reset():
+    points = R1_POINTS + [R1_FOURTH, no_show(at(1, 4, 2027), booking_id=4)]
+    assert status(points, at(2, 4, 2027)) == Status(2, None)
+
+
+def test_fr28_second_suspension_after_reset():
+    points = R1_POINTS + [R1_FOURTH,
+                          no_show(at(1, 4, 2027), booking_id=4),
+                          no_show(at(5, 4, 2027), booking_id=5)]
+    assert status(points, at(5, 4, 2027)) == Status(4, at(5, 8, 2027))
+
+
+def test_fr28_month_end_is_clipped():
+    """[assumption] Kalendermonate; 31.10. + 4 Monate = 28.2.2027."""
+    points = [no_show(at(30, 10)), no_show(at(31, 10), booking_id=3)]
+    assert status(points, at(31, 10)) == Status(4, at(28, 2, 2027))
