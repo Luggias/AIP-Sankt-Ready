@@ -98,50 +98,69 @@ def test_m6_results_sorted_by_earliest_free_slot():  # FR-5 [decision]
     assert ids(search(CONSULTING_CASE_DE, [b, c], slots)) == [3, 2]
 
 
-# --- Ties: reliability score, then student_id --------------------------------
-def test_m15_earlier_slot_beats_higher_score():  # FR-5 [decision]
-    # The score only breaks ties: B's slot is earlier, so B comes first
+# --- Ties: average of the three FR-15 scores, then student_id ----------------
+def sc(punctuality, engagement, preparation):
+    """The scores of one student as ratings_blacklist.scores() returns them."""
+    return {"punctuality": punctuality, "engagement": engagement,
+            "preparation": preparation}
+
+
+def test_m15_earlier_slot_beats_higher_scores():  # FR-5 [decision]
+    # The scores only break ties: B's slot is earlier, so B comes first
     b = profile(2)
     c = profile(3)
     slots = [slot(20, 2, start=TOMORROW), slot(30, 3, start=IN_3_DAYS)]
     assert ids(search(CONSULTING_CASE_DE, [b, c], slots,
-                      scores={2: 2.0, 3: 5.0})) == [2, 3]
+                      scores={2: sc(2, 2, 2), 3: sc(5, 5, 5)})) == [2, 3]
 
 
-def test_m16_same_slot_higher_score_first():  # FR-5 [decision]
+def test_m16_same_slot_higher_average_first():  # FR-5, FR-15 [decision]
     b = profile(2)
     c = profile(3)
     slots = [slot(20, 2), slot(30, 3)]  # both tomorrow
+    # B: average 3.0, C: average 4.5
     assert ids(search(CONSULTING_CASE_DE, [b, c], slots,
-                      scores={2: 3.0, 3: 4.5})) == [3, 2]
+                      scores={2: sc(3, 3, 3), 3: sc(5, 4, 4.5)})) == [3, 2]
 
 
-def test_m17_same_slot_without_score_comes_last():  # FR-5, FR-15 [decision]
-    # B (2) and D (4) have no visible score yet, E (5) has one
+def test_m17_same_slot_without_scores_comes_last():  # FR-5, FR-15 [decision]
+    # B (2) has fewer than 3 ratings (None), D (4) is missing, E (5) has scores
     b = profile(2)
     d = profile(4)
     e = profile(5)
     slots = [slot(20, 2), slot(40, 4), slot(50, 5)]
     assert ids(search(CONSULTING_CASE_DE, [d, e, b], slots,
-                      scores={5: 2.0})) == [5, 2, 4]
+                      scores={2: None, 5: sc(2, 2, 2)})) == [5, 2, 4]
 
 
-def test_m18_same_slot_same_score_by_student_id():  # FR-5 [decision]
-    # Profiles given in reverse order; the result must not depend on that
+def test_m18_same_slot_same_average_by_student_id():  # FR-5 [decision]
+    # Profiles given in reverse order; the result must not depend on that.
+    # B: average 4.0, C: average (5 + 4 + 3) / 3 = 4.0
     b = profile(2)
     c = profile(3)
     slots = [slot(20, 2), slot(30, 3)]
     assert ids(search(CONSULTING_CASE_DE, [c, b], slots,
-                      scores={2: 4.0, 3: 4.0})) == [2, 3]
+                      scores={2: sc(4, 4, 4), 3: sc(5, 4, 3)})) == [2, 3]
     assert ids(search(CONSULTING_CASE_DE, [c, b], slots)) == [2, 3]
 
 
-def test_m19_match_carries_reliability_score():  # FR-5
+def test_m19_match_carries_the_three_scores():  # FR-5, FR-15
     b = profile(2)
     c = profile(3)
     slots = [slot(20, 2), slot(30, 3, start=IN_3_DAYS)]
-    result = search(CONSULTING_CASE_DE, [b, c], slots, scores={2: 4.2})
-    assert [m.reliability for m in result] == [4.2, None]
+    result = search(CONSULTING_CASE_DE, [b, c], slots,
+                    scores={2: sc(4.5, 3.8, 4.2)})
+    assert [m.scores for m in result] == [sc(4.5, 3.8, 4.2), None]
+
+
+def test_m20_tie_break_uses_average_not_one_score():  # FR-5 [decision]
+    # B is perfectly punctual but weak otherwise (average 7/3 = 2.33);
+    # C is 3 everywhere (average 3.0). The average decides: C first.
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2), slot(30, 3)]
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots,
+                      scores={2: sc(5, 1, 1), 3: sc(3, 3, 3)})) == [3, 2]
 
 
 # --- FR-29: suspended students ------------------------------------------------

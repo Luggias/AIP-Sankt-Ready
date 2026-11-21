@@ -246,3 +246,122 @@ test would notice a mistake in it. The mutation test answers the second
 question: here every one of 16 deliberate faults was caught. git restore
 brings a file back to the last commit.
 **For report:** 5 (coverage pasted from the tool, mutation testing, own part)
+
+## 2026-11-21 · FR-5, FR-15 · Claude Opus 5.5 (chat on claude.ai) · Chat
+**Goal:** Understand why the reliability score needs an interface change, and
+what my module may and may not know about the ratings module.
+**Prompt:** Asked Claude to explain the problem behind open point 1 of my pull
+request, and whether the scale of BWL 3's score matters for my tests.
+**Result:** Claude explained the module boundary:
+- FR-5 requires the score in the search result, but the score is computed in
+  ratings_blacklist (BWL 3), and our rule says a module imports only types.py,
+  never another module. So matching cannot fetch the score itself.
+- Solution: the caller (web app, CS 1) gets the scores from ratings_blacklist
+  and passes them into find_partners as scores (student_id -> score).
+  matching only attaches them to each Match and uses them to break ties. Both
+  extensions are optional, so the search also works without any score.
+- The scale (1-5, 0-100) does not matter for my logic, because the code only
+  compares which score is higher. What matters is the direction: my code puts
+  the highest score first, which is only right if "higher = more reliable".
+  ratings_blacklist also manages blacklist points (FR-10, FR-26), where lower
+  is better. If the web app passed the points instead of the score, the least
+  reliable students would come first, and none of my tests would notice,
+  because they only test my own logic.
+**Checked how:** [DRAFT] Summarised the solution in my own words and checked it
+with Claude: the partner search is based on the filters, not on the rating;
+the score is only displayed and used for ties; my module never pulls data, it
+only uses what it is given. Asked myself whether the scale of BWL 3 matters
+for my tests, which led to the direction risk.
+**Correction:** My first understanding was that the search "pulls" from
+ratings_blacklist when it is available. Corrected: it never pulls; the caller
+hands the scores in. I also first thought the scale was the open question;
+the real question for BWL 3 is the direction.
+**Open point (group):** Ask BWL 3: is the reliability score a number where
+higher means more reliable, and is no score returned for students with fewer
+than 3 ratings (FR-15)? Ask CS 1: does the web app fetch the scores and pass
+them to find_partners?
+**Learned:** [DRAFT] Keeping modules separate makes my module testable without
+BWL 3's code (the tests pass made-up scores such as {2: 4.2}) and keeps it
+unaffected if BWL 3 changes how the score is computed. The price is a risk at
+the boundary: my tests cannot check what other modules hand in, so the
+meaning of shared data (here: higher = better) has to be agreed explicitly.
+**For report:** 3.2 (interface between modules), 6 (trust boundary: data
+handed in by other modules), 8, 9 (reflection on modularity and testing limits)
+
+## 2026-11-21 · FR-5, FR-13, FR-15 · Claude Opus 5.5 (chat on claude.ai) · Chat
+**Goal:** Clarify what "reliability score" means.
+**Prompt:** I asked Claude: "Do you mean the blacklist points or a separate
+reliability score?"
+**Result:** Claude checked our report and work plan and found its own mistake:
+there is no single reliability score any more. Since FR-13 and FR-15 were
+changed, a student has three scores (punctuality, engagement, preparation,
+averages 1-5, visible from three ratings on), and BWL 3's interface returns
+them as a dict (ratings_blacklist.scores()). Blacklist points (FR-10, FR-26 to
+FR-28) are something else. Our work plan even lists this as an open point
+("FR-5 speaks of a reliability score that no longer exists"). Claude had built
+the parameter scores and Match.reliability on the outdated wording of FR-5:
+one number per student, while BWL 3 delivers three.
+**Checked how:** [DRAFT] My question came from the earlier discussion about
+the direction of the score: I wanted to know which number the web app would
+actually pass. Decided: (1) the search shows all three scores, exactly as BWL
+3 delivers them; (2) ties are broken by the average of the three. Claude
+rewrote the docstring, renamed Match.reliability to Match.scores, changed the
+parameter to student_id -> dict of three scores (or None), adapted M-15 to
+M-19 and added M-20, which fails if only one score (e.g. punctuality) decides
+instead of the average. Checked against a reference implementation outside
+the repo: 20 passed. The code in the repo still uses the old interface, so
+some tests are red until Claude Code adapts it.
+**Correction:** The interface from the previous entries was wrong. The AI
+(Claude chat) relied on the wording of FR-5 without checking FR-13, FR-15 and
+BWL 3's interface. All 19 tests were green, because they were built on the
+same wrong assumption.
+**Open point (group):** FR-5 must be reworded ("each with their punctuality,
+engagement and preparation score"). BWL 3 and CS 1 must agree that the web
+app passes the result of scores() per student.
+**Learned:** [DRAFT] Green tests only prove that the code does what the tests
+assume. If the tests and the code share a wrong assumption, everything is
+green and still wrong. Here the mistake was found by asking what a term in
+the requirement actually means, not by any tool.
+**For report:** 2.4 (outdated FR-5), 3.2 (interface), 5 (limits of tests),
+8 (error of the AI found by checking), 9 (reflection)
+
+## 2026-11-21 · FR-5, FR-15 · Claude Code in VS Code (model: Opus 5.5 Medium) · Agent, plan first, edits approved manually
+**Goal:** Adapt find_partners to the corrected interface (three scores per
+student, tie-break by their average) so that all 20 tests pass.
+**Prompt:** Same structure as before (role, task, rules, plan first, check
+"20 passed"); task: rename reliability to scores and break ties by the
+average of the three FR-15 scores.
+**Result:** The same prompt produced three different plans, because I closed
+the Claude Code window once and misclicked once:
+1. average from the three keys punctuality, engagement, preparation / 3;
+2. average from all values of the dict (sum(values) / len(dict));
+3. (new plan after my misclick, without any correction from me) again the
+   three keys explicitly.
+Accepted plan 3. Two diffs: "reliability=score" -> "scores=score"; new
+_SCORE_KEYS and _average, and _sort_key uses
+"-_average(m.scores) if has_scores else 0.0". 20 passed in 0.02s.
+**Checked how:** [DRAFT] Did not accept plan 2: it would have passed all 20
+tests but does not follow the docstring ("average of the three scores"); an
+extra value in the dict (e.g. a rating count) would distort the order, and an
+empty dict would crash (division by zero). Checked in the diff that the
+average is only computed when scores exist (no crash for None). Claude (chat)
+confirmed with git that the tests, types.py, the signature, the docstring and
+the imports are unchanged.
+**Correction:** Rejected plan 2. Accepted a known edge case: has_scores is
+"m.scores is not None", so an empty or incomplete dict would raise a KeyError.
+BWL 3's interface returns either all three scores or None, and a loud error is
+better than a silently wrong order.
+**Diff / error message:**
+    - matches.append(Match(profile=p, free_slots=free, reliability=score))
+    + matches.append(Match(profile=p, free_slots=free, scores=score))
+    + _SCORE_KEYS = ("punctuality", "engagement", "preparation")  # FR-15
+    + def _average(s): return sum(s[k] for k in _SCORE_KEYS) / len(_SCORE_KEYS)
+    - -m.reliability if has_score else 0.0,
+    + -_average(m.scores) if has_scores else 0.0,
+    20 passed in 0.02s
+**Learned:** [DRAFT] AI output is not reproducible: the same prompt gave a
+plan that follows the specification and one that only passes the tests.
+Which one I got was chance; only reading every plan kept the weaker one out
+of the code. Passing tests are not the same as meeting the specification.
+**For report:** 4.1, 4.2 (diff I read, plan I rejected), 6 (trust boundary:
+KeyError on unexpected input), 8 (non-reproducible output), 9

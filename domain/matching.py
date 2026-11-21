@@ -25,13 +25,14 @@ class Criteria:  # FR-5
 class Match:
     profile: Profile
     free_slots: list[Slot]  # free, future, sorted by start
-    reliability: float | None = None  # FR-5; None if no visible score yet
+    scores: dict[str, float] | None = None  # FR-5, FR-15; None if not visible yet
 
 
 def find_partners(searcher_id: int, criteria: Criteria,
                   profiles: list[Profile], slots: list[Slot],
                   suspended: set[int], now: datetime,
-                  scores: dict[int, float] | None = None) -> list[Match]:
+                  scores: dict[int, dict[str, float] | None] | None = None
+                  ) -> list[Match]:
     """FR-5, FR-6, FR-29: students matching the criteria with at least one
     free future slot; never the searcher, never suspended students.
 
@@ -39,13 +40,17 @@ def find_partners(searcher_id: int, criteria: Criteria,
     - A slot is "future" only if it starts strictly after now.
     - Results are sorted by their earliest free slot; each Match lists only
       its free future slots, earliest first.
-    - Ties (same earliest free slot) are broken by reliability score, highest
-      first; students without a score come after those with one; remaining
-      ties by student_id, ascending.
-    - scores maps student_id -> visible reliability score (from
-      ratings_blacklist, BWL 3). It is optional: without it, no Match has a
-      score. Each Match carries the student's score or None (FR-5).
+    - There is no single "reliability score" (FR-5 is outdated since FR-13 and
+      FR-15 changed). The search shows the three scores of FR-15:
+      punctuality, engagement and preparation (averages, 1-5, higher = better).
+    - scores maps student_id -> the result of ratings_blacklist.scores()
+      (BWL 3): a dict with the three averages, or None while fewer than three
+      ratings exist. It is optional: without it, no Match has scores. Each
+      Match carries the student's dict or None.
       [interface extension, to be agreed with CS 1 and BWL 3]
+    - Ties (same earliest free slot) are broken by the average of the three
+      scores, highest first; students without scores come after those with
+      scores; remaining ties by student_id, ascending.
     - Track, format and language: one of the profile's values must equal
       the searched value.
     - Semester filter means "this semester or higher".
@@ -69,7 +74,7 @@ def find_partners(searcher_id: int, criteria: Criteria,
         if not free:
             continue
         score = scores.get(sid) if scores else None
-        matches.append(Match(profile=p, free_slots=free, reliability=score))
+        matches.append(Match(profile=p, free_slots=free, scores=score))
 
     matches.sort(key=_sort_key)
     return matches
@@ -95,11 +100,19 @@ def _meets_criteria(p: Profile, c: Criteria) -> bool:
     return True
 
 
+_SCORE_KEYS = ("punctuality", "engagement", "preparation")  # FR-15
+
+
+def _average(s: dict[str, float]) -> float:
+    """Average of the three FR-15 scores."""
+    return sum(s[k] for k in _SCORE_KEYS) / len(_SCORE_KEYS)
+
+
 def _sort_key(m: Match):
-    """Earliest free slot, then score (highest first, no score last),
-    then student_id ascending."""
-    has_score = m.reliability is not None
+    """Earliest free slot, then average of the three scores (highest first,
+    no scores last), then student_id ascending."""
+    has_scores = m.scores is not None
     return (m.free_slots[0].start,
-            0 if has_score else 1,
-            -m.reliability if has_score else 0.0,
+            0 if has_scores else 1,
+            -_average(m.scores) if has_scores else 0.0,
             m.profile.student_id)
