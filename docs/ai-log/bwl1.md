@@ -117,3 +117,100 @@ above also need group confirmation and a clearer FR-5/FR-6 wording.
 requirements: FR-5 does not say whether a filter means "exactly" or "at
 least". If I had not decided this, the agent would have decided it silently.
 **For report:** 2.4 (gaps in FR-5/FR-6), 5 (own part in the tests), 8 (error caught by checking), 9 (reflection)
+
+## 2026-11-21 · FR-5, FR-6, FR-29 · Claude Code in VS Code (model: Opus 5.5 Medium) · Plan only
+**Goal:** Prompt experiment for Section 8: what does the agent assume if the
+prompt says almost nothing?
+**Prompt (vague on purpose):** "Implement the find_partners function. Do not
+edit any files yet, only describe your plan."
+**Result:** A complete plan that changes only domain/matching.py: a private
+helper _matches_criteria, an explicit GPA rank (LOW < MID < HIGH), "strictly
+after now", semester "this or higher", GPA "this or better", tier ">= 1",
+sorting by earliest free slot, reliability score left out as an open point.
+It named the test (M-1 to M-14) behind every condition. No file was changed
+(checked with git status).
+**Checked how:** [DRAFT] Compared each step of the plan with the six decisions
+in the docstring and with the tests: all six are followed. Checked that it
+does not touch tests, types.py or the interface.
+**Correction:** None to the plan. But the plan revealed a weakness in our own
+tests: for students with the same earliest free slot (M-12: students 3 and 4
+both tomorrow) the order is not defined by any FR or decision; the tests only
+pass because sorted() keeps the input order of the profiles. Decision needed:
+see next entry.
+**Learned:** The vague prompt worked only because the precision was
+already in the repository: the docstring with my decisions and 14 tests. The
+agent read them on its own. Without them, it would have had to guess "exactly"
+or "at least". Context in the repo matters as much as the wording of the
+prompt. The agent also found a gap in the tests that I had not seen.
+**For report:** 4.1 (how I worked with the agent), 5 (weak tests found),
+8 (prompt experiment, best/worst prompt)
+
+## 2026-11-21 · FR-5, FR-15 · Claude Opus 5.5 (chat on claude.ai) · Chat
+**Goal:** Decide the order of students with the same earliest free slot (gap
+found by Claude Code's plan in the previous entry).
+**Prompt:** Claude offered three options (student_id, reliability score,
+number of free slots).
+**Result:** I chose the reliability score. Claude pointed out that
+find_partners does not receive any score: the interface in work plan 5.2 has
+none, although FR-5 requires "each with their reliability score". Claude
+proposed an optional extension that does not break existing callers: a new
+parameter scores (student_id -> score) and a new field Match.reliability, both
+with a default value. Claude added my rules to the docstring and five tests
+(M-15 to M-19) and checked all 19 tests against a throwaway reference
+implementation: all pass.
+**Checked how:** Decided the two details myself: students without a
+score come after those with one; remaining ties by student_id. Checked that
+the score only breaks ties and never beats an earlier slot (M-15) and that the
+order no longer depends on the input order of the profiles (M-18).
+**Correction:** I first said "student_id, i.e. alphabetical"; Claude corrected
+that student_id is a number, so the order is ascending by number. Profile has
+no name field at all, although FR-3 requires a name (open point for CS 1).
+**Open point (group):** The interface extension (scores, Match.reliability)
+must be agreed with CS 1 (web app calls find_partners) and BWL 3 (delivers the
+scores). Profile has no name field (FR-3).
+**Learned:** One decision about sorting touched the interface between
+three modules. A choice that looks local can need agreement from other team
+members; making the extension optional keeps the others' code working.
+**For report:** 2.4 (FR-5 vs. interface), 3.2 (interface change), 8, 9
+
+## 2026-11-21 · FR-5, FR-6, FR-29 · Claude Code in VS Code (model: Opus 5.5 Medium) · Agent, plan first, edits approved manually
+**Goal:** Build find_partners so that all 19 tests pass.
+**Prompt (precise, in a new Claude Code conversation):** Role; task "implement
+find_partners so that all 19 tests pass, follow every decision in its
+docstring, including the tie-break"; rules "change only domain/matching.py, do
+not change the signature, Criteria, Match, the docstring, types.py or any
+test; only domain.types and the standard library; never delete, skip or
+weaken a test"; process "first show me your plan and wait for my OK"; check
+"run python -m pytest -v, expected 19 passed".
+**Result:** A plan, then one diff in domain/matching.py: the line
+raise NotImplementedError was replaced by the logic, plus _GPA_RANK,
+_meets_criteria and _sort_key. 19 passed in 0.02s.
+**Checked how:** Read the plan against the docstring and the tests
+before accepting (option "Yes, and manually approve edits", not auto mode).
+In the plan the sort key was written as "-score or 0", which would crash for
+students without a score (minus None); I checked this line in the diff: the
+code uses "-m.reliability if has_score else 0.0", so it is correct. Read the
+diff line by line against FR-5, FR-6, FR-29 and my decisions. Claude (chat)
+then confirmed with git that the tests are byte-identical to before, types.py
+is unchanged, the signature and docstring are unchanged, and no import was
+added.
+**Correction:** None needed in the code. 
+**Diff / error message:**
+    - raise NotImplementedError("noch nicht gebaut")
+    + free_by_owner: dict[int, list[Slot]] = {}
+    + for s in slots:
+    +     if not s.booked and s.start > now:
+    ...
+    + def _sort_key(m: Match):
+    +     has_score = m.reliability is not None
+    +     return (m.free_slots[0].start, 0 if has_score else 1,
+    +             -m.reliability if has_score else 0.0, m.profile.student_id)
+    19 passed in 0.02s
+**Learned:** [DRAFT] A plan in words can be ambiguous where the code is not
+("-score or 0"); the diff is what has to be checked. The tests did the main
+work: because they were written first and fixed every decision, the agent's
+code could be judged in seconds. Compared with the vague prompt, the precise
+prompt changed little in the plan, because the decisions were already in the
+repository.
+**For report:** 4.1, 4.2 (diff I read), 5 (tests written before the code),
+8 (precise vs. vague prompt; plan vs. diff)

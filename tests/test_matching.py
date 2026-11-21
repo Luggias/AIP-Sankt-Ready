@@ -37,11 +37,12 @@ CONSULTING_CASE_DE = Criteria(track=Track.CONSULTING, format=Format.CASE,
                               language="de")
 
 
-def search(criteria, profiles, slots, suspended=frozenset()):
+def search(criteria, profiles, slots, suspended=frozenset(), scores=None):
     """Anna (student 1) searches; she is never one of the profiles below
     unless a test says so."""
     return find_partners(searcher_id=1, criteria=criteria, profiles=profiles,
-                         slots=slots, suspended=set(suspended), now=NOW)
+                         slots=slots, suspended=set(suspended), now=NOW,
+                         scores=scores)
 
 
 # --- FR-6: searcher, free future slots ----------------------------------------
@@ -95,6 +96,52 @@ def test_m6_results_sorted_by_earliest_free_slot():  # FR-5 [decision]
     c = profile(3)
     slots = [slot(20, 2, start=IN_3_DAYS), slot(30, 3, start=TOMORROW)]
     assert ids(search(CONSULTING_CASE_DE, [b, c], slots)) == [3, 2]
+
+
+# --- Ties: reliability score, then student_id --------------------------------
+def test_m15_earlier_slot_beats_higher_score():  # FR-5 [decision]
+    # The score only breaks ties: B's slot is earlier, so B comes first
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2, start=TOMORROW), slot(30, 3, start=IN_3_DAYS)]
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots,
+                      scores={2: 2.0, 3: 5.0})) == [2, 3]
+
+
+def test_m16_same_slot_higher_score_first():  # FR-5 [decision]
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2), slot(30, 3)]  # both tomorrow
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots,
+                      scores={2: 3.0, 3: 4.5})) == [3, 2]
+
+
+def test_m17_same_slot_without_score_comes_last():  # FR-5, FR-15 [decision]
+    # B (2) and D (4) have no visible score yet, E (5) has one
+    b = profile(2)
+    d = profile(4)
+    e = profile(5)
+    slots = [slot(20, 2), slot(40, 4), slot(50, 5)]
+    assert ids(search(CONSULTING_CASE_DE, [d, e, b], slots,
+                      scores={5: 2.0})) == [5, 2, 4]
+
+
+def test_m18_same_slot_same_score_by_student_id():  # FR-5 [decision]
+    # Profiles given in reverse order; the result must not depend on that
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2), slot(30, 3)]
+    assert ids(search(CONSULTING_CASE_DE, [c, b], slots,
+                      scores={2: 4.0, 3: 4.0})) == [2, 3]
+    assert ids(search(CONSULTING_CASE_DE, [c, b], slots)) == [2, 3]
+
+
+def test_m19_match_carries_reliability_score():  # FR-5
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2), slot(30, 3, start=IN_3_DAYS)]
+    result = search(CONSULTING_CASE_DE, [b, c], slots, scores={2: 4.2})
+    assert [m.reliability for m in result] == [4.2, None]
 
 
 # --- FR-29: suspended students ------------------------------------------------
