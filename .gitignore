@@ -1,0 +1,7 @@
+# Virtuelle Umgebung und Python-Zwischendateien: gehören nicht ins Repo
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
