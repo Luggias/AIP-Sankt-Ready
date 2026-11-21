@@ -206,7 +206,7 @@ added.
     +     return (m.free_slots[0].start, 0 if has_score else 1,
     +             -m.reliability if has_score else 0.0, m.profile.student_id)
     19 passed in 0.02s
-**Learned:** [DRAFT] A plan in words can be ambiguous where the code is not
+**Learned:** A plan in words can be ambiguous where the code is not
 ("-score or 0"); the diff is what has to be checked. The tests did the main
 work: because they were written first and fixed every decision, the agent's
 code could be judged in seconds. Compared with the vague prompt, the precise
@@ -214,3 +214,35 @@ prompt changed little in the plan, because the decisions were already in the
 repository.
 **For report:** 4.1, 4.2 (diff I read), 5 (tests written before the code),
 8 (precise vs. vague prompt; plan vs. diff)
+
+## 2026-11-21 · FR-5, FR-6, FR-29 · pytest-cov 7.1.0, Claude Opus 5.5 (chat) · Coverage and mutation testing
+**Goal:** Check whether the 19 tests are actually good, not only green.
+**Prompt:** Asked Claude to guide me through coverage and mutation testing.
+**Result:** Branch coverage, pasted from the tool:
+    python -m pytest --cov=domain --cov-branch --cov-report=term-missing
+    Name                 Stmts   Miss Branch BrPart  Cover   Missing
+    domain/__init__.py       0      0      0      0   100%
+    domain/matching.py      54      0     24      0   100%
+    domain/types.py         63      0      0      0   100%
+    TOTAL                  117      0     24      0   100%
+    19 passed
+Mutation test: Claude inserted 16 typical faults, one at a time, into a copy
+of matching.py outside the repo (e.g. ">" -> ">=" for "future", suspended
+students shown, format or language not checked, semester "exactly" instead of
+"or higher", missing GPA passes, zero internships pass the tier filter,
+students without a score first, no student_id tie-break). 16 of 16 were killed;
+every fault made at least one test fail.
+**Checked how:** Reproduced one mutant myself: changed
+"s.start > now" to "s.start >= now" in matching.py line 58 and ran pytest:
+1 failed (M-4, "assert [2] == []"), 18 passed. Reverted with
+git restore domain/matching.py: 19 passed again.
+**Correction:** None.
+**Diff / error message:**
+    FAILED tests/test_matching.py::test_m4_slot_starting_exactly_now_is_not_future
+    - assert [2] == []   Left contains one more item: 2
+    1 failed, 18 passed in 0.04s
+**Learned:** 100 % coverage only shows that every line ran, not that a
+test would notice a mistake in it. The mutation test answers the second
+question: here every one of 16 deliberate faults was caught. git restore
+brings a file back to the last commit.
+**For report:** 5 (coverage pasted from the tool, mutation testing, own part)
