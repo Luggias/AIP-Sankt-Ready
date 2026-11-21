@@ -16,6 +16,7 @@ Entry template:
 **Correction:** What was wrong, what did I change, and why?
 **Diff / error message:** (excerpt)
 **Learned:**
+**For report:** Section(s) this entry can be used in
 
 ---
 
@@ -34,6 +35,7 @@ sure .venv is not uploaded.
 git push. The virtual environment (.venv) has to be activated in every new
 terminal with "source .venv/bin/activate", and VS Code has to select it as the
 interpreter, otherwise it shows "Invalid Python interpreter".
+**For report:** 4.1 (tools and set-up), A (declaration of aids)
 
 ## 2026-11-21 · FR-6 · Claude Opus 5.5 (chat on claude.ai) · Chat
 **Goal:** Write the first test before the code (test first), test M-1 from
@@ -54,39 +56,8 @@ NotImplementedError, as expected, because find_partners is not built yet.
 **Learned:** A test written before the code has to fail first. Only a
 test that goes from red to green proves that it really checks something. The
 expected value is taken from the requirement, not from what the code returns.
+**For report:** 5 (test first, own part in the tests), 8
 
-
-
-def test_m2_only_students_with_free_future_slot():  # FR-6
-    # Arrange: B (2) matches, but her only slot is booked;
-    #          C (3) matches, but her slot was yesterday
-    b = profile(2)
-    c = profile(3)
-    slots = [slot(20, owner_id=2, booked=True),
-             slot(30, owner_id=3, start=YESTERDAY)]
-    # Act: Anna (1) searches
-    result = find_partners(searcher_id=1, criteria=CONSULTING_CASE_DE,
-                           profiles=[b, c], slots=slots,
-                           suspended=set(), now=NOW)
-    # Assert: FR-6 says "only students who have at least one free future slot"
-    assert ids(result) == []
-
-
-def test_m3_only_students_matching_track_format_language():  # FR-5
-    # Arrange: B (2) offers Consulting, Case, German and has a free slot tomorrow
-    b = profile(2)
-    slots = [slot(20, owner_id=2)]
-    law_case_de = Criteria(track=Track.LAW, format=Format.CASE, language="de")
-    # Act + Assert 1: Anna searches for Law -> B's track does not match
-    result = find_partners(searcher_id=1, criteria=law_case_de,
-                           profiles=[b], slots=slots,
-                           suspended=set(), now=NOW)
-    assert ids(result) == []
-    # Act + Assert 2: Anna searches for Consulting -> exactly B
-    result = find_partners(searcher_id=1, criteria=CONSULTING_CASE_DE,
-                           profiles=[b], slots=slots,
-                           suspended=set(), now=NOW)
-    assert ids(result) == [2]
 ## 2026-11-21 · FR-5, FR-6 · Claude Opus 5.5 (chat on claude.ai) · Chat
 **Goal:** Add tests M-2 and M-3 from work plan 5.2 before building the code.
 **Prompt:** Asked Claude to give me the complete test code instead of writing
@@ -112,3 +83,37 @@ the file that only M-1 was there.
 value comes from a requirement, not writing the code. The tester (Claude chat)
 and the builder (Claude Code) are different tools, so the code cannot simply
 pass tests written for it. A dot on the editor tab means the file is not saved.
+**For report:** 5 (own part in the tests: checking expected values), 8
+
+## 2026-11-21 · FR-5, FR-6, FR-29 · Claude Opus 5.5 (chat on claude.ai) · Chat
+**Goal:** Cover everything FR-5, FR-6 and FR-29 require before the code is
+built, not only M-1 to M-3.
+**Prompt:** Asked Claude for the complete additional tests.
+**Result:** Claude wrote 11 more tests (M-4 to M-14): slot starting exactly
+now, free slots per match, sorting, suspended students (FR-29), format and
+language mismatch, several values per profile, and the optional filters
+(major, semester, GPA, internship tier). Claude checked them against a
+throwaway reference implementation outside the repo: all 14 pass, so the tests
+do not contradict each other.
+**Checked how:** [DRAFT] Went through a table of all 14 tests and compared each
+expected result with FR-5, FR-6 and FR-29. Found that the FRs leave four
+questions open and decided them myself: (1) a slot starting exactly now is not
+"future"; (2) results are sorted by earliest free slot; (3) the semester filter
+means "this semester or higher"; (4) the GPA filter means "this category or
+better". Ran python -m pytest: 14 failed with NotImplementedError, as expected.
+**Correction:** Claude's first version assumed "exactly semester X" and
+"exactly this GPA category". I changed both to "or higher / or better";
+Claude rewrote M-12 and M-13 and added my four decisions to the docstring of
+find_partners, so the agent builds against them.
+**Open point (group):** FR-5 says each result shows the reliability score, but
+the interface Match (work plan 5.2) has no score; the score is computed in
+ratings_blacklist (BWL 3). Clarify with CS 1 and BWL 3. The four decisions
+above also need group confirmation and a clearer FR-5/FR-6 wording.
+**Diff / error message:**
+    - def test_m13_filter_by_gpa_excludes_other_and_missing_gpa():  # exact category
+    + def test_m13_filter_by_gpa_this_or_better():  # filter MID -> HIGH and MID
+    14 failed in 0.10s
+**Learned:** [DRAFT] Writing tests before the code exposes gaps in the
+requirements: FR-5 does not say whether a filter means "exactly" or "at
+least". If I had not decided this, the agent would have decided it silently.
+**For report:** 2.4 (gaps in FR-5/FR-6), 5 (own part in the tests), 8 (error caught by checking), 9 (reflection)

@@ -2,21 +2,24 @@
 from datetime import datetime, timedelta
 
 from domain.matching import Criteria, find_partners
-from domain.types import Format, Profile, Slot, Track
+from domain.types import Format, Gpa, Profile, Slot, Track
 
 # --- Test data helpers --------------------------------------------------------
 # A fixed "now", so the tests give the same result on every day.
 NOW = datetime(2026, 12, 1, 12, 0)
 TOMORROW = NOW + timedelta(days=1)
+IN_3_DAYS = NOW + timedelta(days=3)
 YESTERDAY = NOW - timedelta(days=1)
 
 
 def profile(student_id, tracks=(Track.CONSULTING,), formats=(Format.CASE,),
-            languages=("de",), major="BWL", semester=3):
+            languages=("de",), major="BWL", semester=3, gpa=None,
+            internships=None):
     """A student profile; unless stated otherwise: Consulting, Case, German."""
     return Profile(student_id=student_id, major=major, semester=semester,
                    tracks=frozenset(tracks), formats=frozenset(formats),
-                   gpa=None, internships={}, languages=frozenset(languages))
+                   gpa=gpa, internships=internships or {},
+                   languages=frozenset(languages))
 
 
 def slot(slot_id, owner_id, start=TOMORROW, booked=False):
@@ -34,7 +37,14 @@ CONSULTING_CASE_DE = Criteria(track=Track.CONSULTING, format=Format.CASE,
                               language="de")
 
 
-# --- Tests --------------------------------------------------------------------
+def search(criteria, profiles, slots, suspended=frozenset()):
+    """Anna (student 1) searches; she is never one of the profiles below
+    unless a test says so."""
+    return find_partners(searcher_id=1, criteria=criteria, profiles=profiles,
+                         slots=slots, suspended=set(suspended), now=NOW)
+
+
+# --- FR-6: searcher, free future slots ----------------------------------------
 def test_m1_searcher_is_never_in_result():  # FR-6
     # Arrange: Anna (1) matches the criteria herself and has a free slot tomorrow
     anna = profile(1)
@@ -44,6 +54,7 @@ def test_m1_searcher_is_never_in_result():  # FR-6
                            suspended=set(), now=NOW)
     # Assert: FR-6 says "never the searching student"
     assert ids(result) == []
+
 
 def test_m2_only_students_with_free_future_slot():  # FR-6
     # Arrange: B (2) matches, but her only slot is booked;
@@ -60,6 +71,42 @@ def test_m2_only_students_with_free_future_slot():  # FR-6
     assert ids(result) == []
 
 
+def test_m4_slot_starting_exactly_now_is_not_future():  # FR-6 [decision]
+    # Boundary: "future" means strictly after now [decision 21.11.]
+    b = profile(2)
+    assert ids(search(CONSULTING_CASE_DE, [b], [slot(20, 2, start=NOW)])) == []
+
+
+def test_m5_match_lists_only_free_future_slots_sorted():  # FR-6 [decision]
+    # B has a past, a booked and two free future slots (given out of order)
+    b = profile(2)
+    slots = [slot(21, 2, start=YESTERDAY),
+             slot(22, 2, start=TOMORROW, booked=True),
+             slot(23, 2, start=IN_3_DAYS),
+             slot(24, 2, start=TOMORROW + timedelta(hours=2))]
+    result = search(CONSULTING_CASE_DE, [b], slots)
+    # Only the two free future slots, earliest first
+    assert [s.slot_id for s in result[0].free_slots] == [24, 23]
+
+
+def test_m6_results_sorted_by_earliest_free_slot():  # FR-5 [decision]
+    # B's first free slot is in 3 days, C's is tomorrow
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2, start=IN_3_DAYS), slot(30, 3, start=TOMORROW)]
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots)) == [3, 2]
+
+
+# --- FR-29: suspended students ------------------------------------------------
+def test_m7_suspended_student_is_not_shown():  # FR-29
+    # B (2) and C (3) both match and have a free slot; B is suspended
+    b = profile(2)
+    c = profile(3)
+    slots = [slot(20, 2), slot(30, 3)]
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots, suspended={2})) == [3]
+
+
+# --- FR-5: track, format, language --------------------------------------------
 def test_m3_only_students_matching_track_format_language():  # FR-5
     # Arrange: B (2) offers Consulting, Case, German and has a free slot tomorrow
     b = profile(2)
@@ -75,3 +122,73 @@ def test_m3_only_students_matching_track_format_language():  # FR-5
                            profiles=[b], slots=slots,
                            suspended=set(), now=NOW)
     assert ids(result) == [2]
+
+
+def test_m8_format_or_language_mismatch_excludes():  # FR-5
+    b = profile(2)  # Case, German
+    slots = [slot(20, 2)]
+    fit = Criteria(track=Track.CONSULTING, format=Format.FIT, language="de")
+    english = Criteria(track=Track.CONSULTING, format=Format.CASE,
+                       language="en")
+    assert ids(search(fit, [b], slots)) == []
+    assert ids(search(english, [b], slots)) == []
+
+
+def test_m9_one_of_several_values_is_enough():  # FR-5
+    # B lists several tracks, formats and languages; the searched ones are among them
+    b = profile(2, tracks=(Track.LAW, Track.CONSULTING),
+                formats=(Format.FIT, Format.CASE), languages=("en", "de"))
+    assert ids(search(CONSULTING_CASE_DE, [b], [slot(20, 2)])) == [2]
+
+
+# --- FR-5: optional filters ---------------------------------------------------
+def test_m10_without_optional_filters_all_matching_students():  # FR-5
+    # B and C differ only in major, semester, GPA and internships
+    b = profile(2, major="BWL", semester=3, gpa=Gpa.HIGH, internships={1: 1})
+    c = profile(3, major="VWL", semester=7, gpa=None, internships={})
+    slots = [slot(20, 2), slot(30, 3, start=IN_3_DAYS)]
+    assert ids(search(CONSULTING_CASE_DE, [b, c], slots)) == [2, 3]
+
+
+def test_m11_filter_by_major():  # FR-5
+    b = profile(2, major="BWL")
+    c = profile(3, major="VWL")
+    slots = [slot(20, 2), slot(30, 3)]
+    crit = Criteria(track=Track.CONSULTING, format=Format.CASE, language="de",
+                    major="VWL")
+    assert ids(search(crit, [b, c], slots)) == [3]
+
+
+def test_m12_filter_by_minimum_semester():  # FR-5 [decision: "from semester X on"]
+    # Filter "semester 5" means semester 5 or higher
+    b = profile(2, semester=3)
+    c = profile(3, semester=5)
+    d = profile(4, semester=7)
+    slots = [slot(20, 2), slot(30, 3), slot(40, 4)]
+    crit = Criteria(track=Track.CONSULTING, format=Format.CASE, language="de",
+                    semester=5)
+    assert ids(search(crit, [b, c, d], slots)) == [3, 4]
+
+
+def test_m13_filter_by_gpa_this_or_better():  # FR-5, FR-3a [decision: "this or better"]
+    # Order of the categories: 5.5+ (HIGH) > 5.0-5.49 (MID) > below 5.0 (LOW)
+    b = profile(2, gpa=Gpa.HIGH)
+    c = profile(3, gpa=Gpa.MID)
+    d = profile(4, gpa=Gpa.LOW)
+    e = profile(5, gpa=None)  # no GPA category given
+    slots = [slot(20, 2), slot(30, 3), slot(40, 4), slot(50, 5)]
+    crit = Criteria(track=Track.CONSULTING, format=Format.CASE, language="de",
+                    gpa=Gpa.MID)
+    # Filter MID: HIGH and MID are shown, LOW and "no GPA" are not
+    assert ids(search(crit, [b, c, d, e], slots)) == [2, 3]
+
+
+def test_m14_filter_by_internship_tier():  # FR-5, FR-3b
+    b = profile(2, internships={1: 1})
+    c = profile(3, internships={2: 2})
+    d = profile(4, internships={1: 0})  # tier 1 stated, but zero internships
+    slots = [slot(20, 2), slot(30, 3), slot(40, 4)]
+    crit = Criteria(track=Track.CONSULTING, format=Format.CASE, language="de",
+                    tier=1)
+    # Criteria says ">= 1 internship in this tier"
+    assert ids(search(crit, [b, c, d], slots)) == [2]
