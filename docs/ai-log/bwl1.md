@@ -216,6 +216,8 @@ repository.
 8 (precise vs. vague prompt; plan vs. diff)
 
 ## 2026-11-21 · FR-5, FR-6, FR-29 · pytest-cov 7.1.0, Claude Opus 5.5 (chat) · Coverage and mutation testing
+**Outdated:** these numbers are for the code before the change to three scores;
+see the re-measurement in the last entry.
 **Goal:** Check whether the 19 tests are actually good, not only green.
 **Prompt:** Asked Claude to guide me through coverage and mutation testing.
 **Result:** Branch coverage, pasted from the tool:
@@ -365,3 +367,34 @@ Which one I got was chance; only reading every plan kept the weaker one out
 of the code. Passing tests are not the same as meeting the specification.
 **For report:** 4.1, 4.2 (diff I read, plan I rejected), 6 (trust boundary:
 KeyError on unexpected input), 8 (non-reproducible output), 9
+
+## 2026-11-21 · FR-5, FR-6, FR-15, FR-29 · pytest-cov 7.1.0, Claude Opus 5.5 (chat) · Coverage and mutation testing, repeated
+**Goal:** Measure coverage and mutation again after find_partners was changed
+to three scores and a tie-break by their average.
+**Prompt:** I asked Claude: "Shouldn't we run new mutation and coverage tests?
+The numbers are outdated now."
+**Result:** Branch coverage, pasted from the tool:
+    python -m pytest --cov=domain --cov-branch --cov-report=term-missing
+    Name                 Stmts   Miss Branch BrPart  Cover   Missing
+    domain/__init__.py       0      0      0      0   100%
+    domain/matching.py      57      0     24      0   100%
+    domain/types.py         63      0      0      0   100%
+    TOTAL                  120      0     24      0   100%
+    20 passed
+Mutation test on the current code (copy outside the repo): 20 of 20 killed.
+The 13 earlier faults are still caught; 7 new faults for the score logic were
+added, among them "only punctuality instead of the average" and "average of
+only two scores", both caught by M-18 and M-20.
+**Checked how:** [DRAFT] Compared the new coverage table with the old one:
+matching.py grew from 54 to 57 statements, still 100 % of lines and branches.
+Checked that the new mutants target exactly the code that changed.
+**Correction:** Claude (chat) forgot to repeat coverage and mutation testing
+after the interface change and was already guiding me to the pull request
+with the old numbers. I noticed that the numbers in the log were outdated and
+asked for a new measurement. The old entry is now marked as outdated.
+**Learned:** [DRAFT] Test results belong to one version of the code. After
+every change, the measurements have to be repeated (regression testing),
+otherwise the report cites numbers for code that no longer exists. The AI
+does not track this on its own; I had to.
+**For report:** 5 (coverage and mutation, pasted from the tool; regression),
+8 (mistake of the AI caught by me)
