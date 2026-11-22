@@ -65,3 +65,19 @@ darum A-Eintrag für die App.
 **Fehler / Debugging:** Das Ersetzungsskript des Agents brach ab, weil `str.replace` beide Vorkommen
 von «Zur Startseite» schon beim ersten Durchgang ersetzt hatte und die zweite Prüfung fehlschlug.
 Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, dass keine deutschen Texte übrig sind.
+
+---
+
+## 2026-11-22: Erster CI-Lauf auf GitHub (PR #2) schlägt fehl
+
+**Fehler / Debugging:**
+- `frontend`: `npm ci` brach ab mit «package.json and package-lock.json … are in sync … Missing: @emnapi/core@2.0.0-beta.2».
+  Ursache: Die Lock-Datei war auf dem Mac entstanden; npm hatte die Abhängigkeiten eines nur unter
+  anderen Plattformen genutzten Pakets (`@rolldown/binding-wasm32-wasi`) nicht eingetragen. Lösung:
+  `node_modules` und `package-lock.json` gelöscht, neu installiert; danach `npm ci`, Lint und Build in
+  einem Linux-Container (`node:24`) geprüft, bevor gepusht wurde.
+- `secrets`: gitleaks-Action bekam `403 Resource not accessible by integration` beim Lesen der PR-Commits.
+  Ursache: Der `GITHUB_TOKEN` hat im Repo nur minimale Rechte. Lösung: im Workflow
+  `permissions: contents: read, pull-requests: read` gesetzt.
+
+**Gelernt:** Lokal grün heisst nicht CI grün: Unterschiede bei Plattform (macOS vs. Linux) und Token-Rechten.
