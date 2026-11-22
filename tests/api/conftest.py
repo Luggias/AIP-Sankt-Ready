@@ -69,15 +69,13 @@ def client(engine, outbox: Outbox) -> Iterator[TestClient]:
 
 PROFILE = {
     "name": "Anna Muster",
-    "programme": "MA Strategy and International Management",
+    "programme": "Master in Strategy and International Management (SIM)",
     "semester": 3,
     "tracks": ["consulting"],
     "formats": ["case_study", "personal_fit"],
     "languages": ["de", "en"],
     "gpa": "5.0-5.49",
-    "internships_tier1": 1,
-    "internships_tier2": 0,
-    "internships_tier3": 2,
+    "internship_firms": ["mckinsey", "Start-up XY", "Migros"],
     "target_firms": ["mckinsey", "BCG"],
 }
 PASSWORD = "correct horse battery"

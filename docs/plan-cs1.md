@@ -97,6 +97,8 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] FR-25: Nach dem Anlegen des Accounts direkt zu „Publish your first slots“
 - [x] `EmailSender`-Interface (console, SMTP/Mailpit, Brevo-API), dazu Bestätigungs-, Hinweis- und Reset-Mail (Texte kann CS 2 ersetzen)
 - [x] Login-Rate-Limit (5 Fehlversuche pro Adresse / 30 pro IP in 15 min), Mail-Limit, Origin-Check bei POST, Sicherheits-Header
+- [x] Nach eigener Review: `Full name`, Programm aus HSG-Liste (`domain/programmes.py`), weitere Sprachen, Zielfirmen und Praktika als Suchfeld mit Pills; Tiers werden aus den Praktikumsfirmen berechnet (`internship_firms`). Übergabe an CS 2: `docs/onboarding-cv-autofill.md`
+- [ ] Befunde der automatischen Review von Paket B (Rate-Limits u. a.), siehe Draft-PR
 
 ### C: Deployment auf Azure · Branch `cs1/deploy`
 - [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).

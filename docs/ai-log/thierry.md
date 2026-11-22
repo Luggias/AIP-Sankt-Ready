@@ -183,3 +183,42 @@ Beides zusammen ist deutlich stärker als jedes für sich.
 - Tokens werden nur gehasht gespeichert (SHA-256), nach dem Lesen aus der Adresszeile entfernt, und
   `Referrer-Policy: same-origin` verhindert, dass sie an fremde Seiten gehen.
 - Das Rate-Limit liegt im Speicher des Prozesses. Bei mehreren Replicas zählt jede für sich; dann in die DB verschieben.
+
+---
+
+## 2026-11-22: Paket B, automatische Review und meine Punkte zum Onboarding
+
+**Automatische Review (`/code-review`) über Paket B:** 10 Befunde, 2 davon wichtig:
+- Rate-Limits nach IP treffen hinter dem Azure-Proxy alle zusammen.
+- Die Limits pro Adresse erlauben Fremden, ein Konto zu sperren.
+
+Die Befunde sind noch offen (Liste im Draft-PR von Paket B).
+
+**Meine Punkte (Prompt, gekürzt):**
+> «Full Name anstatt nur Name, muss ein Leerzeichen enthalten. Programme auto-fillen gemäss den Programmen
+> an der HSG, mit Abkürzung und ganzem Namen findbar (Dropdown mit Suche). Andere Sprache möglich machen.
+> Prep firms: Dropdown mit Suche, Multi-Select, unbekannte frei eintragen, als Pills im Feld,
+> comma-separated, und beim Vor- und Zurückgehen nicht verlieren. Bei den Tiers die Firmen der
+> Praktika eintragen, Tiers automatisch füllen (unbekannt = Tier 3), nicht selbst hochzählen; hinterlegen,
+> dass das später aus dem CV kommt. In der Übersicht nur Tiers > 0 mit Anzahl in Klammern.»
+
+**Was zurückkam:**
+- `Full name` mit Prüfung auf Vor- und Nachname, im Frontend und im Backend (`ProfileIn`).
+- `domain/programmes.py`: 23 HSG-Programme mit Abkürzung und Aliasen, Quelle unisg.ch. Suchfeld mit
+  Dropdown; der Server nimmt nur Programme aus der Liste an.
+- Sprachen: fünf häufige als Auswahl, alle anderen über ein Suchfeld (ISO-Codes, Namen vom Browser).
+- Eigenes Suchfeld mit Pills im Feld (`TagInput`) für Zielfirmen, Praktika und weitere Sprachen:
+  Komma oder Enter trennt; Text, der noch nicht bestätigt ist, wird beim Verlassen übernommen.
+- Neues Profilfeld `internship_firms` (Migration). Die Tiers rechnet der Server aus der Firmenliste
+  (`domain/firms.py`: `TIER_1`, `TIER_2`, sonst Tier 3). Mitgeschickte Tier-Zahlen lehnt er ab.
+- Prüfseite zeigt «Tier 1 (1), Tier 3 (2)» und die Firmen darunter.
+- `docs/onboarding-cv-autofill.md`: welche Felder der CV-Upload von CS 2 füllt, in welchem Format.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
+- …
+
+**Offen:**
+- Bachelor-Abkürzungen (BWL, VWL, BIA, BLaw, BLE, BCS) stehen nicht auf unisg.ch, sie kommen aus den
+  URLs; vor der Präsentation prüfen.
+- Die Einteilung der Firmen in Tiers ist eine Annahme (FR-3b), mit BWL 1 abstimmen.
+- Mehrere Praktika bei derselben Firma zählen nur einmal.

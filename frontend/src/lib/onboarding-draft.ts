@@ -1,4 +1,4 @@
-import type { Profile } from "@/lib/auth"
+import type { ProfileDraft as Profile } from "@/lib/auth"
 
 const DRAFT_KEY = "sankt-ready:onboarding"
 
@@ -8,7 +8,12 @@ export function loadDraft(empty: Profile, steps: number): { step: number; profil
     const raw = sessionStorage.getItem(DRAFT_KEY)
     if (raw) {
       const draft = JSON.parse(raw)
-      return { step: Math.min(Number(draft.step) || 0, steps - 1), profile: { ...empty, ...draft.profile } }
+      // Keep only fields the form knows: a draft from an older version must not send
+      // removed fields (the server rejects unknown ones).
+      const saved = Object.fromEntries(
+        Object.entries(draft.profile ?? {}).filter(([key]) => key in empty),
+      ) as Partial<Profile>
+      return { step: Math.min(Number(draft.step) || 0, steps - 1), profile: { ...empty, ...saved } }
     }
   } catch {
     // storage blocked or broken draft: start fresh

@@ -1,21 +1,23 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react"
+import { useMutation } from "@tanstack/react-query"
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "react-router"
 
+import { SearchSelect, TagInput } from "@/components/combobox"
 import { Choices, Field, FormError } from "@/components/form"
 import { RidgeProgress } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { api } from "@/lib/api"
-import { errorMessage, type Format, type Gpa, MIN_PASSWORD, type Profile, type Track } from "@/lib/auth"
+import { errorMessage, type Format, type Gpa, MIN_PASSWORD, type ProfileDraft as Profile, type Track } from "@/lib/auth"
+import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
+import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, languageName, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
  * The CV step is a placeholder for CS 2 (FR-19, FR-20): their upload fills `profile` with
  * suggestions, and every later step lets the student confirm or change them (FR-21, FR-22).
+ * Which fields the CV fills, and in which format: docs/onboarding-cv-autofill.md.
  * No time slots here (FR-25): they come right after the account is created.
  */
 
@@ -40,20 +42,11 @@ const GPAS: { value: Gpa | "none"; label: string }[] = [
   { value: "<5.0", label: "Below 5.0" },
   { value: "none", label: "Prefer not to say" },
 ]
-const LANGUAGES = [
-  { value: "de", label: "German" },
-  { value: "en", label: "English" },
-  { value: "fr", label: "French" },
-  { value: "it", label: "Italian" },
-  { value: "es", label: "Spanish" },
-  { value: "pt", label: "Portuguese" },
-  { value: "zh", label: "Chinese" },
+const TIER_HINTS = [
+  "Tier 1: top strategy consultancies, bulge-bracket and elite-boutique banks, leading PE funds and law firms.",
+  "Tier 2: other established firms, e.g. Big Four, mid-market banks and funds.",
+  "Tier 3: every other internship, e.g. corporates and start-ups, and firms we do not know.",
 ]
-const TIERS = [
-  { key: "internships_tier1", label: "Tier 1", hint: "Top strategy consultancies, bulge-bracket and elite-boutique banks, leading PE funds and law firms" },
-  { key: "internships_tier2", label: "Tier 2", hint: "Other established firms, e.g. Big Four, mid-market banks and funds" },
-  { key: "internships_tier3", label: "Tier 3", hint: "Other internships, e.g. corporates and start-ups" },
-] as const
 
 const EMPTY: Profile = {
   name: "",
@@ -63,9 +56,7 @@ const EMPTY: Profile = {
   formats: [],
   languages: [],
   gpa: null,
-  internships_tier1: 0,
-  internships_tier2: 0,
-  internships_tier3: 0,
+  internship_firms: [],
   target_firms: [],
 }
 
@@ -94,6 +85,13 @@ export function OnboardingPage() {
   }, [step, sentTo])
 
   const update = (patch: Partial<Profile>) => setProfile((p) => ({ ...p, ...patch }))
+  const firms = useFirms()
+  const programmes = useProgrammes()
+  const programmeOptions = useMemo(
+    () => (programmes.data ?? []).map((p) => ({ value: p.label, label: p.label, keywords: [p.abbreviation, ...p.aliases] })),
+    [programmes.data],
+  )
+  const tiers = countTiers(profile.internship_firms, firms.data)
 
   const errors = validate(step, profile)
   function next(event?: FormEvent) {
@@ -148,13 +146,22 @@ export function OnboardingPage() {
 
       {step === 1 && (
         <form className="grid gap-6" onSubmit={next} noValidate>
-          <Field label="Name" autoComplete="name" value={profile.name} error={err("name")} onChange={(e) => update({ name: e.target.value })} />
           <Field
+            label="Full name"
+            autoComplete="name"
+            placeholder="First and last name"
+            value={profile.name}
+            error={err("name")}
+            onChange={(e) => update({ name: e.target.value })}
+          />
+          <SearchSelect
             label="Programme"
-            hint="Bachelor or master, e.g. BA Business Administration or MA Banking and Finance."
+            hint="Search by name or abbreviation, e.g. MBF or Business Administration."
+            placeholder="Start typing your programme"
+            options={programmeOptions}
             value={profile.programme}
             error={err("programme")}
-            onChange={(e) => update({ programme: e.target.value })}
+            onChange={(programme) => update({ programme })}
           />
           <Field
             label="Current semester"
@@ -167,13 +174,27 @@ export function OnboardingPage() {
             error={err("semester")}
             onChange={(e) => update({ semester: Number(e.target.value) })}
           />
-          <Choices
-            legend="Languages you can interview in"
-            options={LANGUAGES}
-            value={profile.languages}
-            error={err("languages")}
-            onChange={(languages) => update({ languages })}
-          />
+          <div className="grid gap-4">
+            <Choices
+              legend="Languages you can interview in"
+              options={COMMON_LANGUAGE_OPTIONS}
+              value={profile.languages.filter((l) => COMMON_LANGUAGES.includes(l))}
+              error={err("languages")}
+              onChange={(common) =>
+                update({ languages: [...common, ...profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))] })
+              }
+            />
+            <TagInput
+              label={<span className="font-normal text-muted-foreground">Other languages</span>}
+              placeholder="Search, e.g. Portuguese"
+              options={OTHER_LANGUAGE_OPTIONS}
+              allowFree={false}
+              value={profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))}
+              onChange={(other) =>
+                update({ languages: [...profile.languages.filter((l) => COMMON_LANGUAGES.includes(l)), ...other] })
+              }
+            />
+          </div>
           <Nav onBack={back} submit />
         </form>
       )}
@@ -195,7 +216,19 @@ export function OnboardingPage() {
             error={err("formats")}
             onChange={(formats) => update({ formats })}
           />
-          <FirmPicker value={profile.target_firms} onChange={(target_firms) => update({ target_firms })} />
+          <TagInput
+            label={
+              <>
+                Firms you are preparing for <span className="font-normal text-muted-foreground">(optional)</span>
+              </>
+            }
+            hint="Search known firms or type any other name. Separate firms with a comma or Enter."
+            placeholder="e.g. McKinsey, UBS"
+            options={firmOptions(firms.data)}
+            matchKey={firmKey}
+            value={profile.target_firms}
+            onChange={(target_firms) => update({ target_firms })}
+          />
           <Nav onBack={back} submit />
         </form>
       )}
@@ -209,18 +242,28 @@ export function OnboardingPage() {
             value={[profile.gpa ?? "none"]}
             onChange={([gpa]) => update({ gpa: gpa === "none" ? null : (gpa as Gpa) })}
           />
-          <fieldset className="grid gap-4">
-            <legend className="text-sm font-medium">Completed internships</legend>
-            {TIERS.map((tier) => (
-              <Counter
-                key={tier.key}
-                label={tier.label}
-                hint={tier.hint}
-                value={profile[tier.key]}
-                onChange={(value) => update({ [tier.key]: value })}
-              />
-            ))}
-          </fieldset>
+          <TagInput
+            label="Where did you do internships?"
+            hint="One entry per firm. We work out the tiers from this list."
+            placeholder="e.g. BCG, Migros"
+            options={firmOptions(firms.data, true)}
+            matchKey={firmKey}
+            max={20}
+            value={profile.internship_firms}
+            onChange={(internship_firms) => update({ internship_firms })}
+            footer={
+              <div className="mt-1 rounded-2xl bg-card px-5 py-4 text-sm">
+                <p className="font-medium">
+                  {formatTiers(tiers) ? `Counted as ${formatTiers(tiers)}` : "No internships yet"}
+                </p>
+                <ul className="mt-2 grid gap-1 text-muted-foreground">
+                  {TIER_HINTS.map((hint) => (
+                    <li key={hint}>{hint}</li>
+                  ))}
+                </ul>
+              </div>
+            }
+          />
           <Nav onBack={back} submit />
         </form>
       )}
@@ -228,12 +271,12 @@ export function OnboardingPage() {
       {step === 4 && (
         <div className="grid gap-8">
           <dl className="divide-y border-y">
-            <Summary label="Name" onEdit={() => setStep(1)}>{profile.name}</Summary>
+            <Summary label="Full name" onEdit={() => setStep(1)}>{profile.name}</Summary>
             <Summary label="Programme" onEdit={() => setStep(1)}>
               {profile.programme}, semester {profile.semester}
             </Summary>
             <Summary label="Languages" onEdit={() => setStep(1)}>
-              {profile.languages.map((l) => label(LANGUAGES, l)).join(", ")}
+              {profile.languages.map(languageName).join(", ")}
             </Summary>
             <Summary label="Tracks" onEdit={() => setStep(2)}>
               {profile.tracks.map((t) => label(TRACKS, t)).join(", ")}
@@ -246,7 +289,10 @@ export function OnboardingPage() {
             </Summary>
             <Summary label="GPA" onEdit={() => setStep(3)}>{label(GPAS, profile.gpa ?? "none")}</Summary>
             <Summary label="Internships" onEdit={() => setStep(3)}>
-              Tier 1: {profile.internships_tier1}, Tier 2: {profile.internships_tier2}, Tier 3: {profile.internships_tier3}
+              {formatTiers(tiers) || <span className="text-muted-foreground">None</span>}
+              {profile.internship_firms.length > 0 && (
+                <span className="block text-sm text-muted-foreground">{profile.internship_firms.join(", ")}</span>
+              )}
             </Summary>
           </dl>
           <Nav onBack={back} onNext={() => next()} nextLabel="Confirm profile" />
@@ -278,8 +324,8 @@ const INTROS: (string | undefined)[] = [
 function validate(step: number, p: Profile): Record<string, string> {
   const e: Record<string, string> = {}
   if (step === 1) {
-    if (!p.name.trim()) e.name = "Enter your name."
-    if (!p.programme.trim()) e.programme = "Enter your programme."
+    if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your full name: first and last name."
+    if (!p.programme) e.programme = "Choose your programme from the list."
     if (!Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) e.semester = "Enter a semester from 1 to 20."
     if (!p.languages.length) e.languages = "Choose at least one language."
   }
@@ -347,105 +393,7 @@ function Nav({
   )
 }
 
-function Counter({
-  label: name,
-  hint,
-  value,
-  onChange,
-}: {
-  label: string
-  hint: string
-  value: number
-  onChange: (value: number) => void
-}) {
-  return (
-    <div className="flex items-center justify-between gap-6 rounded-2xl bg-card px-5 py-4">
-      <div>
-        <p className="font-medium">{name}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{hint}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`${name} internships`}>
-        <Button type="button" variant="outline" size="icon" aria-label={`Fewer ${name} internships`} disabled={value <= 0} onClick={() => onChange(value - 1)}>
-          −
-        </Button>
-        <output className="w-8 text-center text-lg tabular-nums" aria-live="polite">
-          {value}
-        </output>
-        <Button type="button" variant="outline" size="icon" aria-label={`More ${name} internships`} disabled={value >= 20} onClick={() => onChange(value + 1)}>
-          +
-        </Button>
-      </div>
-    </div>
-  )
-}
 
-/** Optional list of target firms with suggestions; the server stores them normalised. */
-function FirmPicker({ value, onChange }: { value: string[]; onChange: (value: string[]) => void }) {
-  const id = useId()
-  const [text, setText] = useState("")
-  const suggestions = useQuery({ queryKey: ["firms"], queryFn: () => api<string[]>("/firms"), staleTime: Infinity })
-  const full = value.length >= 10
-
-  function add() {
-    const firm = text.trim().replace(/\s+/g, " ")
-    if (!firm) return
-    const known = suggestions.data?.find((s) => s.toLowerCase() === firm.toLowerCase())
-    const name = known ?? firm
-    if (!value.some((v) => v.toLowerCase() === name.toLowerCase())) onChange([...value, name])
-    setText("")
-  }
-
-  return (
-    <div className="grid gap-3">
-      <Label htmlFor={id}>
-        Firms you are preparing for <span className="font-normal text-muted-foreground">(optional)</span>
-      </Label>
-      <p className="-mt-1 text-sm text-muted-foreground">
-        Add as many as you like, up to ten. Others can find you by firm.
-      </p>
-      <div className="flex gap-2">
-        <Input
-          id={id}
-          list={`${id}-list`}
-          placeholder={full ? "Ten firms added" : "e.g. McKinsey"}
-          value={text}
-          disabled={full}
-          maxLength={80}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault()
-              add()
-            }
-          }}
-        />
-        <Button type="button" variant="outline" className="h-11" onClick={add} disabled={!text.trim() || full}>
-          Add
-        </Button>
-        <datalist id={`${id}-list`}>
-          {suggestions.data?.map((firm) => <option key={firm} value={firm} />)}
-        </datalist>
-      </div>
-      {value.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Firms added">
-          {value.map((firm) => (
-            <li key={firm} className="flex items-center gap-1 rounded-full bg-accent py-1 pr-1 pl-4 text-sm text-accent-foreground">
-              {firm}
-              <button
-                type="button"
-                className="grid size-7 place-items-center rounded-full hover:bg-background/70 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                aria-label={`Remove ${firm}`}
-                onClick={() => onChange(value.filter((v) => v !== firm))}
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
 
 function Summary({ label: name, onEdit, children }: { label: string; onEdit: () => void; children: ReactNode }) {
   return (

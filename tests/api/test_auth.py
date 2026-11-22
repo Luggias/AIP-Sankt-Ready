@@ -96,6 +96,34 @@ def test_profile_is_validated(client: TestClient):
     assert {"tracks", "semester"} <= fields
 
 
+def test_fr3_name_must_be_a_full_name(client: TestClient):
+    response = register(client, profile=PROFILE | {"name": "Anna"})
+    assert response.status_code == 422
+    assert "full name" in response.text
+
+
+def test_fr3_programme_must_come_from_the_hsg_list(client: TestClient):
+    response = register(client, profile=PROFILE | {"programme": "MA Something"})
+    assert response.status_code == 422
+    assert "from the list" in response.text
+
+
+def test_fr3b_tiers_come_from_the_internship_firms(client: TestClient, outbox: Outbox):
+    profile = sign_up(client, outbox)["profile"]
+    assert profile["internship_firms"] == ["McKinsey", "Start-up XY", "Migros"]
+    # McKinsey is tier 1; unknown firms count as tier 3.
+    assert (
+        profile["internships_tier1"],
+        profile["internships_tier2"],
+        profile["internships_tier3"],
+    ) == (1, 0, 2)
+
+
+def test_fr3b_tier_counts_cannot_be_typed_in(client: TestClient):
+    response = register(client, profile=PROFILE | {"internships_tier1": 5})
+    assert response.status_code == 422
+
+
 def test_target_firms_are_optional(client: TestClient, outbox: Outbox):
     profile = {k: v for k, v in PROFILE.items() if k != "target_firms"}
     assert register(client, profile=profile).status_code == 202

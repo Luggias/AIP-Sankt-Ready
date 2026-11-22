@@ -18,6 +18,7 @@ EXPECTED_PUBLIC = {
     ("GET", "/api/health"),
     ("GET", "/api/health/db"),
     ("GET", "/api/firms"),
+    ("GET", "/api/programmes"),
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/confirm"),
     ("POST", "/api/auth/login"),

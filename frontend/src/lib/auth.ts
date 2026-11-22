@@ -8,18 +8,23 @@ export type Track = "consulting" | "law" | "investment_banking" | "private_equit
 export type Format = "case_study" | "technical" | "personal_fit"
 export type Gpa = "5.5+" | "5.0-5.49" | "<5.0"
 
-export interface Profile {
+/** What the student fills in and confirms (FR-21); the CV upload of CS 2 pre-fills it. */
+export interface ProfileDraft {
   name: string
-  programme: string
+  programme: string // label from GET /api/programmes
   semester: number
   tracks: Track[]
   formats: Format[]
-  languages: string[]
+  languages: string[] // ISO 639-1 codes
   gpa: Gpa | null
+  internship_firms: string[] // FR-3b: tiers are derived from these on the server
+  target_firms: string[]
+}
+
+export interface Profile extends ProfileDraft {
   internships_tier1: number
   internships_tier2: number
   internships_tier3: number
-  target_firms: string[]
 }
 
 export interface Me {
