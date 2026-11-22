@@ -11,6 +11,7 @@ Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und
 - `domain/types.py` gilt so, wie im Aufteilungsentwurf beschlossen, mit zwei Änderungen aus der Review von PR #2: `major` heisst jetzt `programme`, neu ist das optionale Feld `target_firms` (siehe `docs/reviews/2026-11-22-pr2-skeleton.md`). **In Session 2 der Gruppe vorstellen.**
 - Zeitzonen: In der Domain sind alle `datetime` aware und in UTC, siehe Abschnitt 2.
 - Hosting: **Variante B, Azure for Students** (Abschnitt 6).
+- Region: **Poland Central** statt Switzerland North, weil Azure dort keinen Postgres-Server für das Studenten-Abo anlegt (ADR-0004, 22.11.2026). NFR-5 («Schweiz oder EU») bleibt erfüllt.
 - Mail: **Brevo**, nicht Azure, um das Guthaben zu schonen. Absender auf der eigenen Domain `sanktready.tsuhner.com` (Abschnitt 7).
 - Sprache der Oberfläche: **Englisch** (britische Schreibweise, z. B. «practise», «programme»). Doku und Commits im Team bleiben wie bisher.
 - Repo liegt auf einem persönlichen GitHub-Konto: Die gitleaks-Action in der CI braucht keine Lizenz.

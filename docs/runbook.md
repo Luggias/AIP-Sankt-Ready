@@ -8,13 +8,14 @@ Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 |---|---|
 | Adresse | https://sanktready.tsuhner.com (eigene Domain) |
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
-| Region | **Switzerland North** (`switzerlandnorth`) für alle Ressourcen |
+| Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
 | Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.tsuhner.com` |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
-- Alle personenbezogenen Daten liegen in der Schweiz: die Datenbank, die Container und die Logs in `switzerlandnorth`.
+- Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
+- Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 
@@ -24,7 +25,7 @@ Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 flowchart LR
   user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
   dns --> ingress
-  subgraph azure["Azure, switzerlandnorth, rg-sanktready"]
+  subgraph azure["Azure, polandcentral, rg-sanktready"]
     subgraph cae["Container Apps Environment cae-sanktready"]
       ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–2 Replicas, 0.25 vCPU / 0.5 GiB"]
       job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
@@ -58,7 +59,7 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
   Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage.
 - **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
 - **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
-- **Region:** alles in `switzerlandnorth`, weil Datenverkehr zwischen Regionen extra kostet. Andere Regionen blockiert ohnehin die Policy des Abos.
+- **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).
 - **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
 - **Kosten prüfen:** Portal → Cost Management → Cost analysis, Bereich `rg-sanktready`.
 
