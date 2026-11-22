@@ -12,6 +12,8 @@ Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und
 - Zeitzonen: In der Domain sind alle `datetime` aware und in UTC, siehe Abschnitt 2.
 - Hosting: **Variante B, Azure for Students** (Abschnitt 6).
 - Mail: **Brevo**, nicht Azure, um das Guthaben zu schonen. Absender auf der eigenen Domain `sanktready.tsuhner.com` (Abschnitt 7).
+- Sprache der Oberfläche: **Englisch** (britische Schreibweise, z. B. «practise», «programme»). Doku und Commits im Team bleiben wie bisher.
+- Repo liegt auf einem persönlichen GitHub-Konto: Die gitleaks-Action in der CI braucht keine Lizenz.
 
 ---
 

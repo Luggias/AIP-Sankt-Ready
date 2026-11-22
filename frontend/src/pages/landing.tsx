@@ -7,20 +7,20 @@ import { Button } from "@/components/ui/button"
 
 const steps = [
   {
-    title: "Profil anlegen",
-    text: "Lade deinen CV hoch, wir füllen das Profil vor. Jeden Wert bestätigst oder änderst du selbst.",
+    title: "Create your profile",
+    text: "Upload your CV and we pre-fill your profile. You confirm or change every value yourself.",
   },
   {
-    title: "Partner finden",
-    text: "Filtere nach Track, Interview-Format und Sprache. Du siehst nur Leute, die freie Termine haben.",
+    title: "Find a partner",
+    text: "Filter by track, interview format and language. You only see people with open slots.",
   },
   {
-    title: "Termin buchen und abstimmen",
-    text: "Ihr einigt euch auf Fokus, Ort und Vorbereitung. Erst wenn beide zustimmen, ist die Session bestätigt.",
+    title: "Book and agree on the setup",
+    text: "Agree on focus, place and preparation. The session is confirmed once you both accept.",
   },
   {
-    title: "Gegenseitig bewerten",
-    text: "Nach der Session bewertet ihr euch. Ausführliches Feedback sieht nur, wer es bekommt.",
+    title: "Rate each other",
+    text: "After the session you rate each other. Detailed feedback is visible only to the person it is about.",
   },
 ]
 
@@ -28,9 +28,9 @@ const tracks = ["Consulting", "Law", "Investment Banking", "Private Equity"]
 const formats = ["Case Study", "Technical", "Personal Fit"]
 
 const rules = [
-  { what: "Absage weniger als 24 Stunden vor dem Termin", points: "1 Punkt" },
-  { what: "Nicht erschienen", points: "2 Punkte" },
-  { what: "Mehr als 3 Punkte", points: "ein Semester gesperrt" },
+  { what: "Cancelling less than 24 hours before the session", points: "1 point" },
+  { what: "Not showing up", points: "2 points" },
+  { what: "More than 3 points", points: "suspended for one semester" },
 ]
 
 export function LandingPage() {
@@ -43,17 +43,17 @@ export function LandingPage() {
           {/* On phones the panorama covers only the lower half, so the Säntis sits below the text. */}
           <Alpstein className="absolute inset-x-0 bottom-0 h-[52%] w-full [mask-image:linear-gradient(to_bottom,transparent,black_20%)] sm:h-full sm:[mask-image:none]" />
           <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem)] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] text-center text-[#1d1a20]">
-            <h1 className="text-display font-normal text-balance">Üben, bevor es zählt.</h1>
+            <h1 className="text-display font-normal text-balance">Practise before it counts.</h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-pretty text-[#1d1a20]/75">
-              Sankt Ready bringt HSG-Studierende für Mock-Interviews zusammen. Ihr übt abwechselnd
-              Case, Technical oder Fit und gebt euch danach ehrliches Feedback.
+              Sankt Ready pairs HSG students for mock interviews. Take turns on case, technical or
+              fit questions, then give each other honest feedback.
             </p>
             <div className="mt-9 flex flex-col items-center gap-4 sm:flex-row">
               <Button asChild size="lg" className="bg-[#2b1236] text-white hover:bg-[#2b1236]/85">
-                <Link to="/onboarding">Profil erstellen</Link>
+                <Link to="/onboarding">Create profile</Link>
               </Button>
               <span className="rounded-full border border-white/60 bg-white/35 px-4 py-2 text-sm backdrop-blur-md">
-                Nur mit @student.unisg.ch-Adresse
+                Only with an @student.unisg.ch address
               </span>
             </div>
           </div>
@@ -64,7 +64,7 @@ export function LandingPage() {
           className="mx-auto max-w-[1200px] px-4 pt-24 pb-20 sm:px-6 lg:pt-32"
         >
           <h2 id="steps-title" className="max-w-lg text-title font-normal">
-            So läuft eine Session
+            How a session works
           </h2>
           <ol className="mt-12 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {steps.map((step, i) => (
@@ -81,11 +81,11 @@ export function LandingPage() {
           <div className="mx-auto grid max-w-[1200px] gap-12 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.4fr] lg:py-28">
             <div>
               <h2 id="tracks-title" className="text-title font-normal text-balance">
-                Für die Interviews, auf die du dich vorbereitest
+                For the interviews you are preparing for
               </h2>
               <p className="mt-5 max-w-md leading-relaxed text-muted-foreground">
-                Gib an, wofür du übst. Die Suche zeigt dir Studierende mit demselben Ziel, auf Wunsch
-                gefiltert nach Studiengang, Semester, Notenschnitt und Praktika.
+                Tell us what you are practising for. Search shows you students with the same goal,
+                optionally filtered by programme, semester, GPA and internships.
               </p>
             </div>
             <div>
@@ -99,7 +99,7 @@ export function LandingPage() {
                   </li>
                 ))}
               </ul>
-              <ul className="mt-8 flex flex-wrap gap-2" aria-label="Interview-Formate">
+              <ul className="mt-8 flex flex-wrap gap-2" aria-label="Interview formats">
                 {formats.map((format) => (
                   <li key={format} className="rounded-full border bg-background px-4 py-1.5 text-sm">
                     {format}
@@ -116,11 +116,11 @@ export function LandingPage() {
         >
           <div>
             <h2 id="rules-title" className="text-title font-normal">
-              Wer zusagt, kommt.
+              If you book, you show up.
             </h2>
             <p className="mt-5 max-w-md leading-relaxed text-muted-foreground">
-              Mock-Interviews funktionieren nur, wenn beide erscheinen. Darum gibt es Punkte für
-              kurzfristige Absagen und Nichterscheinen. Nach der Sperre beginnst du wieder bei null.
+              Mock interviews only work when both people turn up. Late cancellations and no-shows
+              earn points. After a suspension you start again from zero.
             </p>
           </div>
           <dl className="self-end">

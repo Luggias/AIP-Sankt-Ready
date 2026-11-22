@@ -15,10 +15,10 @@ export function SiteHeader() {
       </Link>
       <nav className="flex items-center gap-1 sm:gap-2">
         <Button asChild variant="ghost">
-          <Link to="/login">Anmelden</Link>
+          <Link to="/login">Log in</Link>
         </Button>
         <Button asChild className="hidden sm:inline-flex">
-          <Link to="/onboarding">Profil erstellen</Link>
+          <Link to="/onboarding">Create profile</Link>
         </Button>
       </nav>
     </header>

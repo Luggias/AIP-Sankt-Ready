@@ -15,7 +15,7 @@ export function Alpstein({ className }: { className?: string }) {
       viewBox="0 0 1440 900"
       preserveAspectRatio="xMaxYMax slice"
       role="img"
-      aria-label="Gemaltes Panorama des Alpsteins mit dem Säntis in der Abenddämmerung"
+      aria-label="Painted panorama of the Alpstein with the Säntis at dusk"
     >
       <defs>
         <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">

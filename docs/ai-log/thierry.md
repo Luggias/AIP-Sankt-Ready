@@ -52,3 +52,16 @@ darum A-Eintrag für die App.
 
 **Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen, nachdem ich die Diffs im PR durchgegangen bin)_
 - …
+
+---
+
+## 2026-11-22: Oberfläche auf Englisch
+
+**Prompt:** «mach die oberfläche auf englisch (entschieden)»
+
+**Was zurückkam:** Alle Texte der Landing-Page, Kopfzeile, Fusszeile und Platzhalterseiten übersetzt,
+`lang="en"`, Bildbeschreibung (aria-label) übersetzt. Im Browser auf Desktop und Handy geprüft.
+
+**Fehler / Debugging:** Das Ersetzungsskript des Agents brach ab, weil `str.replace` beide Vorkommen
+von «Zur Startseite» schon beim ersten Durchgang ersetzt hatte und die zweite Prüfung fehlschlug.
+Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, dass keine deutschen Texte übrig sind.

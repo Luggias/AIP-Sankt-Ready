@@ -10,8 +10,8 @@ import { NotFoundPage, PlaceholderPage } from "@/pages/placeholder"
 
 const router = createBrowserRouter([
   { path: "/", element: <LandingPage /> },
-  { path: "/login", element: <PlaceholderPage title="Anmelden" /> },
-  { path: "/onboarding", element: <PlaceholderPage title="Profil erstellen" /> },
+  { path: "/login", element: <PlaceholderPage title="Log in" /> },
+  { path: "/onboarding", element: <PlaceholderPage title="Create profile" /> },
   { path: "*", element: <NotFoundPage /> },
 ])
 
