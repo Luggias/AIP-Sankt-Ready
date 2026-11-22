@@ -47,7 +47,7 @@ npm --prefix frontend run dev                   # Frontend auf http://localhost:
   ```python
   from domain.testing import utc, zurich
 
-  start = zurich(2026, 12, 10, 14)   # 10.12. 14:00 in St. Gallen = 13:00 UTC
+  start = zurich(2026, 12, 10, 14)  # 10.12. 14:00 in St. Gallen = 13:00 UTC
   ```
 
 - Tests zuerst: `tests/domain/test_<modul>.py` schreiben, dann das Modul mit dem Agent bauen.
