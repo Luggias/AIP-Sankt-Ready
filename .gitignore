@@ -7,3 +7,6 @@ htmlcov/
 
 # KI-Log vorerst nur lokal
 docs/ai-log/
+
+# Kursunterlagen (Angabe) nur lokal
+docs/angabe/
