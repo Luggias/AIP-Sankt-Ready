@@ -17,6 +17,7 @@ null; Hintergrundjobs (Erinnerungen, Fristen, Löschungen) müssen zuverlässig 
   Log Analytics Workspace, Postgres). Eine Azure Policy des Studenten-Abos erlaubt nur
   `polandcentral`, `francecentral`, `switzerlandnorth`, `belgiumcentral`, `germanywestcentral`.
 - **Datenbank:** Azure Database for PostgreSQL Flexible Server, Burstable `Standard_B1ms` (in Switzerland North verfügbar).
+  Gratis im Studenten-Abo: bis zu 750 h und 32 GB pro Monat (im Portal bestätigt, Listenpreis 20.81 $/Monat).
 - **Jobs:** `POST /internal/tick` (mit Secret), alle 10 min von einem Container Apps Job aufgerufen.
   Kein Scheduler im App-Prozess.
 - **Mail:** Brevo Free (300 Mails/Tag, Daten in der EU), nicht Azure Communication Services, um das
@@ -39,5 +40,7 @@ Render + Neon bleibt als Rückfalloption dokumentiert (`docs/plan-cs1.md`, Absch
 - Das Abo hängt an einer Person (CS 1); das Team erhält Zugriff per RBAC.
 - Budget-Alerts bei 20 $ und 50 $; `minReplicas: 0` ausser bei Demo und Lasttest.
 - NFR-5: Die Daten liegen in der Schweiz; nur der Mailversand über Brevo läuft in der EU.
-- Offen: ob das Gratis-Kontingent (750 h/Monat) für Postgres B1MS im Studenten-Abo greift.
+- Kostenregeln, damit Postgres gratis bleibt: nur ein B1ms-Server (die 750 h gelten für alle Server
+  zusammen), Speicher fix 32 GiB ohne Autogrowth, kein High Availability, kein geo-redundantes Backup,
+  alle Ressourcen in `switzerlandnorth` (Datenverkehr zwischen Regionen kostet extra).
 - Der Mail-Versand läuft über ein `EmailSender`-Interface; ein Anbieterwechsel ist ein neuer Adapter.
