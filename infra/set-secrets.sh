@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Run this yourself, in your own terminal: it handles personal credentials (NFR-5).
+#
+#   infra/set-secrets.sh
+#
+# 1. GitHub token for the container registry (GHCR). Create a *classic* token at
+#    https://github.com/settings/tokens/new with the scopes "read:packages" and
+#    "write:packages" (write is only needed to push the first image from your Mac).
+#    The token is stored as a Container App secret, so Azure can pull private images,
+#    and used for "docker login ghcr.io" on this Mac.
+# 2. Brevo API key: taken from BREVO_API_KEY in your .env (or asked for), stored as a
+#    Container App secret; the app then sends real e-mails.
+#
+# Nothing is printed or written to a file in this repository.
+set -euo pipefail
+
+RG=rg-sanktready
+APP=ca-sanktready
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+gh_user=$(gh api user --jq .login 2>/dev/null || true)
+read -rp "GitHub user [${gh_user}]: " input
+gh_user=${input:-$gh_user}
+
+read -rsp "GitHub token (classic, read:packages + write:packages): " gh_token
+echo
+printf '%s' "$gh_token" | docker login ghcr.io -u "$gh_user" --password-stdin
+az containerapp registry set -g $RG -n $APP --server ghcr.io \
+  --username "$gh_user" --password "$gh_token" -o none
+echo "Registry ghcr.io set on $APP."
+
+brevo_key=$(grep -E '^BREVO_API_KEY=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- || true)
+if [ -z "$brevo_key" ]; then
+  read -rsp "Brevo API key: " brevo_key
+  echo
+fi
+read -rp "Reply-to address for e-mails (a mailbox someone reads, empty = none): " reply_to
+
+az containerapp secret set -g $RG -n $APP --secrets "brevo-api-key=$brevo_key" -o none
+az containerapp update -g $RG -n $APP -o none --set-env-vars \
+  MAIL_BACKEND=brevo BREVO_API_KEY=secretref:brevo-api-key "MAIL_REPLY_TO=$reply_to"
+echo "Brevo key set on $APP (MAIL_BACKEND=brevo)."
+echo "Done. Tell Claude to continue with the first deployment."

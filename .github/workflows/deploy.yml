@@ -1,0 +1,82 @@
+name: Deploy
+
+# After CI passed on main: build the image, push it to GHCR, roll it out on Azure.
+# Login to Azure via OIDC as the managed identity id-sanktready-deploy (infra/azure-setup.sh
+# deploy-id): no password is stored anywhere. The IDs below are identifiers, not secrets.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write # push to ghcr.io
+  id-token: write # OIDC login to Azure
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  AZURE_CLIENT_ID: 6d0a1d09-a0b2-415d-a575-d0ab683c3696
+  AZURE_TENANT_ID: a7262e59-1b56-4f5a-a412-6f07181f48ee
+  AZURE_SUBSCRIPTION_ID: 8bdc105a-0454-417b-8a83-aa6dbef04633
+  RESOURCE_GROUP: rg-sanktready
+  CONTAINER_APP: ca-sanktready
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    # No GitHub "environment" here: it would change the OIDC subject to
+    # repo:…:environment:production, and the federated credential trusts ref:refs/heads/main.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Image name (GHCR needs lower case)
+        id: image
+        run: |
+          repo=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          echo "name=ghcr.io/${repo}:$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.image.outputs.name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Roll out the new image
+        run: |
+          az extension add -n containerapp --upgrade -y --only-show-errors
+          az containerapp update -g "$RESOURCE_GROUP" -n "$CONTAINER_APP" \
+            --image "${{ steps.image.outputs.name }}" -o none
+
+      - name: Smoke test
+        run: |
+          url=$(az containerapp show -g "$RESOURCE_GROUP" -n "$CONTAINER_APP" \
+            --query properties.configuration.ingress.fqdn -o tsv)
+          # Cold start (minReplicas 0) and migrations can take a moment.
+          for i in $(seq 1 30); do
+            if curl -fsS "https://$url/api/health/db"; then exit 0; fi
+            sleep 10
+          done
+          echo "App did not become healthy" && exit 1

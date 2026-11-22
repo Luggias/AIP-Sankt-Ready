@@ -1,0 +1,157 @@
+# Runbook: Sankt Ready auf Azure
+
+Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+
+## Auf einen Blick
+
+| | |
+|---|---|
+| Adresse | https://sanktready.tsuhner.com (eigene Domain) |
+| Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
+| Region | **Switzerland North** (`switzerlandnorth`) für alle Ressourcen |
+| Ressourcengruppe | `rg-sanktready` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.tsuhner.com` |
+| Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
+
+**NFR-5, Datenstandort:**
+- Alle personenbezogenen Daten liegen in der Schweiz: die Datenbank, die Container und die Logs in `switzerlandnorth`.
+- Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
+- Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
+
+## Aufbau
+
+```mermaid
+flowchart LR
+  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
+  dns --> ingress
+  subgraph azure["Azure, switzerlandnorth, rg-sanktready"]
+    subgraph cae["Container Apps Environment cae-sanktready"]
+      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–2 Replicas, 0.25 vCPU / 0.5 GiB"]
+      job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
+    end
+    app -- "TLS, sslmode=require" --> pg[("PostgreSQL Flexible Server<br/>psql-sanktready, B1ms, 32 GiB")]
+    cae -. Logs .-> logs[(Log Analytics<br/>log-sanktready, max. 0.1 GB/Tag)]
+  end
+  app -- "HTTPS API" --> brevo[Brevo<br/>EU]
+  brevo --> inbox([HSG-Postfach])
+  gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
+  ghcr -- "Pull mit Token" --> app
+  gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
+```
+
+| Ressource | Name | Zweck |
+|---|---|---|
+| Ressourcengruppe | `rg-sanktready` | alles für Sankt Ready |
+| Log Analytics | `log-sanktready` | Logs der Container, 30 Tage, Tageslimit 0.1 GB |
+| Container Apps Environment | `cae-sanktready` | Netzwerk, Ingress, Logs |
+| Container App | `ca-sanktready` | API und Frontend in einem Container (Port 8000) |
+| Container Apps Job | `job-sanktready-tick` | ruft alle 10 min `/internal/tick` auf: unbestätigte Registrierungen löschen (FR-23), später Erinnerungen und Sperren (FR-9, FR-12, FR-30) |
+| PostgreSQL Flexible Server | `psql-sanktready` | Datenbank `sanktready`, Version 16 |
+| Managed Identity | `id-sanktready-deploy` | Login von GitHub Actions (OIDC), Rolle Contributor nur auf `rg-sanktready` |
+
+Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `budget`) und
+`infra/set-secrets.sh` (persönliche Zugangsdaten, von Hand ausgeführt).
+
+## Kosten: Regeln, damit es bei (fast) 0 $ bleibt
+
+- **Postgres:** nur **ein** B1ms-Server. Das Gratis-Kontingent (750 h, 32 GB pro Monat) gilt für alle Server zusammen.
+  Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage.
+- **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
+- **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
+- **Region:** alles in `switzerlandnorth`, weil Datenverkehr zwischen Regionen extra kostet. Andere Regionen blockiert ohnehin die Policy des Abos.
+- **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
+- **Kosten prüfen:** Portal → Cost Management → Cost analysis, Bereich `rg-sanktready`.
+
+## Konfiguration der Container App
+
+| Variable | Quelle | Wert / Zweck |
+|---|---|---|
+| `DATABASE_URL` | Secret `database-url` | Postgres mit `sslmode=require` |
+| `SECRET_KEY` | Secret `secret-key` | zufällig erzeugt; ohne ihn startet die App nicht |
+| `TICK_SECRET` | Secret `tick-secret` | gleicher Wert im Tick-Job |
+| `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
+| `MAIL_BACKEND` | Klartext | `brevo` |
+| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
+| `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
+| `APP_BASE_URL` | Klartext | `https://sanktready.tsuhner.com`; Links in Mails und Origin-Check |
+| `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
+| Registry `ghcr.io` | Secret | GitHub-Token (classic, `read:packages`) von CS 1 |
+
+Die Secrets stehen nur in Azure und werden nirgends ausgegeben. Einsehen kann sie, wer Rechte auf der
+Ressourcengruppe hat: `az containerapp secret show -g rg-sanktready -n ca-sanktready --secret-name …`.
+
+## Deployment
+
+**Automatisch:**
+- Nach jedem Merge auf `main`, sobald die CI grün ist, läuft `.github/workflows/deploy.yml`.
+- Er baut das Image, pusht es nach GHCR, setzt es auf der Container App und prüft danach `/api/health/db`.
+- Von Hand auslösen: GitHub → Actions → Deploy → «Run workflow».
+
+**Migrationen:**
+- Jeder Container führt beim Start `alembic upgrade head` aus (`docker/start.sh`).
+- Starten zwei Replicas gleichzeitig, wartet die zweite an einem Postgres-Advisory-Lock (`migrations/env.py`).
+- Migrationen müssen darum rückwärtskompatibel sein: Die alte Revision läuft noch, während die neue startet.
+
+**Manuell vom Mac** (nur im Notfall; braucht `docker login ghcr.io`):
+```bash
+docker buildx build --platform linux/amd64 -t ghcr.io/thierrysuhner/sankt-ready:$(git rev-parse --short HEAD) --push .
+az containerapp update -g rg-sanktready -n ca-sanktready --image ghcr.io/thierrysuhner/sankt-ready:$(git rev-parse --short HEAD)
+```
+
+## Betrieb
+
+**Logs:**
+```bash
+az containerapp logs show -g rg-sanktready -n ca-sanktready --follow --tail 50
+az containerapp job execution list -g rg-sanktready -n job-sanktready-tick -o table
+```
+
+**Zurück auf die vorherige Version (Rollback):**
+```bash
+az containerapp revision list -g rg-sanktready -n ca-sanktready -o table
+az containerapp update -g rg-sanktready -n ca-sanktready --image <vorheriges Image>
+```
+Hat die neue Version eine Migration mitgebracht, vorher prüfen, ob die alte Version mit dem neuen Schema läuft.
+
+**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück:
+```bash
+az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 1
+az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
+```
+
+**Datenbank:**
+- Azure macht täglich Backups und hält sie 7 Tage; wiederherstellen kann man auf jeden Zeitpunkt
+  dieser 7 Tage. Die Wiederherstellung legt einen *neuen* Server an; danach `DATABASE_URL` umstellen
+  und den alten Server löschen (Kostenregel: nur ein Server).
+- Für den Zugriff vom eigenen Rechner kurz die eigene IP in der Firewall freigeben und danach wieder entfernen:
+  ```bash
+  az postgres flexible-server firewall-rule create -g rg-sanktready -n psql-sanktready -r me --start-ip-address <IP> --end-ip-address <IP>
+  az postgres flexible-server firewall-rule delete -g rg-sanktready -n psql-sanktready -r me --yes
+  ```
+
+**Secrets wechseln:**
+- Neuer Wert: `az containerapp secret set …`, danach `az containerapp revision restart …`.
+- Bei `tick-secret` auch den Job anpassen: `az containerapp job secret set …`.
+
+## Eigene Domain
+
+1. Im DNS von `tsuhner.com`:
+   - **A-Eintrag** `sanktready` auf die statische IP des Environments.
+   - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
+   - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
+   ```bash
+   az containerapp env show -g rg-sanktready -n cae-sanktready --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
+   ```
+2. Hostname hinzufügen und verwaltetes Zertifikat (gratis) binden:
+   ```bash
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready --validation-method HTTP
+   ```
+3. `APP_BASE_URL=https://sanktready.tsuhner.com` setzen.
+
+## Wer hat Zugriff
+
+- **CS 1 (Thierry):** Besitzer des Abos.
+- **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
+  vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
+- **CS 2 (Lukas):** noch einzuladen (Gast im Tenant, Rolle Contributor auf `rg-sanktready`).
