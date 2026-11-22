@@ -50,8 +50,24 @@ darum A-Eintrag für die App.
   dem Text. Lösung: Turm statt Querbalken; auf dem Handy deckt das Panorama nur die untere Hälfte ab.
 - Migration gegen Postgres hin und zurück getestet (`upgrade`, `downgrade`, `upgrade`); `alembic check` meldet keine Abweichung.
 
-**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen, nachdem ich die Diffs im PR durchgegangen bin)_
-- …
+**Was ich geprüft oder korrigiert habe:** (Details im Review-Protokoll `docs/reviews/2026-11-22-pr2-skeleton.md`)
+- Statt alle 10 787 Zeilen zu lesen, nach Risiko priorisiert: Gelesen habe ich die rund 500 Zeilen,
+  auf denen alles andere aufbaut (`domain/types.py`, die Models, den Schema-Test, CI und Konfiguration).
+  Die Lock-Dateien und das generierte Gerüst habe ich übersprungen, das Frontend im Browser geprüft.
+- Die 10 Befunde der automatischen Review selbst nachvollzogen, bevor etwas geändert wurde. Bei R2
+  (`CASCADE` löscht Punkte und Bewertungen mit) den ganzen Pfad `users` → `slots` → `bookings` →
+  `points`/`ratings` verfolgt. Entscheid: `RESTRICT` statt `SET NULL`, festgehalten in ADR-0003.
+- Drei eigene Befunde, die die automatische Review nicht hatte:
+  - `major` passt nicht zu Master-Programmen; umbenannt in `programme`.
+  - Ein Feld für die Firmen, auf die man sich vorbereitet, fehlte. Von den drei vorgeschlagenen
+    Varianten keine unverändert übernommen: mehrere Firmen, ohne Runde und Datum, normalisiert
+    gespeichert (`target_firms`).
+  - Die Postgres-Passwörter in `ci.yml` und `docker-compose.yml` hinterfragt. Es sind Wegwerf-Werte,
+    aber dabei kam heraus, dass Docker die lokale Datenbank im ganzen WLAN geöffnet hatte; jetzt nur
+    noch auf `127.0.0.1`.
+- Bei R5 (Sperrdauer auf der Landing-Page) die Requirements nachgelesen: FR-28 sagt «one semester
+  (four months)», also kein Widerspruch, nur ungenau. Text auf «four months» geändert.
+- Verlangt, dass auch die kleinen Befunde (R5, R8, R10) noch vor der Review durch CS 2 behoben werden.
 
 ---
 
