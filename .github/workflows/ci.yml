@@ -25,7 +25,11 @@ jobs:
           --health-cmd "pg_isready -U sanktready"
           --health-interval 5s --health-retries 10
     env:
+      # Throwaway values: the Postgres service exists only inside this job and is not reachable
+      # from outside the runner. Real secrets live only as Container App secrets on Azure.
       DATABASE_URL: postgresql+psycopg://sanktready:sanktready@localhost:5432/sanktready
+      SECRET_KEY: ci-only-not-a-real-secret
+      TICK_SECRET: ci-only-not-a-real-secret
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

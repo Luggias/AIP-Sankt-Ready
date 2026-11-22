@@ -23,6 +23,8 @@ ALLOWED_TOP_LEVEL = {
     "functools",
     "math",
     "statistics",
+    "re",
+    "unicodedata",
     "__future__",
 }
 

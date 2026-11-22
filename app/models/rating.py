@@ -33,9 +33,10 @@ class Rating(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"))
-    rater_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
-    rated_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # RESTRICT everywhere: ratings outlive nothing they refer to (NFR-4, review of PR #2).
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="RESTRICT"))
+    rater_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    rated_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     submitted_at: Mapped[datetime] = tz_datetime()
     no_show: Mapped[bool] = mapped_column(Boolean, default=False)  # FR-26
     punctuality: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
@@ -51,7 +52,8 @@ class Point(Base):
     __tablename__ = "points"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    student_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # RESTRICT: deleting an account or booking must not wipe blacklist points (FR-27, FR-28).
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     reason: Mapped[Reason] = mapped_column(str_enum(Reason, "point_reason"))
-    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"))
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="RESTRICT"))
     at: Mapped[datetime] = tz_datetime()

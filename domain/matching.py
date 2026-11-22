@@ -15,10 +15,11 @@ class Criteria:  # FR-5
     track: Track
     format: Format
     language: str
-    major: str | None = None  # optional filters
+    programme: str | None = None  # optional filters
     semester: int | None = None
     gpa: Gpa | None = None
     tier: int | None = None  # >= 1 internship in this tier
+    firm: str | None = None  # one of the profile's target_firms (compare with firms.firm_key)
 
 
 @dataclass(frozen=True)

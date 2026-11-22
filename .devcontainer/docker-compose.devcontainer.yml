@@ -10,6 +10,10 @@ services:
       MAIL_BACKEND: smtp
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
+      SECRET_KEY: dev-only-not-a-real-secret
+      TICK_SECRET: dev-only-not-a-real-secret
     depends_on:
-      - db
-      - mailpit
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started

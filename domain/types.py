@@ -47,13 +47,16 @@ POINTS = {Reason.LATE_CANCELLATION: 1, Reason.NO_SHOW: 2}  # FR-10, FR-26
 @dataclass(frozen=True)
 class Profile:  # FR-3
     student_id: int
-    major: str
+    programme: str  # HSG programme, bachelor or master (was "major", renamed after review)
     semester: int
     tracks: frozenset[Track]
     formats: frozenset[Format]
     gpa: Gpa | None
     internships: dict[int, int]  # tier 1-3 -> count (FR-3b)
     languages: frozenset[str]  # e.g. {"de", "en"}
+    # Firms the student is preparing for, optional. Already normalised with
+    # domain.firms.normalize_firm, so compare with domain.firms.firm_key.
+    target_firms: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

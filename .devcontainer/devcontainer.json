@@ -7,11 +7,11 @@
     "ghcr.io/devcontainers/features/node:1": { "version": "24" }
   },
   "postCreateCommand": "pipx install uv && uv sync && uv run alembic upgrade head && (cd frontend && npm ci)",
-  "forwardPorts": [5173, 8000, 8025],
+  "forwardPorts": [5173, 8000, "mailpit:8025"],
   "portsAttributes": {
     "5173": { "label": "Frontend (Vite)" },
     "8000": { "label": "API (FastAPI)" },
-    "8025": { "label": "Mailpit" }
+    "mailpit:8025": { "label": "Mailpit" }
   },
   "customizations": {
     "vscode": {

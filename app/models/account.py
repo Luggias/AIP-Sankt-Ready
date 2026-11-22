@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -13,9 +13,10 @@ class User(Base):
     """Exists only after the confirmation link was clicked (FR-2, FR-23)."""
 
     __tablename__ = "users"
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lower_case"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), unique=True)  # lower case, @student.unisg.ch
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # @student.unisg.ch
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = created_at()
 
@@ -24,6 +25,7 @@ class PendingRegistration(Base):
     """Confirmed onboarding profile waiting for the e-mail link; deleted after 24 h (FR-23)."""
 
     __tablename__ = "pending_registrations"
+    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lower_case"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)

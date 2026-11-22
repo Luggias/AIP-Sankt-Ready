@@ -3,18 +3,21 @@
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import app.models as m
 from app.db import Base
 from domain.testing import utc
+from domain.types import Reason
 
 
 @pytest.fixture
 def db():
     engine = create_engine("sqlite://")
+    # SQLite checks foreign keys only when asked to; Postgres always does.
+    event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     Base.metadata.create_all(engine)
     with Session(engine) as session:
         yield session
@@ -64,5 +67,31 @@ def test_rating_scores_must_be_1_to_5(db: Session):
             punctuality=6,
         )
     )
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_email_must_be_stored_lower_case(db: Session):
+    db.add(m.User(email="Max@student.unisg.ch", password_hash="x"))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_user_with_history_cannot_be_hard_deleted(db: Session):
+    """Review of PR #2: deleting an account must not wipe points or ratings (NFR-4, FR-27)."""
+    slot = _slot(db)
+    booking = m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1)
+    db.add(booking)
+    db.flush()
+    db.add(
+        m.Point(
+            student_id=booking.booker_id,
+            reason=Reason.NO_SHOW,
+            booking_id=booking.id,
+            at=utc(2026, 12, 10, 15),
+        )
+    )
+    db.flush()
+    db.delete(db.get(m.User, booking.booker_id))
     with pytest.raises(IntegrityError):
         db.flush()

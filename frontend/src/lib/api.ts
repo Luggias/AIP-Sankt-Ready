@@ -14,15 +14,16 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api${path}`, {
-    credentials: "same-origin",
-    ...init,
-    headers: {
-      Accept: "application/json",
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...init.headers,
-    },
-  })
+  // new Headers() accepts objects, arrays and Headers instances; spreading a Headers instance
+  // would silently drop every header (review of PR #2).
+  const headers = new Headers(init.headers)
+  headers.set("Accept", "application/json")
+  // Only JSON strings get a JSON content type. FormData (CV upload) must keep the multipart
+  // type with its boundary, which the browser sets itself.
+  if (typeof init.body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json")
+  }
+  const response = await fetch(`/api${path}`, { credentials: "same-origin", ...init, headers })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     throw new ApiError(response.status, body?.detail ?? body)
