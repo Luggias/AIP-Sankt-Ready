@@ -1,0 +1,30 @@
+{
+  "name": "Sankt Ready",
+  "dockerComposeFile": ["../docker-compose.yml", "docker-compose.devcontainer.yml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/sankt-ready",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" }
+  },
+  "postCreateCommand": "pipx install uv && uv sync && uv run alembic upgrade head && (cd frontend && npm ci)",
+  "forwardPorts": [5173, 8000, 8025],
+  "portsAttributes": {
+    "5173": { "label": "Frontend (Vite)" },
+    "8000": { "label": "API (FastAPI)" },
+    "8025": { "label": "Mailpit" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "bradlc.vscode-tailwindcss",
+        "dbaeumer.vscode-eslint"
+      ],
+      "settings": {
+        "python.defaultInterpreterPath": "/workspaces/sankt-ready/.venv/bin/python",
+        "python.testing.pytestEnabled": true
+      }
+    }
+  }
+}
