@@ -81,3 +81,37 @@ Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, d
   `permissions: contents: read, pull-requests: read` gesetzt.
 
 **Gelernt:** Lokal grün heisst nicht CI grün: Unterschiede bei Plattform (macOS vs. Linux) und Token-Rechten.
+
+---
+
+## 2026-11-22: Review von PR #2 und Fixes
+
+**Prompt (gekürzt):**
+> «was soll ich am besten alles reviewen? kann schlecht knapp 11k zeilen code anschauen»
+> Danach: automatische Review gestartet, Befunde erst selbst angeschaut, dann:
+> «Fix die Punkte 1-4 und implementiere mein zusätzliches feedback: major → programme; neues Feld,
+> worauf man sich vorbereitet (filterbar, optional, im Onboarding); wieso stehen die Postgres-Credentials
+> im Klartext in ci.yml und docker-compose?»
+
+**Was zurückkam:**
+- Priorisierte Leseliste: rund 500 von 10 787 Zeilen sind wirklich zu lesen, der Rest ist generiert.
+- Automatische Review (`/code-review`): 10 Befunde, 4 davon wichtig.
+- Für das neue Feld drei Varianten (Freitext, Firma + Runde, eigene Tabelle).
+- Fixes, zweite Migration, `domain/firms.py`, ADR-0003, Review-Protokoll in `docs/reviews/2026-11-22-pr2-skeleton.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Eigene Befunde zum Datenmodell, die die automatische Review nicht gesehen hat: `major` passt nicht für
+  Master-Programme; es fehlt ein Feld für die Firmen, auf die man sich vorbereitet.
+- Bei den Varianten keine der drei unverändert übernommen: mehrere Firmen ja, aber ohne Runde und
+  Datum, als normalisierte Liste im Profil.
+- Nachgefragt, warum Passwörter im Klartext in CI und Compose stehen. Ergebnis: Wegwerf-Werte, aber die
+  lokalen Ports waren im ganzen WLAN offen; jetzt an `127.0.0.1` gebunden.
+
+**Fehler / Debugging:**
+- Downgrade der Migration schlug fehl (`constraint "ck_users_ck_users_email_lower_case" does not exist`):
+  Die Naming Convention hat das Präfix doppelt gesetzt. Lösung: `op.f(...)`.
+- Der Test «Account mit Verlauf lässt sich nicht löschen» hätte auf SQLite auch ohne Fix bestanden,
+  weil SQLite Fremdschlüssel nur mit `PRAGMA foreign_keys=ON` prüft. Pragma im Test-Fixture eingeschaltet.
+
+**Gelernt:** Die automatische Review findet technische Fallen, die eigene Review die fachlichen.
+Beides zusammen ist deutlich stärker als jedes für sich.

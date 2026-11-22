@@ -8,7 +8,7 @@ Umsetzung auf eigenen Branches, je ein PR pro Arbeitspaket, Review durch CS 2.
 Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und machbar; sie werden nicht wegen des Datums gekürzt. Was am 24.11. noch nicht gemergt ist, zeige ich als offenen PR.
 
 **Beschlossen:**
-- `domain/types.py` gilt unverändert so, wie im Aufteilungsentwurf beschlossen.
+- `domain/types.py` gilt so, wie im Aufteilungsentwurf beschlossen, mit zwei Änderungen aus der Review von PR #2: `major` heisst jetzt `programme`, neu ist das optionale Feld `target_firms` (siehe `docs/reviews/2026-11-22-pr2-skeleton.md`). **In Session 2 der Gruppe vorstellen.**
 - Zeitzonen: In der Domain sind alle `datetime` aware und in UTC, siehe Abschnitt 2.
 - Hosting: **Variante B, Azure for Students** (Abschnitt 6).
 - Mail: **Brevo**, nicht Azure, um das Guthaben zu schonen. Absender auf der eigenen Domain `sanktready.tsuhner.com` (Abschnitt 7).
@@ -61,9 +61,9 @@ docs/                 architecture.md, adr/, runbook.md, ai-log/<name>.md
 
 | Tabelle | Inhalt | FR/NFR |
 |---|---|---|
-| `users` | E-Mail (unique, endet auf `@student.unisg.ch`), Passwort-Hash. Entsteht erst nach dem Klick auf den Bestätigungslink. | FR-1, 2, 23 |
+| `users` | E-Mail (unique, in Kleinbuchstaben per CHECK, endet auf `@student.unisg.ch`), Passwort-Hash. Entsteht erst nach dem Klick auf den Bestätigungslink. | FR-1, 2, 23 |
 | `pending_registrations` | E-Mail, Passwort-Hash, Profil als JSON, Token-Hash, `expires_at` = +24 h; der Tick-Job löscht abgelaufene Einträge | FR-18, 23 |
-| `profiles` | Name, Studiengang, Semester, GPA-Kategorie, Praktika pro Tier; Tracks, Formate und Sprachen als JSON | FR-3, 3a, 3b |
+| `profiles` | Name, Programm (`programme`, Bachelor oder Master), Semester, GPA-Kategorie, Praktika pro Tier; Tracks, Formate, Sprachen und Zielfirmen (`target_firms`, optional, normalisiert über `domain/firms.py`) als JSON | FR-3, 3a, 3b |
 | `auth_sessions`, `password_reset_tokens` | Login-Sessions, Reset-Links (1 h gültig) | FR-24 |
 | `slots` | `owner_id`, `start`, `duration`, `online`, Soft-Delete | FR-4 |
 | `bookings` | Status `active`/`cancelled`, `cancelled_by`, `cancelled_at`. **Partial Unique Index auf `slot_id WHERE status='active'`** | FR-7, 10, NFR-3 |
@@ -73,17 +73,20 @@ docs/                 architecture.md, adr/, runbook.md, ai-log/<name>.md
 
 `Slot.booked` aus `types.py` wird im Repository abgeleitet: Ein Slot ist gebucht, wenn es eine aktive Buchung gibt.
 
+Verlaufsdaten (Slots, Buchungen, Bewertungen, Punkte) werden nie hart gelöscht: Fremdschlüssel mit `ON DELETE RESTRICT`, siehe ADR-0003.
+
 ## 4. Arbeitspakete (Reihenfolge = kritischer Pfad)
 
 Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, damit ich jeden Diff selbst lese (für Abschnitt 4 des Reports).
 
-### A: Grundgerüst · Branch `cs1/skeleton` · erledigt (PR offen)
+### A: Grundgerüst · Branch `cs1/skeleton` · erledigt (PR offen, Review-Fixes eingebaut)
 - [x] `domain/types.py` wie beschlossen, mit Kommentar zur UTC-Konvention; dazu die drei Stubs und `domain/testing.py`
 - [x] FastAPI, DB-Anbindung, Alembic, erste Migration mit allen Tabellen aus Abschnitt 3
 - [x] `docker-compose.yml` (Postgres, Mailpit), `.devcontainer`
 - [x] CI: ruff, pytest, Frontend-Build, gitleaks
 - [x] Frontend: Vite, Tailwind, shadcn, Design-Tokens (Abschnitt 5), Layout und Landing-Page
 - [x] `docs/ai-log/thierry.md`, ADR-Vorlage, ADR-001 Stack, ADR-002 Hosting
+- [x] Review von PR #2 dokumentiert (`docs/reviews/2026-11-22-pr2-skeleton.md`), 4 wichtige Befunde und 3 eigene Punkte behoben, ADR-003
 
 ### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad)
 - [ ] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
