@@ -36,6 +36,11 @@ npm --prefix frontend install
 npm --prefix frontend run dev                   # Frontend auf http://localhost:5173
 ```
 
+- `.env` ist Pflicht: Ohne `SECRET_KEY` und `TICK_SECRET` startet die App nicht (absichtlich, damit
+  auf Azure kein Secret unbemerkt fehlt). Die Werte aus `.env.example` reichen lokal.
+- Alle Mails (Bestätigung, Passwort-Reset) landen lokal in Mailpit: http://localhost:8025.
+  Mit `MAIL_BACKEND=console` stehen sie stattdessen im Log der API.
+
 ## Für die Fachlogik-Module (BWL 1–3)
 
 - Euer Modul liegt in `domain/` (`matching.py`, `booking_rules.py`, `ratings_blacklist.py`).

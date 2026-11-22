@@ -3,17 +3,20 @@
 from fastapi import APIRouter
 from sqlalchemy import text
 
+from app.auth import public
 from app.db import DbSession
 
 router = APIRouter(tags=["health"])
 
 
 @router.get("/health")
+@public
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @router.get("/health/db")
+@public
 def health_db(db: DbSession) -> dict[str, str]:
     db.execute(text("SELECT 1"))
     return {"status": "ok"}

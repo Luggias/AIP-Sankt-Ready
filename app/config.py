@@ -17,7 +17,10 @@ class Settings(BaseSettings):
     # refuse to start instead of running with a value that is public in this repository.
     secret_key: str = Field(min_length=16)
     tick_secret: str = Field(min_length=16)
-    app_base_url: str = "http://localhost:5173"
+    app_base_url: str = "http://localhost:5173"  # origin of the frontend; links in e-mails
+    # "development" shows the API docs at /api/docs; "production" hides them (NFR-1).
+    environment: str = "development"
+    session_days: int = 14
 
     mail_backend: str = "console"  # console | smtp | brevo
     smtp_host: str = "localhost"
@@ -32,3 +35,8 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def cookie_secure(settings: Settings) -> bool:
+    """Send the session cookie only over HTTPS whenever the app runs on HTTPS."""
+    return settings.app_base_url.startswith("https://")

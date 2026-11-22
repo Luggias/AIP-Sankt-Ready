@@ -88,15 +88,15 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] `docs/ai-log/thierry.md`, ADR-Vorlage, ADR-001 Stack, ADR-002 Hosting
 - [x] Review von PR #2 dokumentiert (`docs/reviews/2026-11-22-pr2-skeleton.md`), 4 wichtige Befunde und 3 eigene Punkte behoben, ADR-003
 
-### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad)
-- [ ] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
-- [ ] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen
-- [ ] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
-- [ ] NFR-1: Alle Router sind standardmässig geschützt, öffentlich ist nur eine Allowlist. Ein Test geht `app.routes` durch und erwartet bei jeder geschützten Route 401.
-- [ ] FR-18: Onboarding-Shell mit Stepper. Der CV-Schritt bleibt ein Platzhalter für CS 2, der letzte Schritt ist E-Mail und Passwort.
-- [ ] FR-25: Nach dem Anlegen des Accounts direkt zu „Slots veröffentlichen“
-- [ ] `EmailSender`-Interface, dazu Bestätigungs- und Reset-Mail (Templates und Provider mit CS 2)
-- [ ] Login-Rate-Limit, Origin-Check bei POST-Requests (für das Threat Model von CS 2)
+### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad) · erledigt (PR offen)
+- [x] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
+- [x] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen (`app/services/jobs.py`, `POST /internal/tick`)
+- [x] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
+- [x] NFR-1: Alle Routen sind standardmässig geschützt (globale Dependency), öffentlich nur, was mit `@public` markiert ist. Ein Test geht alle Router durch und erwartet bei jeder geschützten Route 401.
+- [x] FR-18: Onboarding mit Stepper (Fortschritt als Alpstein-Grat). Der CV-Schritt bleibt ein Platzhalter für CS 2, der letzte Schritt ist E-Mail und Passwort.
+- [x] FR-25: Nach dem Anlegen des Accounts direkt zu „Publish your first slots“
+- [x] `EmailSender`-Interface (console, SMTP/Mailpit, Brevo-API), dazu Bestätigungs-, Hinweis- und Reset-Mail (Texte kann CS 2 ersetzen)
+- [x] Login-Rate-Limit (5 Fehlversuche pro Adresse / 30 pro IP in 15 min), Mail-Limit, Origin-Check bei POST, Sicherheits-Header
 
 ### C: Deployment auf Azure · Branch `cs1/deploy`
 - [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).

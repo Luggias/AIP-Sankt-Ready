@@ -131,3 +131,55 @@ Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, d
 
 **Gelernt:** Die automatische Review findet technische Fallen, die eigene Review die fachlichen.
 Beides zusammen ist deutlich stärker als jedes für sich.
+
+---
+
+## 2026-11-22: Paket B, Login und Onboarding (Branch `cs1/auth`)
+
+**Prompt:** «Danach mach weiter mit Paket B»
+
+**Was zurückkam:**
+- Backend:
+  - Registrierung mit Bestätigungslink (FR-1, FR-2, FR-23), Login und Logout mit serverseitigen
+    Sessions im httpOnly-Cookie, Passwort-Reset mit Einmal-Link für 1 h (FR-24).
+  - Aufräum-Job für unbestätigte Profile nach 24 h (`POST /internal/tick`).
+  - `EmailSender` mit den Backends console, SMTP (Mailpit) und Brevo.
+  - Rate-Limits, Origin-Check, Sicherheits-Header.
+  - Zeitstempel als `UtcDateTime`: liest SQLite und Postgres immer als aware UTC und lehnt naive Zeiten ab.
+- NFR-1: Jede Route verlangt einen Login, ausser sie ist mit `@public` markiert. Ein Test geht
+  alle Routen durch und erwartet ohne Login 401; ein zweiter Test prüft die Liste der öffentlichen Routen.
+- Frontend:
+  - Onboarding in 6 Schritten: CV als Platzhalter für CS 2, Profil, Prüfen (FR-21), Account.
+    Der Fortschritt wird als Grat gezeichnet, der zum Säntis steigt.
+  - Seiten für Login, «Passwort vergessen», Reset und Bestätigung; geschützte Seiten leiten zum Login um.
+- 69 Tests, Coverage 90 %. Ganzer Ablauf im Browser durchgespielt: Registrierung, Mail in Mailpit,
+  Bestätigen, Logout, falsches und richtiges Passwort, Reset, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
+- …
+
+**Fehler / Debugging:**
+- Alle öffentlichen Routen gaben plötzlich 401. Ursache: In FastAPI 0.165 kennt eine Route in einem
+  eingebundenen Router nur ihren eigenen Pfad (`/auth/register`), nicht den vollen (`/api/auth/register`).
+  Der Abgleich mit einer Liste von Pfad-Strings schlug darum fehl. Lösung: Öffentliche Routen werden
+  direkt am Code mit dem Decorator `@public` markiert. Der NFR-1-Test geht die Router selbst durch und
+  prüft zusätzlich, dass er überhaupt Routen findet, damit er nach einem Update nicht leer und grundlos grün ist.
+- Nach dem Logout landete man auf der Login-Seite statt auf der Startseite. Ursache: Das Leeren des
+  Caches löste auf der geschützten Seite sofort die Umleitung zum Login aus, bevor die Navigation zur
+  Startseite lief. Lösung: nach dem Logout eine volle Seitenladung auf `/`.
+- Ein Test war nur mit bestimmten Umgebungsvariablen rot: `test_tick_needs_the_secret` hatte das
+  Test-Secret als festen Text drin. Lokal stimmte er zufällig, in der CI (eigenes `TICK_SECRET`)
+  wäre er gescheitert. Gefunden, weil die Suite einmal mit CI-ähnlicher Umgebung lief. Lösung:
+  Secret aus den Settings lesen.
+- Im Browsertest wirkten die Auswahl-Pills zuerst unselektiert. Mit JavaScript nachgeprüft: Zustand
+  und Klassen waren richtig, der Screenshot entstand nur während der Farbüberblendung. Kein Fehler im Code.
+
+**Sicherheitsentscheide (für das Threat Model von CS 2):**
+- Antworten verraten nicht, ob eine Adresse ein Konto hat: Registrierung und Reset antworten immer 202,
+  ein falscher Login sagt nur «E-mail or password is wrong.», und für unbekannte Adressen läuft trotzdem
+  eine argon2-Prüfung, damit die Antwortzeit gleich bleibt.
+- Der Bestätigungslink öffnet eine Seite, die erst per POST bestätigt. Mail-Scanner wie Outlook Safe
+  Links öffnen Links vorab; ein GET-Link würde das Konto ohne Zutun der Person bestätigen.
+- Tokens werden nur gehasht gespeichert (SHA-256), nach dem Lesen aus der Adresszeile entfernt, und
+  `Referrer-Policy: same-origin` verhindert, dass sie an fremde Seiten gehen.
+- Das Rate-Limit liegt im Speicher des Prozesses. Bei mehreren Replicas zählt jede für sich; dann in die DB verschieben.

@@ -1,0 +1,203 @@
+"""Registration, confirmation, login and password reset (CS 1). FR-1, FR-2, FR-23, FR-24."""
+
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.db import utcnow
+from app.services import jobs
+from tests.api.conftest import PASSWORD, PROFILE, Outbox, register, sign_up
+
+# --- FR-1: HSG addresses only ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "email",
+    ["anna@gmail.com", "anna@unisg.ch", "anna@student.unisg.ch.evil.com", "@student.unisg.ch"],
+)
+def test_fr1_registration_needs_an_hsg_student_address(client: TestClient, email: str):
+    assert register(client, email).status_code == 422
+
+
+def test_fr1_address_is_case_insensitive_and_stored_lower_case(
+    client: TestClient, outbox: Outbox, db: Session
+):
+    sign_up(client, outbox, "Anna.Muster@Student.UNISG.ch")
+    assert db.scalar(select(m.User.email)) == "anna.muster@student.unisg.ch"
+
+
+# --- FR-2, FR-23: account only after the link, profile kept 24 h --------------------------
+
+
+def test_fr2_no_account_before_the_link_is_clicked(client: TestClient, outbox: Outbox, db: Session):
+    assert register(client).status_code == 202
+    assert db.scalar(select(m.User)) is None
+    assert db.scalar(select(m.PendingRegistration)) is not None
+    assert outbox.mails[-1].to == "anna.muster@student.unisg.ch"
+    assert "/confirm?token=" in outbox.mails[-1].text
+
+
+def test_fr23_clicking_the_link_creates_account_with_profile_and_logs_in(
+    client: TestClient, outbox: Outbox, db: Session
+):
+    me = sign_up(client, outbox)
+    assert me["email"] == "anna.muster@student.unisg.ch"
+    assert me["profile"]["programme"] == PROFILE["programme"]
+    assert me["profile"]["target_firms"] == ["McKinsey", "BCG"]  # normalised
+    assert db.scalar(select(m.PendingRegistration)) is None
+    assert client.get("/api/me").status_code == 200  # session cookie set
+
+
+def test_fr23_link_works_only_once(client: TestClient, outbox: Outbox):
+    sign_up(client, outbox)
+    again = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    assert again.status_code == 400
+
+
+def test_fr23_link_expires_after_24_hours(client: TestClient, outbox: Outbox, db: Session):
+    register(client)
+    db.execute(update(m.PendingRegistration).values(expires_at=utcnow() - timedelta(seconds=1)))
+    db.commit()
+    response = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    assert response.status_code == 400
+
+
+def test_fr23_tick_deletes_unconfirmed_profiles_after_24_hours(client: TestClient, db: Session):
+    register(client)
+    assert jobs.delete_expired(db, utcnow() + timedelta(hours=23))["pending_registrations"] == 0
+    assert jobs.delete_expired(db, utcnow() + timedelta(hours=25))["pending_registrations"] == 1
+    assert db.scalar(select(m.PendingRegistration)) is None
+
+
+def test_registering_again_replaces_the_first_link(client: TestClient, outbox: Outbox):
+    register(client)
+    first = outbox.last_token()
+    register(client)
+    assert client.post("/api/auth/confirm", json={"token": first}).status_code == 400
+    assert client.post("/api/auth/confirm", json={"token": outbox.last_token()}).status_code == 201
+
+
+def test_existing_address_gets_a_hint_mail_but_the_same_answer(client: TestClient, outbox: Outbox):
+    sign_up(client, outbox)
+    response = register(client)
+    assert response.status_code == 202  # no hint for an attacker that the account exists
+    assert outbox.mails[-1].subject == "You already have a Sankt Ready account"
+
+
+def test_profile_is_validated(client: TestClient):
+    bad = PROFILE | {"tracks": [], "semester": 0, "languages": ["german"]}
+    response = register(client, profile=bad)
+    assert response.status_code == 422
+    fields = {error["loc"][-1] for error in response.json()["detail"]}
+    assert {"tracks", "semester"} <= fields
+
+
+def test_target_firms_are_optional(client: TestClient, outbox: Outbox):
+    profile = {k: v for k, v in PROFILE.items() if k != "target_firms"}
+    assert register(client, profile=profile).status_code == 202
+    me = client.post("/api/auth/confirm", json={"token": outbox.last_token()}).json()
+    assert me["profile"]["target_firms"] == []
+
+
+# --- FR-24: password, login, logout, reset ------------------------------------------------
+
+
+def test_fr24_password_needs_at_least_10_characters(client: TestClient):
+    assert register(client, password="123456789").status_code == 422
+    assert register(client, password="1234567890").status_code == 202
+
+
+def test_fr24_login_and_logout(client: TestClient, outbox: Outbox):
+    sign_up(client, outbox)
+    client.post("/api/auth/logout")
+    assert client.get("/api/me").status_code == 401
+
+    response = client.post(
+        "/api/auth/login", json={"email": "ANNA.MUSTER@student.unisg.ch", "password": PASSWORD}
+    )
+    assert response.status_code == 200
+    assert client.get("/api/me").json()["profile"]["name"] == "Anna Muster"
+
+
+def test_fr24_session_cookie_is_http_only_and_same_site(client: TestClient, outbox: Outbox):
+    register(client)
+    response = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    cookie = response.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=lax" in cookie
+
+
+@pytest.mark.parametrize(
+    ("email", "password"),
+    [("anna.muster@student.unisg.ch", "wrong password"), ("nobody@student.unisg.ch", PASSWORD)],
+)
+def test_fr24_wrong_login_gives_the_same_answer(
+    client: TestClient, outbox: Outbox, email: str, password: str
+):
+    sign_up(client, outbox)
+    client.post("/api/auth/logout")
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 401
+    assert response.json()["detail"] == "E-mail or password is wrong."
+
+
+def test_login_is_rate_limited_after_5_wrong_passwords(client: TestClient, outbox: Outbox):
+    sign_up(client, outbox)
+    wrong = {"email": "anna.muster@student.unisg.ch", "password": "wrong password"}
+    for _ in range(5):
+        assert client.post("/api/auth/login", json=wrong).status_code == 401
+    right = wrong | {"password": PASSWORD}
+    assert client.post("/api/auth/login", json=right).status_code == 429
+
+
+def test_fr24_password_reset(client: TestClient, outbox: Outbox):
+    sign_up(client, outbox)
+    other_device = TestClient(client.app, cookies=client.cookies)
+
+    assert (
+        client.post(
+            "/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"}
+        ).status_code
+        == 202
+    )
+    token = outbox.last_token()
+    new = "a brand new passphrase"
+    assert (
+        client.post(
+            "/api/auth/password-reset/confirm", json={"token": token, "password": new}
+        ).status_code
+        == 204
+    )
+
+    assert other_device.get("/api/me").status_code == 401  # all sessions ended
+    login = {"email": "anna.muster@student.unisg.ch", "password": new}
+    assert client.post("/api/auth/login", json=login).status_code == 200
+    again = {"token": token, "password": "yet another passphrase"}
+    assert client.post("/api/auth/password-reset/confirm", json=again).status_code == 400
+
+
+def test_fr24_reset_link_expires_after_1_hour(client: TestClient, outbox: Outbox, db: Session):
+    sign_up(client, outbox)
+    client.post("/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"})
+    db.execute(update(m.PasswordResetToken).values(expires_at=utcnow() - timedelta(seconds=1)))
+    db.commit()
+    body = {"token": outbox.last_token(), "password": "a brand new passphrase"}
+    assert client.post("/api/auth/password-reset/confirm", json=body).status_code == 400
+
+
+def test_reset_for_unknown_address_answers_the_same_and_sends_nothing(
+    client: TestClient, outbox: Outbox
+):
+    response = client.post("/api/auth/password-reset", json={"email": "nobody@student.unisg.ch"})
+    assert response.status_code == 202
+    assert outbox.mails == []
+
+
+def test_mails_per_address_are_rate_limited(client: TestClient, outbox: Outbox):
+    for _ in range(3):
+        assert register(client).status_code == 202
+    assert register(client).status_code == 429
+    assert len(outbox.mails) == 3
