@@ -9,6 +9,7 @@ NFR-3 relies on a partial unique index, and only Postgres runs what the migratio
 import os
 from collections.abc import Iterator
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -47,46 +48,49 @@ def db(request: pytest.FixtureRequest) -> Iterator[Session]:
     engine.dispose()
 
 
-def _slot(db: Session) -> m.Slot:
-    owner = m.User(email="a@student.unisg.ch", password_hash="x")
-    booker = m.User(email="b@student.unisg.ch", password_hash="x")
+def _slot(db: Session) -> tuple[m.Slot, int]:
+    """A slot and the id of a second student who can book it."""
+    # Unique addresses: the Postgres run may share a database that already has users.
+    tag = uuid4().hex[:8]
+    owner = m.User(email=f"owner-{tag}@student.unisg.ch", password_hash="x")
+    booker = m.User(email=f"booker-{tag}@student.unisg.ch", password_hash="x")
     db.add_all([owner, booker])
     db.flush()
     slot = m.Slot(owner_id=owner.id, start=utc(2026, 12, 10, 13), duration_minutes=60, online=True)
     db.add(slot)
     db.flush()
-    return slot
+    return slot, booker.id
 
 
 def test_nfr3_only_one_active_booking_per_slot(db: Session):
-    slot = _slot(db)
-    db.add(m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1))
+    slot, booker_id = _slot(db)
+    db.add(m.Booking(slot_id=slot.id, booker_id=booker_id))
     db.flush()
-    db.add(m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1))
+    db.add(m.Booking(slot_id=slot.id, booker_id=booker_id))
     with pytest.raises(IntegrityError):
         db.flush()
 
 
 def test_cancelled_booking_frees_the_slot(db: Session):
-    slot = _slot(db)
-    first = m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1)
+    slot, booker_id = _slot(db)
+    first = m.Booking(slot_id=slot.id, booker_id=booker_id)
     db.add(first)
     db.flush()
     first.status = m.BookingStatus.CANCELLED
-    db.add(m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1))
+    db.add(m.Booking(slot_id=slot.id, booker_id=booker_id))
     db.flush()  # no error
 
 
 def test_rating_scores_must_be_1_to_5(db: Session):
-    slot = _slot(db)
-    booking = m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1)
+    slot, booker_id = _slot(db)
+    booking = m.Booking(slot_id=slot.id, booker_id=booker_id)
     db.add(booking)
     db.flush()
     db.add(
         m.Rating(
             booking_id=booking.id,
             rater_id=slot.owner_id,
-            rated_id=slot.owner_id + 1,
+            rated_id=booker_id,
             submitted_at=utc(2026, 12, 10, 15) + timedelta(hours=1),
             punctuality=6,
         )
@@ -103,8 +107,8 @@ def test_email_must_be_stored_lower_case(db: Session):
 
 def test_user_with_history_cannot_be_hard_deleted(db: Session):
     """Review of PR #2: deleting an account must not wipe points or ratings (NFR-4, FR-27)."""
-    slot = _slot(db)
-    booking = m.Booking(slot_id=slot.id, booker_id=slot.owner_id + 1)
+    slot, booker_id = _slot(db)
+    booking = m.Booking(slot_id=slot.id, booker_id=booker_id)
     db.add(booking)
     db.flush()
     db.add(
