@@ -26,7 +26,7 @@ flowchart LR
   user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
   dns --> ingress
   subgraph azure["Azure, polandcentral, rg-sanktready"]
-    subgraph cae["Container Apps Environment cae-sanktready"]
+    subgraph cae["Container Apps Environment cae-sanktready-plc"]
       ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–2 Replicas, 0.25 vCPU / 0.5 GiB"]
       job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
     end
@@ -44,7 +44,7 @@ flowchart LR
 |---|---|---|
 | Ressourcengruppe | `rg-sanktready` | alles für Sankt Ready |
 | Log Analytics | `log-sanktready` | Logs der Container, 30 Tage, Tageslimit 0.1 GB |
-| Container Apps Environment | `cae-sanktready` | Netzwerk, Ingress, Logs |
+| Container Apps Environment | `cae-sanktready-plc` | Netzwerk, Ingress, Logs |
 | Container App | `ca-sanktready` | API und Frontend in einem Container (Port 8000) |
 | Container Apps Job | `job-sanktready-tick` | ruft alle 10 min `/internal/tick` auf: unbestätigte Registrierungen löschen (FR-23), später Erinnerungen und Sperren (FR-9, FR-12, FR-30) |
 | PostgreSQL Flexible Server | `psql-sanktready` | Datenbank `sanktready`, Version 16 |
@@ -141,12 +141,12 @@ az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
    - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
    - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
    ```bash
-   az containerapp env show -g rg-sanktready -n cae-sanktready --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
+   az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    ```
 2. Hostname hinzufügen und verwaltetes Zertifikat (gratis) binden:
    ```bash
    az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com
-   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready --validation-method HTTP
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready-plc --validation-method HTTP
    ```
 3. `APP_BASE_URL=https://sanktready.tsuhner.com` setzen.
 

@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AZURE_CLIENT_ID: 6d0a1d09-a0b2-415d-a575-d0ab683c3696
+  AZURE_CLIENT_ID: fef1acac-d923-4c98-9e61-d2585972ff60
   AZURE_TENANT_ID: a7262e59-1b56-4f5a-a412-6f07181f48ee
   AZURE_SUBSCRIPTION_ID: 8bdc105a-0454-417b-8a83-aa6dbef04633
   RESOURCE_GROUP: rg-sanktready

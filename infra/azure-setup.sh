@@ -11,6 +11,7 @@
 #   infra/azure-setup.sh base        resource group, Log Analytics (0.1 GB/day cap), environment
 #   infra/azure-setup.sh app         Container App + tick job (tick-job alone: recreate the job)
 #   infra/azure-setup.sh postgres    Postgres B1ms (free grant); its URL goes into the app's secret
+#   infra/azure-setup.sh rotate-db-password   new admin password, straight into the app's secret
 #   infra/azure-setup.sh deploy-id   managed identity that GitHub Actions uses via OIDC
 #   infra/azure-setup.sh budget      budget alerts at 20 $ and 50 $
 #   infra/set-secrets.sh             (run by a person) GHCR token and Brevo key
@@ -21,7 +22,7 @@ set -euo pipefail
 RG=rg-sanktready
 LOC=polandcentral
 LOGS=log-sanktready
-ENV_NAME=cae-sanktready
+ENV_NAME=cae-sanktready-plc  # "cae-sanktready" was the deleted Swiss environment
 PG=psql-sanktready
 DB=sanktready
 APP=ca-sanktready
@@ -60,9 +61,21 @@ postgres() {
     --zonal-resiliency Disabled --geo-redundant-backup Disabled --backup-retention 7 \
     --admin-user sanktadmin --admin-password "$pg_password" \
     --public-access 0.0.0.0 --yes -o none
-  az postgres flexible-server db create -g $RG -s $PG -d $DB -o none
+  az postgres flexible-server db create -g $RG -s $PG -n $DB -o none
+  connect_db "$pg_password"
+}
+
+connect_db() {
+  # Puts the database URL into the app's secret. Without an argument it sets a new admin
+  # password first: use "infra/azure-setup.sh rotate-db-password" to rotate it, or if a run
+  # broke off after creating the server (the generated password only lived in the script).
+  local pg_password=${1:-}
+  if [ -z "$pg_password" ]; then
+    pg_password=$(secret)
+    az postgres flexible-server update -g $RG -n $PG --admin-password "$pg_password" -o none
+  fi
   # The password exists only in this URL, inside the Container App secret.
-  database_url="postgresql+psycopg://sanktadmin:${pg_password}@${PG}.postgres.database.azure.com:5432/${DB}?sslmode=require"
+  local database_url="postgresql+psycopg://sanktadmin:${pg_password}@${PG}.postgres.database.azure.com:5432/${DB}?sslmode=require"
   az containerapp secret set -g $RG -n $APP --secrets "database-url=$database_url" -o none
   az containerapp update -g $RG -n $APP --set-env-vars DATABASE_URL=secretref:database-url -o none
 }
@@ -167,9 +180,10 @@ budget() {
 case "${1:-}" in
   base) base ;;
   postgres) postgres ;;
+  rotate-db-password) connect_db ;;
   app) app ;;
   tick-job) tick_job ;;
   deploy-id) deploy_id ;;
   budget) budget ;;
-  *) sed -n '2,19p' "$0"; exit 1 ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
