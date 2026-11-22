@@ -265,3 +265,47 @@ Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmai
 
 **Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
 schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).
+
+---
+
+## 2026-11-22/23: Paket C, Deployment auf Azure (Branch `cs1/deploy`)
+
+**Prompt:** «mach weiter mit paket c. azure-cli ist installiert und angemeldet»
+
+**Was zurückkam:**
+- Dockerfile und Startskript: Migrationen beim Start, abgesichert mit einem Advisory-Lock; das Image läuft ohne root.
+- `infra/azure-setup.sh` mit den Schritten base, app, postgres, tick-job, deploy-id, budget und rotate-db-password.
+- `infra/set-secrets.sh` für die persönlichen Zugangsdaten.
+- Deploy-Workflow mit OIDC über eine Managed Identity.
+- Runbook mit Deployment-Diagramm, ADR-0004.
+- Live auf Azure in Poland Central, geprüft mit Health-Check, Tick-Job und den gesperrten Routen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Drei Entscheide selbst getroffen:
+  - Image in GHCR statt Azure Container Registry, um das Guthaben zu schonen; dafür mit GitHub-Token.
+  - Automatisches Deployment über OIDC.
+  - Budget-Warnungen an meine HSG-Adresse.
+- Als die CLI keinen Postgres-Server anlegen konnte, selbst im Portal einen erstellt. Er scheiterte mit
+  demselben Fehler; damit war klar, dass es am Abo liegt und nicht am Skript.
+- Entschieden, alles nach Poland Central zu verlegen (ADR-0004), statt App und Datenbank auf zwei Regionen zu verteilen.
+- Persönliche Zugangsdaten (GitHub-Token, Brevo-Key) selbst mit `infra/set-secrets.sh` gesetzt; sie
+  waren nie im Chat.
+- DNS bei Cloudflare gesetzt. Den Proxy (orange Wolke) auf «DNS only» umgestellt, nachdem der Agent
+  gemerkt hatte, dass der A-Eintrag auf Cloudflare statt auf Azure zeigte.
+
+**Fehler / Debugging:**
+- `--high-availability` gibt es in der Azure-CLI 2.93 nicht mehr (jetzt `--zonal-resiliency`), und `db create`
+  nimmt den Datenbanknamen mit `-n` statt `-d`.
+- **Postgres in Switzerland North:** `SkuNotAvailable` für B1ms und B2s, mit und ohne Zone, per CLI und im
+  Portal, obwohl die Capability-API B1ms als verfügbar meldete. Getestet: Germany West Central «location is
+  restricted», France Central gescheitert, Poland Central erfolgreich. Testserver jeweils sofort gelöscht,
+  wegen des gemeinsamen Gratis-Kontingents.
+- Die CLI legt Container-Apps-Umgebungen neu standardmässig als «express» an: ohne Jobs und ohne statische
+  IP. Lösung: `--environment-mode WorkloadProfiles`.
+- Der Tick-Job liess sich mit CLI-Flags nicht anlegen (`-c` wird als eigene Option gelesen); jetzt als YAML.
+- Ein Skriptlauf brach nach dem Anlegen des Servers ab; das zufällig erzeugte DB-Passwort war damit
+  verloren. Lösung und neuer Schritt: `rotate-db-password` setzt ein neues Passwort direkt ins Secret.
+- Die Domain zeigte auf Cloudflare-IPs, weil der Cloudflare-Proxy aktiv war.
+
+**Gelernt:** Ein Plan, der auf einer Region aufbaut, hängt an Angeboten, die man erst beim Anlegen
+sieht. Die Annahmen früh mit einem echten Testlauf prüfen, und die Abwägung danach als ADR festhalten.

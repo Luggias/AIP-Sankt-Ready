@@ -101,24 +101,25 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] Nach eigener Review: `Full name`, Programm aus HSG-Liste (`domain/programmes.py`), weitere Sprachen, Zielfirmen und Praktika als Suchfeld mit Pills; Tiers werden aus den Praktikumsfirmen berechnet (`internship_firms`). Übergabe an CS 2: `docs/onboarding-cv-autofill.md`
 - [x] Befunde der automatischen Review von Paket B behoben (`docs/reviews/2026-11-22-pr3-auth.md`): Rate-Limits mit echter Client-IP und ohne Sperre durch Fremde, Mailfehler als 503, Races, sichere Defaults
 
-### C: Deployment auf Azure · Branch `cs1/deploy`
-- [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).
+### C: Deployment auf Azure · Branch `cs1/deploy` · live unter https://sanktready.tsuhner.com
+- [x] Azure for Students aktivieren (CS 1) und Region prüfen. Switzerland North war erlaubt, Container Apps laufen dort, aber **Postgres liess sich dort nicht anlegen** (siehe unten).
 - [x] Im Portal geprüft: Das Gratis-Kontingent für Postgres B1ms greift (bis zu 750 h und 32 GB pro Monat frei; Listenpreis wäre 20.81 $/Monat)
-- [ ] Dockerfile (mehrstufig: Frontend bauen, dann Python-Image), Image nach GHCR
-- [ ] Ressourcengruppe `rg-sanktready` in `switzerlandnorth`, darin ebenfalls in `switzerlandnorth`: Log Analytics Workspace, Container Apps Environment, Container App, Postgres Flexible Server B1MS. Jede andere Region blockiert die Azure Policy.
-- [ ] Secrets als Container-App-Secrets: `DATABASE_URL`, `SECRET_KEY`, `TICK_SECRET`, `BREVO_API_KEY`
-- [ ] Datenbankmigration (`alembic upgrade head`) beim Start bzw. als Job vor dem Rollout
-- [ ] Container Apps Job mit Cron `*/10 * * * *` ruft `/internal/tick` auf
-- [ ] Eigene Domain `sanktready.tsuhner.com` an die Container App binden: A-Eintrag auf die statische IP + TXT `asuid`, verwaltetes Zertifikat (gratis). Kein CNAME, siehe DNS-Falle in Abschnitt 7.
-- [ ] GitHub Actions: bei Merge auf `main` Image bauen und deployen (OIDC statt gespeicherter Zugangsdaten)
-- [ ] Kostenwarnung (Budget-Alert) im Azure-Portal bei 20 $ und 50 $
-- [ ] **Kostenregeln, damit es bei 0 $ bleibt** (auch ins Runbook):
+- [x] Dockerfile (mehrstufig: Frontend bauen, Python-Abhängigkeiten mit uv, schlankes Image ohne root), Image nach GHCR
+- [x] **Region Poland Central** (ADR-0004): Azure lehnte Postgres in Switzerland North für das Studenten-Abo ab (`SkuNotAvailable` für B1ms und B2s, per CLI und im Portal), Germany West Central und France Central ebenso. In `rg-sanktready`, alles in `polandcentral`: Log Analytics, Container Apps Environment `cae-sanktready-plc` (Modus WorkloadProfiles, nur Consumption), Container App `ca-sanktready`, Postgres B1ms `psql-sanktready`
+- [x] Secrets als Container-App-Secrets: `DATABASE_URL`, `SECRET_KEY`, `TICK_SECRET` (erzeugt, nie angezeigt), `BREVO_API_KEY` und GHCR-Token (von CS 1 mit `infra/set-secrets.sh`)
+- [x] Datenbankmigration (`alembic upgrade head`) beim Start jedes Containers, abgesichert mit einem Postgres-Advisory-Lock
+- [x] Container Apps Job mit Cron `*/10 * * * *` ruft `/internal/tick` auf (getestet)
+- [x] Eigene Domain `sanktready.tsuhner.com`: A-Eintrag auf `74.153.32.133` + TXT `asuid` (Cloudflare, Proxy aus: «DNS only»), verwaltetes Zertifikat von Azure (gültig bis Mai 2027, erneuert sich selbst), `APP_BASE_URL` umgestellt
+- [x] GitHub Actions: nach grüner CI auf `main` Image bauen, nach GHCR pushen und deployen (`.github/workflows/deploy.yml`, OIDC über Managed Identity `id-sanktready-deploy`, keine gespeicherten Zugangsdaten). Läuft erstmals nach dem Merge auf `main`.
+- [x] Kostenwarnung: Budget 50 $, E-Mail bei 20 $ und 50 $
+- [x] **Kostenregeln, damit es bei 0 $ bleibt** (im Runbook):
   - nur **ein** B1ms-Server: Die 750 Gratis-Stunden gelten für alle Server zusammen
   - Speicher fix bei 32 GiB, **Storage autogrowth aus**
   - kein High Availability, kein geo-redundantes Backup
-  - alle Ressourcen in `switzerlandnorth`, weil Datenverkehr zwischen Regionen extra kostet
+  - alle Ressourcen in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet
+  - Log Analytics höchstens 0.1 GB pro Tag
 - [ ] Teammitglieder per RBAC einladen (mindestens CS 2 als Mitwirkende)
-- [ ] Runbook mit Region `switzerlandnorth` (NFR-5), Deployment-Diagramm
+- [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
 ### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking`
 - [ ] FR-4: Slots anlegen und löschen, solange sie frei sind

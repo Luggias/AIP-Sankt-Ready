@@ -1,6 +1,6 @@
 # ADR-0002: Hosting auf Azure for Students, Mail über Brevo
 
-- **Status:** beschlossen
+- **Status:** beschlossen; die Region ist ersetzt durch ADR-0004 (Poland Central)
 - **Datum:** 2026-11-22
 - **Verantwortlich:** CS 1
 - **Betrifft:** NFR-5, NFR-7, NFR-8; FR-1, FR-2, FR-8, FR-9, FR-12, FR-23, FR-24, FR-30

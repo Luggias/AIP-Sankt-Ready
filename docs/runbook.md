@@ -136,10 +136,15 @@ az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
 
 ## Eigene Domain
 
-1. Im DNS von `tsuhner.com`:
+Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
+
+1. Im DNS von `tsuhner.com` (bei Cloudflare):
    - **A-Eintrag** `sanktready` auf die statische IP des Environments.
    - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
    - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
+   - Cloudflare-Proxy **aus** («DNS only», graue Wolke). Mit Proxy zeigt der A-Eintrag auf
+     Cloudflare-IPs, und Azure kann die Domain nicht bestätigen. Ausserdem wäre Cloudflare ein
+     weiterer Proxy (dann `TRUSTED_PROXY_HOPS=2`) und ein weiterer Dienstleister für NFR-5.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    ```
