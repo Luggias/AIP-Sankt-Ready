@@ -155,8 +155,11 @@ Beides zusammen ist deutlich stärker als jedes für sich.
 - 69 Tests, Coverage 90 %. Ganzer Ablauf im Browser durchgespielt: Registrierung, Mail in Mailpit,
   Bestätigen, Logout, falsches und richtiges Passwort, Reset, Handy-Ansicht.
 
-**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
-- …
+**Was ich geprüft oder korrigiert habe:**
+- Reihenfolge festgelegt: zuerst die automatische Review über Paket B, danach meine eigenen Punkte,
+  damit ich die Befunde der Maschine nicht mit meinen vermische.
+- Das Onboarding lokal selbst durchgespielt (Registrierung mit eigener Adresse, Bestätigungslink und
+  Passwort-Reset in Mailpit). Daraus kamen meine sechs Punkte zum Onboarding (nächster Eintrag).
 
 **Fehler / Debugging:**
 - Alle öffentlichen Routen gaben plötzlich 401. Ursache: In FastAPI 0.165 kennt eine Route in einem
@@ -214,8 +217,22 @@ Die Befunde sind noch offen (Liste im Draft-PR von Paket B).
 - Prüfseite zeigt «Tier 1 (1), Tier 3 (2)» und die Firmen darunter.
 - `docs/onboarding-cv-autofill.md`: welche Felder der CV-Upload von CS 2 füllt, in welchem Format.
 
-**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
-- …
+**Was ich geprüft oder korrigiert habe:** (eigene Befunde beim Durchspielen des Onboardings; Tabelle
+im Review-Protokoll `docs/reviews/2026-11-22-pr3-auth.md`)
+- **Datenqualität:** Ein freies Feld «Name» und ein freies Feld «Programme» liefern unbrauchbare
+  Daten für Suche und Filter (Vorname allein, «MA SIM», «Strategy», …). Verlangt: voller Name und
+  Programm nur aus der HSG-Liste, findbar über Abkürzung oder Namen.
+- **Fehlende Option:** Nur sieben feste Sprachen; wer auf Rätoromanisch oder Niederländisch
+  interviewen kann, konnte das nicht angeben.
+- **Bug beim Vor- und Zurückgehen:** Im alten Firmenfeld ging getippter Text verloren, wenn man ihn
+  nicht mit «Add» bestätigt hatte. Verlangt: Pills direkt im Feld, Komma als Trenner, nichts geht verloren.
+- **Manipulierbare Tiers:** Die Tier-Zahlen konnte man frei hochzählen. Damit hätte sich jede Person
+  als Tier 1 ausgeben können, und der Filter nach Tier (FR-5) wäre wertlos. Verlangt: Firmen eintragen,
+  Tiers automatisch daraus ableiten, unbekannte Firmen als Tier 3. Im Backend geprüft: Der Server
+  rechnet selbst und lehnt mitgeschickte Tier-Zahlen ab.
+- **Übersicht:** Nur Tiers mit mindestens einem Praktikum anzeigen, mit Anzahl in Klammern.
+- **Übergabe an CS 2:** Festgehalten, dass all diese Felder später aus dem CV vorausgefüllt werden
+  (`docs/onboarding-cv-autofill.md`).
 
 **Offen:**
 - Bachelor-Abkürzungen (BWL, VWL, BIA, BLaw, BLE, BCS) stehen nicht auf unisg.ch, sie kommen aus den
@@ -240,7 +257,11 @@ Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmai
   dieselbe IP gehabt. Nach dem Fix gibt es die echte IP, aber im HSG-WLAN teilen sich trotzdem viele eine.
   Darum ist das IP-Limit jetzt hoch und sperrt niemanden allein; wer eine Person aussperren kann,
   entscheidet ein Limit pro Adresse **und** IP.
-- _(weitere eigene Prüfungen selbst ergänzen)_
+- Brevo selbst eingerichtet: Konto, Domain `sanktready.tsuhner.com` mit Verifizierungs-TXT, DKIM und
+  DMARC, API-Key. Den Key nur lokal in `.env` eingetragen, nicht in den Chat und nicht ins Repo (NFR-5).
+- Testmail mit `uv run python -m app.services.email` an meine HSG-Adresse geschickt: Sie kam im
+  **Posteingang** von HSG-Outlook an, nicht im Junk-Ordner. Damit ist das grösste Risiko beim Mailversand
+  (HSG-Spamfilter, Plan Abschnitt 7) geklärt.
 
 **Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
 schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).

@@ -208,11 +208,11 @@ Einrichtung:
 - [x] Absender `noreply@sanktready.tsuhner.com`. Antwortadresse über `MAIL_REPLY_TO` (Postfach, das jemand liest), im Code vorbereitet
 - [ ] **DNS-Falle:** Ein CNAME darf nicht neben anderen Einträgen auf demselben Namen stehen. Weil der Verifizierungs-TXT von Brevo direkt auf `sanktready.tsuhner.com` liegt, bekommt die App dort einen **A-Eintrag** (statische IP des Container Apps Environment), keinen CNAME. A und TXT vertragen sich. DKIM (`…._domainkey.sanktready…`), DMARC (`_dmarc.sanktready…`) und `asuid.sanktready…` liegen auf eigenen Namen.
 - [x] Versand über die Brevo-API (HTTP) statt SMTP (`BrevoSender`, API-Key erstellt); der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
-- [ ] Testmail an ein echtes `@student.unisg.ch`-Postfach schicken und prüfen, ob sie im Posteingang landet: `uv run python -m app.services.email vorname.nachname@student.unisg.ch` (mit `MAIL_BACKEND=brevo` und Key in `.env`)
+- [x] Testmail an ein echtes `@student.unisg.ch`-Postfach geschickt (22.11.2026): kam im Posteingang von HSG-Outlook an, nicht im Junk. Befehl: `uv run python -m app.services.email vorname.nachname@student.unisg.ch` (mit `MAIL_BACKEND=brevo` und Key in `.env`)
 
 Zu beachten:
 - **Absender:** Wir können nicht als `@student.unisg.ch` senden. Mit der eigenen Domain und DKIM/DMARC ist die Zustellung an HSG-Outlook deutlich besser als mit einer verifizierten Einzeladresse (z. B. Gmail).
-- **HSG-Spamfilter:** früh mit einem echten `@student.unisg.ch`-Postfach testen.
+- **HSG-Spamfilter:** geprüft am 22.11.2026, die Testmail landete im Posteingang.
 - **Lokal:** alles über Mailpit, es geht nichts nach draussen.
 - **Zuständigkeit:** Die E-Mails gehören zum Teil von CS 2, den Provider wählen wir gemeinsam. CS 1 baut nur das `EmailSender`-Interface und die Bestätigungs- und Reset-Mails.
 
