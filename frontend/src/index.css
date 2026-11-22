@@ -1,0 +1,180 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/libre-franklin";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Sankt Ready design tokens (inspired by duna.com, see docs/plan-cs1.md section 5).
+ * Ink on white, a deep plum for actions, dusk lavender for focus, moss for "confirmed".
+ * The painted Alpstein in the hero is the one loud element; everything else stays quiet.
+ */
+:root {
+  --ink: #1d1a20;
+  --plum: #2b1236;
+  --dusk: #8f7bb8;
+  --moss: #5b7553;
+  --fog: #f3f2ee;
+  --line: #e4e2dc;
+
+  --background: #ffffff;
+  --foreground: var(--ink);
+  --card: var(--fog);
+  --card-foreground: var(--ink);
+  --popover: #ffffff;
+  --popover-foreground: var(--ink);
+  --primary: var(--plum);
+  --primary-foreground: #ffffff;
+  --secondary: var(--fog);
+  --secondary-foreground: var(--ink);
+  --muted: var(--fog);
+  --muted-foreground: #66616b;
+  --accent: #ece8f3;
+  --accent-foreground: var(--plum);
+  --destructive: #b42318;
+  --success: var(--moss);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--dusk);
+  --radius: 1rem;
+
+  --chart-1: #2b1236;
+  --chart-2: #8f7bb8;
+  --chart-3: #5b7553;
+  --chart-4: #c9b8a6;
+  --chart-5: #66616b;
+  --sidebar: var(--fog);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--plum);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ece8f3;
+  --sidebar-accent-foreground: var(--plum);
+  --sidebar-border: var(--line);
+  --sidebar-ring: var(--dusk);
+}
+
+.dark {
+  --background: #141218;
+  --foreground: #edeaf0;
+  --card: #1e1b23;
+  --card-foreground: #edeaf0;
+  --popover: #1e1b23;
+  --popover-foreground: #edeaf0;
+  --primary: #dcd0f0;
+  --primary-foreground: #1d1a20;
+  --secondary: #26222c;
+  --secondary-foreground: #edeaf0;
+  --muted: #26222c;
+  --muted-foreground: #a7a1ad;
+  --accent: #2f2839;
+  --accent-foreground: #dcd0f0;
+  --destructive: #f97066;
+  --success: #9db894;
+  --border: rgb(255 255 255 / 10%);
+  --input: rgb(255 255 255 / 15%);
+  --ring: #a996d1;
+  --sidebar: #1e1b23;
+  --sidebar-foreground: #edeaf0;
+  --sidebar-primary: #dcd0f0;
+  --sidebar-primary-foreground: #1d1a20;
+  --sidebar-accent: #2f2839;
+  --sidebar-accent-foreground: #dcd0f0;
+  --sidebar-border: rgb(255 255 255 / 10%);
+  --sidebar-ring: #a996d1;
+}
+
+@theme inline {
+  --font-sans: "Libre Franklin Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
+
+  /* Display type: large, regular weight, tight tracking (like GT America on duna.com). */
+  --text-display: clamp(2.75rem, 7vw, 5.5rem);
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.045em;
+  --text-title: clamp(1.875rem, 3.6vw, 2.75rem);
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.035em;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans antialiased;
+    font-optical-sizing: auto;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "ss01", "tnum" 0;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--dusk) 35%, transparent);
+  }
+}
+
+/* The one orchestrated motion: ridges rise into place once on page load. */
+@keyframes ridge-rise {
+  from {
+    transform: translateY(var(--rise, 28px));
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.ridge {
+  animation: ridge-rise 1.4s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+  animation-delay: var(--delay, 0ms);
+}
+.hero-copy {
+  animation: ridge-rise 1s cubic-bezier(0.2, 0.7, 0.1, 1) 650ms both;
+  --rise: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ridge,
+  .hero-copy {
+    animation: none;
+  }
+}
