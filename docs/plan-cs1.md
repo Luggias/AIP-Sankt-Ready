@@ -1,6 +1,6 @@
 # Sankt Ready: Plan CS 1 bis Session 2
 
-Stand: 22.11.2026 · Rolle: CS 1 (Grundgerüst, Datenbank, Login, Deployment, später Kalender)
+Stand: 23.11.2026 · Rolle: CS 1 (Grundgerüst, Datenbank, Login, Deployment, später Kalender)
 FRs: FR-1, 2, 4, 7, 11, 17, 23, 24, 31–38 · NFRs: NFR-1, 5, 7
 
 Umsetzung auf eigenen Branches, je ein PR pro Arbeitspaket, Review durch CS 2.
@@ -34,7 +34,7 @@ Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und
 ## 2. Repo-Struktur
 
 ```
-domain/               types.py (CS 1) + Stubs: matching.py, booking_rules.py, ratings_blacklist.py
+domain/               types.py, firms.py, programmes.py (CS 1) + Stubs: matching.py, booking_rules.py, ratings_blacklist.py
 app/
   main.py config.py db.py
   models/             SQLAlchemy-Tabellen
@@ -45,8 +45,10 @@ migrations/           Alembic
 tests/domain/         BWL-Tests
 tests/api/            CS-Tests (u. a. NFR-1, NFR-3-Aufbau)
 frontend/             Vite + shadcn
-docs/                 architecture.md, adr/, runbook.md, ai-log/<name>.md
-.devcontainer/  .github/workflows/  docker-compose.yml  Dockerfile  pyproject.toml
+docs/                 adr/, runbook.md, reviews/, onboarding-cv-autofill.md, ai-log/<name>.md
+infra/                azure-setup.sh, set-secrets.sh (Azure, Paket C)
+docker/               start.sh (Migrationen, dann uvicorn)
+.devcontainer/  .github/workflows/ (ci, deploy)  docker-compose.yml  Dockerfile  pyproject.toml
 ```
 
 **Zeitzonen-Konvention (beschlossen):**
@@ -175,9 +177,9 @@ Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Um
 | Baustein | Dienst | Kosten | Haken |
 |---|---|---|---|
 | Konto | **Azure for Students**, aktiviert mit der HSG-Adresse | 100 $ Guthaben für 12 Monate, keine Kreditkarte. Ist das Guthaben aufgebraucht, stoppen die Dienste statt zu verrechnen. | Läuft auf eine Person, die anderen brauchen Zugriff über RBAC (Gast-Einladung). |
-| Region | **Switzerland North** (`switzerlandnorth`), **geklärt** | – | Eine Azure Policy auf dem Studenten-Abo («Allowed resource deployment regions») erlaubt nur `polandcentral`, `francecentral`, `switzerlandnorth`, `belgiumcentral`, `germanywestcentral`. Container Apps (`managedEnvironments`) gibt es in Switzerland North. **Alle Ressourcen** (Ressourcengruppe, Container Apps Environment, Log Analytics Workspace, Postgres) müssen in `switzerlandnorth` liegen, sonst blockiert die Policy das Deployment. |
+| Region | ~~Switzerland North~~ → **Poland Central** (`polandcentral`), siehe ADR-0004 | – | Eine Azure Policy auf dem Studenten-Abo («Allowed resource deployment regions») erlaubt nur `polandcentral`, `francecentral`, `switzerlandnorth`, `belgiumcentral`, `germanywestcentral`. Container Apps (`managedEnvironments`) gibt es in Switzerland North. **Alle Ressourcen** (Ressourcengruppe, Container Apps Environment, Log Analytics Workspace, Postgres) müssen in `switzerlandnorth` liegen, sonst blockiert die Policy das Deployment. |
 | App | **Azure Container Apps** (Consumption), Image aus GitHub Container Registry (GHCR, gratis) | Monatliches Gratis-Kontingent; darüber geschätzt höchstens etwa 15 $/Monat bei Dauerbetrieb, aus dem Guthaben | Bei `minReplicas: 0` ein Kaltstart von wenigen Sekunden, bei `minReplicas: 1` keiner. Alternative: App Service B1 (etwa 13 $/Monat, aus dem Guthaben). Den Gratis-Plan F1 nicht nehmen, er erlaubt nur 60 CPU-Minuten pro Tag. |
-| Datenbank | **Azure Database for PostgreSQL Flexible Server**, Burstable `Standard_B1ms` | **Gratis**: bis zu 750 h und 32 GB pro Monat, im Portal bestätigt (Listenpreis 20.81 $/Monat). Ein Server läuft damit durchgehend gratis. | In `switzerlandnorth` verfügbar und nicht eingeschränkt. Die 750 h gelten für alle Server zusammen: nur ein Server, 32 GiB fix, kein Autogrowth, kein HA, kein Geo-Backup (Kostenregeln in Paket C). |
+| Datenbank | **Azure Database for PostgreSQL Flexible Server**, Burstable `Standard_B1ms` | **Gratis**: bis zu 750 h und 32 GB pro Monat, im Portal bestätigt (Listenpreis 20.81 $/Monat). Ein Server läuft damit durchgehend gratis. | In `switzerlandnorth` für das Studenten-Abo **nicht** anlegbar (`SkuNotAvailable`), darum Poland Central (ADR-0004). Die 750 h gelten für alle Server zusammen: nur ein Server, 32 GiB fix, kein Autogrowth, kein HA, kein Geo-Backup (Kostenregeln in Paket C). |
 | Jobs | **Container Apps Job** mit Cron-Zeitplan, ruft alle 10 min `/internal/tick` auf | fast gratis | Ein externer Dienst ist nicht nötig. |
 | Mail | **Brevo Free** (nicht Azure Communication Services, um das Guthaben zu schonen) | gratis | siehe Abschnitt 7 |
 | Domain | `sanktready.tsuhner.com` (vorhanden) als eigene Domain der Container App | gratis, verwaltetes Zertifikat | **A-Eintrag** auf die statische IP des Environments + TXT `asuid.sanktready.tsuhner.com`. Kein CNAME, weil auf demselben Namen der TXT von Brevo liegt (Abschnitt 7). |
@@ -187,7 +189,7 @@ Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Um
 
 ### Vorgehen
 
-1. Region ist geklärt: alles in **Switzerland North**. Für NFR-5 heisst das: Die Daten liegen in der Schweiz; nur der Mailversand über Brevo läuft in der EU.
+1. Region: geplant war Switzerland North; umgesetzt ist **Poland Central** (ADR-0004). Für NFR-5 heisst das: Alle Daten liegen in der EU (Polen), der Mailversand über Brevo ebenfalls in der EU.
 2. Erlaubt das Abo Container Apps oder Postgres B1MS nicht, auf Variante A ausweichen. Der Umzug ist ein neues Deployment desselben Images, dazu `pg_dump` und `pg_restore`.
 3. Guthaben schonen: Container App mit `minReplicas: 0` ausserhalb von Demo und Lasttest, nur 0.25 vCPU / 0.5 GiB; Budget-Alerts setzen; Kostenregeln für Postgres aus Paket C einhalten. Für den Lasttest (NFR-7) und die Demo kurz auf `minReplicas: 1` stellen.
 
@@ -221,16 +223,21 @@ Zu beachten:
 ## 8. Offene Punkte
 
 Erledigt:
-- ~~`types.py` aus Session 1~~: unverändert und beschlossen
+- ~~`types.py` aus Session 1~~: beschlossen; seit der Review von PR #2 mit `programme` statt `major` und dem neuen Feld `target_firms` (in Session 2 vorstellen)
 - ~~Zeitzonen~~: aware UTC (Abschnitt 2). **An die BWL-Personen weitergeben**, bevor sie ihre Tests schreiben. Die Beispiele im Aufteilungsentwurf nutzen naive `datetime` und müssen auf UTC umgestellt werden.
 - ~~Datum Session 2~~: Dienstag, 24.11.2026; die Pakete hängen nicht davon ab
 
 - ~~Hosting~~: Variante B, Azure for Students, aktiviert durch CS 1
 - ~~Mail~~: Brevo mit `sanktready.tsuhner.com`. **CS 2 informieren**, weil die E-Mails zu ihrem Teil gehören; sie bauen auf dem `EmailSender`-Interface auf.
-- ~~Region~~: Switzerland North; alle Ressourcen müssen dort liegen (Azure Policy des Studenten-Abos)
+- ~~Region~~: Poland Central statt Switzerland North (ADR-0004); die Azure Policy erlaubt nur fünf Regionen
 - ~~Gratis-Kontingent Postgres B1ms~~: greift, im Portal bestätigt; Kostenregeln in Paket C
 
-Keine offenen Punkte mehr.
+Offen (Stand 23.11.2026):
+- **Session 2 mit der Gruppe:** Änderungen an `domain/types.py` (`programme`, `target_firms`) bestätigen; Tier-Einteilung der Firmen (`domain/firms.py`) mit BWL 1; Sperrdauer «vier Kalendermonate oder 120 Tage» mit BWL 3.
+- **Bachelor-Abkürzungen** in `domain/programmes.py` prüfen (stehen nicht auf unisg.ch).
+- **CS 2 einladen:** Zugriff auf `rg-sanktready` (Gast im HSG-Tenant, Rolle Contributor).
+- **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
+- **Erster automatischer Deploy** nach dem Merge auf `main` prüfen.
 
 ## 9. Quellen
 
