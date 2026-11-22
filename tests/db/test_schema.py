@@ -1,5 +1,13 @@
-"""Database rules that protect the domain (run on SQLite; CI repeats NFR-3 on Postgres later)."""
+"""Database rules that protect the domain.
 
+Every test runs twice: on SQLite (fast, always) and on the real Postgres schema built by the
+Alembic migrations, if ``TEST_DATABASE_URL`` is set (CI does that). The Postgres run matters:
+NFR-3 relies on a partial unique index, and only Postgres runs what the migrations created
+(review of PR #2, finding R8). Each Postgres test runs in a transaction that is rolled back.
+"""
+
+import os
+from collections.abc import Iterator
 from datetime import timedelta
 
 import pytest
@@ -12,15 +20,31 @@ from app.db import Base
 from domain.testing import utc
 from domain.types import Reason
 
+POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
 
-@pytest.fixture
-def db():
-    engine = create_engine("sqlite://")
-    # SQLite checks foreign keys only when asked to; Postgres always does.
-    event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
-    Base.metadata.create_all(engine)
-    with Session(engine) as session:
-        yield session
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def db(request: pytest.FixtureRequest) -> Iterator[Session]:
+    if request.param == "sqlite":
+        engine = create_engine("sqlite://")
+        # SQLite checks foreign keys only when asked to; Postgres always does.
+        event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
+        Base.metadata.create_all(engine)
+        with Session(engine) as session:
+            yield session
+        return
+
+    if not POSTGRES_URL:
+        pytest.skip("TEST_DATABASE_URL not set (CI runs these against the migrated schema)")
+    engine = create_engine(POSTGRES_URL)
+    with engine.connect() as connection:
+        outer = connection.begin()
+        # Every flush that fails only rolls back to a savepoint; the outer transaction is
+        # rolled back at the end, so the shared database stays empty.
+        with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+            yield session
+        outer.rollback()
+    engine.dispose()
 
 
 def _slot(db: Session) -> m.Slot:

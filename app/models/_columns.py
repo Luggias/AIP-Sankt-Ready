@@ -3,7 +3,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Enum
+from sqlalchemy import JSON, DateTime, Enum, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import mapped_column
 
@@ -19,7 +19,21 @@ def tz_datetime(**kwargs):
 
 
 def created_at():
-    return mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    """Set by Python for ORM inserts and by Postgres (``now()``) for plain SQL inserts, e.g. seed
+    scripts (review of PR #2, finding R10)."""
+    return mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now(), nullable=False
+    )
+
+
+def updated_at():
+    return mapped_column(
+        DateTime(timezone=True),
+        default=utcnow,
+        onupdate=utcnow,
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
 def str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
@@ -34,4 +48,4 @@ def str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
     )
 
 
-__all__ = ["Json", "created_at", "datetime", "str_enum", "tz_datetime"]
+__all__ = ["Json", "created_at", "datetime", "str_enum", "tz_datetime", "updated_at"]

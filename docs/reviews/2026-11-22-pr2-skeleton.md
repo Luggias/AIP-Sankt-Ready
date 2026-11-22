@@ -47,12 +47,12 @@
 | R2 | wichtig | `ondelete="CASCADE"` auf Slots, Buchungen, Bewertungen und Punkten: Ein hart gelöschter Account oder Slot reisst Bewertungen (Widerspruch zu NFR-4) und Blacklist-Punkte mit. Wer Punkte hat, könnte den Account löschen und neu anfangen. | **behoben** |
 | R3 | wichtig | `api.ts` setzte bei jedem Body `Content-Type: application/json`, auch bei `FormData`. Der CV-Upload (FR-19) wäre mit 422 gescheitert. Ausserdem gingen Header verloren, wenn ein `Headers`-Objekt übergeben wurde. | **behoben** |
 | R4 | wichtig | `email` war nur als exakter String eindeutig. `Max@…` und `max@…` wären zwei Accounts geworden, ein Weg um die Blacklist herum. | **behoben** |
-| R5 | klein | Landing-Page: «suspended for one semester», die Domain-Regel sagt 4 Monate (FR-28). | offen, mit BWL 3 klären |
+| R5 | klein | Landing-Page: «suspended for one semester», die Domain-Regel sagt 4 Monate (FR-28). | **behoben** |
 | R6 | klein | SPA-Fallback: `POST /api/unbekannt` gibt 405 statt 404, `/api` ohne Schrägstrich liefert HTML. | in Paket B behoben (siehe dort) |
 | R7 | klein | Absturz beim Start, wenn `static/index.html` existiert, `static/assets` aber nicht. | offen, mit dem Dockerfile in Paket C |
-| R8 | klein | Der NFR-3-Test läuft nur auf SQLite, nicht auf Postgres. | offen, Paket D (Testaufbau NFR-3) |
+| R8 | klein | Der NFR-3-Test läuft nur auf SQLite, nicht auf Postgres. | **behoben** (der Lasttest mit 20 gleichzeitigen Buchungen folgt in Paket D) |
 | R9 | klein | Devcontainer wartet nicht auf den Healthcheck von Postgres; `alembic upgrade` kann zu früh laufen. | **behoben** |
-| R10 | klein | `created_at`/`updated_at` haben nur einen Python-Default, keinen `server_default`. | offen, bewusst zurückgestellt |
+| R10 | klein | `created_at`/`updated_at` haben nur einen Python-Default, keinen `server_default`. | **behoben** |
 
 ### Wie die wichtigen Befunde behoben wurden
 
@@ -87,6 +87,30 @@
 `constraint "ck_users_ck_users_email_lower_case" does not exist`. Ursache: Die Naming Convention in
 `app/db.py` setzt das Präfix `ck_<tabelle>_` automatisch, und beim Löschen wurde der schon vollständige
 Name ein zweites Mal ergänzt. Lösung: Namen in `op.f(...)` einpacken, das markiert sie als endgültig.
+
+### Wie die kleineren Befunde behoben wurden
+
+**R5: Sperrdauer auf der Landing-Page.**
+- Bei der Prüfung zeigte sich: Es war kein echter Widerspruch. FR-28 sagt «one semester (four months)».
+  «One semester» war nur ungenau, weil ein Semester je nach Zeitpunkt unterschiedlich lang ist.
+- Die Seite nennt jetzt die genaue Dauer: «suspended for four months».
+- Offen bleibt für BWL 3 die Frage aus dem Aufteilungsentwurf: vier Kalendermonate oder 120 Tage?
+
+**R8: Schema-Tests auch auf Postgres.**
+- Jeder Test in `tests/db/test_schema.py` läuft zweimal: auf SQLite und auf dem Postgres-Schema, das
+  die Alembic-Migrationen in der CI aufgebaut haben (`TEST_DATABASE_URL`).
+- Damit prüfen die Tests den Partial Unique Index (NFR-3), die CHECKs und die Fremdschlüssel so,
+  wie sie in Produktion existieren, nicht nur so, wie SQLAlchemy sie für SQLite nachbaut.
+- Jeder Postgres-Test läuft in einer Transaktion, die am Ende zurückgerollt wird. Die Datenbank
+  bleibt leer, auch wenn mehrere Tests sie nacheinander nutzen.
+- Lokal geht das mit `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest tests/db`.
+
+**R10: Standardwerte für Zeitstempel in der Datenbank.**
+- `created_at`, `updated_at` und `agreed_at` bekommen in Postgres den Default `now()`
+  (Migration `20261122_9a83627a515c`). Ein Seed-Skript mit reinem SQL funktioniert jetzt.
+- In `migrations/env.py` ist `compare_server_default` eingeschaltet. `alembic check` in der CI meldet
+  damit auch, wenn ein Default im Model und in der Migration auseinanderlaufen.
+- Geprüft mit `upgrade`, `downgrade`, `upgrade`, `alembic check` und einem `INSERT` per `psql`.
 
 ## Folgen für das Team
 

@@ -5,8 +5,8 @@ from datetime import datetime
 from sqlalchemy import CheckConstraint, ForeignKey, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base, utcnow
-from app.models._columns import Json, str_enum, tz_datetime
+from app.db import Base
+from app.models._columns import Json, str_enum, updated_at
 from domain.types import Gpa
 
 
@@ -36,4 +36,4 @@ class Profile(Base):
     internships_tier3: Mapped[int] = mapped_column(SmallInteger, default=0)
     # Optional: firms the student is preparing for, normalised by domain.firms.normalize_firms.
     target_firms: Mapped[list[str]] = mapped_column(Json, default=list)
-    updated_at: Mapped[datetime] = tz_datetime(default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = updated_at()

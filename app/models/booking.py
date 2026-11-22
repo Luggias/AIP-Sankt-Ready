@@ -6,8 +6,8 @@ from datetime import datetime
 from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base, utcnow
-from app.models._columns import created_at, str_enum, tz_datetime
+from app.db import Base
+from app.models._columns import created_at, str_enum, tz_datetime, updated_at
 
 
 class Slot(Base):
@@ -79,7 +79,7 @@ class BookingSetup(Base):
     online: Mapped[bool] = mapped_column(Boolean, default=True)
     location: Mapped[str] = mapped_column(String(500), default="")  # room or online link
     preparation: Mapped[str] = mapped_column(Text, default="")
-    updated_at: Mapped[datetime] = tz_datetime(default=utcnow, onupdate=utcnow)
+    updated_at: Mapped[datetime] = updated_at()
 
 
 class SetupAgreement(Base):

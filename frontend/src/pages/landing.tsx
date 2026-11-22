@@ -30,7 +30,7 @@ const formats = ["Case Study", "Technical", "Personal Fit"]
 const rules = [
   { what: "Cancelling less than 24 hours before the session", points: "1 point" },
   { what: "Not showing up", points: "2 points" },
-  { what: "More than 3 points", points: "suspended for one semester" },
+  { what: "More than 3 points", points: "suspended for four months" },
 ]
 
 export function LandingPage() {

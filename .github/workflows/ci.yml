@@ -28,6 +28,8 @@ jobs:
       # Throwaway values: the Postgres service exists only inside this job and is not reachable
       # from outside the runner. Real secrets live only as Container App secrets on Azure.
       DATABASE_URL: postgresql+psycopg://sanktready:sanktready@localhost:5432/sanktready
+      # tests/db runs its tests a second time against the schema the migrations created.
+      TEST_DATABASE_URL: postgresql+psycopg://sanktready:sanktready@localhost:5432/sanktready
       SECRET_KEY: ci-only-not-a-real-secret
       TICK_SECRET: ci-only-not-a-real-secret
     steps:
