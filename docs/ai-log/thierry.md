@@ -1,0 +1,54 @@
+# KI-Log: Thierry (CS 1)
+
+Vorlage: `_template.md`. Werkzeug in allen Einträgen bisher: Claude Code (Desktop-App), Modell Claude Opus 5.5.
+
+---
+
+## 2026-11-21/22: Plan für CS 1 bis Session 2
+
+**Prompt (gekürzt):**
+> Aufteilungsentwurf und alle Requirements eingefügt. «Meine Rolle ist CS1 … ich möchte jetzt mit meinen
+> Tasks bis zur Session 2 beginnen. Frontend: von duna.com inspirieren, shadcn und Plugin frontend-design;
+> für den Assistenten libraries.dev. Schreib erstmal einen Plan, umsetzen dann auf separatem Branch.»
+
+**Was zurückkam:** `docs/plan-cs1.md` mit Stack, Repo-Struktur, Datenmodell, Paketen A–E, Design-Analyse
+von duna.com (Schrift, Farben per Browser ausgelesen) und libraries.dev (npm-Pakete, kein shadcn-Registry).
+
+**Was ich korrigiert oder entschieden habe:**
+- Hosting: Der Agent sprach von «Render Free»; ich habe eingewendet, dass es jetzt «Render Hobby» heisst.
+  Nachrecherche: Hobby ist der Workspace-Plan (0 $), Free der Instanztyp; Datenvolumen seit 2026 nur 5 GB/Monat.
+- Entscheid für Azure for Students statt Render; Mail über Brevo statt Azure, um Guthaben zu schonen;
+  eigene Domain `sanktready.tsuhner.com`.
+- Zeitzonen: Vorschlag «alles aware UTC» übernommen (die Beispiele im Aufteilungsentwurf nutzten naive
+  Datetimes, was beim Vergleich mit DB-Zeiten einen `TypeError` geworfen hätte).
+
+**Fehler / Debugging:** Der Agent hatte zuerst geschrieben, CNAME (App) und TXT (Brevo) könnten auf
+demselben Namen liegen. Beim Nachprüfen selbst korrigiert: Ein CNAME duldet keine anderen Einträge,
+darum A-Eintrag für die App.
+
+**Gelernt:** Gratis-Kontingente ändern sich schnell; Blog-Vergleiche widersprechen sich teilweise.
+
+---
+
+## 2026-11-22: Paket A, Grundgerüst (Branch `cs1/skeleton`)
+
+**Prompt:** «ok, starte mit Paket A»
+
+**Was zurückkam (Commits):**
+- `bbf30f8` Domain-Typen, Stubs für BWL 1–3, `domain/testing.py` (`utc()`, `zurich()`)
+- `c019065` FastAPI, alle Tabellen, erste Alembic-Migration
+- `4c5062a` docker-compose (Postgres, Mailpit), Devcontainer, CI
+- `6e6639a` Frontend (Vite, Tailwind v4, shadcn), Design-Tokens, Landing-Page
+- Doku: README, ADR-0001 (Stack), ADR-0002 (Hosting), diese Log-Datei
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- `ModuleNotFoundError: No module named 'domain'` beim ersten `pytest` → `pythonpath = ["."]` in `pyproject.toml`.
+- ruff `B008` (Funktionsaufruf `Depends(get_db)` als Default-Argument) → `DbSession = Annotated[Session, Depends(get_db)]`.
+- `shadcn init` blieb bei einer interaktiven Preset-Frage hängen → mit `-p nova` nicht-interaktiv.
+- Lokal läuft bereits ein Postgres auf 5432 → Docker-Postgres auf Port 5433.
+- Hero-Bild: Die Säntis-Antenne sah wie ein Kirchenkreuz aus, und auf dem Handy lag der Gipfel hinter
+  dem Text. Lösung: Turm statt Querbalken; auf dem Handy deckt das Panorama nur die untere Hälfte ab.
+- Migration gegen Postgres hin und zurück getestet (`upgrade`, `downgrade`, `upgrade`); `alembic check` meldet keine Abweichung.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen, nachdem ich die Diffs im PR durchgegangen bin)_
+- …

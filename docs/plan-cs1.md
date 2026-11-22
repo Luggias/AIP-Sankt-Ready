@@ -1,0 +1,228 @@
+# Sankt Ready: Plan CS 1 bis Session 2
+
+Stand: 22.11.2026 · Rolle: CS 1 (Grundgerüst, Datenbank, Login, Deployment, später Kalender)
+FRs: FR-1, 2, 4, 7, 11, 17, 23, 24, 31–38 · NFRs: NFR-1, 5, 7
+
+Umsetzung auf eigenen Branches, je ein PR pro Arbeitspaket, Review durch CS 2.
+
+Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und machbar; sie werden nicht wegen des Datums gekürzt. Was am 24.11. noch nicht gemergt ist, zeige ich als offenen PR.
+
+**Beschlossen:**
+- `domain/types.py` gilt unverändert so, wie im Aufteilungsentwurf beschlossen.
+- Zeitzonen: In der Domain sind alle `datetime` aware und in UTC, siehe Abschnitt 2.
+- Hosting: **Variante B, Azure for Students** (Abschnitt 6).
+- Mail: **Brevo**, nicht Azure, um das Guthaben zu schonen. Absender auf der eigenen Domain `sanktready.tsuhner.com` (Abschnitt 7).
+
+---
+
+## 1. Stack
+
+| Ebene | Wahl | Begründung |
+|---|---|---|
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic | Die BWL-Module sind reines Python und werden direkt aufgerufen. |
+| Datenbank | Postgres (lokal per Docker), SQLite nur für schnelle Unit-Tests | Partial Unique Index und echtes Locking gegen Doppelbuchungen (NFR-3). |
+| Frontend | Vite, React, TypeScript, Tailwind v4, shadcn/ui, TanStack Query, React Router | shadcn wie gewünscht; eine SPA reicht, da das Backend Python ist. |
+| Auslieferung | Ein Docker-Container: FastAPI liefert auch das gebaute Frontend aus | Gleiche Origin, kein CORS, einfaches Cookie-Login, ein Deployment. Läuft unverändert auf beiden Hosting-Varianten (Abschnitt 6). |
+| Auth | Eigenes Login: E-Mail + Passwort (argon2), serverseitige Sessions im httpOnly-Cookie (SameSite=Lax) | Deckt FR-1, 2, 23, 24 genau ab und ist für NFR-1 gut testbar. |
+| Hintergrundjobs | Route `POST /internal/tick` (mit Secret geschützt), alle 10 min von einem Azure Container Apps Job aufgerufen | Kein Scheduler im Prozess: Er würde bei mehreren Replicas doppelt laufen und bei Scale-to-zero gar nicht. Deckt FR-9, FR-12, FR-23 und FR-30 ab. |
+| Dev-Umgebung | `.devcontainer` (Python, Node, Postgres, Mailpit) + `docker-compose.yml` | BWL-Personen starten `pytest` direkt in Codespaces. |
+| CI | GitHub Actions: ruff, pytest (mit Postgres-Service), Frontend-Build, gitleaks | Coverage und Regressionstests baut CS 2 darauf aus. |
+
+## 2. Repo-Struktur
+
+```
+domain/               types.py (CS 1) + Stubs: matching.py, booking_rules.py, ratings_blacklist.py
+app/
+  main.py config.py db.py
+  models/             SQLAlchemy-Tabellen
+  repositories/       ORM -> frozen dataclasses aus domain/types.py
+  api/                auth, onboarding, slots, search, bookings, me, internal (tick)
+  services/           security, email (Interface; dev: Mailpit), jobs
+migrations/           Alembic
+tests/domain/         BWL-Tests
+tests/api/            CS-Tests (u. a. NFR-1, NFR-3-Aufbau)
+frontend/             Vite + shadcn
+docs/                 architecture.md, adr/, runbook.md, ai-log/<name>.md
+.devcontainer/  .github/workflows/  docker-compose.yml  Dockerfile  pyproject.toml
+```
+
+**Zeitzonen-Konvention (beschlossen):**
+- Alle `datetime`-Werte in `domain/` sind timezone-aware und in UTC. Naive Datetimes kommen nicht vor.
+- Die DB speichert `timestamptz`. Die Repositories liefern UTC an die Domain.
+- Erst das Frontend und die E-Mails rechnen in `Europe/Zurich` um.
+- In BWL-Tests: `datetime(2026, 12, 10, 13, 0, tzinfo=UTC)` mit `from datetime import UTC`. Achtung: 14:00 Zürich im Dezember entspricht 13:00 UTC.
+- Das steht als Kommentar oben in `types.py` und im README. Ein Test-Helper `domain/testing.py` mit `utc(…)` erspart Tipparbeit.
+
+**Stubs:** Die drei BWL-Module lege ich mit Signatur, Docstring und `raise NotImplementedError` an, genau wie im Aufteilungsentwurf. Die BWL-Personen füllen nur die Funktionsinhalte, so gibt es kaum Merge-Konflikte. Bis ein Modul fertig ist, greift im Service-Layer eine einfache Ersatzlogik, damit die Seiten trotzdem laufen.
+
+## 3. Datenmodell (Entwurf)
+
+| Tabelle | Inhalt | FR/NFR |
+|---|---|---|
+| `users` | E-Mail (unique, endet auf `@student.unisg.ch`), Passwort-Hash. Entsteht erst nach dem Klick auf den Bestätigungslink. | FR-1, 2, 23 |
+| `pending_registrations` | E-Mail, Passwort-Hash, Profil als JSON, Token-Hash, `expires_at` = +24 h; der Tick-Job löscht abgelaufene Einträge | FR-18, 23 |
+| `profiles` | Name, Studiengang, Semester, GPA-Kategorie, Praktika pro Tier; Tracks, Formate und Sprachen als JSON | FR-3, 3a, 3b |
+| `auth_sessions`, `password_reset_tokens` | Login-Sessions, Reset-Links (1 h gültig) | FR-24 |
+| `slots` | `owner_id`, `start`, `duration`, `online`, Soft-Delete | FR-4 |
+| `bookings` | Status `active`/`cancelled`, `cancelled_by`, `cancelled_at`. **Partial Unique Index auf `slot_id WHERE status='active'`** | FR-7, 10, NFR-3 |
+| `booking_setup`, `setup_agreements` | Fokus, Format, Vorbereitung; ändert sich das Setup, werden die Zustimmungen zurückgesetzt | FR-11, 12 |
+| `ratings`, `points` | Nur das Schema; kein Update- oder Delete-Pfad (NFR-4). Die Logik machen CS 2 und BWL 3. | FR-13–15, 26–30 |
+| Kalender-Tabellen | erst nach Session 2 | FR-31–38 |
+
+`Slot.booked` aus `types.py` wird im Repository abgeleitet: Ein Slot ist gebucht, wenn es eine aktive Buchung gibt.
+
+## 4. Arbeitspakete (Reihenfolge = kritischer Pfad)
+
+Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, damit ich jeden Diff selbst lese (für Abschnitt 4 des Reports).
+
+### A: Grundgerüst · Branch `cs1/skeleton` · erledigt (PR offen)
+- [x] `domain/types.py` wie beschlossen, mit Kommentar zur UTC-Konvention; dazu die drei Stubs und `domain/testing.py`
+- [x] FastAPI, DB-Anbindung, Alembic, erste Migration mit allen Tabellen aus Abschnitt 3
+- [x] `docker-compose.yml` (Postgres, Mailpit), `.devcontainer`
+- [x] CI: ruff, pytest, Frontend-Build, gitleaks
+- [x] Frontend: Vite, Tailwind, shadcn, Design-Tokens (Abschnitt 5), Layout und Landing-Page
+- [x] `docs/ai-log/thierry.md`, ADR-Vorlage, ADR-001 Stack, ADR-002 Hosting
+
+### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad)
+- [ ] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
+- [ ] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen
+- [ ] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
+- [ ] NFR-1: Alle Router sind standardmässig geschützt, öffentlich ist nur eine Allowlist. Ein Test geht `app.routes` durch und erwartet bei jeder geschützten Route 401.
+- [ ] FR-18: Onboarding-Shell mit Stepper. Der CV-Schritt bleibt ein Platzhalter für CS 2, der letzte Schritt ist E-Mail und Passwort.
+- [ ] FR-25: Nach dem Anlegen des Accounts direkt zu „Slots veröffentlichen“
+- [ ] `EmailSender`-Interface, dazu Bestätigungs- und Reset-Mail (Templates und Provider mit CS 2)
+- [ ] Login-Rate-Limit, Origin-Check bei POST-Requests (für das Threat Model von CS 2)
+
+### C: Deployment auf Azure · Branch `cs1/deploy`
+- [ ] Azure for Students aktivieren (CS 1). **Zuerst prüfen**, ob Switzerland North für Container Apps und Postgres Flexible Server B1MS erlaubt ist; sonst Germany West Central.
+- [ ] Dockerfile (mehrstufig: Frontend bauen, dann Python-Image), Image nach GHCR
+- [ ] Ressourcengruppe `rg-sanktready`: Container Apps Environment, Container App, Postgres Flexible Server B1MS
+- [ ] Secrets als Container-App-Secrets: `DATABASE_URL`, `SECRET_KEY`, `TICK_SECRET`, `BREVO_API_KEY`
+- [ ] Datenbankmigration (`alembic upgrade head`) beim Start bzw. als Job vor dem Rollout
+- [ ] Container Apps Job mit Cron `*/10 * * * *` ruft `/internal/tick` auf
+- [ ] Eigene Domain `sanktready.tsuhner.com` an die Container App binden: A-Eintrag auf die statische IP + TXT `asuid`, verwaltetes Zertifikat (gratis). Kein CNAME, siehe DNS-Falle in Abschnitt 7.
+- [ ] GitHub Actions: bei Merge auf `main` Image bauen und deployen (OIDC statt gespeicherter Zugangsdaten)
+- [ ] Kostenwarnung (Budget-Alert) im Azure-Portal bei 20 $ und 50 $
+- [ ] Teammitglieder per RBAC einladen (mindestens CS 2 als Mitwirkende)
+- [ ] Runbook mit Region (NFR-5), Deployment-Diagramm
+
+### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking`
+- [ ] FR-4: Slots anlegen und löschen, solange sie frei sind
+- [ ] FR-7: Buchung atomar (Unique Index), Prüfung mit `can_book` aus BWL 2, sobald vorhanden
+- [ ] FR-17: Übersicht mit kommenden Buchungen und vergangenen Sessions
+- [ ] Testaufbau für NFR-3 (20 gleichzeitige Requests gegen Postgres); die Testfälle schreibt BWL 2
+
+### E: Suche, Setup, Kalender-Spike · Branch `cs1/search-setup`
+- [ ] Suchseite (FR-5, FR-6) an `find_partners` anbinden
+- [ ] Setup-Seite (FR-11)
+- [ ] **Spike Kalender:** testen, ob ein HSG-Microsoft-Konto einer eigenen Entra-App `Calendars.Read` ohne Admin-Freigabe erlauben darf. Das ist das grösste Risiko beim Kalender. Fallback ist zuerst `.ics` (FR-36).
+
+## 5. Design: angelehnt an duna.com
+
+Was auf duna.com zu sehen ist:
+- Gemaltes, pastelliges Landschaftsbild als Hero
+- Grosse, dünne Grotesk-Titel (GT America, Gewicht 400, 36–44 px) mit engem Buchstabenabstand (etwa −0.04em)
+- Schwarze Pill-Buttons (`#160F0C`), Glas-Chips mit `rgba(255,255,255,.1)` und weichzeichnendem Hintergrund
+- Viel Weissraum, Karten und Tabs in hellem Grau `#F7F7F5`, Text in Fast-Schwarz `#222221`, Akzent in dunklem Pflaume `#1B0624`
+
+Übertragung auf Sankt Ready:
+- Hero: gemaltes Bild vom Alpstein bzw. Säntis in der Abenddämmerung, generiert, ohne HSG-Logo
+- Schrift: eine freie Grotesk als Ersatz für GT America, z. B. Hanken Grotesk oder Geist. Die endgültige Wahl treffe ich beim Bauen mit dem Plugin `frontend-design`.
+- shadcn-Tokens überschreiben statt das Standard-Theme zu übernehmen: Buttons mit Radius `full`, warmes Off-White, Pflaume als Primärfarbe
+- Hell und dunkel über CSS-Variablen
+
+KI-Assistent (Teil von CS 2), mit [libraries.dev](https://libraries.dev/):
+- Das sind npm-Pakete für React, kein shadcn-Registry. Laut FAQ MIT-lizenziert; bei `voice-glow` ist die Lizenz noch zu prüfen.
+- `thinking-orbs`: `<ThinkingOrb state="searching" />`, während das LLM den CV ausliest
+- `voice-glow`: `VoiceBeam` und `useMicrophone` für einen späteren Voice-Assistenten
+- CS 1 hält dafür nur Platz im Onboarding-Layout frei.
+
+## 6. Hosting
+
+**Entscheid: Variante B, Azure for Students.** Mail läuft nicht über Azure, sondern über Brevo (Abschnitt 7). Variante A bleibt als Rückfalloption dokumentiert, falls das Studenten-Abo die nötigen Dienste oder Regionen nicht erlaubt.
+
+Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Umgebungsvariablen (`DATABASE_URL`, `SECRET_KEY`, `TICK_SECRET`, `MAIL_*`) und `/internal/tick` für die Hintergrundjobs. Ein Wechsel der Variante kostet darum wenig.
+
+### Variante A (Rückfalloption): Render Hobby + Neon + Brevo (alles gratis)
+
+| Baustein | Dienst | Gratis-Umfang | Haken |
+|---|---|---|---|
+| App | **Render**: Workspace-Plan **Hobby** (0 $), Instanztyp **Free**, Region Frankfurt | 512 MB RAM, 0.1 CPU, 750 h/Monat (reicht für 24/7), 5 GB Datenvolumen pro Monat, keine Kreditkarte | Schläft nach 15 min ohne Traffic ein, Aufwachen dauert etwa 1 min. Wird das Datenvolumen überschritten, werden die Dienste ohne hinterlegte Karte gesperrt, mit Karte kostet jedes weitere GB 0.15 $. Ob die Free-Instanz in Frankfurt wählbar ist, in der Regionsauswahl prüfen. |
+| Datenbank | **Neon Free**, Region AWS Frankfurt | 1 GB Speicher, 100 Compute-Stunden pro Monat, kein Pausieren wegen Inaktivität | Region beim Anlegen prüfen. Laut einer Quelle wird ein Projekt nach 90 Tagen Inaktivität gelöscht; bis Ende Dezember irrelevant. **Nicht** die Render-Postgres nehmen, die läuft nach 30 Tagen ab. |
+| Jobs | **cron-job.org** oder ein geplanter GitHub-Actions-Workflow ruft alle 10 min `/internal/tick` auf | gratis | Die Pings halten die Render-Instanz nebenbei wach, dadurch kein Kaltstart in der Demo. GitHub-Actions-Cron kann sich verzögern, cron-job.org ist pünktlicher. |
+| Mail | **Brevo Free** | 300 Mails/Tag, ohne Ablauf, Daten in der EU | Braucht für gute Zustellung eine eigene Domain (siehe Abschnitt 7) |
+
+**Vorteile:** keine Kreditkarte, schnell eingerichtet, Deploy direkt aus GitHub.
+**Nachteile:** 0.1 CPU macht NFR-7 (50 User, p95 unter 2 s) knapp. Entweder messen wir ehrlich und schreiben das Resultat in den Report, oder wir stellen nur für den Lasttest kurz auf Starter (7 $/Monat) um. Die Daten liegen in Deutschland, also in der EU, nicht in der Schweiz; NFR-5 ist damit erfüllt.
+
+### Variante B (gewählt): Azure for Students
+
+| Baustein | Dienst | Kosten | Haken |
+|---|---|---|---|
+| Konto | **Azure for Students**, aktiviert mit der HSG-Adresse | 100 $ Guthaben für 12 Monate, keine Kreditkarte. Ist das Guthaben aufgebraucht, stoppen die Dienste statt zu verrechnen. | Läuft auf eine Person, die anderen brauchen Zugriff über RBAC (Gast-Einladung). |
+| Region | **Switzerland North**, sonst Germany West Central oder West Europe | – | Studenten-Abos können auf bestimmte Regionen beschränkt sein. **Als Erstes prüfen**, ob Switzerland North erlaubt ist. |
+| App | **Azure Container Apps** (Consumption), Image aus GitHub Container Registry (GHCR, gratis) | Monatliches Gratis-Kontingent; darüber geschätzt höchstens etwa 15 $/Monat bei Dauerbetrieb, aus dem Guthaben | Bei `minReplicas: 0` ein Kaltstart von wenigen Sekunden, bei `minReplicas: 1` keiner. Alternative: App Service B1 (etwa 13 $/Monat, aus dem Guthaben). Den Gratis-Plan F1 nicht nehmen, er erlaubt nur 60 CPU-Minuten pro Tag. |
+| Datenbank | **Azure Database for PostgreSQL Flexible Server**, B1MS | 12 Monate gratis (750 h, 32 GB), sofern für das Studenten-Abo verfügbar | Verfügbarkeit im Abo und in der Region prüfen. |
+| Jobs | **Container Apps Job** mit Cron-Zeitplan, ruft alle 10 min `/internal/tick` auf | fast gratis | Ein externer Dienst ist nicht nötig. |
+| Mail | **Brevo Free** (nicht Azure Communication Services, um das Guthaben zu schonen) | gratis | siehe Abschnitt 7 |
+| Domain | `sanktready.tsuhner.com` (vorhanden) als eigene Domain der Container App | gratis, verwaltetes Zertifikat | **A-Eintrag** auf die statische IP des Environments + TXT `asuid.sanktready.tsuhner.com`. Kein CNAME, weil auf demselben Namen der TXT von Brevo liegt (Abschnitt 7). |
+
+**Vorteile:** Die Daten können in der Schweiz liegen, das ist für NFR-5 die stärkste Aussage. Kein Einschlafen, mehr CPU (besser für NFR-7), Cron eingebaut, alles in einem Portal.
+**Nachteile:** Deutlich mehr Einrichtungsaufwand (Ressourcengruppe, Registry-Zugriff, Netzwerk, Secrets). Hängt am Konto einer Person, und die Region ist noch nicht geklärt.
+
+### Vorgehen
+
+1. Azure for Students aktivieren und als Erstes die Region prüfen: Switzerland North, sonst Germany West Central. Beide erfüllen NFR-5.
+2. Erlaubt das Abo Container Apps oder Postgres B1MS nicht, auf Variante A ausweichen. Der Umzug ist ein neues Deployment desselben Images, dazu `pg_dump` und `pg_restore`.
+3. Guthaben schonen: Container App mit `minReplicas: 0` ausserhalb von Demo und Lasttest, nur 0.25 vCPU / 0.5 GiB; Budget-Alerts setzen. Für den Lasttest (NFR-7) und die Demo kurz auf `minReplicas: 1` stellen.
+
+## 7. Mail-Provider
+
+| Provider | Gratis | EU-Datenhaltung | Bewertung |
+|---|---|---|---|
+| **Brevo** (FR) | 300/Tag, ohne Ablauf | Daten in der EU, Support und Subunternehmer teils ausserhalb | **Gewählt** |
+| Mailjet (FR) | etwa 200/Tag (Angaben schwanken) | wie Brevo | Alternative |
+| Scaleway TEM (FR) | 300/Monat | Alles in der EU, klarste Zusage | Für NFR-5 am saubersten; eigene Domain nötig |
+| Azure Communication Services | aus dem Guthaben | Datenstandort Europa oder Schweiz wählbar | nicht gewählt, um das Guthaben zu schonen |
+| Mailgun | 100/Tag | EU-Region laut einer Quelle nur in bezahlten Plänen | eher nicht |
+| Resend | 3000/Monat, 100/Tag | `eu-west-1` regelt nur, von wo versendet wird; die Kontodaten bleiben in den USA | bequem, aber schlecht für NFR-5 |
+
+**Entscheid:** Brevo Free mit der eigenen Domain `sanktready.tsuhner.com`.
+
+Einrichtung:
+- [ ] Brevo-Konto anlegen und den Auftragsverarbeitungsvertrag (DPA) von Brevo für den Runbook-Eintrag zu NFR-5 ablegen
+- [ ] Domain `sanktready.tsuhner.com` in Brevo hinzufügen und die DNS-Einträge setzen, die Brevo vorgibt: Verifizierungs-TXT, DKIM und DMARC (`_dmarc.sanktready.tsuhner.com`, zu Beginn `p=none`)
+- [ ] Absender `noreply@sanktready.tsuhner.com`, Antwortadresse auf ein Postfach, das jemand liest
+- [ ] **DNS-Falle:** Ein CNAME darf nicht neben anderen Einträgen auf demselben Namen stehen. Weil der Verifizierungs-TXT von Brevo direkt auf `sanktready.tsuhner.com` liegt, bekommt die App dort einen **A-Eintrag** (statische IP des Container Apps Environment), keinen CNAME. A und TXT vertragen sich. DKIM (`…._domainkey.sanktready…`), DMARC (`_dmarc.sanktready…`) und `asuid.sanktready…` liegen auf eigenen Namen.
+- [ ] Versand über die Brevo-API (HTTP) statt SMTP; der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
+- [ ] Testmail an ein echtes `@student.unisg.ch`-Postfach schicken und prüfen, ob sie im Posteingang landet
+
+Zu beachten:
+- **Absender:** Wir können nicht als `@student.unisg.ch` senden. Mit der eigenen Domain und DKIM/DMARC ist die Zustellung an HSG-Outlook deutlich besser als mit einer verifizierten Einzeladresse (z. B. Gmail).
+- **HSG-Spamfilter:** früh mit einem echten `@student.unisg.ch`-Postfach testen.
+- **Lokal:** alles über Mailpit, es geht nichts nach draussen.
+- **Zuständigkeit:** Die E-Mails gehören zum Teil von CS 2, den Provider wählen wir gemeinsam. CS 1 baut nur das `EmailSender`-Interface und die Bestätigungs- und Reset-Mails.
+
+## 8. Offene Punkte
+
+Erledigt:
+- ~~`types.py` aus Session 1~~: unverändert und beschlossen
+- ~~Zeitzonen~~: aware UTC (Abschnitt 2). **An die BWL-Personen weitergeben**, bevor sie ihre Tests schreiben. Die Beispiele im Aufteilungsentwurf nutzen naive `datetime` und müssen auf UTC umgestellt werden.
+- ~~Datum Session 2~~: Dienstag, 24.11.2026; die Pakete hängen nicht davon ab
+
+- ~~Hosting~~: Variante B, Azure for Students, aktiviert durch CS 1
+- ~~Mail~~: Brevo mit `sanktready.tsuhner.com`. **CS 2 informieren**, weil die E-Mails zu ihrem Teil gehören; sie bauen auf dem `EmailSender`-Interface auf.
+
+Noch offen:
+1. Region: Switzerland North oder Germany West Central, je nachdem was das Studenten-Abo erlaubt (erster Schritt in Paket C)
+
+## 9. Quellen
+
+- Render: [Deploy for Free](https://render.com/docs/free) · [Regions](https://render.com/regions) · [Changelog: Updated workspace plans](https://render.com/changelog/updated-plans-for-render-workspaces) · [agentdeals: Render 2026](https://agentdeals.dev/vendor/render) · [bex.co: Bandbreiten-Kürzung April 2026](https://bex.co/blog/2026/07/09/render-april-2026-repricing-egress-cut-self-hosting-cost)
+- Neon/Supabase: [Neon FAQ: pausiert Neon inaktive Projekte?](https://neon.com/faqs/does-neon-pause-inactive-projects) · [Neon vs. Supabase Free](https://neon.com/guides/neon-vs-supabase-free-plan) · [agentdeals: Neon 2026](https://agentdeals.dev/vendor/neon)
+- Weitere Anbieter: [Snapdeploy: State of Free Hosting 2026](https://snapdeploy.dev/state-of-free-hosting)
+- Azure: [Azure for Students 2026](https://creditforstartups.com/students/azure-for-students) · [Azure Free Tier 2026](https://agentdeals.dev/azure-free-tier-2026)
+- Mail: [AhaSend: europäische Mail-Provider 2026](https://ahasend.com/blog/best-european-transactional-email-providers-2026-9-esps-compared) · [Resend: Regionen](https://resend.com/docs/dashboard/domains/regions) · [Resend: DSGVO](https://resend.com/security/gdpr)
+- Design: [duna.com](https://duna.com/) · [libraries.dev](https://libraries.dev/)
+
+Hinweis: Viele Angaben zu Gratis-Kontingenten stammen aus Vergleichsblogs von 2026. Vor der Einrichtung die offiziellen Preisseiten prüfen. Die Azure-Details (Regionen im Studenten-Abo, Postgres B1MS, Communication Services) habe ich nicht in der offiziellen Doku verifiziert.
