@@ -13,8 +13,10 @@ null; Hintergrundjobs (Erinnerungen, Fristen, Löschungen) müssen zuverlässig 
 ## Entscheid
 
 - **App:** Azure Container Apps auf dem Abo «Azure for Students» (100 $ Guthaben, keine Kreditkarte),
-  Region Switzerland North, sonst Germany West Central.
-- **Datenbank:** Azure Database for PostgreSQL Flexible Server, B1MS.
+  Region **Switzerland North** für alle Ressourcen (Ressourcengruppe, Container Apps Environment,
+  Log Analytics Workspace, Postgres). Eine Azure Policy des Studenten-Abos erlaubt nur
+  `polandcentral`, `francecentral`, `switzerlandnorth`, `belgiumcentral`, `germanywestcentral`.
+- **Datenbank:** Azure Database for PostgreSQL Flexible Server, Burstable `Standard_B1ms` (in Switzerland North verfügbar).
 - **Jobs:** `POST /internal/tick` (mit Secret), alle 10 min von einem Container Apps Job aufgerufen.
   Kein Scheduler im App-Prozess.
 - **Mail:** Brevo Free (300 Mails/Tag, Daten in der EU), nicht Azure Communication Services, um das
@@ -36,5 +38,6 @@ Render + Neon bleibt als Rückfalloption dokumentiert (`docs/plan-cs1.md`, Absch
 
 - Das Abo hängt an einer Person (CS 1); das Team erhält Zugriff per RBAC.
 - Budget-Alerts bei 20 $ und 50 $; `minReplicas: 0` ausser bei Demo und Lasttest.
-- Offen: ob das Studenten-Abo Switzerland North erlaubt (wird beim Deployment geprüft).
+- NFR-5: Die Daten liegen in der Schweiz; nur der Mailversand über Brevo läuft in der EU.
+- Offen: ob das Gratis-Kontingent (750 h/Monat) für Postgres B1MS im Studenten-Abo greift.
 - Der Mail-Versand läuft über ein `EmailSender`-Interface; ein Anbieterwechsel ist ein neuer Adapter.

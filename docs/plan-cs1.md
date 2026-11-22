@@ -94,9 +94,10 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [ ] Login-Rate-Limit, Origin-Check bei POST-Requests (für das Threat Model von CS 2)
 
 ### C: Deployment auf Azure · Branch `cs1/deploy`
-- [ ] Azure for Students aktivieren (CS 1). **Zuerst prüfen**, ob Switzerland North für Container Apps und Postgres Flexible Server B1MS erlaubt ist; sonst Germany West Central.
+- [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).
+- [ ] Im Portal prüfen, ob das Gratis-Kontingent (750 h/Monat) für Postgres B1MS im Studenten-Abo greift
 - [ ] Dockerfile (mehrstufig: Frontend bauen, dann Python-Image), Image nach GHCR
-- [ ] Ressourcengruppe `rg-sanktready`: Container Apps Environment, Container App, Postgres Flexible Server B1MS
+- [ ] Ressourcengruppe `rg-sanktready` in `switzerlandnorth`, darin ebenfalls in `switzerlandnorth`: Log Analytics Workspace, Container Apps Environment, Container App, Postgres Flexible Server B1MS. Jede andere Region blockiert die Azure Policy.
 - [ ] Secrets als Container-App-Secrets: `DATABASE_URL`, `SECRET_KEY`, `TICK_SECRET`, `BREVO_API_KEY`
 - [ ] Datenbankmigration (`alembic upgrade head`) beim Start bzw. als Job vor dem Rollout
 - [ ] Container Apps Job mit Cron `*/10 * * * *` ruft `/internal/tick` auf
@@ -104,7 +105,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [ ] GitHub Actions: bei Merge auf `main` Image bauen und deployen (OIDC statt gespeicherter Zugangsdaten)
 - [ ] Kostenwarnung (Budget-Alert) im Azure-Portal bei 20 $ und 50 $
 - [ ] Teammitglieder per RBAC einladen (mindestens CS 2 als Mitwirkende)
-- [ ] Runbook mit Region (NFR-5), Deployment-Diagramm
+- [ ] Runbook mit Region `switzerlandnorth` (NFR-5), Deployment-Diagramm
 
 ### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking`
 - [ ] FR-4: Slots anlegen und löschen, solange sie frei sind
@@ -160,19 +161,19 @@ Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Um
 | Baustein | Dienst | Kosten | Haken |
 |---|---|---|---|
 | Konto | **Azure for Students**, aktiviert mit der HSG-Adresse | 100 $ Guthaben für 12 Monate, keine Kreditkarte. Ist das Guthaben aufgebraucht, stoppen die Dienste statt zu verrechnen. | Läuft auf eine Person, die anderen brauchen Zugriff über RBAC (Gast-Einladung). |
-| Region | **Switzerland North**, sonst Germany West Central oder West Europe | – | Studenten-Abos können auf bestimmte Regionen beschränkt sein. **Als Erstes prüfen**, ob Switzerland North erlaubt ist. |
+| Region | **Switzerland North** (`switzerlandnorth`), **geklärt** | – | Eine Azure Policy auf dem Studenten-Abo («Allowed resource deployment regions») erlaubt nur `polandcentral`, `francecentral`, `switzerlandnorth`, `belgiumcentral`, `germanywestcentral`. Container Apps (`managedEnvironments`) gibt es in Switzerland North. **Alle Ressourcen** (Ressourcengruppe, Container Apps Environment, Log Analytics Workspace, Postgres) müssen in `switzerlandnorth` liegen, sonst blockiert die Policy das Deployment. |
 | App | **Azure Container Apps** (Consumption), Image aus GitHub Container Registry (GHCR, gratis) | Monatliches Gratis-Kontingent; darüber geschätzt höchstens etwa 15 $/Monat bei Dauerbetrieb, aus dem Guthaben | Bei `minReplicas: 0` ein Kaltstart von wenigen Sekunden, bei `minReplicas: 1` keiner. Alternative: App Service B1 (etwa 13 $/Monat, aus dem Guthaben). Den Gratis-Plan F1 nicht nehmen, er erlaubt nur 60 CPU-Minuten pro Tag. |
-| Datenbank | **Azure Database for PostgreSQL Flexible Server**, B1MS | 12 Monate gratis (750 h, 32 GB), sofern für das Studenten-Abo verfügbar | Verfügbarkeit im Abo und in der Region prüfen. |
+| Datenbank | **Azure Database for PostgreSQL Flexible Server**, Burstable `Standard_B1ms` | 12 Monate gratis (750 h, 32 GB), sofern das Gratis-Kontingent im Studenten-Abo greift | In `switzerlandnorth` verfügbar und nicht eingeschränkt (Abo-Abfrage: keine Restriction, `OfferRestricted` deaktiviert). **Noch offen:** ob die 750 Gratis-Stunden im Abo greifen; wird im Portal geprüft. |
 | Jobs | **Container Apps Job** mit Cron-Zeitplan, ruft alle 10 min `/internal/tick` auf | fast gratis | Ein externer Dienst ist nicht nötig. |
 | Mail | **Brevo Free** (nicht Azure Communication Services, um das Guthaben zu schonen) | gratis | siehe Abschnitt 7 |
 | Domain | `sanktready.tsuhner.com` (vorhanden) als eigene Domain der Container App | gratis, verwaltetes Zertifikat | **A-Eintrag** auf die statische IP des Environments + TXT `asuid.sanktready.tsuhner.com`. Kein CNAME, weil auf demselben Namen der TXT von Brevo liegt (Abschnitt 7). |
 
 **Vorteile:** Die Daten können in der Schweiz liegen, das ist für NFR-5 die stärkste Aussage. Kein Einschlafen, mehr CPU (besser für NFR-7), Cron eingebaut, alles in einem Portal.
-**Nachteile:** Deutlich mehr Einrichtungsaufwand (Ressourcengruppe, Registry-Zugriff, Netzwerk, Secrets). Hängt am Konto einer Person, und die Region ist noch nicht geklärt.
+**Nachteile:** Deutlich mehr Einrichtungsaufwand (Ressourcengruppe, Registry-Zugriff, Netzwerk, Secrets). Hängt am Konto einer Person.
 
 ### Vorgehen
 
-1. Azure for Students aktivieren und als Erstes die Region prüfen: Switzerland North, sonst Germany West Central. Beide erfüllen NFR-5.
+1. Region ist geklärt: alles in **Switzerland North**. Für NFR-5 heisst das: Die Daten liegen in der Schweiz; nur der Mailversand über Brevo läuft in der EU.
 2. Erlaubt das Abo Container Apps oder Postgres B1MS nicht, auf Variante A ausweichen. Der Umzug ist ein neues Deployment desselben Images, dazu `pg_dump` und `pg_restore`.
 3. Guthaben schonen: Container App mit `minReplicas: 0` ausserhalb von Demo und Lasttest, nur 0.25 vCPU / 0.5 GiB; Budget-Alerts setzen. Für den Lasttest (NFR-7) und die Demo kurz auf `minReplicas: 1` stellen.
 
@@ -213,8 +214,10 @@ Erledigt:
 - ~~Hosting~~: Variante B, Azure for Students, aktiviert durch CS 1
 - ~~Mail~~: Brevo mit `sanktready.tsuhner.com`. **CS 2 informieren**, weil die E-Mails zu ihrem Teil gehören; sie bauen auf dem `EmailSender`-Interface auf.
 
+- ~~Region~~: Switzerland North; alle Ressourcen müssen dort liegen (Azure Policy des Studenten-Abos)
+
 Noch offen:
-1. Region: Switzerland North oder Germany West Central, je nachdem was das Studenten-Abo erlaubt (erster Schritt in Paket C)
+1. Greift das Gratis-Kontingent (750 h/Monat) für Postgres B1MS im Studenten-Abo? Wird im Azure-Portal geprüft.
 
 ## 9. Quellen
 
@@ -225,4 +228,4 @@ Noch offen:
 - Mail: [AhaSend: europäische Mail-Provider 2026](https://ahasend.com/blog/best-european-transactional-email-providers-2026-9-esps-compared) · [Resend: Regionen](https://resend.com/docs/dashboard/domains/regions) · [Resend: DSGVO](https://resend.com/security/gdpr)
 - Design: [duna.com](https://duna.com/) · [libraries.dev](https://libraries.dev/)
 
-Hinweis: Viele Angaben zu Gratis-Kontingenten stammen aus Vergleichsblogs von 2026. Vor der Einrichtung die offiziellen Preisseiten prüfen. Die Azure-Details (Regionen im Studenten-Abo, Postgres B1MS, Communication Services) habe ich nicht in der offiziellen Doku verifiziert.
+Hinweis: Viele Angaben zu Gratis-Kontingenten stammen aus Vergleichsblogs von 2026. Vor der Einrichtung die offiziellen Preisseiten prüfen. Region und Verfügbarkeit von Container Apps und Postgres B1MS sind direkt im Abo geprüft; das Gratis-Kontingent für B1MS und die Angaben zu Communication Services noch nicht.
