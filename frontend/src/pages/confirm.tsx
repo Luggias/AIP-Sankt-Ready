@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react"
 import { Link, useNavigate } from "react-router"
 
 import { AuthLayout } from "@/components/auth-layout"
@@ -7,26 +6,17 @@ import { errorMessage, useConfirm, useTokenFromUrl } from "@/lib/auth"
 import { clearOnboardingDraft } from "@/lib/onboarding-draft"
 
 /**
- * FR-2, FR-23: the link from the e-mail lands here. The account is created by a POST from this
- * page, not by opening the link, so mail scanners that pre-open links (HSG Outlook) cannot
- * confirm an address on their own.
+ * FR-2, FR-23: the link from the e-mail lands here, and the student confirms with a button.
+ *
+ * Not automatically on page load: HSG Outlook (Microsoft Safe Links) opens every link in a
+ * browser that runs JavaScript, minutes before the student does. When this page confirmed on
+ * load, the scanner created the account and the student's own click then showed "link invalid"
+ * (seen in the logs on 23.11.2026). Scanners open pages but do not press buttons.
  */
 export function ConfirmPage() {
   const token = useTokenFromUrl()
   const navigate = useNavigate()
   const confirm = useConfirm()
-  const sent = useRef(false) // StrictMode runs effects twice in development
-
-  useEffect(() => {
-    if (!token || sent.current) return
-    sent.current = true
-    confirm.mutate(token, {
-      onSuccess: () => {
-        clearOnboardingDraft()
-        navigate("/slots?welcome=1", { replace: true }) // FR-25
-      },
-    })
-  }, [token, confirm, navigate])
 
   if (!token || confirm.isError) {
     return (
@@ -51,10 +41,24 @@ export function ConfirmPage() {
   }
 
   return (
-    <AuthLayout title="Creating your account…" intro="This takes a second.">
-      <span className="sr-only" role="status">
-        Creating your account
-      </span>
+    <AuthLayout
+      title="Confirm your account"
+      intro="One click and your profile is saved. You are logged in right after."
+    >
+      <Button
+        size="lg"
+        disabled={confirm.isPending}
+        onClick={() =>
+          confirm.mutate(token, {
+            onSuccess: () => {
+              clearOnboardingDraft()
+              navigate("/slots?welcome=1", { replace: true }) // FR-25
+            },
+          })
+        }
+      >
+        {confirm.isPending ? "Creating your account…" : "Confirm my account"}
+      </Button>
     </AuthLayout>
   )
 }

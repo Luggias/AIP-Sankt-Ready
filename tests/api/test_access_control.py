@@ -27,6 +27,7 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/password-reset/confirm"),
     ("POST", "/internal/tick"),
     ("GET", "/{path:path}"),
+    ("HEAD", "/{path:path}"),
 }
 
 
@@ -55,7 +56,7 @@ def test_the_public_allowlist_is_exactly_what_we_expect():
     """Making a route public must be a deliberate change in two places (@public and here)."""
     expected = set(EXPECTED_PUBLIC)
     if ("GET", "/{path:path}") not in PUBLIC_ROUTES:  # frontend only exists after a build
-        expected.discard(("GET", "/{path:path}"))
+        expected -= {("GET", "/{path:path}"), ("HEAD", "/{path:path}")}
     assert expected == PUBLIC_ROUTES
 
 
@@ -107,6 +108,7 @@ def test_frontend_is_served_but_never_for_api_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(get_settings(), "static_dir", tmp_path)
     built = TestClient(create_app())
     assert "Sankt Ready" in built.get("/overview").text
+    assert built.head("/confirm?token=abc").status_code == 200  # Outlook's link scanner
     for method in ["GET", "POST"]:
         response = built.request(method, "/api/does-not-exist")
         assert response.status_code == 401

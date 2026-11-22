@@ -11,12 +11,14 @@
 #   infra/azure-setup.sh base        resource group, Log Analytics (0.1 GB/day cap), environment
 #   infra/azure-setup.sh app         Container App + tick job (tick-job alone: recreate the job)
 #   infra/azure-setup.sh postgres    Postgres B1ms (free grant); its URL goes into the app's secret
-#   infra/azure-setup.sh rotate-db-password   new admin password, straight into the app's secret
+#   infra/azure-setup.sh app-db-user      app's own database user (again: new password for it)
+#   infra/azure-setup.sh rotate-db-password   new admin password, into secret db-admin-url
 #   infra/azure-setup.sh deploy-id   managed identity that GitHub Actions uses via OIDC
 #   infra/azure-setup.sh budget      budget alerts at 20 $ and 50 $
 #   infra/set-secrets.sh             (run by a person) GHCR token and Brevo key
 #
-# Generated passwords and keys go straight into Container App secrets and are never printed.
+# Generated passwords and keys go straight into Container App secrets and are never printed,
+# nor passed on the command line (see as_file).
 set -euo pipefail
 
 RG=rg-sanktready
@@ -32,6 +34,21 @@ REPO=Luggias/AIP-Sankt-Ready
 BUDGET_MAIL=${BUDGET_MAIL:-thierry.suhner@student.unisg.ch}
 
 secret() { openssl rand -base64 48 | tr -d '/+=\n' | cut -c1-40; }
+
+# Secret values never go on the command line, where `ps` on this machine could read them
+# (review of package C). The Azure CLI reads any argument from a file given as "@path".
+SECRET_FILES=()
+as_file() {
+  local f
+  f=$(mktemp)  # mode 600
+  printf '%s' "$1" > "$f"
+  SECRET_FILES+=("$f")
+  printf '@%s' "$f"
+}
+cleanup() { [ ${#SECRET_FILES[@]} -eq 0 ] || rm -f "${SECRET_FILES[@]}"; }
+trap cleanup EXIT
+
+app_exists() { az containerapp show -g $RG -n $APP -o none 2>/dev/null; }
 
 base() {
   # The group itself was created in switzerlandnorth first; a group's location is only where
@@ -51,37 +68,90 @@ base() {
 }
 
 postgres() {
-  local pg_password database_url
+  local pg_password
   pg_password=$(secret)
   # Cost rules (plan, package C): one B1ms server, 32 GiB fixed, no autogrow, no HA, no
-  # geo-redundant backup. "0.0.0.0" opens the firewall for Azure services only.
+  # geo-redundant backup. "0.0.0.0" opens the firewall for Azure services; the app connects
+  # with its own user that has rights only on its database (app_db_user).
   az postgres flexible-server create -g $RG -n $PG -l $LOC \
     --tier Burstable --sku-name Standard_B1ms --version 16 \
     --storage-size 32 --storage-auto-grow Disabled \
     --zonal-resiliency Disabled --geo-redundant-backup Disabled --backup-retention 7 \
-    --admin-user sanktadmin --admin-password "$pg_password" \
+    --admin-user sanktadmin --admin-password "$(as_file "$pg_password")" \
     --public-access 0.0.0.0 --yes -o none
   az postgres flexible-server db create -g $RG -s $PG -n $DB -o none
-  connect_db "$pg_password"
+  store_admin_url "$pg_password"
+  app_db_user
 }
 
-connect_db() {
-  # Puts the database URL into the app's secret. Without an argument it sets a new admin
-  # password first: use "infra/azure-setup.sh rotate-db-password" to rotate it, or if a run
-  # broke off after creating the server (the generated password only lived in the script).
-  local pg_password=${1:-}
-  if [ -z "$pg_password" ]; then
-    pg_password=$(secret)
-    az postgres flexible-server update -g $RG -n $PG --admin-password "$pg_password" -o none
-  fi
-  # The password exists only in this URL, inside the Container App secret.
-  local database_url="postgresql+psycopg://sanktadmin:${pg_password}@${PG}.postgres.database.azure.com:5432/${DB}?sslmode=require"
-  az containerapp secret set -g $RG -n $APP --secrets "database-url=$database_url" -o none
+pg_url() { echo "postgresql+psycopg://$1:$2@${PG}.postgres.database.azure.com:5432/${DB}?sslmode=require"; }
+
+store_admin_url() {
+  # The admin URL lives in the secret "db-admin-url", which no environment variable uses:
+  # the app never sees it; it is only for app_db_user and for people with rights on the group.
+  az containerapp secret set -g $RG -n $APP \
+    --secrets "$(as_file "db-admin-url=$(pg_url sanktadmin "$1")")" -o none
+}
+
+rotate_admin_password() {
+  # New admin password, straight into "db-admin-url". Also the way out when a run broke off
+  # after creating the server (the generated password only lived in the script).
+  local pg_password
+  pg_password=$(secret)
+  az postgres flexible-server update -g $RG -n $PG --admin-password "$(as_file "$pg_password")" -o none
+  store_admin_url "$pg_password"
+}
+
+app_db_user() {
+  # Least privilege (review of package C): the app connects as "sanktready_app", which owns
+  # the tables of its database (so migrations work) but cannot create roles, cannot read other
+  # databases and is not an Azure admin. Running it again sets a new password for that user.
+  local my_ip admin_url app_password status=0
+  my_ip=$(curl -fsS https://api.ipify.org)
+  admin_url=$(az containerapp secret show -g $RG -n $APP --secret-name db-admin-url --query value -o tsv)
+  app_password=$(secret)
+  # Only for this run: let this machine reach the server.
+  az postgres flexible-server firewall-rule create -g $RG -s $PG -n setup-temporary \
+    --start-ip-address "$my_ip" --end-ip-address "$my_ip" -o none
+  ADMIN_URL="$admin_url" APP_PASSWORD="$app_password" uv run --quiet python - <<'PY' || status=$?
+import os
+
+import psycopg
+
+url = os.environ["ADMIN_URL"].replace("postgresql+psycopg://", "postgresql://")
+password = os.environ["APP_PASSWORD"]
+with psycopg.connect(url, autocommit=True) as db:
+    exists = db.execute("SELECT 1 FROM pg_roles WHERE rolname = 'sanktready_app'").fetchone()
+    verb = "ALTER" if exists else "CREATE"
+    db.execute(f"{verb} ROLE sanktready_app LOGIN PASSWORD '{password}'")
+    db.execute("GRANT sanktready_app TO sanktadmin")  # needed to hand over ownership
+    db.execute("REVOKE ALL ON DATABASE sanktready FROM PUBLIC")
+    db.execute("GRANT CONNECT, TEMPORARY ON DATABASE sanktready TO sanktready_app")
+    db.execute("ALTER SCHEMA public OWNER TO sanktready_app")
+    # Tables and views; the id sequences belong to their table and move along with it.
+    for kind, name in db.execute(
+        "SELECT CASE c.relkind WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END, c.relname"
+        " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+        " WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v')"
+    ).fetchall():
+        db.execute(f'ALTER {kind} public."{name}" OWNER TO sanktready_app')
+print("sanktready_app ready")
+PY
+  az postgres flexible-server firewall-rule delete -g $RG -s $PG -n setup-temporary --yes -o none
+  [ "$status" -eq 0 ] || return "$status"
+  az containerapp secret set -g $RG -n $APP \
+    --secrets "$(as_file "database-url=$(pg_url sanktready_app "$app_password")")" -o none
   az containerapp update -g $RG -n $APP --set-env-vars DATABASE_URL=secretref:database-url -o none
 }
 
 app() {
   local secret_key tick_secret fqdn
+  # Running it again must not create new secrets: the tick job would keep the old tick secret
+  # and get 403 (review of package C). Change an existing app with "az containerapp update".
+  if app_exists; then
+    echo "$APP exists already; nothing changed."
+    return 0
+  fi
   secret_key=$(secret)
   tick_secret=$(secret)
 
@@ -90,7 +160,7 @@ app() {
   az containerapp create -g $RG -n $APP --environment $ENV_NAME \
     --image mcr.microsoft.com/k8se/quickstart:latest --target-port 80 --ingress external \
     --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 2 \
-    --secrets "secret-key=$secret_key" "tick-secret=$tick_secret" \
+    --secrets "$(as_file "secret-key=$secret_key")" "$(as_file "tick-secret=$tick_secret")" \
     --env-vars SECRET_KEY=secretref:secret-key TICK_SECRET=secretref:tick-secret \
       ENVIRONMENT=production TRUSTED_PROXY_HOPS=1 MAIL_BACKEND=console \
     -o none
@@ -108,8 +178,8 @@ tick_job() {
   fqdn=$(az containerapp show -g $RG -n $APP --query properties.configuration.ingress.fqdn -o tsv)
   tick_secret=$(az containerapp secret show -g $RG -n $APP --secret-name tick-secret --query value -o tsv)
   env_id=$(az containerapp env show -g $RG -n $ENV_NAME --query id -o tsv)
-  yaml=$(mktemp)
-  trap 'rm -f "$yaml"' RETURN
+  yaml=$(mktemp)  # holds the tick secret; removed below and, on failure, by the EXIT trap
+  SECRET_FILES+=("$yaml")
   cat > "$yaml" <<YAML
 location: $LOC
 properties:
@@ -137,6 +207,7 @@ properties:
         args: ['curl -fsS --max-time 90 -X POST -H "X-Tick-Secret: \$TICK_SECRET" "\$TICK_URL"']
 YAML
   az containerapp job create -g $RG -n $JOB --yaml "$yaml" -o none
+  rm -f "$yaml"
 }
 
 deploy_id() {
@@ -180,10 +251,11 @@ budget() {
 case "${1:-}" in
   base) base ;;
   postgres) postgres ;;
-  rotate-db-password) connect_db ;;
+  rotate-db-password) rotate_admin_password ;;
+  app-db-user) app_db_user ;;
   app) app ;;
   tick-job) tick_job ;;
   deploy-id) deploy_id ;;
   budget) budget ;;
-  *) sed -n '2,20p' "$0"; exit 1 ;;
+  *) sed -n '2,22p' "$0"; exit 1 ;;
 esac

@@ -28,7 +28,15 @@ env:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # "branches: [main]" above only compares the *name* of the branch: CI also runs for pull
+    # requests, and a PR from a fork branch called "main" would match. So deploy only runs that
+    # CI started for a push to main of this repository (review of package C).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     # No GitHub "environment" here: it would change the OIDC subject to
     # repo:…:environment:production, and the federated credential trusts ref:refs/heads/main.

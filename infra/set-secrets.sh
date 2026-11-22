@@ -18,6 +18,12 @@ RG=rg-sanktready
 APP=ca-sanktready
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
+# Values go through files ("@path", read by the Azure CLI), never on the command line, where
+# `ps` could read them (review of package C).
+TMP=$(mktemp -d)  # mode 700
+trap 'rm -rf "$TMP"' EXIT
+as_file() { printf '%s' "$2" > "$TMP/$1"; printf '@%s' "$TMP/$1"; }
+
 gh_user=$(gh api user --jq .login 2>/dev/null || true)
 read -rp "GitHub user [${gh_user}]: " input
 gh_user=${input:-$gh_user}
@@ -26,17 +32,20 @@ read -rsp "GitHub token (classic, read:packages + write:packages): " gh_token
 echo
 printf '%s' "$gh_token" | docker login ghcr.io -u "$gh_user" --password-stdin
 az containerapp registry set -g $RG -n $APP --server ghcr.io \
-  --username "$gh_user" --password "$gh_token" -o none
+  --username "$gh_user" --password "$(as_file gh-token "$gh_token")" -o none
 echo "Registry ghcr.io set on $APP."
 
-brevo_key=$(grep -E '^BREVO_API_KEY=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- || true)
+# Same as python-dotenv: optional quotes around the value are not part of it.
+brevo_key=$(grep -E '^BREVO_API_KEY=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- \
+  | sed -E "s/^[\"']//; s/[\"']\$//" || true)
 if [ -z "$brevo_key" ]; then
   read -rsp "Brevo API key: " brevo_key
   echo
 fi
 read -rp "Reply-to address for e-mails (a mailbox someone reads, empty = none): " reply_to
 
-az containerapp secret set -g $RG -n $APP --secrets "brevo-api-key=$brevo_key" -o none
+az containerapp secret set -g $RG -n $APP \
+  --secrets "$(as_file brevo "brevo-api-key=$brevo_key")" -o none
 az containerapp update -g $RG -n $APP -o none --set-env-vars \
   MAIL_BACKEND=brevo BREVO_API_KEY=secretref:brevo-api-key "MAIL_REPLY_TO=$reply_to"
 echo "Brevo key set on $APP (MAIL_BACKEND=brevo)."

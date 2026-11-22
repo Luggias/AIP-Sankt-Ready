@@ -4,7 +4,8 @@ set -eu
 
 alembic upgrade head
 
-# --proxy-headers: behind the Azure ingress, so the scheme (https) is right.
-# The client IP for rate limits comes from X-Forwarded-For in the app (TRUSTED_PROXY_HOPS).
-exec uvicorn app.main:app --host 0.0.0.0 --port 8000 \
-  --proxy-headers --forwarded-allow-ips="*" --no-server-header
+# No --proxy-headers: with --forwarded-allow-ips="*" uvicorn would take the client IP from the
+# leftmost X-Forwarded-For entry, which any client can fake (review of package C). The app
+# reads the trusted entry itself (app/services/rate_limit.py, TRUSTED_PROXY_HOPS), and links
+# and cookies use APP_BASE_URL, so nothing needs the scheme from the proxy.
+exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header
