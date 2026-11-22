@@ -1,35 +1,67 @@
-"""Small in-memory rate limiter for login and e-mail sending (threat model of CS 2).
+"""In-memory rate limits for login and e-mails (threat model of CS 2).
+
+Two facts shape the limits (review of package B):
+
+* **Real client IP.** On Azure every request arrives from the Container Apps ingress. The
+  student's address is the last entry the ingress appends to ``X-Forwarded-For``; see
+  ``client_ip``. Entries further left are written by the client and can be faked.
+* **Many students share one IP.** In the HSG Wi-Fi a whole lecture hall leaves through the same
+  public address. Limits per IP are therefore generous and only stop a single machine that
+  tries hundreds of addresses. Limits that lock a person out are keyed by address **and** IP,
+  so a stranger cannot lock someone else's account.
 
 Kept in the process: with one replica on Azure (minReplicas 0-1) that is enough. With several
-replicas each one counts on its own, so the effective limit grows; then move it to Postgres.
+replicas each one counts on its own; then move the counters to Postgres.
 """
 
 import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
+
+from fastapi import Request
+
+from app.config import get_settings
 
 
 class RateLimiter:
     def __init__(self, limit: int, window_seconds: float) -> None:
         self.limit = limit
         self.window = window_seconds
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._hits: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
+        self._calls = 0
 
-    def _prune(self, key: str, now: float) -> deque[float]:
-        hits = self._hits[key]
+    def _prune(self, key: str, now: float) -> deque[float] | None:
+        hits = self._hits.get(key)
+        if hits is None:
+            return None
         while hits and hits[0] <= now - self.window:
             hits.popleft()
+        if not hits:
+            del self._hits[key]  # no memory for keys that are quiet again
+            return None
         return hits
+
+    def _sweep(self, now: float) -> None:
+        """Every 1000 calls, forget every key whose window has passed."""
+        self._calls += 1
+        if self._calls % 1000 == 0:
+            for key in list(self._hits):
+                self._prune(key, now)
 
     def blocked(self, key: str) -> bool:
         with self._lock:
-            return len(self._prune(key, time.monotonic())) >= self.limit
+            hits = self._prune(key, time.monotonic())
+            return hits is not None and len(hits) >= self.limit
 
     def hit(self, key: str) -> None:
         with self._lock:
             now = time.monotonic()
-            self._prune(key, now).append(now)
+            self._sweep(now)
+            hits = self._prune(key, now)
+            if hits is None:
+                hits = self._hits[key] = deque()
+            hits.append(now)
 
     def reset(self, key: str | None = None) -> None:
         with self._lock:
@@ -38,12 +70,41 @@ class RateLimiter:
             else:
                 self._hits.pop(key, None)
 
+    def __len__(self) -> int:
+        return len(self._hits)
 
-# 5 wrong passwords per address and 30 per IP within 15 minutes.
-login_failures_by_email = RateLimiter(5, 15 * 60)
-login_failures_by_ip = RateLimiter(30, 15 * 60)
-# Confirmation and reset mails: 3 per address and 20 per IP per hour (no mail bombing).
-mails_by_email = RateLimiter(3, 60 * 60)
-mails_by_ip = RateLimiter(20, 60 * 60)
 
-ALL = [login_failures_by_email, login_failures_by_ip, mails_by_email, mails_by_ip]
+def client_ip(request: Request) -> str:
+    """The student's IP. Behind ``TRUSTED_PROXY_HOPS`` proxies (1 on Azure), it is the entry
+    that the nearest trusted proxy appended to X-Forwarded-For, i.e. counted from the right."""
+    hops = get_settings().trusted_proxy_hops
+    forwarded = request.headers.get("x-forwarded-for")
+    if hops > 0 and forwarded:
+        entries = [entry.strip() for entry in forwarded.split(",") if entry.strip()]
+        if entries:
+            return entries[-hops] if len(entries) >= hops else entries[0]
+    return request.client.host if request.client else "unknown"
+
+
+MINUTE, HOUR, DAY = 60, 60 * 60, 24 * 60 * 60
+
+# Login: wrong passwords.
+login_by_account_and_ip = RateLimiter(5, 15 * MINUTE)  # locks only the guessing machine
+login_by_account = RateLimiter(50, 15 * MINUTE)  # brakes guessing from many machines
+login_by_ip = RateLimiter(100, 15 * MINUTE)  # one machine trying many addresses
+
+# E-mails (confirmation, hint, reset).
+mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
+mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
+mails_by_ip = RateLimiter(100, HOUR)
+mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
+
+ALL = [
+    login_by_account_and_ip,
+    login_by_account,
+    login_by_ip,
+    mails_by_account_and_ip,
+    mails_by_account,
+    mails_by_ip,
+    mails_total,
+]

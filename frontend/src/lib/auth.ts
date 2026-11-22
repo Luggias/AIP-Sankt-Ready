@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router"
 
@@ -78,16 +78,31 @@ export function useConfirm() {
   })
 }
 
+const UNREACHABLE = "The server is not reachable. Try again in a moment."
+
 /** Readable message from an API error: FastAPI sends a string or a list of field errors. */
 export function errorMessage(error: unknown): string {
+  // fetch() throws a TypeError, not an ApiError, when there is no answer at all (review of
+  // package B: the old check for status 0 could never match).
+  if (error instanceof TypeError) return UNREACHABLE
   if (error instanceof ApiError) {
     if (typeof error.detail === "string") return error.detail
     if (Array.isArray(error.detail) && error.detail[0]?.msg) {
       return String(error.detail[0].msg).replace(/^Value error, /, "")
     }
-    if (error.status === 0 || error.status >= 500) return "The server is not reachable. Try again in a moment."
+    if (error.status >= 500) return UNREACHABLE
   }
   return "Something went wrong. Try again."
+}
+
+/**
+ * A 401 while the app thinks someone is logged in means the session ended (expired, logged
+ * out elsewhere, password reset). Forget the user, so RequireAuth sends them to the login.
+ */
+export function forgetUserOnSessionEnd(client: QueryClient, error: unknown) {
+  if (error instanceof ApiError && error.status === 401 && client.getQueryData(ME)) {
+    client.setQueryData(ME, null)
+  }
 }
 
 export const MIN_PASSWORD = 10 // FR-24

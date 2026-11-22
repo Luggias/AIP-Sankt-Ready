@@ -70,15 +70,22 @@ def current_user(user: OptionalUser) -> User:
 CurrentUser = Annotated[User, Depends(current_user)]
 
 
-def start_session(db: DbSession, response: Response, user: User) -> None:
-    settings = get_settings()
+def start_session(db: DbSession, user: User) -> str:
+    """Add a login session; returns the token for ``set_session_cookie``. Set the cookie only
+    after the commit, so a failed commit never leaves a cookie without a session (review of
+    package B)."""
     token, token_hash = new_token()
-    lifetime = timedelta(days=settings.session_days)
+    lifetime = timedelta(days=get_settings().session_days)
     db.add(AuthSession(token_hash=token_hash, user_id=user.id, expires_at=utcnow() + lifetime))
+    return token
+
+
+def set_session_cookie(response: Response, token: str) -> None:
+    settings = get_settings()
     response.set_cookie(
         SESSION_COOKIE,
         token,
-        max_age=int(lifetime.total_seconds()),
+        max_age=settings.session_days * 24 * 60 * 60,
         httponly=True,  # JavaScript cannot read it (XSS)
         samesite="lax",  # not sent with cross-site POSTs (CSRF), together with the Origin check
         secure=cookie_secure(settings),

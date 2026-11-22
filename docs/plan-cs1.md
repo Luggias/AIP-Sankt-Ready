@@ -98,7 +98,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] `EmailSender`-Interface (console, SMTP/Mailpit, Brevo-API), dazu Bestätigungs-, Hinweis- und Reset-Mail (Texte kann CS 2 ersetzen)
 - [x] Login-Rate-Limit (5 Fehlversuche pro Adresse / 30 pro IP in 15 min), Mail-Limit, Origin-Check bei POST, Sicherheits-Header
 - [x] Nach eigener Review: `Full name`, Programm aus HSG-Liste (`domain/programmes.py`), weitere Sprachen, Zielfirmen und Praktika als Suchfeld mit Pills; Tiers werden aus den Praktikumsfirmen berechnet (`internship_firms`). Übergabe an CS 2: `docs/onboarding-cv-autofill.md`
-- [ ] Befunde der automatischen Review von Paket B (Rate-Limits u. a.), siehe Draft-PR
+- [x] Befunde der automatischen Review von Paket B behoben (`docs/reviews/2026-11-22-pr3-auth.md`): Rate-Limits mit echter Client-IP und ohne Sperre durch Fremde, Mailfehler als 503, Races, sichere Defaults
 
 ### C: Deployment auf Azure · Branch `cs1/deploy`
 - [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).
@@ -203,12 +203,12 @@ Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Um
 **Entscheid:** Brevo Free mit der eigenen Domain `sanktready.tsuhner.com`.
 
 Einrichtung:
-- [ ] Brevo-Konto anlegen und den Auftragsverarbeitungsvertrag (DPA) von Brevo für den Runbook-Eintrag zu NFR-5 ablegen
-- [ ] Domain `sanktready.tsuhner.com` in Brevo hinzufügen und die DNS-Einträge setzen, die Brevo vorgibt: Verifizierungs-TXT, DKIM und DMARC (`_dmarc.sanktready.tsuhner.com`, zu Beginn `p=none`)
-- [ ] Absender `noreply@sanktready.tsuhner.com`, Antwortadresse auf ein Postfach, das jemand liest
+- [x] Brevo-Konto angelegt (22.11.2026). Offen: den Auftragsverarbeitungsvertrag (DPA) von Brevo für den Runbook-Eintrag zu NFR-5 ablegen
+- [x] Domain `sanktready.tsuhner.com` in Brevo hinzufügen und die DNS-Einträge setzen, die Brevo vorgibt: Verifizierungs-TXT, DKIM und DMARC (`_dmarc.sanktready.tsuhner.com`, zu Beginn `p=none`)
+- [x] Absender `noreply@sanktready.tsuhner.com`. Antwortadresse über `MAIL_REPLY_TO` (Postfach, das jemand liest), im Code vorbereitet
 - [ ] **DNS-Falle:** Ein CNAME darf nicht neben anderen Einträgen auf demselben Namen stehen. Weil der Verifizierungs-TXT von Brevo direkt auf `sanktready.tsuhner.com` liegt, bekommt die App dort einen **A-Eintrag** (statische IP des Container Apps Environment), keinen CNAME. A und TXT vertragen sich. DKIM (`…._domainkey.sanktready…`), DMARC (`_dmarc.sanktready…`) und `asuid.sanktready…` liegen auf eigenen Namen.
-- [ ] Versand über die Brevo-API (HTTP) statt SMTP; der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
-- [ ] Testmail an ein echtes `@student.unisg.ch`-Postfach schicken und prüfen, ob sie im Posteingang landet
+- [x] Versand über die Brevo-API (HTTP) statt SMTP (`BrevoSender`, API-Key erstellt); der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
+- [ ] Testmail an ein echtes `@student.unisg.ch`-Postfach schicken und prüfen, ob sie im Posteingang landet: `uv run python -m app.services.email vorname.nachname@student.unisg.ch` (mit `MAIL_BACKEND=brevo` und Key in `.env`)
 
 Zu beachten:
 - **Absender:** Wir können nicht als `@student.unisg.ch` senden. Mit der eigenen Domain und DKIM/DMARC ist die Zustellung an HSG-Outlook deutlich besser als mit einer verifizierten Einzeladresse (z. B. Gmail).

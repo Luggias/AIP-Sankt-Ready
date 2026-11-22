@@ -81,9 +81,14 @@ PROFILE = {
 PASSWORD = "correct horse battery"
 
 
-def register(client: TestClient, email: str = "anna.muster@student.unisg.ch", **overrides):
+def register(
+    client: TestClient,
+    email: str = "anna.muster@student.unisg.ch",
+    headers: dict[str, str] | None = None,
+    **overrides,
+):
     body = {"email": email, "password": PASSWORD, "profile": PROFILE} | overrides
-    return client.post("/api/auth/register", json=body)
+    return client.post("/api/auth/register", json=body, headers=headers)
 
 
 def sign_up(client: TestClient, outbox: Outbox, email: str = "anna.muster@student.unisg.ch"):

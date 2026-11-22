@@ -38,14 +38,21 @@ def create_app() -> FastAPI:
         dependencies=[Depends(require_login)],
     )
 
-    allowed_origin = _origin(settings.app_base_url)
+    allowed_origins = {_origin(settings.app_base_url)}
+    if settings.environment == "development":
+        # Locally the same app is reachable as localhost and 127.0.0.1 (review of package B).
+        for origin in list(allowed_origins):
+            allowed_origins |= {
+                origin.replace("://localhost", "://127.0.0.1"),
+                origin.replace("://127.0.0.1", "://localhost"),
+            }
 
     @app.middleware("http")
     async def origin_check_and_headers(request: Request, call_next):
         # CSRF: a browser always sends Origin with a cross-site POST. SameSite=Lax already keeps
         # the cookie away from such requests; this check is the second line of defence.
         origin = request.headers.get("origin")
-        if request.method in UNSAFE_METHODS and origin and origin != allowed_origin:
+        if request.method in UNSAFE_METHODS and origin and origin not in allowed_origins:
             return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
         response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")

@@ -10,6 +10,7 @@ services:
       MAIL_BACKEND: smtp
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
+      ENVIRONMENT: development
       SECRET_KEY: dev-only-not-a-real-secret
       TICK_SECRET: dev-only-not-a-real-secret
     depends_on:

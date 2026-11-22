@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { createBrowserRouter } from "react-router"
@@ -6,6 +6,7 @@ import { RouterProvider } from "react-router/dom"
 
 import "./index.css"
 import { RequireAuth } from "@/components/require-auth"
+import { forgetUserOnSessionEnd } from "@/lib/auth"
 import { OverviewPage, SlotsPage } from "@/pages/app-placeholder"
 import { ConfirmPage } from "@/pages/confirm"
 import { LandingPage } from "@/pages/landing"
@@ -28,8 +29,10 @@ const router = createBrowserRouter([
   { path: "*", element: <NotFoundPage /> },
 ])
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  queryCache: new QueryCache({ onError: (error) => forgetUserOnSessionEnd(queryClient, error) }),
+  mutationCache: new MutationCache({ onError: (error) => forgetUserOnSessionEnd(queryClient, error) }),
 })
 
 createRoot(document.getElementById("root")!).render(

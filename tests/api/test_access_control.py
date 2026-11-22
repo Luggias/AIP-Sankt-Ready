@@ -111,3 +111,25 @@ def test_frontend_is_served_but_never_for_api_paths(tmp_path, monkeypatch):
         response = built.request(method, "/api/does-not-exist")
         assert response.status_code == 401
         assert response.headers["content-type"] == "application/json"
+
+
+def test_api_docs_are_off_unless_development(monkeypatch):
+    """Review of package B: the safe default hides /api/docs (NFR-1)."""
+    from app.main import create_app
+
+    monkeypatch.setattr(get_settings(), "environment", "production")
+    assert create_app().openapi_url is None
+    monkeypatch.setattr(get_settings(), "environment", "development")
+    assert create_app().openapi_url == "/api/openapi.json"
+
+
+def test_development_accepts_localhost_and_127_0_0_1(monkeypatch):
+    from app.main import create_app
+
+    monkeypatch.setattr(get_settings(), "environment", "development")
+    monkeypatch.setattr(get_settings(), "app_base_url", "http://localhost:5173")
+    dev = TestClient(create_app())
+    body = {"email": "a@student.unisg.ch", "password": "x"}
+    for origin in ["http://localhost:5173", "http://127.0.0.1:5173"]:
+        response = dev.post("/api/auth/login", json=body, headers={"Origin": origin})
+        assert response.status_code != 403, origin

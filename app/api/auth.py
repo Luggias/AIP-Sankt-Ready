@@ -4,14 +4,16 @@ Responses never reveal whether an address has an account: registration and reset
 always answer 202, and a failed login says only that e-mail or password is wrong.
 """
 
+import logging
 from datetime import timedelta
 from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
-from app.auth import CurrentUser, end_session, public, start_session
+from app.auth import CurrentUser, end_session, public, set_session_cookie, start_session
 from app.config import get_settings
 from app.db import DbSession, utcnow
 from app.models import AuthSession, PasswordResetToken, PendingRegistration, Profile, User
@@ -29,6 +31,7 @@ from app.schemas import (
 from app.services import rate_limit
 from app.services.email import (
     EmailSender,
+    Mail,
     already_registered_mail,
     confirmation_mail,
     get_email_sender,
@@ -42,6 +45,7 @@ from app.services.security import (
     verify_password,
 )
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
@@ -56,17 +60,36 @@ def _link(path: str, **params: str) -> str:
     return f"{base}{path}?{urlencode(params)}" if params else f"{base}{path}"
 
 
-def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+TOO_MANY_MAILS = "Too many e-mails. Try again in an hour."
+MAIL_FAILED = "We could not send the e-mail. Try again in a few minutes."
 
 
-def _limit_mails(request: Request, email: str) -> None:
-    """At most a few mails per address and IP, so nobody can flood an inbox through us."""
-    keys = [(rate_limit.mails_by_email, email), (rate_limit.mails_by_ip, _client_ip(request))]
-    if any(limiter.blocked(key) for limiter, key in keys):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many e-mails. Try again later.")
-    for limiter, key in keys:
-        limiter.hit(key)
+def _check_mail_limits(request: Request, email: str) -> bool:
+    """Raise 429/503 for the requester's own excess; return False if the mail must be skipped
+    silently (the inbox of ``email`` had enough today, maybe because of someone else)."""
+    ip = rate_limit.client_ip(request)
+    own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
+    if own or rate_limit.mails_by_ip.blocked(ip):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS)
+    if rate_limit.mails_total.blocked("all"):
+        log.error("Daily mail budget used up; no more mails until tomorrow")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
+    return not rate_limit.mails_by_account.blocked(email)
+
+
+def _send(request: Request, mailer: EmailSender, mail: Mail) -> None:
+    """Send and count the mail. A provider error becomes a clear 503 instead of a 500, and is
+    not counted, so trying again is possible (review of package B)."""
+    try:
+        mailer.send(mail)
+    except Exception:
+        log.exception("Sending %r failed", mail.subject)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED) from None
+    ip = rate_limit.client_ip(request)
+    rate_limit.mails_by_account_and_ip.hit(f"{mail.to}|{ip}")
+    rate_limit.mails_by_account.hit(mail.to)
+    rate_limit.mails_by_ip.hit(ip)
+    rate_limit.mails_total.hit("all")
 
 
 def me_out(user: User, profile: Profile | None) -> MeOut:
@@ -81,9 +104,11 @@ def me_out(user: User, profile: Profile | None) -> MeOut:
 @public
 def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) -> Accepted:
     """FR-18, FR-23, FR-24: keep the confirmed profile and send the confirmation link."""
-    _limit_mails(request, body.email)
+    if not _check_mail_limits(request, body.email):
+        return Accepted()
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
-        mailer.send(already_registered_mail(body.email, _link("/login"), _link("/forgot-password")))
+        mail = already_registered_mail(body.email, _link("/login"), _link("/forgot-password"))
+        _send(request, mailer, mail)
         return Accepted()
 
     # A second registration before confirming replaces the first one (new link, new 24 h).
@@ -98,8 +123,12 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
             expires_at=utcnow() + CONFIRMATION_VALID,
         )
     )
-    db.commit()
-    mailer.send(confirmation_mail(body.email, _link("/confirm", token=token)))
+    try:
+        db.commit()
+    except IntegrityError:  # a second registration for the address arrived at the same moment
+        db.rollback()
+        return Accepted()
+    _send(request, mailer, confirmation_mail(body.email, _link("/confirm", token=token)))
     return Accepted()
 
 
@@ -108,10 +137,14 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
 def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     """FR-2, FR-23: the link was clicked, so the account and profile are created now."""
     pending = db.scalar(
-        select(PendingRegistration).where(
+        select(PendingRegistration)
+        .where(
             PendingRegistration.token_hash == hash_token(body.token),
             PendingRegistration.expires_at > utcnow(),
         )
+        # Postgres: a second confirm of the same link waits here until the first is done,
+        # then finds nothing (review of package B).
+        .with_for_update()
     )
     if pending is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
@@ -127,8 +160,13 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     profile = Profile(student_id=user.id, **data)
     db.add(profile)
     db.delete(pending)
-    start_session(db, response, user)
-    db.commit()
+    token = start_session(db, user)
+    try:
+        db.commit()
+    except IntegrityError:  # the same address was confirmed in parallel
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK) from None
+    set_session_cookie(response, token)
     return me_out(user, profile)
 
 
@@ -137,10 +175,15 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
 def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> MeOut:
     """FR-24: log in with HSG address and password."""
     email = body.email.strip().lower()
-    ip = _client_ip(request)
-    if rate_limit.login_failures_by_email.blocked(email) or rate_limit.login_failures_by_ip.blocked(
-        ip
-    ):
+    ip = rate_limit.client_ip(request)
+    # Keyed by address and IP: a stranger guessing passwords locks only their own machine,
+    # never the student (review of package B). See app/services/rate_limit.py.
+    limits = [
+        (rate_limit.login_by_account_and_ip, f"{email}|{ip}"),
+        (rate_limit.login_by_account, email),
+        (rate_limit.login_by_ip, ip),
+    ]
+    if any(limiter.blocked(key) for limiter, key in limits):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in 15 minutes."
         )
@@ -149,13 +192,14 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
     # Always run one argon2 check, so the response time is the same for unknown addresses.
     valid = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
     if user is None or not valid:
-        rate_limit.login_failures_by_email.hit(email)
-        rate_limit.login_failures_by_ip.hit(ip)
+        for limiter, key in limits:
+            limiter.hit(key)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "E-mail or password is wrong.")
 
-    rate_limit.login_failures_by_email.reset(email)
-    start_session(db, response, user)
+    rate_limit.login_by_account_and_ip.reset(f"{email}|{ip}")
+    token = start_session(db, user)
     db.commit()
+    set_session_cookie(response, token)
     return me_out(user, db.get(Profile, user.id))
 
 
@@ -176,7 +220,8 @@ def request_password_reset(
         email = normalize_hsg_email(body.email)
     except ValueError:
         return Accepted()
-    _limit_mails(request, email)
+    if not _check_mail_limits(request, email):
+        return Accepted()
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
         return Accepted()
@@ -194,7 +239,7 @@ def request_password_reset(
         )
     )
     db.commit()
-    mailer.send(password_reset_mail(email, _link("/reset-password", token=token)))
+    _send(request, mailer, password_reset_mail(email, _link("/reset-password", token=token)))
     return Accepted()
 
 

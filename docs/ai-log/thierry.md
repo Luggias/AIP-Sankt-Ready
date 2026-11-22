@@ -222,3 +222,25 @@ Die Befunde sind noch offen (Liste im Draft-PR von Paket B).
   URLs; vor der Präsentation prüfen.
 - Die Einteilung der Firmen in Tiers ist eine Annahme (FR-3b), mit BWL 1 abstimmen.
 - Mehrere Praktika bei derselben Firma zählen nur einmal.
+
+---
+
+## 2026-11-22: Review-Befunde von Paket B behoben
+
+**Prompt (gekürzt):**
+> «Fix alle 10 Review-Befunde von Paket B. Was bringt `rate_limit.login_failures_by_ip.hit(ip)`, wir
+> meinten doch, es ist immer dieselbe IP für die Nutzer? Brevo-Konto ist ready inkl. DNS und API-Key.»
+
+**Was zurückkam:** alle 10 Befunde behoben, 10 neue Tests, Protokoll in `docs/reviews/2026-11-22-pr3-auth.md`.
+Für Brevo eine Antwortadresse (`MAIL_REPLY_TO`), Fehlermeldungen von Brevo im Log, eine Prüfung beim
+Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmail.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit meiner Frage zum IP-Limit ein Denkfehler im ersten Entwurf aufgedeckt: Hinter dem Azure-Proxy hätten alle
+  dieselbe IP gehabt. Nach dem Fix gibt es die echte IP, aber im HSG-WLAN teilen sich trotzdem viele eine.
+  Darum ist das IP-Limit jetzt hoch und sperrt niemanden allein; wer eine Person aussperren kann,
+  entscheidet ein Limit pro Adresse **und** IP.
+- _(weitere eigene Prüfungen selbst ergänzen)_
+
+**Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
+schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).
