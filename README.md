@@ -84,6 +84,9 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 - Commit-Messages mit FR-Nummer, z. B. `FR-10: late cancellation points`.
 - KI-Log pro Person in `docs/ai-log/<name>.md` (Vorlage: `docs/ai-log/_template.md`).
 - Keine echten Studierendendaten, Passwörter oder Schlüssel im Repo (NFR-5). Die CI prüft das mit gitleaks.
+- **Regressionstests vor jedem Commit:** einmal pro Klon `git config core.hooksPath .githooks`.
+  Danach laufen ruff und alle Tests bei jedem `git commit`; schlägt etwas fehl, wird nicht committet.
+  Testplan und Coverage-Regeln: `docs/test-plan.md`.
 
 ## Nützliche Befehle
 

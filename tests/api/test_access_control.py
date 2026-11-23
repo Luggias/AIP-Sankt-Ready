@@ -8,6 +8,7 @@ import re
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.auth import is_public
 from app.config import get_settings
@@ -125,13 +126,23 @@ def test_api_docs_are_off_unless_development(monkeypatch):
     assert create_app().openapi_url == "/api/openapi.json"
 
 
-def test_development_accepts_localhost_and_127_0_0_1(monkeypatch):
+def test_development_accepts_localhost_and_127_0_0_1(monkeypatch, engine):
+    """The new app gets the SQLite database of the fixtures as well; without the override it
+    connected to DATABASE_URL and failed whenever no local Postgres ran (review of PR #3)."""
+    from app.db import get_db
     from app.main import create_app
 
     monkeypatch.setattr(get_settings(), "environment", "development")
     monkeypatch.setattr(get_settings(), "app_base_url", "http://localhost:5173")
-    dev = TestClient(create_app())
+    dev_app = create_app()
+
+    def sqlite_db():
+        with Session(engine) as session:
+            yield session
+
+    dev_app.dependency_overrides[get_db] = sqlite_db
+    dev = TestClient(dev_app)
     body = {"email": "a@student.unisg.ch", "password": "x"}
     for origin in ["http://localhost:5173", "http://127.0.0.1:5173"]:
         response = dev.post("/api/auth/login", json=body, headers={"Origin": origin})
-        assert response.status_code != 403, origin
+        assert response.status_code == 401, origin  # wrong password, but not blocked (403)

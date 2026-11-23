@@ -1,0 +1,78 @@
+# Testplan
+
+Stand: 23.11.2026 · Verantwortlich: CS 2 (Lukas) · Grundlage für Abschnitt 5 der Reports (Tabelle 5)
+
+Regel: **Der erwartete Wert kommt aus der FR/NFR, nicht aus dem, was der Code zurückgibt.**
+Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
+
+## So laufen die Tests
+
+| Was | Befehl | Wann |
+|---|---|---|
+| Regression vor jedem Commit | `.githooks/pre-commit` (ruff + `pytest -x -q`) | automatisch nach `git config core.hooksPath .githooks` |
+| Alles mit Coverage | `uv run pytest --cov` | lokal vor dem PR; in der CI bei jedem PR |
+| Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest` | lokal mit `docker compose up -d`; in der CI immer |
+| Nur ein Modul | `uv run pytest tests/domain/test_matching.py -v` | beim Bauen eines Moduls |
+
+**Coverage:** Branch-Coverage für `app/` und `domain/`, Mindestwert in `pyproject.toml`
+(`fail_under`, 23.11.2026: 85 %, gemessen 88 %). Die CI bricht darunter ab. Mehr Coverage ist kein
+Beweis für Korrektheit; massgebend ist, dass jede FR einen Test hat (Tabelle unten).
+
+## Ebenen
+
+| Ebene | Ordner | Datenbank | Beispiele |
+|---|---|---|---|
+| Unit (Fachlogik) | `tests/domain/` | keine | Module von BWL 1–3, `firms`, `programmes` |
+| API / Integration | `tests/api/` | SQLite im Speicher | Registrierung, Login, NFR-1 |
+| Schema | `tests/db/` | SQLite **und** Postgres | NFR-3 (Unique Index), NFR-4, CHECKs |
+| System (live) | manuell, Protokoll in `docs/reviews/` | Azure | NFR-7 Lasttest, NFR-8 Mail-Zeitstempel |
+
+## Abdeckung nach FR/NFR
+
+✅ Test vorhanden · ⏳ Funktion noch nicht gebaut · ❗ Funktion gebaut, Test fehlt
+
+| FR/NFR | Owner | Tests | Stand |
+|---|---|---|---|
+| FR-1 | CS 1 | `test_fr1_registration_needs_an_hsg_student_address`, `test_fr1_address_is_case_insensitive…` | ✅ |
+| FR-2 | CS 1 | `test_fr2_no_account_before_the_link_is_clicked` | ✅ |
+| FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten ⏳ | ✅ / ⏳ |
+| FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
+| FR-4 | CS 1 | – | ⏳ Paket D |
+| FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
+| FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
+| FR-8, 9 | CS 2 | – | ⏳ Paket H |
+| FR-13, 16 | CS 2 | – | ⏳ Paket G |
+| FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
+| FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (12 Tests), `tests/test_cv_extractor.py` (3 Tests) | ✅ |
+| FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
+| FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
+| FR-27 | CS 2 | – | ⏳ Paket G |
+| NFR-1 | CS 1 | `test_nfr1_every_protected_route_answers_401_without_login`, `test_the_public_allowlist_is_exactly_what_we_expect` | ✅ |
+| NFR-2 | BWL 3 / CS 2 | – | ⏳ Paket G |
+| NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Requests ⏳ | ✅ / ⏳ |
+| NFR-4 | BWL 3 | `test_rating_scores_must_be_1_to_5`, `test_user_with_history_cannot_be_hard_deleted`; API ⏳ | ✅ / ⏳ |
+| NFR-5 | CS 1 | gitleaks in der CI; `test_app_refuses_to_start_without_secret` | ✅ |
+| NFR-7, 8 | CS 1 / BWL 2 | Lasttest, Systemtest | ⏳ |
+
+## Testfälle (Auszug für den Report, Vorlage Tabelle 5)
+
+| ID | Prüft | Ebene | Eingabe und Aktion | Erwartet |
+|---|---|---|---|---|
+| T-1 | FR-1 | API | Registrierung mit `anna@gmail.com` | 422, kein Konto, keine Mail |
+| T-2 | NFR-1 | API | jede geschützte Route ohne Login aufrufen | 401 bei allen |
+| T-3 | FR-3b | API | Profil mit `internships_tier1: 5` senden | 422; Tiers nur aus den Firmen |
+| T-4 | FR-19 | API | CV-PDF mit genau 5 MB, dann 5 MB + 1 Byte hochladen | 200, dann 413; das LLM wird nur einmal gefragt |
+| T-5 | FR-22 | API | Datei ist kein PDF (Word-Datei, leer) | 415, das LLM wird nicht gefragt |
+| T-6 | FR-20 | API | LLM schlägt ein Programm vor, das nicht in der HSG-Liste steht | Feld `programme` bleibt leer |
+
+T-4: `test_fr19_file_of_more_than_5_mb_is_refused` · T-5: `test_fr22_a_file_that_is_not_a_pdf_is_refused` · T-6: `test_fr22_values_outside_the_lists_stay_empty`.
+
+## Regressionstests
+
+Jeder gefundene Bug bekommt zuerst einen Test, der ihn zeigt, dann den Fix (Report Abschnitt 7: «a
+bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review of PR #3».
+
+| Bug | Gefunden | Test |
+|---|---|---|
+| Test verband sich mit der echten DB statt SQLite | Review PR #3 (CS 2) | `test_development_accepts_localhost_and_127_0_0_1` |

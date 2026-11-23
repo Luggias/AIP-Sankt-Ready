@@ -1,0 +1,19 @@
+#!/bin/sh
+# Regression tests before every commit (test setup of CS 2, Aufteilung Abschnitt 2).
+# Turn on once per clone:   git config core.hooksPath .githooks
+# Skip once in an emergency: git commit --no-verify   (the CI still runs everything)
+set -e
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "pre-commit: uv not found, skipping checks (the CI runs them)." >&2
+  exit 0
+fi
+
+echo "pre-commit: ruff"
+uv run ruff check .
+uv run ruff format --check .
+
+echo "pre-commit: pytest"
+# -x stops at the first failure; -q keeps the output short. Postgres-only tests skip
+# themselves without TEST_DATABASE_URL.
+uv run pytest -x -q --no-cov

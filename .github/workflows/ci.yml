@@ -45,7 +45,8 @@ jobs:
           uv run alembic upgrade head
           uv run alembic check
       - name: Tests
-        run: uv run pytest --cov=domain --cov=app --cov-report=term-missing
+        # Branch coverage and the minimum come from [tool.coverage.*] in pyproject.toml.
+        run: uv run pytest --cov --cov-report=term-missing
 
   frontend:
     runs-on: ubuntu-latest
