@@ -69,6 +69,21 @@ class RateLimiter:
                 hits = self._hits[key] = deque()
             hits.append(now)
 
+    def try_hit(self, key: str) -> bool:
+        """Check and count in one step under the lock: False if the limit is reached, else the
+        hit is counted. For costly calls, where ``blocked`` then ``hit`` would let requests that
+        arrive together all pass the check before any of them is counted."""
+        with self._lock:
+            now = time.monotonic()
+            self._sweep(now)
+            hits = self._prune(key, now)
+            if hits is not None and len(hits) >= self.limit:
+                return False
+            if hits is None:
+                hits = self._hits[key] = deque()
+            hits.append(now)
+            return True
+
     def reset(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:

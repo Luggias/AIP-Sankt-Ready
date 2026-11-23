@@ -174,6 +174,29 @@ def test_uploads_per_ip_are_rate_limited(client, use_extractor):
     assert len(fake.calls) == 10
 
 
+def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
+    """Regression (automated security review of PR #7): the limit was checked before reading the
+    body and counted only afterwards, so uploads sent at the same moment all passed the check.
+    Checking and counting is now one step; 20 parallel uploads reach the model at most 10 times."""
+    import asyncio
+
+    import httpx
+
+    fake = use_extractor(FakeExtractor(GOOD))
+
+    async def send_all() -> list[int]:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            responses = await asyncio.gather(
+                *(ac.post(URL, content=PDF, headers=HEADERS) for _ in range(20))
+            )
+        return [r.status_code for r in responses]
+
+    codes = asyncio.run(send_all())
+    assert len(fake.calls) == 10
+    assert sorted(codes) == [200] * 10 + [429] * 10
+
+
 def test_cross_site_upload_is_blocked(client, use_extractor):
     use_extractor(FakeExtractor(GOOD))
     response = upload(client, headers=HEADERS | {"Origin": "https://evil.example"})

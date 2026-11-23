@@ -47,15 +47,16 @@ async def _read_limited(request: Request) -> bytes:
     return bytes(body)
 
 
+TOO_MANY = "Too many uploads. Fill in your profile yourself or try again later."
+
+
 @router.post("/cv/suggestions")
 @public  # FR-18/19: the CV step comes before the account exists
 async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
     ip = rate_limit.client_ip(request)
+    # Cheap early answer before reading 5 MB; the binding check is try_hit below.
     if rate_limit.cv_by_ip.blocked(ip) or rate_limit.cv_total.blocked("all"):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Too many uploads. Fill in your profile yourself or try again later.",
-        )
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
     pdf = await _read_limited(request)
     if not pdf.startswith(PDF_MAGIC):
@@ -65,8 +66,10 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
     if extractor is None:
         return CvOut(status="unavailable", suggestions=empty)
 
-    rate_limit.cv_by_ip.hit(ip)
-    rate_limit.cv_total.hit("all")
+    # Check and count in one step, right before the call that costs money: uploads sent at the
+    # same moment cannot all pass a separate check (regression test: simultaneous uploads).
+    if not (rate_limit.cv_by_ip.try_hit(ip) and rate_limit.cv_total.try_hit("all")):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
     try:
         # The SDK call blocks; a thread keeps the event loop free for other students.
         raw = await run_in_threadpool(extractor.extract, pdf)
