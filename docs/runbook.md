@@ -136,6 +136,13 @@ Ressourcengruppe hat: `az containerapp secret show -g rg-sanktready -n ca-sanktr
 - Nach jedem Merge auf `main`, sobald die CI grün ist, läuft `.github/workflows/deploy.yml`.
 - Er baut das Image, pusht es nach GHCR, setzt es auf der Container App und prüft danach `/api/health/db`.
 - Von Hand auslösen: GitHub → Actions → Deploy → «Run workflow».
+- Nach einem Deploy prüfen, welche Revision den Traffic hat. Der Smoke-Test allein reicht nicht: Scheitert
+  die neue Revision, beantwortet die alte `/api/health/db`.
+  ```bash
+  az containerapp revision list -g rg-sanktready -n ca-sanktready -o table \
+    --query "[].{rev:name, traffic:properties.trafficWeight, health:properties.healthState, image:properties.template.containers[0].image}"
+  ```
+- Erster automatischer Deploy: 24.11.2026, Revision `ca-sanktready--0000009` mit `ghcr.io/luggias/aip-sankt-ready:d87304d`.
 
 **Migrationen:**
 - Jeder Container führt beim Start `alembic upgrade head` aus (`docker/start.sh`).
@@ -215,8 +222,8 @@ Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
 
 - **CS 1 (Thierry):** Besitzer des Abos.
 - **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
-  vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
-- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 24.11.2026. Eine Gast-Einladung war nicht
+  vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready` (Regel `github-main-immutable`).
+- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 23.11.2026. Eine Gast-Einladung war nicht
   nötig, weil seine HSG-Adresse schon zum Tenant gehört. Contributor sieht auch die Werte der Secrets.
 
 ## Bekannte Eigenheiten
@@ -226,3 +233,11 @@ Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
 - **Firewall «Allow Azure services»:** Ressourcen aller Azure-Kunden erreichen den Server. Die App
   verbindet sich darum mit einem User ohne Admin-Rechte; ein VNet würde mehr kosten.
 - **Secrets in Skripten:** Die Werte gehen als `@datei` an die Azure-CLI, nie auf die Kommandozeile.
+- **OIDC-Subject mit IDs:** Das Repo schickt das Subject im Format mit festen IDs
+  (`repo:Luggias@157932318/AIP-Sankt-Ready@1461179331:ref:refs/heads/main`, Einstellung
+  `use_immutable_subject`). Der erste automatische Deploy scheiterte darum mit `AADSTS700213`, weil die
+  Regel noch `repo:Luggias/AIP-Sankt-Ready:…` erwartete. Die Regel ist angepasst (24.11.2026), und
+  `infra/azure-setup.sh` fragt das Subject jetzt bei GitHub ab. Vorteil: Die Regel bleibt bei einer
+  Umbenennung gültig, und ein gleichnamiges neues Repo könnte sie nicht übernehmen.
+- **Merge von gestapelten PRs:** Nach jedem Merge den Branch löschen. Sonst stellt GitHub die Basis des
+  nächsten PRs nicht auf `main` um, und er landet im alten Branch (so geschehen mit #4, nachgeholt mit #9).

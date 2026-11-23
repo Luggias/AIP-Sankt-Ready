@@ -123,7 +123,7 @@ Name ein zweites Mal ergänzt. Lösung: Namen in `op.f(...)` einpacken, das mark
 - Wer lokal arbeitet, braucht jetzt `SECRET_KEY` und `TICK_SECRET` in `.env`
   (`cp .env.example .env` reicht).
 
-## Review durch CS 2 (Lukas, 24.11.2026)
+## Review durch CS 2 (Lukas, 23.11.2026)
 
 Gelesen: `domain/types.py`, die Models, `app/config.py`, die CI; das Frontend grob.
 
