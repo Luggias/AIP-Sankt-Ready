@@ -463,6 +463,11 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
   «16:15» an, daraus wurde «16:15907», keine gültige Zeit, und der alte Wert blieb. Lösung: nach jeder
   Auswahl den Inhalt markieren, damit neues Tippen ihn ersetzt.
 - `shadcn add calendar` wollte unseren angepassten Button überschreiben; abgelehnt, nur der Kalender kam dazu.
+- **CI rot (frontend), zum zweiten Mal derselbe Fehler wie beim ersten Lauf von PR #2:** `npm ci` meldete
+  «Missing: @emnapi/core … from lock file». `shadcn add` hatte auf dem Mac `npm install` ausgeführt, und npm
+  lässt dabei Abhängigkeiten von Paketen weg, die nur unter Linux gebraucht werden. Lösung diesmal: die
+  Lock-Datei in einem `node:24`-Container erzeugen (`npm install --package-lock-only`) und `npm ci`, Lint
+  und Build dort prüfen. Lehre: Nach jedem `npm install`/`shadcn add` auf dem Mac die Lock-Datei so neu erzeugen.
 - Im Kopf stand «Log out» in der Tastatur-Reihenfolge vor den Links; jetzt dahinter.
 - Auf dem Handy war die neue Navigation zu breit, und die Seite liess sich seitlich scrollen (509 statt 375 Pixel).
   Lösung: Die Links bekommen auf schmalen Bildschirmen eine eigene Zeile unter dem Logo.
