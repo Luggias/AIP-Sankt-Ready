@@ -67,7 +67,8 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
 
 | Variable | Quelle | Wert / Zweck |
 |---|---|---|
-| `DATABASE_URL` | Secret `database-url` | Postgres mit `sslmode=require` |
+| `DATABASE_URL` | Secret `database-url` | Postgres als User `sanktready_app` (nur Rechte auf `sanktready`), `sslmode=require` |
+| – | Secret `db-admin-url` | Admin-Verbindung; **keine** Umgebungsvariable, die App sieht sie nicht. Nur für `infra/azure-setup.sh app-db-user` und den Notfall |
 | `SECRET_KEY` | Secret `secret-key` | zufällig erzeugt; ohne ihn startet die App nicht |
 | `TICK_SECRET` | Secret `tick-secret` | gleicher Wert im Tick-Job |
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
@@ -130,6 +131,13 @@ az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
   az postgres flexible-server firewall-rule delete -g rg-sanktready -n psql-sanktready -r me --yes
   ```
 
+**Datenbank-Passwörter wechseln:**
+```bash
+infra/azure-setup.sh app-db-user          # neues Passwort für sanktready_app, direkt ins Secret
+infra/azure-setup.sh rotate-db-password   # neues Admin-Passwort, nach db-admin-url
+```
+`app-db-user` öffnet die Firewall kurz für die eigene IP und schliesst sie danach wieder.
+
 **Secrets wechseln:**
 - Neuer Wert: `az containerapp secret set …`, danach `az containerapp revision restart …`.
 - Bei `tick-secret` auch den Job anpassen: `az containerapp job secret set …`.
@@ -161,3 +169,11 @@ Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
 - **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
   vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
 - **CS 2 (Lukas):** noch einzuladen (Gast im Tenant, Rolle Contributor auf `rg-sanktready`).
+
+## Bekannte Eigenheiten
+
+- **Link-Scanner von HSG-Outlook:** Microsoft Safe Links öffnet Links aus Mails vorab, auch mit
+  JavaScript. Darum bestätigt die Seite `/confirm` erst auf Knopfdruck (Review von PR #4, Befund T1).
+- **Firewall «Allow Azure services»:** Ressourcen aller Azure-Kunden erreichen den Server. Die App
+  verbindet sich darum mit einem User ohne Admin-Rechte; ein VNet würde mehr kosten.
+- **Secrets in Skripten:** Die Werte gehen als `@datei` an die Azure-CLI, nie auf die Kommandozeile.

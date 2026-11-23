@@ -309,3 +309,40 @@ schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).
 
 **Gelernt:** Ein Plan, der auf einer Region aufbaut, hängt an Angeboten, die man erst beim Anlegen
 sieht. Die Annahmen früh mit einem echten Testlauf prüfen, und die Abwägung danach als ADR festhalten.
+
+---
+
+## 2026-11-23: Review von PR #4 und Live-Test
+
+**Prompt (gekürzt):**
+> «Azure-Portal ist geprüft … Der Link fürs Bestätigen ist in den Posteingang gekommen, war dann
+> allerdings ungültig, als ich ihn aufgerufen habe, jetzt kann ich mich aber einloggen? … Bzgl.
+> Review-Befunde möchte ich alle 8 adressieren, ausser die Log-Limits.»
+
+**Was zurückkam:**
+- Analyse in den Container-Logs: Der Link-Scanner von Microsoft hat den Link vor mir geöffnet und das
+  Konto bestätigt.
+- Fix: Bestätigung per Knopf, HEAD für Frontend-Routen.
+- 7 Review-Befunde behoben, darunter Deploy nur für Pushes auf `main` und ein eigener DB-User für die App.
+- Live ausgerollt und geprüft. Protokoll in `docs/reviews/2026-11-23-pr4-deploy.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Azure-Portal kontrolliert:
+  - Region aller Ressourcen.
+  - Postgres-Konfiguration (B1ms, 32 GiB, Autogrow aus, kein HA).
+  - Kosten (noch keine).
+  - Secrets: nur Namen sichtbar.
+- Auf der Live-Seite mit meiner HSG-Adresse getestet: Registrierung, Mail, Bestätigung, Passwort-Reset,
+  Tick-Job. Dabei den **wichtigsten Fehler von Paket C** gefunden: Der Bestätigungslink war bei mir
+  «ungültig», obwohl ich mich danach einloggen konnte. Ohne Test mit einem echten HSG-Postfach wäre das
+  erst in der Demo aufgefallen.
+- Entschieden, das Log-Limit (C8) bewusst so zu lassen.
+
+**Fehler / Debugging:**
+- Logs in Log Analytics (`ContainerAppConsoleLogs_CL`) nach `/api/auth/confirm` gefiltert: zwei Microsoft-IPs
+  vor meiner eigenen Anfrage. Das war die Ursache.
+- Firewall-Befehle der CLI verlangen `-s`/`-n` statt `-n`/`-r`.
+- Postgres verweigert die Übergabe von Sequenzen, die zu einer Tabelle gehören; diese wandern mit der Tabelle mit.
+
+**Gelernt:** Ein Test in der echten Umgebung (echtes Postfach, echte Domain) findet Fehler, die keine lokale
+Prüfung zeigen kann. Mailpit hat keinen Link-Scanner.

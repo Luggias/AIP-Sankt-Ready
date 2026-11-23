@@ -120,6 +120,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
   - kein High Availability, kein geo-redundantes Backup
   - alle Ressourcen in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet
   - Log Analytics höchstens 0.1 GB pro Tag
+- [x] Review von PR #4 (`docs/reviews/2026-11-23-pr4-deploy.md`): Bestätigung per Knopf (Outlook-Link-Scanner), eigener DB-User für die App, Deploy nur für Pushes auf `main`, Secrets nicht auf der Kommandozeile
 - [ ] Teammitglieder per RBAC einladen (mindestens CS 2 als Mitwirkende)
 - [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
