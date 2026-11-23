@@ -9,8 +9,10 @@ BWL modules (tests/domain/), not to this file.
 
 from datetime import datetime
 
-from domain import booking_rules
-from domain.types import Slot
+from domain import booking_rules, matching
+from domain.firms import firm_key
+from domain.matching import Criteria, Match
+from domain.types import Gpa, Profile, Slot
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -34,3 +36,54 @@ def suspended_students(now: datetime) -> set[int]:
     pages of CS 2 are in.
     """
     return set()
+
+
+_GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
+
+
+def find_partners(
+    searcher_id: int,
+    criteria: Criteria,
+    profiles: list[Profile],
+    slots: list[Slot],
+    suspended: set[int],
+    now: datetime,
+) -> list[Match]:
+    """FR-5, FR-6, FR-29 (BWL 1): matching students with their free future slots.
+
+    Stand-in with the rules BWL 1 wrote down in their draft (PR #1, 21.11.2026): one of the
+    profile's tracks, formats and languages equals the searched one; semester "this or
+    higher"; GPA "this category or better" (no GPA does not pass); tier "at least one
+    internship in it"; firm: one of the target firms, compared with firm_key. Sorted by the
+    earliest free slot, then student id. The scores of FR-15 come with BWL 3.
+    """
+    try:
+        return matching.find_partners(searcher_id, criteria, profiles, slots, suspended, now)
+    except NotImplementedError:
+        pass
+    free: dict[int, list[Slot]] = {}
+    for slot in sorted(slots, key=lambda s: s.start):
+        if not slot.booked and slot.start > now:
+            free.setdefault(slot.owner_id, []).append(slot)
+    matches = [
+        Match(profile=p, free_slots=free[p.student_id])
+        for p in profiles
+        if p.student_id != searcher_id
+        and p.student_id not in suspended
+        and p.student_id in free
+        and _meets(p, criteria)
+    ]
+    return sorted(matches, key=lambda m: (m.free_slots[0].start, m.profile.student_id))
+
+
+def _meets(p: Profile, c: Criteria) -> bool:
+    return (
+        c.track in p.tracks
+        and c.format in p.formats
+        and c.language in p.languages
+        and (c.programme is None or p.programme == c.programme)
+        and (c.semester is None or p.semester >= c.semester)
+        and (c.gpa is None or (p.gpa is not None and _GPA_RANK[p.gpa] >= _GPA_RANK[c.gpa]))
+        and (c.tier is None or p.internships.get(c.tier, 0) >= 1)
+        and (c.firm is None or firm_key(c.firm) in {firm_key(f) for f in p.target_firms})
+    )

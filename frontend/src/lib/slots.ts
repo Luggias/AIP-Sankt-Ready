@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import type { Format, Gpa, Track } from "@/lib/auth"
 
 export interface Person {
   id: number
@@ -21,12 +22,30 @@ export interface MySlot {
   booked_by: Person | null
 }
 
-export interface OpenSlot {
+/** A free slot in the search result (FR-6). */
+export interface FreeSlot {
   id: number
   start: string
   duration_minutes: number
   online: boolean
-  owner: Person
+}
+
+/** FR-6: a student who fits the search, with their free slots, earliest first. */
+export interface Match {
+  person: Person
+  slots: FreeSlot[]
+}
+
+/** FR-5: track, format and language are required, the rest is optional. */
+export interface Criteria {
+  track: Track
+  format: Format
+  language: string
+  programme?: string
+  semester?: number
+  gpa?: Gpa
+  tier?: 1 | 2 | 3
+  firm?: string
 }
 
 export interface Session {
@@ -40,10 +59,21 @@ export interface Session {
 
 export const DURATIONS = [30, 45, 60, 90] // same as app/schemas.py SLOT_DURATIONS
 
-const keys = { mine: ["slots", "mine"], open: ["slots", "open"], overview: ["overview"] }
+const keys = { mine: ["slots", "mine"], search: ["slots", "search"], overview: ["overview"] }
 
 export const useMySlots = () => useQuery({ queryKey: keys.mine, queryFn: () => api<MySlot[]>("/slots/mine") })
-export const useOpenSlots = () => useQuery({ queryKey: keys.open, queryFn: () => api<OpenSlot[]>("/slots/open") })
+/** The search runs again whenever a filter changes; the old result stays until the new one is in. */
+export function useSearch(criteria: Criteria | undefined) {
+  const query = new URLSearchParams(
+    Object.entries(criteria ?? {}).flatMap(([k, v]) => (v === undefined || v === "" ? [] : [[k, String(v)]])),
+  ).toString()
+  return useQuery({
+    queryKey: [...keys.search, query],
+    queryFn: () => api<Match[]>(`/search?${query}`),
+    enabled: criteria !== undefined,
+    placeholderData: keepPreviousData,
+  })
+}
 export const useOverview = () =>
   useQuery({ queryKey: keys.overview, queryFn: () => api<{ upcoming: Session[]; past: Session[] }>("/overview") })
 
@@ -81,14 +111,18 @@ export function useBook() {
   })
 }
 
-const LABELS: Record<string, string> = {
-  consulting: "Consulting",
-  law: "Law",
-  investment_banking: "Investment Banking",
-  private_equity: "Private Equity",
-  other: "Other",
-  case_study: "Case study",
-  technical: "Technical",
-  personal_fit: "Personal fit",
-}
+export const TRACKS: { value: Track; label: string }[] = [
+  { value: "consulting", label: "Consulting" },
+  { value: "law", label: "Law" },
+  { value: "investment_banking", label: "Investment Banking" },
+  { value: "private_equity", label: "Private Equity" },
+  { value: "other", label: "Other" },
+]
+export const FORMATS: { value: Format; label: string }[] = [
+  { value: "case_study", label: "Case study" },
+  { value: "technical", label: "Technical" },
+  { value: "personal_fit", label: "Personal fit" },
+]
+
+const LABELS: Record<string, string> = Object.fromEntries([...TRACKS, ...FORMATS].map((o) => [o.value, o.label]))
 export const label = (value: string) => LABELS[value] ?? value

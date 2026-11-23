@@ -120,9 +120,14 @@ def sign_up(
     outbox: Outbox,
     email: str = "anna.muster@student.unisg.ch",
     name: str = "Anna Muster",
+    **changes,
 ):
-    """Register and click the confirmation link: the client is logged in afterwards."""
-    assert register(client, email, profile=PROFILE | {"name": name}).status_code == 202
+    """Register and click the confirmation link: the client is logged in afterwards.
+
+    `changes` replace fields of PROFILE, e.g. sign_up(..., semester=5, target_firms=[]).
+    """
+    profile = PROFILE | {"name": name} | changes
+    assert register(client, email, profile=profile).status_code == 202
     response = confirm(client, outbox.last_token())
     assert response.status_code == 201, response.text
     return response.json()

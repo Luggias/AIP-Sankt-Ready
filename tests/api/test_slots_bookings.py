@@ -20,6 +20,12 @@ def in_days(days: int, hour: int = 13) -> datetime:
     return day.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
+def open_ids(client: TestClient) -> list[int]:
+    """Ids of the slots the student finds with a search that fits the test profile."""
+    found = client.get("/api/search?track=consulting&format=case_study&language=de").json()
+    return [slot["id"] for match in found for slot in match["slots"]]
+
+
 def publish(client: TestClient, start: datetime, minutes: int = 60, online: bool = True):
     body = {"start": start.isoformat(), "duration_minutes": minutes, "online": online}
     return client.post("/api/slots", json=body)
@@ -99,18 +105,18 @@ def test_fr4_only_the_owner_can_delete(anna: TestClient, ben: TestClient):
 
 def test_fr7_book_a_free_slot_of_someone_else(anna: TestClient, ben: TestClient):
     slot = publish(anna, in_days(3)).json()
-    assert [s["id"] for s in ben.get("/api/slots/open").json()] == [slot["id"]]
+    assert open_ids(ben) == [slot["id"]]
 
     response = ben.post("/api/bookings", json={"slot_id": slot["id"]})
     assert response.status_code == 201, response.text
     assert response.json()["partner"]["name"] == "Anna Muster"
-    assert ben.get("/api/slots/open").json() == []  # no longer open
+    assert open_ids(ben) == []  # no longer open
     assert anna.get("/api/slots/mine").json()[0]["booked_by"]["name"] == "Ben Beispiel"
 
 
 def test_fr7_own_slots_are_not_open_and_cannot_be_booked(anna: TestClient):
     slot = publish(anna, in_days(3)).json()
-    assert anna.get("/api/slots/open").json() == []
+    assert open_ids(anna) == []
     assert anna.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 409
 
 
@@ -223,5 +229,5 @@ def test_fr29_slots_of_suspended_students_are_hidden_and_not_bookable(
     slot = publish(anna, in_days(3)).json()
     anna_id = anna.get("/api/me").json()["id"]
     monkeypatch.setattr(rules, "suspended_students", lambda now: {anna_id})
-    assert ben.get("/api/slots/open").json() == []
+    assert open_ids(ben) == []
     assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 409

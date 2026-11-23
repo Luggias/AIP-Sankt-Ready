@@ -8,10 +8,11 @@ import { RidgeProgress } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import { errorMessage, type Format, type Gpa, MIN_PASSWORD, type ProfileDraft as Profile, type Track } from "@/lib/auth"
+import { errorMessage, type Gpa, MIN_PASSWORD, type ProfileDraft as Profile } from "@/lib/auth"
 import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, languageName, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
+import { FORMATS, TRACKS } from "@/lib/slots"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
@@ -24,18 +25,6 @@ import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
 const STEPS = ["CV", "About you", "Interviews", "Background", "Check", "Account"]
 const HSG_DOMAIN = "@student.unisg.ch"
 
-const TRACKS: { value: Track; label: string }[] = [
-  { value: "consulting", label: "Consulting" },
-  { value: "law", label: "Law" },
-  { value: "investment_banking", label: "Investment Banking" },
-  { value: "private_equity", label: "Private Equity" },
-  { value: "other", label: "Other" },
-]
-const FORMATS: { value: Format; label: string }[] = [
-  { value: "case_study", label: "Case study" },
-  { value: "technical", label: "Technical" },
-  { value: "personal_fit", label: "Personal fit" },
-]
 const GPAS: { value: Gpa | "none"; label: string }[] = [
   { value: "5.5+", label: "5.5 and above" },
   { value: "5.0-5.49", label: "5.0 to 5.49" },

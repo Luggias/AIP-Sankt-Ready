@@ -515,3 +515,39 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 **Gelernt:** Selbst testen mit echten Daten (mehrere Konten, echte Abläufe wie Doppelbuchung) findet
 Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine harmlose Annahme
 (1 h Vorlauf) kann an einer ganz anderen Stelle eine Anforderung berühren (FR-12).
+
+---
+
+## 2026-11-23: Paket E, Suche (Branch `cs1/search-setup`)
+
+**Prompt:** «Ja, E starten» (nach der Frage, ob wir bereit sind für E; vorgeschlagen war, mit der Suche zu
+beginnen und das Setup erst nach dem Entscheid zu FR-12 in Session 2 zu bauen)
+
+**Was zurückkam:**
+- **Backend:** `GET /api/search` mit Track, Format und Sprache als Pflicht, dazu optional Studiengang,
+  Semester, GPA, Tier und Zielfirma. Die Suche lädt die freien Slots anderer (ohne gesperrte Personen,
+  FR-29) und ruft `find_partners` von BWL 1 über `app/services/rules.py` auf.
+- **Ersatzlogik**, bis BWL 1 fertig ist: dieselben Regeln, die BWL 1 im Draft (PR #1) festgehalten hat
+  (Semester «oder höher», GPA «oder besser», Tier «mindestens ein Praktikum», sortiert nach dem frühesten
+  freien Slot). Zielfirmen werden wie im Profil normalisiert, «mck» findet also McKinsey.
+- **Frontend:** «Book a slot» mit Filtern links (auf dem Handy oben, «More filters» zugeklappt, ein Knopf
+  springt zu den Ergebnissen). Pflichtfelder sind mit dem eigenen Profil vorbelegt, alle Filter stehen in
+  der URL. Pro Person die gleiche Anzeige wie überall (`PersonSummary`) und die freien Slots zum Buchen.
+- Die Zwischenliste aller offenen Slots aus Paket D ist ersetzt.
+- 141 Tests, auch gegen Postgres, Coverage 93 %. Im Browser als Carla geprüft: Filter, leeres Ergebnis,
+  «boston» findet BCG, Buchung aus der Suche, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:** (offen, nach eigenem Test ausfüllen)
+
+**Fehler / Debugging:**
+- Ein eigener Test erwartete eine Person, die gar nicht passen durfte (nur Law bei einer Suche nach
+  Consulting). Der Code war richtig, der Test falsch.
+- Der Firmenfilter fand «mck» zuerst nicht: Die Profile speichern normalisierte Namen («McKinsey»), die
+  Suche verglich aber den rohen Suchbegriff. Lösung: den Suchbegriff gleich normalisieren wie das Profil.
+- Auf dem Handy standen die Ergebnisse erst nach allen Filtern (bei 1300 Pixeln). Darum ist «More filters»
+  dort zugeklappt, und ein Knopf springt zu den Ergebnissen.
+
+**Annahmen, mit der Gruppe zu klären:** Die Schnittstelle von `find_partners` (BWL 1 nutzt noch `major`,
+kennt `firm` nicht und will einen Parameter `scores` für FR-15). Der Firmenfilter sucht in den Zielfirmen,
+nicht in den Praktikumsfirmen.
+

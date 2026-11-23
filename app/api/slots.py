@@ -1,4 +1,4 @@
-"""Time slots: publish, list, delete (FR-4), and the open slots of others (until search, E).
+"""Time slots: publish, list, delete (FR-4). Others find them through the search (search.py).
 
 Rules for publishing [assumption, CS 1]: the start lies in the future (also just before:
 people may meet in person or only need the link) and at most 90 days ahead, on a quarter
@@ -19,7 +19,7 @@ from sqlalchemy import and_, func, select
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot, User
-from app.schemas import SLOT_DURATIONS, OpenSlotOut, PersonOut, SlotIn, SlotOut
+from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
 from app.services import rules
 
 router = APIRouter(tags=["slots"])
@@ -156,35 +156,3 @@ def delete_slot(slot_id: int, user: CurrentUser, db: DbSession) -> None:
         raise HTTPException(CONFLICT, "This slot is booked. Cancel the booking instead.")
     slot.deleted_at = utcnow()
     db.commit()
-
-
-@router.get("/slots/open")
-def open_slots(user: CurrentUser, db: DbSession) -> list[OpenSlotOut]:
-    """Free future slots of other students. Interim list until the search (FR-5, FR-6) with
-    BWL 1's find_partners arrives in package E; suspended students are hidden (FR-29)."""
-    now = utcnow()
-    suspended = rules.suspended_students(now)
-    rows = db.execute(
-        select(Slot, Profile)
-        .join(Profile, Profile.student_id == Slot.owner_id)
-        .outerjoin(Booking, _active_booking(Slot.id))
-        .where(
-            Slot.deleted_at.is_(None),
-            Slot.start > now,
-            Slot.owner_id != user.id,
-            Slot.owner_id.not_in(suspended),  # in the query, before the limit (review PR #5)
-            Booking.id.is_(None),
-        )
-        .order_by(Slot.start)
-        .limit(200)
-    ).all()
-    return [
-        OpenSlotOut(
-            id=slot.id,
-            start=slot.start,
-            duration_minutes=slot.duration_minutes,
-            online=slot.online,
-            owner=person(profile),
-        )
-        for slot, profile in rows
-    ]

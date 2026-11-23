@@ -16,7 +16,7 @@ from pydantic import (
 
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import programmes
-from domain.firms import count_tiers, normalize_firms
+from domain.firms import count_tiers, normalize_firm, normalize_firms
 from domain.types import Format, Gpa, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
@@ -206,12 +206,46 @@ class SlotOut(BaseModel):
     booked_by: PersonOut | None = None  # only on one's own slots
 
 
-class OpenSlotOut(BaseModel):
+class SearchIn(BaseModel):
+    """FR-5: what a student searches for. Track, format and language are required; the rest
+    narrows the result. Sent as query parameters, so a search can be bookmarked or shared."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    track: Track
+    format: Format
+    language: Language
+    programme: Text120 | None = None
+    semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
+    gpa: Gpa | None = None  # this category or better
+    tier: int | None = Field(default=None, ge=1, le=3)  # at least one internship in this tier
+    firm: Firm | None = None  # one of the target firms
+
+    @field_validator("programme")
+    @classmethod
+    def _known_programme(cls, value: str | None) -> str | None:
+        if value is not None and value not in programmes.LABELS:
+            raise ValueError("Choose a programme from the list.")
+        return value
+
+    @field_validator("firm")
+    @classmethod
+    def _normalise_firm(cls, value: str | None) -> str | None:
+        return normalize_firm(value) if value is not None else None  # "mck" -> "McKinsey"
+
+
+class FreeSlotOut(BaseModel):
     id: int
     start: datetime
     duration_minutes: int
     online: bool
-    owner: PersonOut
+
+
+class MatchOut(BaseModel):
+    """FR-6: one student who fits the search, with their free future slots, earliest first."""
+
+    person: PersonOut
+    slots: list[FreeSlotOut]
 
 
 class BookingIn(BaseModel):

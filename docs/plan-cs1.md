@@ -137,8 +137,8 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - **Offen, mit BWL 2 klären:** Buchungen kurz vor Beginn widersprechen FR-12 (Setup bis 24 h vorher, sonst Storno). Vorschlag im Review-Protokoll von PR #5
 
 ### E: Suche, Setup, Kalender-Spike · Branch `cs1/search-setup`
-- [ ] Suchseite (FR-5, FR-6) an `find_partners` anbinden
-- [ ] Setup-Seite (FR-11). Bei «Online»: prüfen, ob sich ein Meeting-Link direkt erzeugen lässt (Zoom, Microsoft Teams, Google Meet) oder ob ein Feld für den Link reicht
+- [x] Suchseite (FR-5, FR-6) an `find_partners` angebunden: `GET /api/search` (Track, Format, Sprache Pflicht; Studiengang, Semester, GPA, Tier, Zielfirma optional), Seite «Book a slot» mit Filtern in der URL, vorbelegt mit dem eigenen Profil, pro Person die freien Slots zum direkten Buchen. Bis BWL 1 fertig ist, greift eine Ersatzlogik in `app/services/rules.py` mit den Regeln aus dem Draft von BWL 1 (PR #1): Semester «dieses oder höher», GPA «diese Kategorie oder besser» (ohne GPA fällt man raus), Tier «mindestens ein Praktikum», Firma über `firm_key`, sortiert nach dem frühesten freien Slot. Die Zwischenliste `GET /api/slots/open` aus D ist weg
+- [ ] Setup-Seite (FR-11), erst nach dem Entscheid zu FR-12 in Session 2. Bei «Online»: prüfen, ob sich ein Meeting-Link direkt erzeugen lässt (Zoom, Microsoft Teams, Google Meet) oder ob ein Feld für den Link reicht
 - [ ] **Spike Kalender:** testen, ob ein HSG-Microsoft-Konto einer eigenen Entra-App `Calendars.Read` ohne Admin-Freigabe erlauben darf. Das ist das grösste Risiko beim Kalender. Fallback ist zuerst `.ics` (FR-36).
 
 ## 5. Design: angelehnt an duna.com
@@ -241,6 +241,7 @@ Erledigt:
 
 Offen (Stand 23.11.2026):
 - **FR-12 vs. Buchen kurz vor Beginn:** mit BWL 2 klären, bevor das Setup (Paket E) kommt.
+- **Schnittstelle `find_partners` mit BWL 1:** Der Draft (PR #1) nutzt noch `major` statt `programme`, kennt den Filter `firm` nicht und hat einen zusätzlichen Parameter `scores` (FR-15). In Session 2 entscheiden, ob `scores` dazukommt; danach passt BWL 1 den Draft an `domain/types.py` und `domain/matching.py` an. Die Suche läuft bis dahin mit der Ersatzlogik.
 - **Session 2 mit der Gruppe:** Änderungen an `domain/types.py` (`programme`, `target_firms`) bestätigen; Tier-Einteilung der Firmen (`domain/firms.py`) mit BWL 1; Sperrdauer «vier Kalendermonate oder 120 Tage» mit BWL 3.
 - **Bachelor-Abkürzungen** in `domain/programmes.py` prüfen (stehen nicht auf unisg.ch).
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
