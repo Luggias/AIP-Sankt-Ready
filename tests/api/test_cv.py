@@ -177,18 +177,39 @@ def test_fr18_upload_works_without_login(client, use_extractor):
 
 
 def test_uploads_per_ip_are_rate_limited(client, use_extractor):
-    """Every upload costs money at the LLM provider: one machine gets 10 per hour."""
+    """Every upload costs money at the LLM provider: one IP gets cv_by_ip.limit per hour."""
     fake = use_extractor(FakeExtractor(GOOD))
-    for _ in range(10):
+    limit = rate_limit.cv_by_ip.limit
+    for _ in range(limit):
         assert upload(client).status_code == 200
     assert upload(client).status_code == 429
-    assert len(fake.calls) == 10
+    assert len(fake.calls) == limit
+
+
+def test_a_lecture_hall_behind_one_ip_can_all_read_their_cv(client, use_extractor):
+    """Own /code-review of PR #7: the HSG Wi-Fi leaves through one public IP (see the docstring
+    of rate_limit). 30 students trying the onboarding in one lecture must not get 429."""
+    use_extractor(FakeExtractor(GOOD))
+    assert [upload(client).status_code for _ in range(30)] == [200] * 30
+
+
+@pytest.mark.parametrize("prefix", [b"\r\n", b"\xef\xbb\xbf", b" " * 1000])
+def test_fr19_a_pdf_whose_header_follows_a_few_bytes_is_accepted(client, use_extractor, prefix):
+    """Own /code-review of PR #7: PDF readers accept "%PDF-" within the first 1024 bytes."""
+    use_extractor(FakeExtractor(GOOD))
+    assert upload(client, body=prefix + PDF).status_code == 200
+
+
+def test_fr22_a_pdf_header_after_1024_bytes_is_refused(client, use_extractor):
+    use_extractor(FakeExtractor(GOOD))
+    assert upload(client, body=b" " * 1024 + PDF).status_code == 415
 
 
 def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
     """Regression (automated security review of PR #7): the limit was checked before reading the
     body and counted only afterwards, so uploads sent at the same moment all passed the check.
-    Checking and counting is now one step; 20 parallel uploads reach the model at most 10 times."""
+    Checking and counting is now one step: of limit + 10 parallel uploads, only limit reach the
+    model."""
     import asyncio
 
     import httpx
@@ -199,13 +220,14 @@ def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as ac:
             responses = await asyncio.gather(
-                *(ac.post(URL, content=PDF, headers=HEADERS) for _ in range(20))
+                *(ac.post(URL, content=PDF, headers=HEADERS) for _ in range(limit + 10))
             )
         return [r.status_code for r in responses]
 
+    limit = rate_limit.cv_by_ip.limit
     codes = asyncio.run(send_all())
-    assert len(fake.calls) == 10
-    assert sorted(codes) == [200] * 10 + [429] * 10
+    assert len(fake.calls) == limit
+    assert sorted(codes) == [200] * limit + [429] * 10
 
 
 def test_fr19_a_cv_that_is_too_long_is_refused_with_a_message(client, use_extractor):
@@ -220,7 +242,7 @@ def test_rejected_uploads_count_against_a_limit_before_the_body_is_read(client, 
     """Review of PR #7 by CS 1: non-PDFs (415) and uploads without a key were never counted, so
     one machine could send 5 MB bodies without end. Every request now counts, before reading."""
     use_extractor(None)
-    for _ in range(30):
+    for _ in range(rate_limit.cv_requests_by_ip.limit):
         assert upload(client, body=b"not a pdf").status_code == 415
     assert upload(client).status_code == 429
 

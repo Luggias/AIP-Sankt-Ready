@@ -66,7 +66,8 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
     pdf = await _read_limited(request)
-    if not pdf.startswith(PDF_MAGIC):
+    # PDF readers accept the header within the first 1024 bytes (own /code-review of PR #7).
+    if PDF_MAGIC not in pdf[:1024]:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload your CV as a PDF.")
 
     empty = ProfileSuggestions()

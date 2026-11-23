@@ -124,8 +124,10 @@ mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
-cv_requests_by_ip = RateLimiter(30, HOUR)  # every request, before the body is read (review #7)
-cv_by_ip = RateLimiter(10, HOUR)  # a student retrying a few times; a lecture hall shares an IP
+cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
+# A lecture hall on HSG Wi-Fi shares one IP: room for 30 students who retry once or twice
+# (own /code-review of #7; 10 locked out the demo). The bill is capped by cv_total.
+cv_by_ip = RateLimiter(60, HOUR)
 cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
 
 ALL = [

@@ -46,7 +46,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (15 Tests), `tests/test_cv_extractor.py` (5 Tests); Überspringen während des Lesens im Browser geprüft | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (20 Tests), `tests/test_cv_extractor.py` (10 Tests, davon 4 durch den Parser des SDK); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -81,3 +81,7 @@ bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review
 | CV-Rate-Limit: gleichzeitige Uploads kamen alle durch (Prüfen und Zählen getrennt) | automatischer Security-Review PR #7 | `test_simultaneous_uploads_cannot_pass_the_rate_limit` |
 | CV: Kosten pro Upload unbegrenzt (5 MB = Hunderte Seiten) | Review PR #7 (CS 1) | `test_a_cv_with_too_many_tokens_is_refused_before_the_paid_call`, `test_fr19_a_cv_that_is_too_long_is_refused_with_a_message` |
 | CV: abgelehnte Uploads (kein PDF, kein Key) zählten nicht | Review PR #7 (CS 1) | `test_rejected_uploads_count_against_a_limit_before_the_body_is_read` |
+| CV: Ablehnung oder abgeschnittene Antwort gab 500 statt «unavailable» (das SDK prüft das Schema vor `stop_reason`) | eigenes `/code-review` PR #7 | `test_fr22_an_answer_the_sdk_cannot_parse_means_unavailable_not_500` (3 Fälle) |
+| CV: Hörsaal hinter einer IP nach 10 Uploads gesperrt | eigenes `/code-review` PR #7 | `test_a_lecture_hall_behind_one_ip_can_all_read_their_cv` |
+| CV: PDF mit Bytes vor `%PDF-` abgelehnt | eigenes `/code-review` PR #7 | `test_fr19_a_pdf_whose_header_follows_a_few_bytes_is_accepted` |
+| CV: bis zu 4 Minuten Warten vor «unavailable» | eigenes `/code-review` PR #7 | `test_counting_tokens_has_a_short_timeout_and_no_retry` |

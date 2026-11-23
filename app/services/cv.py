@@ -18,7 +18,7 @@ from functools import lru_cache
 from typing import Protocol
 
 import anthropic
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings
 from domain import programmes
@@ -88,9 +88,17 @@ Rules for each field (leave a field empty or null if the CV does not say it clea
 class AnthropicCvExtractor:
     """Asks Claude with the PDF as a document block and a structured answer (``CvSuggestions``)."""
 
-    def __init__(self, api_key: str, model: str) -> None:
-        # A short timeout and one retry: the student waits in the onboarding.
-        self._client = anthropic.Anthropic(api_key=api_key, timeout=60.0, max_retries=1)
+    def __init__(
+        self, api_key: str, model: str, http_client: anthropic.DefaultHttpxClient | None = None
+    ) -> None:
+        # A short timeout and one retry: the student waits in the onboarding. Tests pass an
+        # http_client with a mock transport, so the SDK's own parsing runs as in production.
+        self._client = anthropic.Anthropic(
+            api_key=api_key, timeout=60.0, max_retries=1, http_client=http_client
+        )
+        # Counting is quick or not worth waiting for: at most 15 s, no retry. Before, counting
+        # and reading each took up to 2 x 60 s (own /code-review of PR #7).
+        self._quick = self._client.with_options(timeout=15.0, max_retries=0)
         self._model = model
 
     def extract(self, pdf: bytes) -> CvSuggestions:
@@ -110,7 +118,7 @@ class AnthropicCvExtractor:
         ]
         try:
             # Free and without inference: refuse long PDFs before the call that costs money.
-            counted = self._client.messages.count_tokens(
+            counted = self._quick.messages.count_tokens(
                 model=self._model, system=SYSTEM_PROMPT, messages=messages
             )
             if counted.input_tokens > MAX_CV_TOKENS:
@@ -134,6 +142,15 @@ class AnthropicCvExtractor:
                 "CV extraction failed: HTTP %s, request %s", error.status_code, error.request_id
             )
             raise CvUnavailable(f"model answered {error.status_code}") from error
+        except anthropic.APIError as error:  # e.g. an answer the SDK cannot read
+            raise CvUnavailable(f"API error: {type(error).__name__}") from error
+        except ValidationError as error:
+            # parse() checks the text against the schema before stop_reason can be read: a
+            # refusal (plain text), an answer cut at max_tokens or one off the schema end up here
+            # (own /code-review of PR #7). FR-22: no 500, the student fills in by hand.
+            raise CvUnavailable(
+                f"answer does not fit the schema ({error.error_count()} errors)"
+            ) from error
 
         if response.stop_reason == "refusal" or response.parsed_output is None:
             raise CvUnavailable(f"no usable answer (stop_reason={response.stop_reason})")
