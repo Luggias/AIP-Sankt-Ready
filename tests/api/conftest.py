@@ -50,16 +50,35 @@ def outbox() -> Outbox:
     return Outbox()
 
 
-@pytest.fixture
-def client(engine, outbox: Outbox) -> Iterator[TestClient]:
+def _override(target, engine, outbox: Outbox) -> None:
+    """Test database and collected mails for an app (the shared one or one from create_app)."""
     make_session = sessionmaker(bind=engine, expire_on_commit=False)
 
     def override_db():
         with make_session() as session:
             yield session
 
-    app.dependency_overrides[get_db] = override_db
-    app.dependency_overrides[get_email_sender] = lambda: outbox
+    target.dependency_overrides[get_db] = override_db
+    target.dependency_overrides[get_email_sender] = lambda: outbox
+
+
+@pytest.fixture
+def make_app(engine, outbox: Outbox):
+    """For tests that need their own app (other settings): create_app() with the same
+    overrides as `client`, so it never reaches a real database."""
+    from app.main import create_app
+
+    def factory():
+        new = create_app()
+        _override(new, engine, outbox)
+        return new
+
+    return factory
+
+
+@pytest.fixture
+def client(engine, outbox: Outbox) -> Iterator[TestClient]:
+    _override(app, engine, outbox)
     for limiter in rate_limit.ALL:
         limiter.reset()
     with TestClient(app) as client:
@@ -91,9 +110,14 @@ def register(
     return client.post("/api/auth/register", json=body, headers=headers)
 
 
+def confirm(client: TestClient, token: str, password: str = PASSWORD):
+    """Open the link from the e-mail and confirm with the password chosen at registration."""
+    return client.post("/api/auth/confirm", json={"token": token, "password": password})
+
+
 def sign_up(client: TestClient, outbox: Outbox, email: str = "anna.muster@student.unisg.ch"):
     """Register and click the confirmation link: the client is logged in afterwards."""
     assert register(client, email).status_code == 202
-    response = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    response = confirm(client, outbox.last_token())
     assert response.status_code == 201, response.text
     return response.json()

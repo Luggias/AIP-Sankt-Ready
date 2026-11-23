@@ -52,7 +52,7 @@ const TIER_HINTS = [
 const EMPTY: Profile = {
   name: "",
   programme: "",
-  semester: 1,
+  semester: null, // FR-22: no preselection (review of PR #3 by CS 2)
   tracks: [],
   formats: [],
   languages: [],
@@ -115,8 +115,8 @@ export function OnboardingPage() {
       <Shell step={STEPS.length - 1} heading={heading} title="Check your inbox">
         <p className="leading-relaxed text-muted-foreground">
           We sent a confirmation link to <strong className="font-medium text-foreground">{sentTo}</strong>.
-          Your account is created when you click it. The link is valid for 24 hours; after that we delete
-          your details.
+          Open it and enter the password you just chose; then your account is created. The link is valid
+          for 24 hours; after that we delete your details.
         </p>
         <p className="mt-4 text-sm text-muted-foreground">
           No e-mail after a few minutes? Check the junk folder in Outlook, or{" "}
@@ -168,9 +168,9 @@ export function OnboardingPage() {
             min={1}
             max={20}
             className="max-w-40"
-            value={profile.semester}
+            value={profile.semester ?? ""}
             error={err("semester")}
-            onChange={(e) => update({ semester: Number(e.target.value) })}
+            onChange={(e) => update({ semester: e.target.value === "" ? null : Number(e.target.value) })}
           />
           <div className="grid gap-4">
             <Choices
@@ -324,7 +324,9 @@ function validate(step: number, p: Profile): Record<string, string> {
   if (step === 1) {
     if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your full name: first and last name."
     if (!p.programme) e.programme = "Choose your programme from the list."
-    if (!Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) e.semester = "Enter a semester from 1 to 20."
+    if (p.semester === null || !Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) {
+      e.semester = "Enter a semester from 1 to 20."
+    }
     if (!p.languages.length) e.languages = "Choose at least one language."
   }
   if (step === 2) {

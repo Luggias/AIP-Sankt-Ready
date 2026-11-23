@@ -155,11 +155,13 @@ app() {
   secret_key=$(secret)
   tick_secret=$(secret)
 
+  # At most one replica (review of PR #4 by CS 2): the rate limits and the daily mail budget
+  # count in memory, so a second replica would double them (560 mails/day > Brevo's 300).
   # Starts with a placeholder image. DATABASE_URL follows in the postgres step, the GHCR token
   # and the Brevo key in infra/set-secrets.sh, the real image after that.
   az containerapp create -g $RG -n $APP --environment $ENV_NAME \
     --image mcr.microsoft.com/k8se/quickstart:latest --target-port 80 --ingress external \
-    --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 2 \
+    --cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 1 \
     --secrets "$(as_file "secret-key=$secret_key")" "$(as_file "tick-secret=$tick_secret")" \
     --env-vars SECRET_KEY=secretref:secret-key TICK_SECRET=secretref:tick-secret \
       ENVIRONMENT=production TRUSTED_PROXY_HOPS=1 MAIL_BACKEND=console \

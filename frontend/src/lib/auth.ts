@@ -12,7 +12,7 @@ export type Gpa = "5.5+" | "5.0-5.49" | "<5.0"
 export interface ProfileDraft {
   name: string
   programme: string // label from GET /api/programmes
-  semester: number
+  semester: number | null // null until entered: no preselection without a CV (FR-22)
   tracks: Track[]
   formats: Format[]
   languages: string[] // ISO 639-1 codes
@@ -22,6 +22,7 @@ export interface ProfileDraft {
 }
 
 export interface Profile extends ProfileDraft {
+  semester: number
   internships_tier1: number
   internships_tier2: number
   internships_tier3: number
@@ -72,8 +73,8 @@ export function useLogout() {
 export function useConfirm() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (token: string) =>
-      api<Me>("/auth/confirm", { method: "POST", body: JSON.stringify({ token }) }),
+    mutationFn: (body: { token: string; password: string }) =>
+      api<Me>("/auth/confirm", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: (me) => client.setQueryData(ME, me),
   })
 }
