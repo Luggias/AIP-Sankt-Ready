@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, firms, health, internal
+from app.api import auth, cv, firms, health, internal
 from app.auth import public, require_login
 from app.config import get_settings
 
@@ -17,6 +17,7 @@ ROUTERS = [
     ("/api", health.router),
     ("/api", auth.router),
     ("/api", firms.router),
+    ("/api", cv.router),
     ("/internal", internal.router),
 ]
 

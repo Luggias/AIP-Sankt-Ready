@@ -99,7 +99,13 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
+# CV upload: every call costs money at the LLM provider (CS 2, FR-19).
+cv_by_ip = RateLimiter(10, HOUR)  # a student retrying a few times; a lecture hall shares an IP
+cv_total = RateLimiter(500, DAY)  # caps the daily bill whatever happens
+
 ALL = [
+    cv_by_ip,
+    cv_total,
     login_by_account_and_ip,
     login_by_account,
     login_by_ip,

@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     mail_reply_to: str = ""  # a mailbox someone reads; replies to noreply would get lost
     brevo_api_key: str = ""
 
+    # CV upload (CS 2, FR-19/20). Without a key the upload answers "unavailable" and the student
+    # fills in by hand (FR-22), so local development works without an account at Anthropic.
+    anthropic_api_key: str = ""
+    cv_model: str = "claude-opus-5-5"
+
     # Built frontend, served by FastAPI in production (see Dockerfile).
     static_dir: Path = ROOT / "static"
 

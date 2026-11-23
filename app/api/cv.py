@@ -1,0 +1,78 @@
+"""CV upload in the first onboarding step (CS 2). FR-19, FR-20, FR-22.
+
+The body is the PDF itself (``Content-Type: application/pdf``), not a multipart form: one file
+is all FR-19 allows, and it saves a dependency (python-multipart).
+"""
+
+import logging
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from app.auth import public
+from app.services import rate_limit
+from app.services.cv import (
+    MAX_CV_BYTES,
+    PDF_MAGIC,
+    CvExtractor,
+    CvUnavailable,
+    ProfileSuggestions,
+    clean,
+    get_cv_extractor,
+)
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["cv"])
+Extractor = Annotated[CvExtractor | None, Depends(get_cv_extractor)]
+
+
+class CvOut(BaseModel):
+    # ok: at least one value; empty: nothing usable in the CV; unavailable: model not reachable
+    status: Literal["ok", "empty", "unavailable"]
+    suggestions: ProfileSuggestions
+
+
+async def _read_limited(request: Request) -> bytes:
+    """Read the body, but stop as soon as it passes FR-19's limit (no 1 GB upload in memory)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_CV_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The CV may be at most 5 MB.")
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_CV_BYTES:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "The CV may be at most 5 MB.")
+    return bytes(body)
+
+
+@router.post("/cv/suggestions")
+@public  # FR-18/19: the CV step comes before the account exists
+async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
+    ip = rate_limit.client_ip(request)
+    if rate_limit.cv_by_ip.blocked(ip) or rate_limit.cv_total.blocked("all"):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many uploads. Fill in your profile yourself or try again later.",
+        )
+
+    pdf = await _read_limited(request)
+    if not pdf.startswith(PDF_MAGIC):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Upload your CV as a PDF.")
+
+    empty = ProfileSuggestions()
+    if extractor is None:
+        return CvOut(status="unavailable", suggestions=empty)
+
+    rate_limit.cv_by_ip.hit(ip)
+    rate_limit.cv_total.hit("all")
+    try:
+        # The SDK call blocks; a thread keeps the event loop free for other students.
+        raw = await run_in_threadpool(extractor.extract, pdf)
+    except CvUnavailable as error:
+        log.warning("CV suggestions unavailable: %s", error)
+        return CvOut(status="unavailable", suggestions=empty)  # FR-22: fill in by hand
+
+    suggestions = clean(raw)
+    return CvOut(status="empty" if suggestions.is_empty() else "ok", suggestions=suggestions)

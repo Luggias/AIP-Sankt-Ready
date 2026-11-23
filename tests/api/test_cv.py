@@ -1,0 +1,186 @@
+"""FR-19, FR-20, FR-22: CV upload with suggestions for the profile (CS 2).
+
+The language model is replaced by a fake: these tests check what the app does with an answer,
+not the model itself. Expected values come from the FRs and docs/onboarding-cv-autofill.md.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import rate_limit
+from app.services.cv import MAX_CV_BYTES, CvSuggestions, CvUnavailable, get_cv_extractor
+
+PDF = b"%PDF-1.7\n" + b"x" * 1000  # starts like a PDF; the fake never reads the rest
+URL = "/api/cv/suggestions"
+HEADERS = {"Content-Type": "application/pdf"}
+
+
+class FakeExtractor:
+    def __init__(self, answer: CvSuggestions | None = None, error: bool = False) -> None:
+        self.answer = answer or CvSuggestions()
+        self.error = error
+        self.calls: list[bytes] = []
+
+    def extract(self, pdf: bytes) -> CvSuggestions:
+        self.calls.append(pdf)
+        if self.error:
+            raise CvUnavailable("provider down")
+        return self.answer
+
+
+@pytest.fixture
+def use_extractor(client: TestClient):
+    """Install a fake extractor for one test; None means: no LLM configured."""
+
+    def install(extractor: FakeExtractor | None) -> FakeExtractor | None:
+        app.dependency_overrides[get_cv_extractor] = lambda: extractor
+        return extractor
+
+    return install
+
+
+def upload(client: TestClient, body: bytes = PDF, headers: dict[str, str] = HEADERS):
+    return client.post(URL, content=body, headers=headers)
+
+
+GOOD = CvSuggestions(
+    name="Anna  Muster",
+    programme="Master in Banking and Finance (MBF)",
+    semester=3,
+    tracks=["investment_banking", "consulting"],
+    languages=["DE", "en", "pt"],
+    gpa="5.0-5.49",
+    internship_firms=["McKinsey & Company", "Migros"],
+    target_firms=["UBS"],
+)
+
+
+def test_fr20_valid_values_come_back_as_suggestions(client, use_extractor):
+    fake = use_extractor(FakeExtractor(GOOD))
+    response = upload(client)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    s = body["suggestions"]
+    assert s["name"] == "Anna Muster"
+    assert s["programme"] == "Master in Banking and Finance (MBF)"
+    assert s["semester"] == 3
+    assert s["tracks"] == ["investment_banking", "consulting"]
+    assert s["languages"] == ["de", "en", "pt"]
+    assert s["gpa"] == "5.0-5.49"
+    assert s["internship_firms"] == ["McKinsey", "Migros"]  # normalised like the onboarding
+    assert s["target_firms"] == ["UBS"]
+    assert fake.calls == [PDF]
+
+
+def test_fr20_programme_is_mapped_by_abbreviation(client, use_extractor):
+    use_extractor(FakeExtractor(CvSuggestions(programme="MBF")))
+    assert upload(client).json()["suggestions"]["programme"] == (
+        "Master in Banking and Finance (MBF)"
+    )
+
+
+def test_fr22_values_outside_the_lists_stay_empty(client, use_extractor):
+    """The model may invent values; only what the onboarding itself accepts is suggested."""
+    use_extractor(
+        FakeExtractor(
+            CvSuggestions(
+                name="Anna",  # FR-3 needs first and last name
+                programme="Master of Underwater Basket Weaving",
+                semester=42,
+                tracks=["astronaut", "law"],
+                languages=["english", "fr"],
+                gpa="6.0",
+            )
+        )
+    )
+    s = upload(client).json()["suggestions"]
+    assert s["name"] is None
+    assert s["programme"] is None
+    assert s["semester"] is None
+    assert s["tracks"] == ["law"]
+    assert s["languages"] == ["fr"]
+    assert s["gpa"] is None
+
+
+def test_fr22_no_values_means_empty_suggestions(client, use_extractor):
+    use_extractor(FakeExtractor(CvSuggestions()))
+    body = upload(client).json()
+    assert body["status"] == "empty"
+    assert body["suggestions"] == {
+        "name": None,
+        "programme": None,
+        "semester": None,
+        "tracks": [],
+        "languages": [],
+        "gpa": None,
+        "internship_firms": [],
+        "target_firms": [],
+    }
+
+
+def test_fr3b_tier_counts_and_formats_are_never_suggested(client, use_extractor):
+    """Tiers come from the firms on the server (FR-3b); formats are not in a CV."""
+    use_extractor(FakeExtractor(GOOD))
+    s = upload(client).json()["suggestions"]
+    assert not any(key.startswith("internships_tier") for key in s)
+    assert "formats" not in s
+
+
+def test_fr19_file_of_more_than_5_mb_is_refused(client, use_extractor):
+    fake = use_extractor(FakeExtractor(GOOD))
+    exactly = PDF + b"x" * (MAX_CV_BYTES - len(PDF))
+    assert upload(client, exactly).status_code == 200
+    assert upload(client, exactly + b"x").status_code == 413
+    assert len(fake.calls) == 1  # the large file never reached the model
+
+
+def test_fr22_a_file_that_is_not_a_pdf_is_refused(client, use_extractor):
+    fake = use_extractor(FakeExtractor(GOOD))
+    assert upload(client, b"PK\x03\x04 a word file").status_code == 415
+    assert upload(client, b"").status_code == 415
+    assert fake.calls == []
+
+
+def test_fr22_provider_error_gives_empty_suggestions_not_500(client, use_extractor):
+    use_extractor(FakeExtractor(error=True))
+    response = upload(client)
+    assert response.status_code == 200
+    assert response.json()["status"] == "unavailable"
+    assert response.json()["suggestions"]["name"] is None
+
+
+def test_without_llm_key_the_upload_says_unavailable(client, use_extractor):
+    use_extractor(None)
+    response = upload(client)
+    assert response.status_code == 200
+    assert response.json()["status"] == "unavailable"
+
+
+def test_fr18_upload_works_without_login(client, use_extractor):
+    """The CV step comes before the account exists (FR-18, FR-19)."""
+    use_extractor(FakeExtractor(GOOD))
+    client.cookies.clear()
+    assert upload(client).status_code == 200
+
+
+def test_uploads_per_ip_are_rate_limited(client, use_extractor):
+    """Every upload costs money at the LLM provider: one machine gets 10 per hour."""
+    fake = use_extractor(FakeExtractor(GOOD))
+    for _ in range(10):
+        assert upload(client).status_code == 200
+    assert upload(client).status_code == 429
+    assert len(fake.calls) == 10
+
+
+def test_cross_site_upload_is_blocked(client, use_extractor):
+    use_extractor(FakeExtractor(GOOD))
+    response = upload(client, headers=HEADERS | {"Origin": "https://evil.example"})
+    assert response.status_code == 403
+
+
+@pytest.fixture(autouse=True)
+def _fresh_limits():
+    for limiter in rate_limit.ALL:
+        limiter.reset()

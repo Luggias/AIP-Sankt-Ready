@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } 
 import { Link } from "react-router"
 
 import { SearchSelect, TagInput } from "@/components/combobox"
+import { CvUpload } from "@/components/cv-upload"
 import { Choices, Field, FormError } from "@/components/form"
 import { RidgeProgress } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
@@ -15,8 +16,8 @@ import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
- * The CV step is a placeholder for CS 2 (FR-19, FR-20): their upload fills `profile` with
- * suggestions, and every later step lets the student confirm or change them (FR-21, FR-22).
+ * The CV step (CS 2, FR-19, FR-20, components/cv-upload.tsx) fills `profile` with suggestions,
+ * and every later step lets the student confirm or change them (FR-21, FR-22).
  * Which fields the CV fills, and in which format: docs/onboarding-cv-autofill.md.
  * No time slots here (FR-25): they come right after the account is created.
  */
@@ -131,17 +132,14 @@ export function OnboardingPage() {
   return (
     <Shell step={step} heading={heading} title={TITLES[step]} intro={INTROS[step]}>
       {step === 0 && (
-        <div className="grid gap-6">
-          {/* Placeholder for CS 2: CV upload with LLM suggestions (FR-19, FR-20). */}
-          <div className="rounded-[1.5rem] border border-dashed bg-card px-6 py-10 text-center">
-            <p className="font-medium">CV upload is coming soon</p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Soon you can upload your CV as a PDF and we suggest your profile values. For now, fill them in
-              yourself; it takes about two minutes.
-            </p>
-          </div>
-          <Nav onNext={() => next()} nextLabel="Fill in myself" />
-        </div>
+        <CvUpload
+          onSuggestions={(suggestions) => {
+            // FR-20: preselect, then go on; FR-21: every later step shows the values to confirm.
+            update(suggestions)
+            next()
+          }}
+          onSkip={() => next()}
+        />
       )}
 
       {step === 1 && (
