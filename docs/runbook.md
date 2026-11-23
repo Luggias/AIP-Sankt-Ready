@@ -1,0 +1,228 @@
+# Runbook: Sankt Ready auf Azure
+
+Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+
+## Auf einen Blick
+
+| | |
+|---|---|
+| Adresse | https://sanktready.tsuhner.com (eigene Domain) |
+| Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
+| Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
+| Ressourcengruppe | `rg-sanktready` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.tsuhner.com` |
+| Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
+
+**NFR-5, Datenstandort:**
+- Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
+- Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
+- Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
+- Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
+
+## Aufbau
+
+```mermaid
+flowchart LR
+  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
+  dns --> ingress
+  subgraph azure["Azure, polandcentral, rg-sanktready"]
+    subgraph cae["Container Apps Environment cae-sanktready-plc"]
+      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–1 Replica, 0.25 vCPU / 0.5 GiB"]
+      job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
+    end
+    app -- "TLS, sslmode=require" --> pg[("PostgreSQL Flexible Server<br/>psql-sanktready, B1ms, 32 GiB")]
+    cae -. Logs .-> logs[(Log Analytics<br/>log-sanktready, max. 0.1 GB/Tag)]
+  end
+  app -- "HTTPS API" --> brevo[Brevo<br/>EU]
+  brevo --> inbox([HSG-Postfach])
+  gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
+  ghcr -- "Pull mit Token" --> app
+  gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
+```
+
+| Ressource | Name | Zweck |
+|---|---|---|
+| Ressourcengruppe | `rg-sanktready` | alles für Sankt Ready |
+| Log Analytics | `log-sanktready` | Logs der Container, 30 Tage, Tageslimit 0.1 GB |
+| Container Apps Environment | `cae-sanktready-plc` | Netzwerk, Ingress, Logs |
+| Container App | `ca-sanktready` | API und Frontend in einem Container (Port 8000) |
+| Container Apps Job | `job-sanktready-tick` | ruft alle 10 min `/internal/tick` auf: unbestätigte Registrierungen löschen (FR-23), später Erinnerungen und Sperren (FR-9, FR-12, FR-30) |
+| PostgreSQL Flexible Server | `psql-sanktready` | Datenbank `sanktready`, Version 16 |
+| Managed Identity | `id-sanktready-deploy` | Login von GitHub Actions (OIDC), Rolle Contributor nur auf `rg-sanktready` |
+
+Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `budget`) und
+`infra/set-secrets.sh` (persönliche Zugangsdaten, von Hand ausgeführt).
+
+## Kosten: Regeln, damit es bei (fast) 0 $ bleibt
+
+- **Postgres:** nur **ein** B1ms-Server. Das Gratis-Kontingent (750 h, 32 GB pro Monat) gilt für alle Server zusammen.
+  Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage.
+- **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
+- **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
+- **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).
+- **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
+- **Kosten prüfen:** Portal → Cost Management → Cost analysis, Bereich `rg-sanktready`.
+
+## Warum diese Werte
+
+Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide nachvollziehbar bleiben.
+
+**PostgreSQL 16**
+- Lokal (`docker-compose.yml`), in der CI und auf Azure läuft dieselbe Hauptversion. Was in den Tests
+  läuft, läuft so auch in Produktion; Migrationen und SQL verhalten sich überall gleich.
+- 16 wird noch bis November 2028 gepflegt, also weit über das Projektende hinaus.
+- Neuere Versionen (Azure bietet bis 18) bringen für dieses Projekt nichts, was wir brauchen. Ein
+  Wechsel hiesse, alle drei Umgebungen gleichzeitig umzustellen.
+
+**Backups 7 Tage**
+- 7 Tage ist das Minimum, das Azure zulässt (möglich sind 7 bis 35).
+- Backup-Speicher ist gratis bis zur Grösse des Datenspeichers (32 GiB); längere Aufbewahrung braucht mehr
+  Backup-Speicher und kann Kosten auslösen.
+- Für ein Semesterprojekt reicht es, einen Fehler der letzten Woche rückgängig machen zu können. Echte
+  Daten, die länger aufbewahrt werden müssten, gibt es nicht.
+
+**Container App: 0.25 vCPU, 0.5 GiB, 0–1 Replica**
+- **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
+  uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
+  Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
+- **`minReplicas 0`:** Läuft keine Anfrage, läuft auch kein Container, und es kostet nichts. Das
+  monatliche Gratis-Kontingent (180 000 vCPU-Sekunden) entspricht nur etwa 8 Tagen Dauerbetrieb mit
+  0.25 vCPU (0.25 × 86 400 s = 21 600 vCPU-Sekunden pro Tag). Rund um die Uhr wären es geschätzt 10–15 $
+  pro Monat. Der Preis dafür ist ein Kaltstart von einigen Sekunden nach einer Pause. Für Demo und
+  Lasttest stellen wir darum kurz auf `minReplicas 1` (siehe «Betrieb»).
+- **`maxReplicas 1`** (geändert nach der Review von PR #4 durch CS 2, vorher 2): Die Rate-Limits und
+  das Mail-Budget zählen im Speicher des Containers (`app/services/rate_limit.py`). Mit zwei Containern
+  zählte jeder für sich; die Login-Limits würden sich verdoppeln und das Tagesbudget von 280 Mails
+  würde zu 560, über dem Gratis-Limit von Brevo (300). Eine Replica reicht für die Kursgrösse; ob sie
+  NFR-7 schafft, zeigt der Lasttest. Braucht es mehr, müssen zuerst die Zähler nach Postgres.
+- **Bekannte Grenze:** Bei `minReplicas 0` gehen die Zähler verloren, wenn der Container nach einer
+  ruhigen Phase stoppt. Wer langsam und mit Pausen rät, beginnt dann wieder bei null. argon2 macht jeden
+  Versuch langsam; für das Projekt vertretbar.
+
+**Warum `app-db-user` die Firewall kurz öffnet**
+- Die Datenbank lässt nur Verbindungen von Azure-Diensten durch (Regel `0.0.0.0`); der eigene Rechner
+  gehört nicht dazu.
+- Rollen anlegen und Tabellen übergeben geht nur mit SQL, das jemand mit Admin-Rechten ausführt. Das
+  Skript tut das vom eigenen Rechner aus mit Python und psycopg; dafür muss der Rechner den Server
+  erreichen.
+- Darum gibt es eine Regel nur für die eigene IP, und nur für die Dauer des Schritts. Sie wird danach
+  gelöscht, auch wenn der Schritt fehlschlägt.
+- **Alternative ohne Firewall:** dasselbe SQL als einmaliger Container Apps Job *innerhalb* von Azure
+  ausführen. Der Job bräuchte dafür aber die Admin-Verbindung als Secret, und es gäbe einen Teil mehr,
+  der kaputtgehen kann. Für einen Schritt, der selten läuft, ist die kurze Öffnung einfacher und genauso sicher.
+
+## Konfiguration der Container App
+
+| Variable | Quelle | Wert / Zweck |
+|---|---|---|
+| `DATABASE_URL` | Secret `database-url` | Postgres als User `sanktready_app` (nur Rechte auf `sanktready`), `sslmode=require` |
+| – | Secret `db-admin-url` | Admin-Verbindung; **keine** Umgebungsvariable, die App sieht sie nicht. Nur für `infra/azure-setup.sh app-db-user` und den Notfall |
+| `SECRET_KEY` | Secret `secret-key` | zufällig erzeugt; ohne ihn startet die App nicht |
+| `TICK_SECRET` | Secret `tick-secret` | gleicher Wert im Tick-Job |
+| `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
+| `MAIL_BACKEND` | Klartext | `brevo` |
+| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
+| `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
+| `APP_BASE_URL` | Klartext | `https://sanktready.tsuhner.com`; Links in Mails und Origin-Check |
+| `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
+| Registry `ghcr.io` | Secret | GitHub-Token (classic, `read:packages`) von CS 1 |
+
+Die Secrets stehen nur in Azure und werden nirgends ausgegeben. Einsehen kann sie, wer Rechte auf der
+Ressourcengruppe hat: `az containerapp secret show -g rg-sanktready -n ca-sanktready --secret-name …`.
+
+## Deployment
+
+**Automatisch:**
+- Nach jedem Merge auf `main`, sobald die CI grün ist, läuft `.github/workflows/deploy.yml`.
+- Er baut das Image, pusht es nach GHCR, setzt es auf der Container App und prüft danach `/api/health/db`.
+- Von Hand auslösen: GitHub → Actions → Deploy → «Run workflow».
+
+**Migrationen:**
+- Jeder Container führt beim Start `alembic upgrade head` aus (`docker/start.sh`).
+- Starten zwei Replicas gleichzeitig, wartet die zweite an einem Postgres-Advisory-Lock (`migrations/env.py`).
+- Migrationen müssen darum rückwärtskompatibel sein: Die alte Revision läuft noch, während die neue startet.
+
+**Manuell vom Mac** (nur im Notfall; braucht `docker login ghcr.io`):
+```bash
+docker buildx build --platform linux/amd64 -t ghcr.io/thierrysuhner/sankt-ready:$(git rev-parse --short HEAD) --push .
+az containerapp update -g rg-sanktready -n ca-sanktready --image ghcr.io/thierrysuhner/sankt-ready:$(git rev-parse --short HEAD)
+```
+
+## Betrieb
+
+**Logs:**
+```bash
+az containerapp logs show -g rg-sanktready -n ca-sanktready --follow --tail 50
+az containerapp job execution list -g rg-sanktready -n job-sanktready-tick -o table
+```
+
+**Zurück auf die vorherige Version (Rollback):**
+```bash
+az containerapp revision list -g rg-sanktready -n ca-sanktready -o table
+az containerapp update -g rg-sanktready -n ca-sanktready --image <vorheriges Image>
+```
+Hat die neue Version eine Migration mitgebracht, vorher prüfen, ob die alte Version mit dem neuen Schema läuft.
+
+**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück:
+```bash
+az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 1
+az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
+```
+
+**Datenbank:**
+- Azure macht täglich Backups und hält sie 7 Tage; wiederherstellen kann man auf jeden Zeitpunkt
+  dieser 7 Tage. Die Wiederherstellung legt einen *neuen* Server an; danach `DATABASE_URL` umstellen
+  und den alten Server löschen (Kostenregel: nur ein Server).
+- Für den Zugriff vom eigenen Rechner kurz die eigene IP in der Firewall freigeben und danach wieder entfernen:
+  ```bash
+  az postgres flexible-server firewall-rule create -g rg-sanktready -n psql-sanktready -r me --start-ip-address <IP> --end-ip-address <IP>
+  az postgres flexible-server firewall-rule delete -g rg-sanktready -n psql-sanktready -r me --yes
+  ```
+
+**Datenbank-Passwörter wechseln:**
+```bash
+infra/azure-setup.sh app-db-user          # neues Passwort für sanktready_app, direkt ins Secret
+infra/azure-setup.sh rotate-db-password   # neues Admin-Passwort, nach db-admin-url
+```
+`app-db-user` öffnet die Firewall kurz für die eigene IP und schliesst sie danach wieder.
+
+**Secrets wechseln:**
+- Neuer Wert: `az containerapp secret set …`, danach `az containerapp revision restart …`.
+- Bei `tick-secret` auch den Job anpassen: `az containerapp job secret set …`.
+
+## Eigene Domain
+
+Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
+
+1. Im DNS von `tsuhner.com` (bei Cloudflare):
+   - **A-Eintrag** `sanktready` auf die statische IP des Environments.
+   - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
+   - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
+   - Cloudflare-Proxy **aus** («DNS only», graue Wolke). Mit Proxy zeigt der A-Eintrag auf
+     Cloudflare-IPs, und Azure kann die Domain nicht bestätigen. Ausserdem wäre Cloudflare ein
+     weiterer Proxy (dann `TRUSTED_PROXY_HOPS=2`) und ein weiterer Dienstleister für NFR-5.
+   ```bash
+   az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
+   ```
+2. Hostname hinzufügen und verwaltetes Zertifikat (gratis) binden:
+   ```bash
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready-plc --validation-method HTTP
+   ```
+3. `APP_BASE_URL=https://sanktready.tsuhner.com` setzen.
+
+## Wer hat Zugriff
+
+- **CS 1 (Thierry):** Besitzer des Abos.
+- **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
+  vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
+- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 23.11.2026. Eine Gast-Einladung war nicht
+  nötig, weil seine HSG-Adresse schon zum Tenant gehört. Contributor sieht auch die Werte der Secrets.
+
+## Bekannte Eigenheiten
+
+- **Link-Scanner von HSG-Outlook:** Microsoft Safe Links öffnet Links aus Mails vorab, auch mit
+  JavaScript. Darum bestätigt die Seite `/confirm` erst auf Knopfdruck (Review von PR #4, Befund T1).
+- **Firewall «Allow Azure services»:** Ressourcen aller Azure-Kunden erreichen den Server. Die App
+  verbindet sich darum mit einem User ohne Admin-Rechte; ein VNet würde mehr kosten.
+- **Secrets in Skripten:** Die Werte gehen als `@datei` an die Azure-CLI, nie auf die Kommandozeile.

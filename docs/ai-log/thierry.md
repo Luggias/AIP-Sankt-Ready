@@ -78,6 +78,15 @@ darum A-Eintrag für die App.
 **Was zurückkam:** Alle Texte der Landing-Page, Kopfzeile, Fusszeile und Platzhalterseiten übersetzt,
 `lang="en"`, Bildbeschreibung (aria-label) übersetzt. Im Browser auf Desktop und Handy geprüft.
 
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Die Oberfläche ist englisch (britische Schreibweise, z. B. «practise», «programme»).
+  Begründung: Der Kurs ist auf Englisch, und alle Studierenden der HSG sollen das Tool nutzen können,
+  auch wer nicht Deutsch spricht. Doku und Commits im Team bleiben wie bisher.
+- Festgelegt, dass das Repo auf einem persönlichen GitHub-Konto liegt. Daraus folgte, dass die
+  gitleaks-Action keine Lizenz braucht.
+- Gefragt, wann ich den Code reviewen soll: vor dem PR selbst, danach im Draft-PR durch CS 2. Daraus
+  entstand der Ablauf, den wir für alle Pakete nutzen (Draft-PR → eigene und automatische Review → Ready).
+
 **Fehler / Debugging:** Das Ersetzungsskript des Agents brach ab, weil `str.replace` beide Vorkommen
 von «Zur Startseite» schon beim ersten Durchgang ersetzt hatte und die zweite Prüfung fehlschlug.
 Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, dass keine deutschen Texte übrig sind.
@@ -85,6 +94,12 @@ Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, d
 ---
 
 ## 2026-11-22: Erster CI-Lauf auf GitHub (PR #2) schlägt fehl
+
+**Prompt:** «die checks sind schon fehlgeschlagen»
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst bemerkt, dass die Checks auf GitHub rot waren, obwohl der Agent lokal alles grün gemeldet hatte.
+- Auto-fix für den PR eingeschaltet, damit spätere CI-Fehler ohne Umweg behoben werden.
 
 **Fehler / Debugging:**
 - `frontend`: `npm ci` brach ab mit «package.json and package-lock.json … are in sync … Missing: @emnapi/core@2.0.0-beta.2».
@@ -265,3 +280,146 @@ Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmai
 
 **Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
 schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).
+
+---
+
+## 2026-11-22/23: Paket C, Deployment auf Azure (Branch `cs1/deploy`)
+
+**Prompt:** «mach weiter mit paket c. azure-cli ist installiert und angemeldet»
+
+**Was zurückkam:**
+- Dockerfile und Startskript: Migrationen beim Start, abgesichert mit einem Advisory-Lock; das Image läuft ohne root.
+- `infra/azure-setup.sh` mit den Schritten base, app, postgres, tick-job, deploy-id, budget und rotate-db-password.
+- `infra/set-secrets.sh` für die persönlichen Zugangsdaten.
+- Deploy-Workflow mit OIDC über eine Managed Identity.
+- Runbook mit Deployment-Diagramm, ADR-0004.
+- Live auf Azure in Poland Central, geprüft mit Health-Check, Tick-Job und den gesperrten Routen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Drei Entscheide selbst getroffen:
+  - Image in GHCR statt Azure Container Registry, um das Guthaben zu schonen; dafür mit GitHub-Token.
+  - Automatisches Deployment über OIDC.
+  - Budget-Warnungen an meine HSG-Adresse.
+- Als die CLI keinen Postgres-Server anlegen konnte, selbst im Portal einen erstellt. Er scheiterte mit
+  demselben Fehler; damit war klar, dass es am Abo liegt und nicht am Skript.
+- Entschieden, alles nach Poland Central zu verlegen (ADR-0004), statt App und Datenbank auf zwei Regionen zu verteilen.
+- Persönliche Zugangsdaten (GitHub-Token, Brevo-Key) selbst mit `infra/set-secrets.sh` gesetzt; sie
+  waren nie im Chat.
+- DNS bei Cloudflare gesetzt. Den Proxy (orange Wolke) auf «DNS only» umgestellt, nachdem der Agent
+  gemerkt hatte, dass der A-Eintrag auf Cloudflare statt auf Azure zeigte.
+
+**Fehler / Debugging:**
+- `--high-availability` gibt es in der Azure-CLI 2.93 nicht mehr (jetzt `--zonal-resiliency`), und `db create`
+  nimmt den Datenbanknamen mit `-n` statt `-d`.
+- **Postgres in Switzerland North:** `SkuNotAvailable` für B1ms und B2s, mit und ohne Zone, per CLI und im
+  Portal, obwohl die Capability-API B1ms als verfügbar meldete. Getestet: Germany West Central «location is
+  restricted», France Central gescheitert, Poland Central erfolgreich. Testserver jeweils sofort gelöscht,
+  wegen des gemeinsamen Gratis-Kontingents.
+- Die CLI legt Container-Apps-Umgebungen neu standardmässig als «express» an: ohne Jobs und ohne statische
+  IP. Lösung: `--environment-mode WorkloadProfiles`.
+- Der Tick-Job liess sich mit CLI-Flags nicht anlegen (`-c` wird als eigene Option gelesen); jetzt als YAML.
+- Ein Skriptlauf brach nach dem Anlegen des Servers ab; das zufällig erzeugte DB-Passwort war damit
+  verloren. Lösung und neuer Schritt: `rotate-db-password` setzt ein neues Passwort direkt ins Secret.
+- Die Domain zeigte auf Cloudflare-IPs, weil der Cloudflare-Proxy aktiv war.
+
+**Gelernt:** Ein Plan, der auf einer Region aufbaut, hängt an Angeboten, die man erst beim Anlegen
+sieht. Die Annahmen früh mit einem echten Testlauf prüfen, und die Abwägung danach als ADR festhalten.
+
+---
+
+## 2026-11-23: Review von PR #4 und Live-Test
+
+**Prompt (gekürzt):**
+> «Azure-Portal ist geprüft … Der Link fürs Bestätigen ist in den Posteingang gekommen, war dann
+> allerdings ungültig, als ich ihn aufgerufen habe, jetzt kann ich mich aber einloggen? … Bzgl.
+> Review-Befunde möchte ich alle 8 adressieren, ausser die Log-Limits.»
+
+**Was zurückkam:**
+- Analyse in den Container-Logs: Der Link-Scanner von Microsoft hat den Link vor mir geöffnet und das
+  Konto bestätigt.
+- Fix: Bestätigung per Knopf, HEAD für Frontend-Routen.
+- 7 Review-Befunde behoben, darunter Deploy nur für Pushes auf `main` und ein eigener DB-User für die App.
+- Live ausgerollt und geprüft. Protokoll in `docs/reviews/2026-11-23-pr4-deploy.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Azure-Portal kontrolliert:
+  - Region aller Ressourcen.
+  - Postgres-Konfiguration (B1ms, 32 GiB, Autogrow aus, kein HA).
+  - Kosten (noch keine).
+  - Secrets: nur Namen sichtbar.
+- Auf der Live-Seite mit meiner HSG-Adresse getestet: Registrierung, Mail, Bestätigung, Passwort-Reset,
+  Tick-Job. Dabei den **wichtigsten Fehler von Paket C** gefunden: Der Bestätigungslink war bei mir
+  «ungültig», obwohl ich mich danach einloggen konnte. Ohne Test mit einem echten HSG-Postfach wäre das
+  erst in der Demo aufgefallen.
+- Entschieden, das Log-Limit (C8) bewusst so zu lassen.
+
+**Fehler / Debugging:**
+- Logs in Log Analytics (`ContainerAppConsoleLogs_CL`) nach `/api/auth/confirm` gefiltert: zwei Microsoft-IPs
+  vor meiner eigenen Anfrage. Das war die Ursache.
+- Firewall-Befehle der CLI verlangen `-s`/`-n` statt `-n`/`-r`.
+- Postgres verweigert die Übergabe von Sequenzen, die zu einer Tabelle gehören; diese wandern mit der Tabelle mit.
+
+**Gelernt:** Ein Test in der echten Umgebung (echtes Postfach, echte Domain) findet Fehler, die keine lokale
+Prüfung zeigen kann. Mailpit hat keinen Link-Scanner.
+
+---
+
+## 2026-11-23: Eigene Review der Dateien von PR #4
+
+**Prompt (meine Befunde):**
+> «Wieso Postgres Version 16 und wieso backup-retention 7? Wieso diese App-Einstellungen?
+> `--cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 2`. Es hat noch den ‹Tell Claude to continue
+> with the first deployment›-Kommentar im set-secrets-Skript. Wieso muss die Maschine den Server
+> erreichen in `app_db_user()`?»
+
+**Was zurückkam:** Antworten mit Begründung, jetzt im Runbook (Abschnitt «Warum diese Werte») und im
+Review-Protokoll (T2–T5); die Meldung im Skript korrigiert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Zahlen hinter den Entscheiden hinterfragt, statt sie zu übernehmen. Für den Report sind gerade diese
+  Begründungen wichtig: gleiche Postgres-Version überall, minimale Backup-Dauer wegen Kosten, `minReplicas 0`
+  wegen des Gratis-Kontingents (rund 8 Tage Dauerbetrieb).
+- Einen Rest aus der Arbeit mit dem Agenten gefunden: eine Meldung «Tell Claude …» in einem Skript, das das
+  ganze Team benutzt.
+- Den Grund für die temporäre Firewall-Regel verstanden; die Alternative ohne Firewall ist dokumentiert.
+
+**Gelernt:** Generierter Code enthält auch Spuren der Zusammenarbeit (Hinweise an den Agenten), die im
+Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur auf Logik.
+
+---
+
+## 2026-11-23: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
+
+**Was kam:** drei Reviews auf GitHub, von Auto-fix gemeldet und direkt umgesetzt.
+- **PR #2:** keine Code-Befunde; Approve nach Bestätigung der Typ-Änderungen in Session 2.
+- **PR #3:**
+  - Wichtig: Fremde konnten ein Konto auf eine fremde Adresse mit ihrem eigenen Passwort vorbereiten.
+  - Ein Test lief gegen die echte Datenbank.
+  - Der Reset-Link hatte keine Zeilensperre.
+  - FR-22: Das Semester war vorausgewählt.
+- **PR #4:** Die Rate-Limits gelten pro Replica, darum `maxReplicas 1`.
+
+**Was umgesetzt wurde:**
+- Auf der Bestätigungsseite ist das Passwort aus der Registrierung nochmals einzugeben (Variante b von Lukas),
+  nach 5 Fehlversuchen ist der Link verbraucht. Die Mail sagt «Not you? Ignore this e-mail, nothing will be created.»
+- Tests: Fixture `make_app`, und die App-Engine zeigt in Tests auf `sqlite://`. Geprüft mit gestopptem Postgres.
+- `with_for_update()` beim Reset-Link; das Semester startet leer.
+- `--max-replicas 1` im Skript und live; Docstring und Runbook mit der bekannten Grenze bei Scale-to-zero.
+- Live ausgerollt (Revision `ca-sanktready--0000008`); im Browser geprüft: falsches Passwort → Meldung,
+  richtiges → «Publish your first slots».
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Befunde von Lukas finde ich gut, vor allem den mit dem Konto auf einer fremden Adresse.
+- Bei den übrigen Punkten hätte ich gleich entschieden.
+- Beim Konto auf fremder Adresse hätte ich spontan Variante a gewählt (Passwort erst auf der
+  Bestätigungsseite setzen), ohne an FR-24 zu denken. Variante b (Passwort aus der Registrierung
+  nochmals eingeben) passt zu FR-24, wonach das Passwort im letzten Onboarding-Schritt gewählt wird;
+  ich stehe hinter diesem Entscheid.
+- Entschieden, dass Lukas als Contributor auf `rg-sanktready` Zugriff bekommt. Umgesetzt als
+  Rollenzuweisung; eine Gast-Einladung brauchte es nicht, weil er schon im HSG-Tenant ist.
+
+**Offen:** in Session 2 die Typ-Änderungen bestätigen lassen; ersten automatischen Deploy nach dem Merge
+gemeinsam mit Lukas prüfen.
+
+**Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
+Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
