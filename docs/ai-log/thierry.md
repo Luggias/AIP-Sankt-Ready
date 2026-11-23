@@ -623,3 +623,16 @@ korrigiert, dass nur die Frist von FR-12 auf den Entscheid in Session 2 warten m
 **Annahmen, mit der Gruppe zu klären:** Speichern gilt als eigene Zustimmung; Änderungen bis zum Beginn;
 Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfristigen Buchungen.
 
+---
+
+## 2026-11-23: Review von CS 2 (Lukas) zu PR #5
+
+**Prompt:** keiner; Auto-fix für PR #5 hat den Kommentar von Lukas gemeldet, der Agent hat ihn umgesetzt.
+
+**Was zurückkam:**
+- Abfrage von «My slots» lädt keine längst vergangenen Slots mehr (Filter in der Datenbank), mit neuem Test.
+- Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
+- Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
+
+**Was ich geprüft oder korrigiert habe:** (offen)
+

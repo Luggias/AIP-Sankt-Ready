@@ -134,6 +134,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] Review PR #5: niemand hat zwei Sessions gleichzeitig, Zeilensperren gegen Löschen/Buchen und Doppelklick, einheitliche Personenanzeige, Fehlermeldungen bleiben sichtbar
 - [x] Nach eigenem Test (CS 1): Kalender im Stil der App, Zeitfeld zum Tippen mit Aufrunden auf die Viertelstunde, Hinweis «Länge gilt für beide zusammen», «In person» statt «On campus», in der Übersicht wofür sich die andere Person vorbereitet statt des Studiengangs
 - Offen für später: Stornieren (FR-10, `cancellation_points` von BWL 2) und Setup (FR-11, Paket E)
+- **Absprache mit CS 2 (Review PR #5):** Die Bestätigungsmail nach einer Buchung (NFR-8, Paket H) geht direkt in `book()` nach dem `commit()` raus. Die Stelle nicht umbauen, ohne CS 2 Bescheid zu geben
 - **Offen, mit BWL 2 klären:** Buchungen kurz vor Beginn widersprechen FR-12 (Setup bis 24 h vorher, sonst Storno). Vorschlag im Review-Protokoll von PR #5
 
 ### E: Suche, Setup, Kalender-Spike · Branch `cs1/search-setup`

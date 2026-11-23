@@ -55,6 +55,19 @@ def test_fr4_publish_and_list_own_slots(anna: TestClient):
     assert [(s["duration_minutes"], s["booked"]) for s in mine] == [(60, False)]
 
 
+def test_fr4_own_list_shows_running_but_not_ended_slots(anna: TestClient, db: Session):
+    running = publish(anna, in_days(3), minutes=90).json()
+    ended = publish(anna, in_days(4)).json()
+    now = datetime.now(UTC)
+    for slot_id, start in (
+        (running["id"], now - timedelta(minutes=60)),
+        (ended["id"], now - timedelta(days=30)),
+    ):
+        db.execute(update(m.Slot).values(start=start).where(m.Slot.id == slot_id))
+    db.commit()
+    assert [s["id"] for s in anna.get("/api/slots/mine").json()] == [running["id"]]
+
+
 @pytest.mark.parametrize(
     ("start", "minutes", "message"),
     [
