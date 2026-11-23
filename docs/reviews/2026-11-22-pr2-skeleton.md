@@ -48,8 +48,8 @@
 | R3 | wichtig | `api.ts` setzte bei jedem Body `Content-Type: application/json`, auch bei `FormData`. Der CV-Upload (FR-19) wäre mit 422 gescheitert. Ausserdem gingen Header verloren, wenn ein `Headers`-Objekt übergeben wurde. | **behoben** |
 | R4 | wichtig | `email` war nur als exakter String eindeutig. `Max@…` und `max@…` wären zwei Accounts geworden, ein Weg um die Blacklist herum. | **behoben** |
 | R5 | klein | Landing-Page: «suspended for one semester», die Domain-Regel sagt 4 Monate (FR-28). | **behoben** |
-| R6 | klein | SPA-Fallback: `POST /api/unbekannt` gibt 405 statt 404, `/api` ohne Schrägstrich liefert HTML. | in Paket B behoben (siehe dort) |
-| R7 | klein | Absturz beim Start, wenn `static/index.html` existiert, `static/assets` aber nicht. | offen, mit dem Dockerfile in Paket C |
+| R6 | klein | SPA-Fallback: `POST /api/unbekannt` gibt 405 statt 404, `/api` ohne Schrägstrich liefert HTML. | **behoben** in Paket B (`cs1/auth`): eigene Route `/api/{path}` für alle Methoden, Test mit gebautem Frontend |
+| R7 | klein | Absturz beim Start, wenn `static/index.html` existiert, `static/assets` aber nicht. | **behoben** in Paket B (`cs1/auth`): `/assets` wird nur eingehängt, wenn der Ordner existiert |
 | R8 | klein | Der NFR-3-Test läuft nur auf SQLite, nicht auf Postgres. | **behoben** (der Lasttest mit 20 gleichzeitigen Buchungen folgt in Paket D) |
 | R9 | klein | Devcontainer wartet nicht auf den Healthcheck von Postgres; `alembic upgrade` kann zu früh laufen. | **behoben** |
 | R10 | klein | `created_at`/`updated_at` haben nur einen Python-Default, keinen `server_default`. | **behoben** |

@@ -17,3 +17,16 @@ def test_secret_must_not_be_trivially_short(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("SECRET_KEY", "short")
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_brevo_needs_an_api_key(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("MAIL_BACKEND", "brevo")
+    monkeypatch.delenv("BREVO_API_KEY", raising=False)
+    with pytest.raises(ValidationError, match="BREVO_API_KEY"):
+        Settings(_env_file=None)
+
+
+def test_production_is_the_default_environment(monkeypatch: pytest.MonkeyPatch):
+    """Review of package B: a forgotten ENVIRONMENT must not open /api/docs."""
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    assert Settings(_env_file=None).environment == "production"

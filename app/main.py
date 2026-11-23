@@ -1,28 +1,89 @@
 """FastAPI application: JSON API under /api, built frontend for everything else."""
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from urllib.parse import urlsplit
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import health
+from app.api import auth, firms, health, internal
+from app.auth import public, require_login
 from app.config import get_settings
+
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+# (prefix, router); tests/api/test_access_control.py walks this list as well.
+ROUTERS = [
+    ("/api", health.router),
+    ("/api", auth.router),
+    ("/api", firms.router),
+    ("/internal", internal.router),
+]
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Sankt Ready", docs_url="/api/docs", openapi_url="/api/openapi.json")
-    app.include_router(health.router, prefix="/api")
+    docs = settings.environment == "development"  # NFR-1: no API docs for visitors in production
+    app = FastAPI(
+        title="Sankt Ready",
+        docs_url="/api/docs" if docs else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if docs else None,
+        # NFR-1: every route requires a login unless it is listed in app.auth.PUBLIC_ROUTES.
+        dependencies=[Depends(require_login)],
+    )
+
+    allowed_origins = {_origin(settings.app_base_url)}
+    if settings.environment == "development":
+        # Locally the same app is reachable as localhost and 127.0.0.1 (review of package B).
+        for origin in list(allowed_origins):
+            allowed_origins |= {
+                origin.replace("://localhost", "://127.0.0.1"),
+                origin.replace("://127.0.0.1", "://localhost"),
+            }
+
+    @app.middleware("http")
+    async def origin_check_and_headers(request: Request, call_next):
+        # CSRF: a browser always sends Origin with a cross-site POST. SameSite=Lax already keeps
+        # the cookie away from such requests; this check is the second line of defence.
+        origin = request.headers.get("origin")
+        if request.method in UNSAFE_METHODS and origin and origin not in allowed_origins:
+            return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        # Links with tokens (/confirm?token=…) must not leak to other sites via the Referer.
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        return response
+
+    for prefix, router in ROUTERS:
+        app.include_router(router, prefix=prefix)
+
+    # Unknown /api paths answer a JSON 404 for every method, never the HTML of the frontend
+    # (review of PR #2, finding R6). Login is checked first, so visitors cannot probe routes.
+    @app.api_route(
+        "/api/{path:path}",
+        methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        include_in_schema=False,
+    )
+    def api_not_found(path: str) -> None:
+        raise HTTPException(status_code=404)
 
     # Production: the Docker image contains the built frontend in static/.
     # Locally the Vite dev server serves the frontend and proxies /api to here.
     static = settings.static_dir
     if (static / "index.html").is_file():
-        app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
+        if (static / "assets").is_dir():  # finding R7: do not crash without assets
+            app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
 
         @app.get("/{path:path}", include_in_schema=False)
+        @public  # the HTML shell of the frontend holds no data (NFR-1)
         def spa(path: str) -> FileResponse:
-            if path.startswith("api/"):
-                raise HTTPException(status_code=404)
             file = (static / path).resolve()
             if path and file.is_file() and file.is_relative_to(static.resolve()):
                 return FileResponse(file)

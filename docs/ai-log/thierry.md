@@ -131,3 +131,137 @@ Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, d
 
 **Gelernt:** Die automatische Review findet technische Fallen, die eigene Review die fachlichen.
 Beides zusammen ist deutlich stärker als jedes für sich.
+
+---
+
+## 2026-11-22: Paket B, Login und Onboarding (Branch `cs1/auth`)
+
+**Prompt:** «Danach mach weiter mit Paket B»
+
+**Was zurückkam:**
+- Backend:
+  - Registrierung mit Bestätigungslink (FR-1, FR-2, FR-23), Login und Logout mit serverseitigen
+    Sessions im httpOnly-Cookie, Passwort-Reset mit Einmal-Link für 1 h (FR-24).
+  - Aufräum-Job für unbestätigte Profile nach 24 h (`POST /internal/tick`).
+  - `EmailSender` mit den Backends console, SMTP (Mailpit) und Brevo.
+  - Rate-Limits, Origin-Check, Sicherheits-Header.
+  - Zeitstempel als `UtcDateTime`: liest SQLite und Postgres immer als aware UTC und lehnt naive Zeiten ab.
+- NFR-1: Jede Route verlangt einen Login, ausser sie ist mit `@public` markiert. Ein Test geht
+  alle Routen durch und erwartet ohne Login 401; ein zweiter Test prüft die Liste der öffentlichen Routen.
+- Frontend:
+  - Onboarding in 6 Schritten: CV als Platzhalter für CS 2, Profil, Prüfen (FR-21), Account.
+    Der Fortschritt wird als Grat gezeichnet, der zum Säntis steigt.
+  - Seiten für Login, «Passwort vergessen», Reset und Bestätigung; geschützte Seiten leiten zum Login um.
+- 69 Tests, Coverage 90 %. Ganzer Ablauf im Browser durchgespielt: Registrierung, Mail in Mailpit,
+  Bestätigen, Logout, falsches und richtiges Passwort, Reset, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:**
+- Reihenfolge festgelegt: zuerst die automatische Review über Paket B, danach meine eigenen Punkte,
+  damit ich die Befunde der Maschine nicht mit meinen vermische.
+- Das Onboarding lokal selbst durchgespielt (Registrierung mit eigener Adresse, Bestätigungslink und
+  Passwort-Reset in Mailpit). Daraus kamen meine sechs Punkte zum Onboarding (nächster Eintrag).
+
+**Fehler / Debugging:**
+- Alle öffentlichen Routen gaben plötzlich 401. Ursache: In FastAPI 0.165 kennt eine Route in einem
+  eingebundenen Router nur ihren eigenen Pfad (`/auth/register`), nicht den vollen (`/api/auth/register`).
+  Der Abgleich mit einer Liste von Pfad-Strings schlug darum fehl. Lösung: Öffentliche Routen werden
+  direkt am Code mit dem Decorator `@public` markiert. Der NFR-1-Test geht die Router selbst durch und
+  prüft zusätzlich, dass er überhaupt Routen findet, damit er nach einem Update nicht leer und grundlos grün ist.
+- Nach dem Logout landete man auf der Login-Seite statt auf der Startseite. Ursache: Das Leeren des
+  Caches löste auf der geschützten Seite sofort die Umleitung zum Login aus, bevor die Navigation zur
+  Startseite lief. Lösung: nach dem Logout eine volle Seitenladung auf `/`.
+- Ein Test war nur mit bestimmten Umgebungsvariablen rot: `test_tick_needs_the_secret` hatte das
+  Test-Secret als festen Text drin. Lokal stimmte er zufällig, in der CI (eigenes `TICK_SECRET`)
+  wäre er gescheitert. Gefunden, weil die Suite einmal mit CI-ähnlicher Umgebung lief. Lösung:
+  Secret aus den Settings lesen.
+- Im Browsertest wirkten die Auswahl-Pills zuerst unselektiert. Mit JavaScript nachgeprüft: Zustand
+  und Klassen waren richtig, der Screenshot entstand nur während der Farbüberblendung. Kein Fehler im Code.
+
+**Sicherheitsentscheide (für das Threat Model von CS 2):**
+- Antworten verraten nicht, ob eine Adresse ein Konto hat: Registrierung und Reset antworten immer 202,
+  ein falscher Login sagt nur «E-mail or password is wrong.», und für unbekannte Adressen läuft trotzdem
+  eine argon2-Prüfung, damit die Antwortzeit gleich bleibt.
+- Der Bestätigungslink öffnet eine Seite, die erst per POST bestätigt. Mail-Scanner wie Outlook Safe
+  Links öffnen Links vorab; ein GET-Link würde das Konto ohne Zutun der Person bestätigen.
+- Tokens werden nur gehasht gespeichert (SHA-256), nach dem Lesen aus der Adresszeile entfernt, und
+  `Referrer-Policy: same-origin` verhindert, dass sie an fremde Seiten gehen.
+- Das Rate-Limit liegt im Speicher des Prozesses. Bei mehreren Replicas zählt jede für sich; dann in die DB verschieben.
+
+---
+
+## 2026-11-22: Paket B, automatische Review und meine Punkte zum Onboarding
+
+**Automatische Review (`/code-review`) über Paket B:** 10 Befunde, 2 davon wichtig:
+- Rate-Limits nach IP treffen hinter dem Azure-Proxy alle zusammen.
+- Die Limits pro Adresse erlauben Fremden, ein Konto zu sperren.
+
+Die Befunde sind noch offen (Liste im Draft-PR von Paket B).
+
+**Meine Punkte (Prompt, gekürzt):**
+> «Full Name anstatt nur Name, muss ein Leerzeichen enthalten. Programme auto-fillen gemäss den Programmen
+> an der HSG, mit Abkürzung und ganzem Namen findbar (Dropdown mit Suche). Andere Sprache möglich machen.
+> Prep firms: Dropdown mit Suche, Multi-Select, unbekannte frei eintragen, als Pills im Feld,
+> comma-separated, und beim Vor- und Zurückgehen nicht verlieren. Bei den Tiers die Firmen der
+> Praktika eintragen, Tiers automatisch füllen (unbekannt = Tier 3), nicht selbst hochzählen; hinterlegen,
+> dass das später aus dem CV kommt. In der Übersicht nur Tiers > 0 mit Anzahl in Klammern.»
+
+**Was zurückkam:**
+- `Full name` mit Prüfung auf Vor- und Nachname, im Frontend und im Backend (`ProfileIn`).
+- `domain/programmes.py`: 23 HSG-Programme mit Abkürzung und Aliasen, Quelle unisg.ch. Suchfeld mit
+  Dropdown; der Server nimmt nur Programme aus der Liste an.
+- Sprachen: fünf häufige als Auswahl, alle anderen über ein Suchfeld (ISO-Codes, Namen vom Browser).
+- Eigenes Suchfeld mit Pills im Feld (`TagInput`) für Zielfirmen, Praktika und weitere Sprachen:
+  Komma oder Enter trennt; Text, der noch nicht bestätigt ist, wird beim Verlassen übernommen.
+- Neues Profilfeld `internship_firms` (Migration). Die Tiers rechnet der Server aus der Firmenliste
+  (`domain/firms.py`: `TIER_1`, `TIER_2`, sonst Tier 3). Mitgeschickte Tier-Zahlen lehnt er ab.
+- Prüfseite zeigt «Tier 1 (1), Tier 3 (2)» und die Firmen darunter.
+- `docs/onboarding-cv-autofill.md`: welche Felder der CV-Upload von CS 2 füllt, in welchem Format.
+
+**Was ich geprüft oder korrigiert habe:** (eigene Befunde beim Durchspielen des Onboardings; Tabelle
+im Review-Protokoll `docs/reviews/2026-11-22-pr3-auth.md`)
+- **Datenqualität:** Ein freies Feld «Name» und ein freies Feld «Programme» liefern unbrauchbare
+  Daten für Suche und Filter (Vorname allein, «MA SIM», «Strategy», …). Verlangt: voller Name und
+  Programm nur aus der HSG-Liste, findbar über Abkürzung oder Namen.
+- **Fehlende Option:** Nur sieben feste Sprachen; wer auf Rätoromanisch oder Niederländisch
+  interviewen kann, konnte das nicht angeben.
+- **Bug beim Vor- und Zurückgehen:** Im alten Firmenfeld ging getippter Text verloren, wenn man ihn
+  nicht mit «Add» bestätigt hatte. Verlangt: Pills direkt im Feld, Komma als Trenner, nichts geht verloren.
+- **Manipulierbare Tiers:** Die Tier-Zahlen konnte man frei hochzählen. Damit hätte sich jede Person
+  als Tier 1 ausgeben können, und der Filter nach Tier (FR-5) wäre wertlos. Verlangt: Firmen eintragen,
+  Tiers automatisch daraus ableiten, unbekannte Firmen als Tier 3. Im Backend geprüft: Der Server
+  rechnet selbst und lehnt mitgeschickte Tier-Zahlen ab.
+- **Übersicht:** Nur Tiers mit mindestens einem Praktikum anzeigen, mit Anzahl in Klammern.
+- **Übergabe an CS 2:** Festgehalten, dass all diese Felder später aus dem CV vorausgefüllt werden
+  (`docs/onboarding-cv-autofill.md`).
+
+**Offen:**
+- Bachelor-Abkürzungen (BWL, VWL, BIA, BLaw, BLE, BCS) stehen nicht auf unisg.ch, sie kommen aus den
+  URLs; vor der Präsentation prüfen.
+- Die Einteilung der Firmen in Tiers ist eine Annahme (FR-3b), mit BWL 1 abstimmen.
+- Mehrere Praktika bei derselben Firma zählen nur einmal.
+
+---
+
+## 2026-11-22: Review-Befunde von Paket B behoben
+
+**Prompt (gekürzt):**
+> «Fix alle 10 Review-Befunde von Paket B. Was bringt `rate_limit.login_failures_by_ip.hit(ip)`, wir
+> meinten doch, es ist immer dieselbe IP für die Nutzer? Brevo-Konto ist ready inkl. DNS und API-Key.»
+
+**Was zurückkam:** alle 10 Befunde behoben, 10 neue Tests, Protokoll in `docs/reviews/2026-11-22-pr3-auth.md`.
+Für Brevo eine Antwortadresse (`MAIL_REPLY_TO`), Fehlermeldungen von Brevo im Log, eine Prüfung beim
+Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmail.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit meiner Frage zum IP-Limit ein Denkfehler im ersten Entwurf aufgedeckt: Hinter dem Azure-Proxy hätten alle
+  dieselbe IP gehabt. Nach dem Fix gibt es die echte IP, aber im HSG-WLAN teilen sich trotzdem viele eine.
+  Darum ist das IP-Limit jetzt hoch und sperrt niemanden allein; wer eine Person aussperren kann,
+  entscheidet ein Limit pro Adresse **und** IP.
+- Brevo selbst eingerichtet: Konto, Domain `sanktready.tsuhner.com` mit Verifizierungs-TXT, DKIM und
+  DMARC, API-Key. Den Key nur lokal in `.env` eingetragen, nicht in den Chat und nicht ins Repo (NFR-5).
+- Testmail mit `uv run python -m app.services.email` an meine HSG-Adresse geschickt: Sie kam im
+  **Posteingang** von HSG-Outlook an, nicht im Junk-Ordner. Damit ist das grösste Risiko beim Mailversand
+  (HSG-Spamfilter, Plan Abschnitt 7) geklärt.
+
+**Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
+schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).

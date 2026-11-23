@@ -1,0 +1,41 @@
+# CV-Upload: welche Felder automatisch gefüllt werden (Übergabe an CS 2)
+
+Stand: 22.11.2026 · Betrifft FR-19 bis FR-22 · Onboarding-Gerüst von CS 1 (Paket B), CV-Upload von CS 2
+
+Das Onboarding ist fertig, nur der erste Schritt «Start with your CV» ist ein Platzhalter
+(`frontend/src/pages/onboarding.tsx`, Schritt 0). Kommt der CV-Upload, soll er **alle Felder
+unten** als Vorschläge vorbelegen. Die Person bestätigt oder ändert jeden Wert in den folgenden
+Schritten (FR-21). Felder, die der CV nicht hergibt, bleiben leer (FR-22).
+
+## Wie das Ergebnis ins Formular kommt
+
+Der Upload liefert ein Objekt im Format `ProfileDraft` (`frontend/src/lib/auth.ts`) bzw.
+`_ProfileFields` (`app/schemas.py`). Im Onboarding reicht dann:
+
+```ts
+setProfile((current) => ({ ...current, ...suggestions }))
+```
+
+Danach geht es zu Schritt 1. Gespeichert wird erst nach der Bestätigung in Schritt 5 (FR-21).
+
+## Felder und erwartetes Format
+
+| Feld | Format | Woher im CV | Hinweise |
+|---|---|---|---|
+| `name` | Vor- und Nachname, mindestens zwei Wörter | Kopfzeile | Der Server lehnt ein einzelnes Wort ab. |
+| `programme` | **genau ein Label** aus `GET /api/programmes`, z. B. `Master in Banking and Finance (MBF)` | Ausbildung, aktuelles HSG-Studium | Freitext wird abgelehnt. Das LLM soll auf die Liste abbilden (Name, Abkürzung oder Alias); passt nichts sicher, leer lassen. |
+| `semester` | Zahl 1–20 | Studienbeginn bis heute | Grob schätzen ist in Ordnung, die Person korrigiert. |
+| `languages` | ISO-639-1-Codes, z. B. `["de", "en", "pt"]` | Sprachkenntnisse | Nur Sprachen, in denen ein Interview möglich ist (fliessend oder Muttersprache). |
+| `internship_firms` | Liste von Firmennamen | Berufserfahrung, nur Praktika | **Daraus berechnet der Server die Tiers (FR-3b).** Die Tier-Zahlen nicht selbst schicken, der Server lehnt sie ab. Unbekannte Firmen zählen als Tier 3. Namen dürfen roh sein («McKinsey & Company»), der Server normalisiert sie. |
+| `target_firms` | Liste von Firmennamen | meist nicht im CV | Nur füllen, wenn der CV es klar sagt (z. B. ein Anschreiben im selben PDF). |
+| `tracks` | `consulting`, `law`, `investment_banking`, `private_equity`, `other` | aus Praktika und Studium ableiten | Vorschlag, die Person bestätigt. |
+| `formats` | `case_study`, `technical`, `personal_fit` | nicht im CV | Leer lassen. |
+| `gpa` | `5.5+`, `5.0-5.49`, `<5.0` oder `null` | Notenschnitt, falls angegeben | Nur die HSG-Skala; andere Skalen nicht umrechnen. |
+
+## Listen, gegen die abgeglichen wird
+
+- Programme: `domain/programmes.py` (über `GET /api/programmes`). Die Bachelor-Abkürzungen stehen
+  nicht auf unisg.ch und sind vor der Präsentation zu prüfen.
+- Firmen, Aliase und Tiers: `domain/firms.py` (über `GET /api/firms`). Die Einteilung in Tiers ist
+  eine Annahme ([assumption] in FR-3b) und mit BWL 1 abzustimmen.
+- Sprachen: ISO-639-1-Codes, Namen zeigt der Browser (`frontend/src/lib/languages.ts`).

@@ -1,22 +1,38 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { createBrowserRouter } from "react-router"
 import { RouterProvider } from "react-router/dom"
 
 import "./index.css"
+import { RequireAuth } from "@/components/require-auth"
+import { forgetUserOnSessionEnd } from "@/lib/auth"
+import { OverviewPage, SlotsPage } from "@/pages/app-placeholder"
+import { ConfirmPage } from "@/pages/confirm"
 import { LandingPage } from "@/pages/landing"
-import { NotFoundPage, PlaceholderPage } from "@/pages/placeholder"
+import { LoginPage } from "@/pages/login"
+import { OnboardingPage } from "@/pages/onboarding"
+import { ForgotPasswordPage, ResetPasswordPage } from "@/pages/password"
+import { NotFoundPage } from "@/pages/placeholder"
 
 const router = createBrowserRouter([
+  // Public (NFR-1): landing, registration, login and the links from e-mails.
   { path: "/", element: <LandingPage /> },
-  { path: "/login", element: <PlaceholderPage title="Log in" /> },
-  { path: "/onboarding", element: <PlaceholderPage title="Create profile" /> },
+  { path: "/onboarding", element: <OnboardingPage /> },
+  { path: "/confirm", element: <ConfirmPage /> },
+  { path: "/login", element: <LoginPage /> },
+  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/reset-password", element: <ResetPasswordPage /> },
+  // Logged in only.
+  { path: "/slots", element: <RequireAuth><SlotsPage /></RequireAuth> },
+  { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+  queryCache: new QueryCache({ onError: (error) => forgetUserOnSessionEnd(queryClient, error) }),
+  mutationCache: new MutationCache({ onError: (error) => forgetUserOnSessionEnd(queryClient, error) }),
 })
 
 createRoot(document.getElementById("root")!).render(

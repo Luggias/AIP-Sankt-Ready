@@ -1,0 +1,124 @@
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { useSearchParams } from "react-router"
+
+import { api, ApiError } from "@/lib/api"
+
+export type Track = "consulting" | "law" | "investment_banking" | "private_equity" | "other"
+export type Format = "case_study" | "technical" | "personal_fit"
+export type Gpa = "5.5+" | "5.0-5.49" | "<5.0"
+
+/** What the student fills in and confirms (FR-21); the CV upload of CS 2 pre-fills it. */
+export interface ProfileDraft {
+  name: string
+  programme: string // label from GET /api/programmes
+  semester: number | null // null until entered: no preselection without a CV (FR-22)
+  tracks: Track[]
+  formats: Format[]
+  languages: string[] // ISO 639-1 codes
+  gpa: Gpa | null
+  internship_firms: string[] // FR-3b: tiers are derived from these on the server
+  target_firms: string[]
+}
+
+export interface Profile extends ProfileDraft {
+  semester: number
+  internships_tier1: number
+  internships_tier2: number
+  internships_tier3: number
+}
+
+export interface Me {
+  id: number
+  email: string
+  profile: Profile | null
+}
+
+const ME = ["me"] as const
+
+/** The logged-in student, or null for visitors (401). */
+export function useMe() {
+  return useQuery({
+    queryKey: ME,
+    queryFn: async () => {
+      try {
+        return await api<Me>("/me")
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return null
+        throw error
+      }
+    },
+    staleTime: 60_000,
+  })
+}
+
+export function useLogin() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { email: string; password: string }) =>
+      api<Me>("/auth/login", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: (me) => client.setQueryData(ME, me),
+  })
+}
+
+export function useLogout() {
+  return useMutation({
+    mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
+    // A full page load to the landing page drops every cached query of the old session.
+    // (Clearing the cache first made protected pages redirect to /login before we left.)
+    onSuccess: () => window.location.assign("/"),
+  })
+}
+
+export function useConfirm() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { token: string; password: string }) =>
+      api<Me>("/auth/confirm", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: (me) => client.setQueryData(ME, me),
+  })
+}
+
+const UNREACHABLE = "The server is not reachable. Try again in a moment."
+
+/** Readable message from an API error: FastAPI sends a string or a list of field errors. */
+export function errorMessage(error: unknown): string {
+  // fetch() throws a TypeError, not an ApiError, when there is no answer at all (review of
+  // package B: the old check for status 0 could never match).
+  if (error instanceof TypeError) return UNREACHABLE
+  if (error instanceof ApiError) {
+    if (typeof error.detail === "string") return error.detail
+    if (Array.isArray(error.detail) && error.detail[0]?.msg) {
+      return String(error.detail[0].msg).replace(/^Value error, /, "")
+    }
+    if (error.status >= 500) return UNREACHABLE
+  }
+  return "Something went wrong. Try again."
+}
+
+/**
+ * A 401 while the app thinks someone is logged in means the session ended (expired, logged
+ * out elsewhere, password reset). Forget the user, so RequireAuth sends them to the login.
+ */
+export function forgetUserOnSessionEnd(client: QueryClient, error: unknown) {
+  if (error instanceof ApiError && error.status === 401 && client.getQueryData(ME)) {
+    client.setQueryData(ME, null)
+  }
+}
+
+export const MIN_PASSWORD = 10 // FR-24
+
+/** Only same-site paths, so ?next= cannot send people to another website. */
+export function safeNext(next: string | null, fallback = "/overview") {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : fallback
+}
+
+/** Read ?token= once and remove it from the address bar (and so from the browser history). */
+export function useTokenFromUrl() {
+  const [params] = useSearchParams()
+  const [token] = useState(() => params.get("token"))
+  useEffect(() => {
+    if (token) window.history.replaceState(null, "", window.location.pathname)
+  }, [token])
+  return token
+}

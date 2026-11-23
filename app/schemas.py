@@ -1,0 +1,161 @@
+"""Request and response bodies of the API (Pydantic)."""
+
+import re
+from typing import Annotated
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+
+from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
+from domain import programmes
+from domain.firms import count_tiers, normalize_firms
+from domain.types import Format, Gpa, Track
+
+HSG_DOMAIN = "@student.unisg.ch"  # FR-1
+_LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
+
+Text120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Firm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Language = Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]  # ISO 639-1, e.g. "de"
+
+
+def normalize_hsg_email(value: str) -> str:
+    """FR-1: only @student.unisg.ch, in any capitalisation; stored in lower case (CHECK in DB)."""
+    email = value.strip().lower()
+    local, _, domain = email.rpartition("@")
+    if "@" + domain != HSG_DOMAIN or not local or not _LOCAL_PART.match(local):
+        raise ValueError(f"Use your HSG address ending in {HSG_DOMAIN}.")
+    return email
+
+
+HsgEmail = Annotated[str, Field(max_length=254)]
+Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)]
+
+
+class _ProfileFields(BaseModel):
+    """FR-3, FR-3a, FR-3b and the optional target firms.
+
+    The CV upload of CS 2 (FR-19, FR-20) fills exactly these fields as suggestions; see
+    docs/onboarding-cv-autofill.md for the expected format of each one.
+    """
+
+    name: Text120
+    programme: Text120  # one of domain.programmes.LABELS
+    semester: int = Field(ge=1, le=20)
+    tracks: list[Track] = Field(min_length=1)
+    formats: list[Format] = Field(min_length=1)
+    languages: list[Language] = Field(min_length=1, max_length=10)
+    gpa: Gpa | None = None
+    # FR-3b: firms of completed internships; the tiers are derived from them, never typed in.
+    internship_firms: list[Firm] = Field(default_factory=list, max_length=20)
+    target_firms: list[Firm] = Field(default_factory=list, max_length=10)
+
+    @field_validator("tracks", "formats", "languages")
+    @classmethod
+    def _unique(cls, values: list) -> list:
+        return list(dict.fromkeys(values))
+
+    @field_validator("target_firms", "internship_firms")
+    @classmethod
+    def _normalise_firms(cls, values: list[str]) -> list[str]:
+        return normalize_firms(values)
+
+
+class ProfileIn(_ProfileFields):
+    """What the student confirms in the onboarding (FR-21). Tier counts are not accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("name")
+    @classmethod
+    def _full_name(cls, value: str) -> str:
+        if len(value.split()) < 2:
+            raise ValueError("Enter your full name: first and last name.")
+        return " ".join(value.split())
+
+    @field_validator("programme")
+    @classmethod
+    def _known_programme(cls, value: str) -> str:
+        if value not in programmes.LABELS:
+            raise ValueError("Choose your programme from the list.")
+        return value
+
+
+class ProfileOut(_ProfileFields):
+    """Profile as stored. Validated loosely, so an older profile still loads if a list changes."""
+
+    model_config = ConfigDict(extra="ignore", from_attributes=True)
+
+    internships_tier1: int = 0
+    internships_tier2: int = 0
+    internships_tier3: int = 0
+
+    @model_validator(mode="after")
+    def _tiers_from_firms(self) -> "ProfileOut":
+        tiers = count_tiers(self.internship_firms)
+        self.internships_tier1, self.internships_tier2, self.internships_tier3 = (
+            tiers[1],
+            tiers[2],
+            tiers[3],
+        )
+        return self
+
+
+class FirmOut(BaseModel):
+    name: str
+    aliases: list[str]
+    tier: int
+
+
+class ProgrammeOut(BaseModel):
+    label: str
+    abbreviation: str
+    aliases: list[str]
+
+
+class RegisterIn(BaseModel):
+    email: HsgEmail
+    password: Password
+    profile: ProfileIn
+
+    @field_validator("email")
+    @classmethod
+    def _hsg_only(cls, value: str) -> str:
+        return normalize_hsg_email(value)
+
+
+class ConfirmIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    # The password chosen at registration (review of PR #3 by CS 2): only the person who
+    # registered can turn the link into an account, not whoever owns the mailbox.
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
+class ResetRequestIn(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class ResetConfirmIn(BaseModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: Password
+
+
+class MeOut(BaseModel):
+    id: int
+    email: str
+    profile: ProfileOut | None
+
+
+class Accepted(BaseModel):
+    status: str = "accepted"

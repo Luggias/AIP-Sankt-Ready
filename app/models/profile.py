@@ -34,6 +34,9 @@ class Profile(Base):
     internships_tier1: Mapped[int] = mapped_column(SmallInteger, default=0)
     internships_tier2: Mapped[int] = mapped_column(SmallInteger, default=0)
     internships_tier3: Mapped[int] = mapped_column(SmallInteger, default=0)
+    # FR-3b: firms of completed internships; the three tier counts above are derived from them
+    # (domain.firms.count_tiers) and stored for filtering.
+    internship_firms: Mapped[list[str]] = mapped_column(Json, default=list)
     # Optional: firms the student is preparing for, normalised by domain.firms.normalize_firms.
     target_firms: Mapped[list[str]] = mapped_column(Json, default=list)
     updated_at: Mapped[datetime] = updated_at()

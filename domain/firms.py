@@ -36,6 +36,10 @@ KNOWN_FIRMS: dict[str, tuple[str, ...]] = {
     "Lazard": (),
     "Rothschild & Co": ("Rothschild",),
     "Evercore": (),
+    "Centerview Partners": ("Centerview",),
+    "PJT Partners": ("PJT",),
+    "Moelis": ("Moelis & Company",),
+    "Perella Weinberg": ("Perella Weinberg Partners", "PWP"),
     "Bank of America": ("BofA", "BofA Securities"),
     "Citi": ("Citigroup", "Citibank"),
     "Deutsche Bank": ("DB",),
@@ -58,6 +62,26 @@ KNOWN_FIRMS: dict[str, tuple[str, ...]] = {
     "Walder Wyss": (),
     "Pestalozzi": (),
 }
+
+# FR-3b [assumption, to be confirmed with BWL 1]: the internship tier of each known firm.
+# Tier 1: top strategy consultancies, bulge-bracket and elite-boutique banks, leading PE funds
+# and law firms. Tier 2: other established firms. Every firm not listed here counts as tier 3
+# (corporates, start-ups, ...).
+TIER_1 = {
+    "McKinsey", "BCG", "Bain",
+    "Goldman Sachs", "Morgan Stanley", "J.P. Morgan", "Bank of America", "Citi",
+    "Lazard", "Rothschild & Co", "Evercore", "Centerview Partners", "PJT Partners", "Moelis",
+    "Perella Weinberg",
+    "Blackstone", "KKR", "EQT", "CVC", "Carlyle", "Advent International", "Permira",
+    "Partners Group",
+    "Lenz & Staehelin", "Bär & Karrer", "Homburger", "Niederer Kraft Frey",
+}  # fmt: skip
+TIER_2 = {
+    "Roland Berger", "Oliver Wyman", "Kearney", "Simon-Kucher", "Accenture",
+    "Deloitte", "PwC", "EY", "KPMG",
+    "UBS", "Deutsche Bank", "Barclays", "Julius Bär",
+    "Walder Wyss", "Pestalozzi",
+}  # fmt: skip
 
 # Legal forms and fillers that do not change which firm is meant.
 _SUFFIXES = {"ag", "gmbh", "sa", "llp", "llc", "inc", "ltd", "plc", "co", "company", "and", "und"}
@@ -97,3 +121,21 @@ def normalize_firms(names: list[str]) -> list[str]:
             seen.add(key)
             result.append(firm)
     return result
+
+
+def tier_of(name: str) -> int:
+    """FR-3b: tier 1 or 2 for known firms, otherwise 3."""
+    firm = normalize_firm(name)
+    if firm in TIER_1:
+        return 1
+    if firm in TIER_2:
+        return 2
+    return 3
+
+
+def count_tiers(firms: list[str]) -> dict[int, int]:
+    """Internships per tier, one per firm (duplicates count once): {1: n, 2: n, 3: n}."""
+    counts = {1: 0, 2: 0, 3: 0}
+    for firm in normalize_firms(firms):
+        counts[tier_of(firm)] += 1
+    return counts

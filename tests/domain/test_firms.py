@@ -2,7 +2,16 @@
 
 import pytest
 
-from domain.firms import KNOWN_FIRMS, firm_key, normalize_firm, normalize_firms
+from domain.firms import (
+    KNOWN_FIRMS,
+    TIER_1,
+    TIER_2,
+    count_tiers,
+    firm_key,
+    normalize_firm,
+    normalize_firms,
+    tier_of,
+)
 
 
 @pytest.mark.parametrize(
@@ -47,3 +56,20 @@ def test_aliases_do_not_collide_between_firms():
         for alias in (canonical, *aliases):
             key = firm_key(alias)
             assert seen.setdefault(key, canonical) == canonical, f"{alias} clashes with {seen[key]}"
+
+
+@pytest.mark.parametrize(
+    ("firm", "tier"),
+    [("McK", 1), ("goldman", 1), ("Lenz und Staehelin", 1), ("Deloitte", 2), ("Migros", 3)],
+)
+def test_fr3b_tier_of_a_firm(firm: str, tier: int):
+    assert tier_of(firm) == tier
+
+
+def test_fr3b_count_tiers_counts_each_firm_once():
+    assert count_tiers(["BCG", "bcg", "KPMG", "Start-up XY"]) == {1: 1, 2: 1, 3: 1}
+
+
+def test_every_tiered_firm_is_a_known_firm():
+    assert set(KNOWN_FIRMS) >= TIER_1 | TIER_2
+    assert not TIER_1 & TIER_2

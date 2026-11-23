@@ -88,15 +88,17 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] `docs/ai-log/thierry.md`, ADR-Vorlage, ADR-001 Stack, ADR-002 Hosting
 - [x] Review von PR #2 dokumentiert (`docs/reviews/2026-11-22-pr2-skeleton.md`), 4 wichtige Befunde und 3 eigene Punkte behoben, ADR-003
 
-### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad)
-- [ ] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
-- [ ] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen
-- [ ] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
-- [ ] NFR-1: Alle Router sind standardmässig geschützt, öffentlich ist nur eine Allowlist. Ein Test geht `app.routes` durch und erwartet bei jeder geschützten Route 401.
-- [ ] FR-18: Onboarding-Shell mit Stepper. Der CV-Schritt bleibt ein Platzhalter für CS 2, der letzte Schritt ist E-Mail und Passwort.
-- [ ] FR-25: Nach dem Anlegen des Accounts direkt zu „Slots veröffentlichen“
-- [ ] `EmailSender`-Interface, dazu Bestätigungs- und Reset-Mail (Templates und Provider mit CS 2)
-- [ ] Login-Rate-Limit, Origin-Check bei POST-Requests (für das Threat Model von CS 2)
+### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad) · erledigt (PR offen)
+- [x] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
+- [x] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen (`app/services/jobs.py`, `POST /internal/tick`)
+- [x] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
+- [x] NFR-1: Alle Routen sind standardmässig geschützt (globale Dependency), öffentlich nur, was mit `@public` markiert ist. Ein Test geht alle Router durch und erwartet bei jeder geschützten Route 401.
+- [x] FR-18: Onboarding mit Stepper (Fortschritt als Alpstein-Grat). Der CV-Schritt bleibt ein Platzhalter für CS 2, der letzte Schritt ist E-Mail und Passwort.
+- [x] FR-25: Nach dem Anlegen des Accounts direkt zu „Publish your first slots“
+- [x] `EmailSender`-Interface (console, SMTP/Mailpit, Brevo-API), dazu Bestätigungs-, Hinweis- und Reset-Mail (Texte kann CS 2 ersetzen)
+- [x] Login-Rate-Limit (5 Fehlversuche pro Adresse / 30 pro IP in 15 min), Mail-Limit, Origin-Check bei POST, Sicherheits-Header
+- [x] Nach eigener Review: `Full name`, Programm aus HSG-Liste (`domain/programmes.py`), weitere Sprachen, Zielfirmen und Praktika als Suchfeld mit Pills; Tiers werden aus den Praktikumsfirmen berechnet (`internship_firms`). Übergabe an CS 2: `docs/onboarding-cv-autofill.md`
+- [x] Befunde der automatischen Review von Paket B behoben (`docs/reviews/2026-11-22-pr3-auth.md`): Rate-Limits mit echter Client-IP und ohne Sperre durch Fremde, Mailfehler als 503, Races, sichere Defaults
 
 ### C: Deployment auf Azure · Branch `cs1/deploy`
 - [x] Azure for Students aktivieren (CS 1) und Region prüfen: **Switzerland North** ist erlaubt, Container Apps und Postgres B1MS sind dort verfügbar (Abschnitt 6).
@@ -201,16 +203,16 @@ Die App ist in beiden Fällen dieselbe: ein Docker-Image, Konfiguration über Um
 **Entscheid:** Brevo Free mit der eigenen Domain `sanktready.tsuhner.com`.
 
 Einrichtung:
-- [ ] Brevo-Konto anlegen und den Auftragsverarbeitungsvertrag (DPA) von Brevo für den Runbook-Eintrag zu NFR-5 ablegen
-- [ ] Domain `sanktready.tsuhner.com` in Brevo hinzufügen und die DNS-Einträge setzen, die Brevo vorgibt: Verifizierungs-TXT, DKIM und DMARC (`_dmarc.sanktready.tsuhner.com`, zu Beginn `p=none`)
-- [ ] Absender `noreply@sanktready.tsuhner.com`, Antwortadresse auf ein Postfach, das jemand liest
+- [x] Brevo-Konto angelegt (22.11.2026). Offen: den Auftragsverarbeitungsvertrag (DPA) von Brevo für den Runbook-Eintrag zu NFR-5 ablegen
+- [x] Domain `sanktready.tsuhner.com` in Brevo hinzufügen und die DNS-Einträge setzen, die Brevo vorgibt: Verifizierungs-TXT, DKIM und DMARC (`_dmarc.sanktready.tsuhner.com`, zu Beginn `p=none`)
+- [x] Absender `noreply@sanktready.tsuhner.com`. Antwortadresse über `MAIL_REPLY_TO` (Postfach, das jemand liest), im Code vorbereitet
 - [ ] **DNS-Falle:** Ein CNAME darf nicht neben anderen Einträgen auf demselben Namen stehen. Weil der Verifizierungs-TXT von Brevo direkt auf `sanktready.tsuhner.com` liegt, bekommt die App dort einen **A-Eintrag** (statische IP des Container Apps Environment), keinen CNAME. A und TXT vertragen sich. DKIM (`…._domainkey.sanktready…`), DMARC (`_dmarc.sanktready…`) und `asuid.sanktready…` liegen auf eigenen Namen.
-- [ ] Versand über die Brevo-API (HTTP) statt SMTP; der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
-- [ ] Testmail an ein echtes `@student.unisg.ch`-Postfach schicken und prüfen, ob sie im Posteingang landet
+- [x] Versand über die Brevo-API (HTTP) statt SMTP (`BrevoSender`, API-Key erstellt); der Schlüssel liegt nur als Secret in Azure und lokal in `.env` (nicht im Repo, NFR-5)
+- [x] Testmail an ein echtes `@student.unisg.ch`-Postfach geschickt (22.11.2026): kam im Posteingang von HSG-Outlook an, nicht im Junk. Befehl: `uv run python -m app.services.email vorname.nachname@student.unisg.ch` (mit `MAIL_BACKEND=brevo` und Key in `.env`)
 
 Zu beachten:
 - **Absender:** Wir können nicht als `@student.unisg.ch` senden. Mit der eigenen Domain und DKIM/DMARC ist die Zustellung an HSG-Outlook deutlich besser als mit einer verifizierten Einzeladresse (z. B. Gmail).
-- **HSG-Spamfilter:** früh mit einem echten `@student.unisg.ch`-Postfach testen.
+- **HSG-Spamfilter:** geprüft am 22.11.2026, die Testmail landete im Posteingang.
 - **Lokal:** alles über Mailpit, es geht nichts nach draussen.
 - **Zuständigkeit:** Die E-Mails gehören zum Teil von CS 2, den Provider wählen wir gemeinsam. CS 1 baut nur das `EmailSender`-Interface und die Bestätigungs- und Reset-Mails.
 
