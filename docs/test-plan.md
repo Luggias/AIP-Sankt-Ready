@@ -9,10 +9,10 @@ Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
 
 | Was | Befehl | Wann |
 |---|---|---|
-| Regression vor jedem Commit | `.githooks/pre-commit`: ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b` | automatisch nach `git config core.hooksPath .githooks` |
+| Regression vor jedem Commit und Merge | `.githooks/pre-commit` (und `pre-merge-commit`): ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b` | automatisch nach `git config core.hooksPath .githooks` |
 | Alles mit Coverage | `uv run pytest --cov` | lokal vor dem PR; in der CI bei jedem PR |
 | Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest` | lokal mit `docker compose up -d`; in der CI immer |
-| Nur ein Modul | `uv run pytest tests/domain/test_matching.py -v` | beim Bauen eines Moduls |
+| Nur ein Modul | `uv run pytest tests/domain/test_firms.py -v` | beim Bauen eines Moduls |
 
 **Coverage:** Branch-Coverage für `app/` und `domain/`, Mindestwert in `pyproject.toml`
 (`fail_under`, 23.11.2026: 85 %, gemessen 88 %). Die CI bricht darunter ab. Mehr Coverage ist kein
