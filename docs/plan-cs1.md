@@ -121,7 +121,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
   - alle Ressourcen in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet
   - Log Analytics höchstens 0.1 GB pro Tag
 - [x] Review von PR #4 (`docs/reviews/2026-11-23-pr4-deploy.md`): Bestätigung per Knopf (Outlook-Link-Scanner), eigener DB-User für die App, Deploy nur für Pushes auf `main`, Secrets nicht auf der Kommandozeile
-- [x] CS 2 (Lukas) hat die Rolle Contributor auf `rg-sanktready` (24.11.2026; schon im HSG-Tenant, keine Gast-Einladung nötig)
+- [x] CS 2 (Lukas) hat die Rolle Contributor auf `rg-sanktready` (23.11.2026; schon im HSG-Tenant, keine Gast-Einladung nötig)
 - [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
 ### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking`
