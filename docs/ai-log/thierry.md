@@ -426,7 +426,7 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 
 ---
 
-## 2026-11-24: Paket D, Slots, Buchung, Übersicht (Branch `cs1/slots-booking`)
+## 2026-11-23: Paket D, Slots, Buchung, Übersicht (Branch `cs1/slots-booking`)
 
 **Prompt:** «kann D auch schon vor der Session gemacht werden?»
 
@@ -480,7 +480,7 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 
 ---
 
-## 2026-11-24: Paket D, zweiter Test und automatische Review (PR #5)
+## 2026-11-23: Paket D, zweiter Test und automatische Review (PR #5)
 
 **Prompt (gekürzt):**
 > «lass lokal laufen und gib mir die logins fürs testen»
@@ -493,7 +493,7 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 **Was zurückkam:**
 - Lokale Testkonten (Anna, Ben, Carla) über ein Skript, das nur lokal liegt (über `.git/info/exclude` ausgeschlossen).
 - Alle fünf Punkte und alle acht Befunde der automatischen Review umgesetzt; Protokoll in
-  `docs/reviews/2026-11-24-pr5-slots.md`.
+  `docs/reviews/2026-11-23-pr5-slots.md`.
 
 **Was ich geprüft oder korrigiert habe:**
 - Mit drei Testkonten im Browser gearbeitet und fünf eigene Befunde gefunden (T6–T10), darunter zwei

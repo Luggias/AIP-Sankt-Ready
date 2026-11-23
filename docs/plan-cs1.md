@@ -124,7 +124,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] CS 2 (Lukas) hat die Rolle Contributor auf `rg-sanktready` (23.11.2026; schon im HSG-Tenant, keine Gast-Einladung nötig)
 - [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
-### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking` · erledigt (PR #5, Review `docs/reviews/2026-11-24-pr5-slots.md`)
+### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking` · erledigt (PR #5, Review `docs/reviews/2026-11-23-pr5-slots.md`)
 - [x] FR-4: Slots veröffentlichen und löschen, solange sie frei sind (Soft Delete). Regeln [Annahme CS 1]: Start in der Zukunft (auch kurz davor) und höchstens 90 Tage voraus, auf die Viertelstunde, Dauer 30/45/60/90 min, keine Überschneidung mit eigenen Slots oder gebuchten Sessions, höchstens 30 offene Slots pro Person
 - [x] FR-7: Buchung atomar: Der Partial Unique Index entscheidet, die zweite Buchung bekommt 409. Davor prüft `can_book` (BWL 2); bis das Modul fertig ist, greift eine Ersatzlogik mit derselben Bedeutung (`app/services/rules.py`)
 - [x] FR-17: Übersicht mit kommenden Buchungen und vergangenen Sessions, als Buchende und als Besitzerin des Slots
