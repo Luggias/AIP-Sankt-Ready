@@ -8,7 +8,6 @@ import re
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 from app.auth import is_public
 from app.config import get_settings
@@ -100,14 +99,12 @@ def test_tick_needs_the_secret(client: TestClient):
     assert ok.status_code == 200
 
 
-def test_frontend_is_served_but_never_for_api_paths(tmp_path, monkeypatch):
+def test_frontend_is_served_but_never_for_api_paths(tmp_path, monkeypatch, make_app):
     """Review of PR #2, findings R6 and R7: with a built frontend (and without an assets
     folder), unknown pages get index.html, /api paths never do."""
-    from app.main import create_app
-
     (tmp_path / "index.html").write_text("<html>Sankt Ready</html>")
     monkeypatch.setattr(get_settings(), "static_dir", tmp_path)
-    built = TestClient(create_app())
+    built = TestClient(make_app())
     assert "Sankt Ready" in built.get("/overview").text
     assert built.head("/confirm?token=abc").status_code == 200  # Outlook's link scanner
     for method in ["GET", "POST"]:
@@ -126,22 +123,10 @@ def test_api_docs_are_off_unless_development(monkeypatch):
     assert create_app().openapi_url == "/api/openapi.json"
 
 
-def test_development_accepts_localhost_and_127_0_0_1(monkeypatch, engine):
-    """The new app gets the SQLite database of the fixtures as well; without the override it
-    connected to DATABASE_URL and failed whenever no local Postgres ran (review of PR #3)."""
-    from app.db import get_db
-    from app.main import create_app
-
+def test_development_accepts_localhost_and_127_0_0_1(monkeypatch, make_app):
     monkeypatch.setattr(get_settings(), "environment", "development")
     monkeypatch.setattr(get_settings(), "app_base_url", "http://localhost:5173")
-    dev_app = create_app()
-
-    def sqlite_db():
-        with Session(engine) as session:
-            yield session
-
-    dev_app.dependency_overrides[get_db] = sqlite_db
-    dev = TestClient(dev_app)
+    dev = TestClient(make_app())
     body = {"email": "a@student.unisg.ch", "password": "x"}
     for origin in ["http://localhost:5173", "http://127.0.0.1:5173"]:
         response = dev.post("/api/auth/login", json=body, headers={"Origin": origin})

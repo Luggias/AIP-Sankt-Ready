@@ -27,7 +27,7 @@ flowchart LR
   dns --> ingress
   subgraph azure["Azure, polandcentral, rg-sanktready"]
     subgraph cae["Container Apps Environment cae-sanktready-plc"]
-      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–2 Replicas, 0.25 vCPU / 0.5 GiB"]
+      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–1 Replica, 0.25 vCPU / 0.5 GiB"]
       job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
     end
     app -- "TLS, sslmode=require" --> pg[("PostgreSQL Flexible Server<br/>psql-sanktready, B1ms, 32 GiB")]
@@ -81,7 +81,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 - Für ein Semesterprojekt reicht es, einen Fehler der letzten Woche rückgängig machen zu können. Echte
   Daten, die länger aufbewahrt werden müssten, gibt es nicht.
 
-**Container App: 0.25 vCPU, 0.5 GiB, 0–2 Replicas**
+**Container App: 0.25 vCPU, 0.5 GiB, 0–1 Replica**
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
   uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
   Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
@@ -90,9 +90,14 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
   0.25 vCPU (0.25 × 86 400 s = 21 600 vCPU-Sekunden pro Tag). Rund um die Uhr wären es geschätzt 10–15 $
   pro Monat. Der Preis dafür ist ein Kaltstart von einigen Sekunden nach einer Pause. Für Demo und
   Lasttest stellen wir darum kurz auf `minReplicas 1` (siehe «Betrieb»).
-- **`maxReplicas 2`:** Unter Last darf ein zweiter Container starten, mehr nicht. Das begrenzt die
-  Kosten und hält die Zahl der Container klein, weil die Rate-Limits im Speicher jedes Containers
-  zählen (`app/services/rate_limit.py`) und die Migrationen beim Start an einem Lock warten.
+- **`maxReplicas 1`** (geändert nach der Review von PR #4 durch CS 2, vorher 2): Die Rate-Limits und
+  das Mail-Budget zählen im Speicher des Containers (`app/services/rate_limit.py`). Mit zwei Containern
+  zählte jeder für sich; die Login-Limits würden sich verdoppeln und das Tagesbudget von 280 Mails
+  würde zu 560, über dem Gratis-Limit von Brevo (300). Eine Replica reicht für die Kursgrösse; ob sie
+  NFR-7 schafft, zeigt der Lasttest. Braucht es mehr, müssen zuerst die Zähler nach Postgres.
+- **Bekannte Grenze:** Bei `minReplicas 0` gehen die Zähler verloren, wenn der Container nach einer
+  ruhigen Phase stoppt. Wer langsam und mit Pausen rät, beginnt dann wieder bei null. argon2 macht jeden
+  Versuch langsam; für das Projekt vertretbar.
 
 **Warum `app-db-user` die Firewall kurz öffnet**
 - Die Datenbank lässt nur Verbindungen von Azure-Diensten durch (Regel `0.0.0.0`); der eigene Rechner
@@ -211,7 +216,8 @@ Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
 - **CS 1 (Thierry):** Besitzer des Abos.
 - **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
   vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
-- **CS 2 (Lukas):** noch einzuladen (Gast im Tenant, Rolle Contributor auf `rg-sanktready`).
+- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 24.11.2026. Eine Gast-Einladung war nicht
+  nötig, weil seine HSG-Adresse schon zum Tenant gehört. Contributor sieht auch die Werte der Secrets.
 
 ## Bekannte Eigenheiten
 

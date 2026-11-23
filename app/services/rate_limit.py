@@ -10,8 +10,14 @@ Two facts shape the limits (review of package B):
   tries hundreds of addresses. Limits that lock a person out are keyed by address **and** IP,
   so a stranger cannot lock someone else's account.
 
-Kept in the process: with one replica on Azure (minReplicas 0-1) that is enough. With several
-replicas each one counts on its own; then move the counters to Postgres.
+Kept in the process, which is why the Container App runs with **at most one replica**
+(maxReplicas 1, review of PR #4 by CS 2): with two, each would count on its own, the login limits
+would double and the daily mail budget would become 560, above Brevo's 300.
+
+Known limit: with minReplicas 0 the container stops after a quiet phase and the counters start
+from zero. Someone guessing slowly, with pauses longer than the scale-down, is not stopped by
+these limits; argon2 keeps each guess slow, and the 10 mails per address and day still hold
+within one container's life. If that is not enough: move the counters to Postgres.
 """
 
 import threading
@@ -93,6 +99,9 @@ login_by_account_and_ip = RateLimiter(5, 15 * MINUTE)  # locks only the guessing
 login_by_account = RateLimiter(50, 15 * MINUTE)  # brakes guessing from many machines
 login_by_ip = RateLimiter(100, 15 * MINUTE)  # one machine trying many addresses
 
+# Confirmation: wrong passwords per link. After 5, the link is deleted (app/api/auth.py).
+confirm_by_link = RateLimiter(5, DAY)
+
 # E-mails (confirmation, hint, reset).
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
@@ -100,6 +109,7 @@ mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
 ALL = [
+    confirm_by_link,
     login_by_account_and_ip,
     login_by_account,
     login_by_ip,

@@ -75,4 +75,4 @@ bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review
 
 | Bug | Gefunden | Test |
 |---|---|---|
-| Test verband sich mit der echten DB statt SQLite | Review PR #3 (CS 2) | `test_development_accepts_localhost_and_127_0_0_1` |
+| Test verband sich mit der echten DB statt SQLite | Review PR #3 (CS 2) | `test_development_accepts_localhost_and_127_0_0_1` (Fixture `make_app`; `tests/conftest.py` setzt `DATABASE_URL=sqlite://`, CS 1) |

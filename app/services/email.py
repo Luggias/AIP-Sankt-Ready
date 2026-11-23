@@ -108,10 +108,12 @@ def confirmation_mail(to: str, link: str) -> Mail:
         subject="Confirm your Sankt Ready account",
         text=(
             "Hello,\n\n"
-            "please confirm your e-mail address to create your Sankt Ready account:\n\n"
+            "please confirm your e-mail address to create your Sankt Ready account.\n"
+            "Open the link and enter the password you chose when you signed up:\n\n"
             f"{link}\n\n"
-            "The link is valid for 24 hours. If you did not sign up, you can ignore this e-mail;\n"
-            "your details will then be deleted automatically.\n\n"
+            "The link is valid for 24 hours.\n\n"
+            "Not you? Ignore this e-mail, nothing will be created. The details are deleted\n"
+            "automatically after 24 hours.\n\n"
             "Sankt Ready"
         ),
     )

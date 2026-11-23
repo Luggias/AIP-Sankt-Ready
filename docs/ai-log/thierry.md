@@ -385,3 +385,41 @@ Review-Protokoll (T2–T5); die Meldung im Skript korrigiert.
 
 **Gelernt:** Generierter Code enthält auch Spuren der Zusammenarbeit (Hinweise an den Agenten), die im
 Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur auf Logik.
+
+---
+
+## 2026-11-24: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
+
+**Was kam:** drei Reviews auf GitHub, von Auto-fix gemeldet und direkt umgesetzt.
+- **PR #2:** keine Code-Befunde; Approve nach Bestätigung der Typ-Änderungen in Session 2.
+- **PR #3:**
+  - Wichtig: Fremde konnten ein Konto auf eine fremde Adresse mit ihrem eigenen Passwort vorbereiten.
+  - Ein Test lief gegen die echte Datenbank.
+  - Der Reset-Link hatte keine Zeilensperre.
+  - FR-22: Das Semester war vorausgewählt.
+- **PR #4:** Die Rate-Limits gelten pro Replica, darum `maxReplicas 1`.
+
+**Was umgesetzt wurde:**
+- Auf der Bestätigungsseite ist das Passwort aus der Registrierung nochmals einzugeben (Variante b von Lukas),
+  nach 5 Fehlversuchen ist der Link verbraucht. Die Mail sagt «Not you? Ignore this e-mail, nothing will be created.»
+- Tests: Fixture `make_app`, und die App-Engine zeigt in Tests auf `sqlite://`. Geprüft mit gestopptem Postgres.
+- `with_for_update()` beim Reset-Link; das Semester startet leer.
+- `--max-replicas 1` im Skript und live; Docstring und Runbook mit der bekannten Grenze bei Scale-to-zero.
+- Live ausgerollt (Revision `ca-sanktready--0000008`); im Browser geprüft: falsches Passwort → Meldung,
+  richtiges → «Publish your first slots».
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Befunde von Lukas finde ich gut, vor allem den mit dem Konto auf einer fremden Adresse.
+- Bei den übrigen Punkten hätte ich gleich entschieden.
+- Beim Konto auf fremder Adresse hätte ich spontan Variante a gewählt (Passwort erst auf der
+  Bestätigungsseite setzen), ohne an FR-24 zu denken. Variante b (Passwort aus der Registrierung
+  nochmals eingeben) passt zu FR-24, wonach das Passwort im letzten Onboarding-Schritt gewählt wird;
+  ich stehe hinter diesem Entscheid.
+- Entschieden, dass Lukas als Contributor auf `rg-sanktready` Zugriff bekommt. Umgesetzt als
+  Rollenzuweisung; eine Gast-Einladung brauchte es nicht, weil er schon im HSG-Tenant ist.
+
+**Offen:** in Session 2 die Typ-Änderungen bestätigen lassen; ersten automatischen Deploy nach dem Merge
+gemeinsam mit Lukas prüfen.
+
+**Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
+Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.

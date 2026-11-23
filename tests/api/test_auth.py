@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.db import utcnow
 from app.services import jobs
-from tests.api.conftest import PASSWORD, PROFILE, Outbox, register, sign_up
+from tests.api.conftest import PASSWORD, PROFILE, Outbox, confirm, register, sign_up
 
 # --- FR-1: HSG addresses only ------------------------------------------------------------
 
@@ -54,7 +54,7 @@ def test_fr23_clicking_the_link_creates_account_with_profile_and_logs_in(
 
 def test_fr23_link_works_only_once(client: TestClient, outbox: Outbox):
     sign_up(client, outbox)
-    again = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    again = confirm(client, outbox.last_token())
     assert again.status_code == 400
 
 
@@ -62,7 +62,7 @@ def test_fr23_link_expires_after_24_hours(client: TestClient, outbox: Outbox, db
     register(client)
     db.execute(update(m.PendingRegistration).values(expires_at=utcnow() - timedelta(seconds=1)))
     db.commit()
-    response = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    response = confirm(client, outbox.last_token())
     assert response.status_code == 400
 
 
@@ -77,8 +77,8 @@ def test_registering_again_replaces_the_first_link(client: TestClient, outbox: O
     register(client)
     first = outbox.last_token()
     register(client)
-    assert client.post("/api/auth/confirm", json={"token": first}).status_code == 400
-    assert client.post("/api/auth/confirm", json={"token": outbox.last_token()}).status_code == 201
+    assert confirm(client, first).status_code == 400
+    assert confirm(client, outbox.last_token()).status_code == 201
 
 
 def test_existing_address_gets_a_hint_mail_but_the_same_answer(client: TestClient, outbox: Outbox):
@@ -127,7 +127,7 @@ def test_fr3b_tier_counts_cannot_be_typed_in(client: TestClient):
 def test_target_firms_are_optional(client: TestClient, outbox: Outbox):
     profile = {k: v for k, v in PROFILE.items() if k != "target_firms"}
     assert register(client, profile=profile).status_code == 202
-    me = client.post("/api/auth/confirm", json={"token": outbox.last_token()}).json()
+    me = confirm(client, outbox.last_token()).json()
     assert me["profile"]["target_firms"] == []
 
 
@@ -153,7 +153,7 @@ def test_fr24_login_and_logout(client: TestClient, outbox: Outbox):
 
 def test_fr24_session_cookie_is_http_only_and_same_site(client: TestClient, outbox: Outbox):
     register(client)
-    response = client.post("/api/auth/confirm", json={"token": outbox.last_token()})
+    response = confirm(client, outbox.last_token())
     cookie = response.headers["set-cookie"].lower()
     assert "httponly" in cookie and "samesite=lax" in cookie
 
@@ -229,3 +229,39 @@ def test_mails_per_address_are_rate_limited(client: TestClient, outbox: Outbox):
         assert register(client).status_code == 202
     assert register(client).status_code == 429
     assert len(outbox.mails) == 3
+
+
+# --- Review of PR #3 by CS 2: no account with a stranger's password ------------------------
+
+
+def test_confirming_needs_the_password_chosen_at_registration(
+    client: TestClient, outbox: Outbox, db: Session
+):
+    """Someone registers Anna's address with their own password. Anna gets the mail and opens
+    the link, but she does not know that password, so no account is created."""
+    register(client, password="the attackers own password")
+    response = client.post(
+        "/api/auth/confirm", json={"token": outbox.last_token(), "password": PASSWORD}
+    )
+    assert response.status_code == 400
+    assert "not the password you chose" in response.json()["detail"]
+    assert db.scalar(select(m.User)) is None
+
+
+def test_confirm_mail_says_ignore_if_not_you(client: TestClient, outbox: Outbox):
+    register(client)
+    assert "Not you? Ignore this e-mail, nothing will be created." in outbox.mails[-1].text
+
+
+def test_link_is_used_up_after_5_wrong_passwords(client: TestClient, outbox: Outbox, db: Session):
+    register(client)
+    token = outbox.last_token()
+    wrong = {"token": token, "password": "not the password"}
+    for _ in range(4):
+        assert "not the password" in client.post("/api/auth/confirm", json=wrong).text
+    assert client.post("/api/auth/confirm", json=wrong).json()["detail"] == (
+        "This link is invalid or has expired."
+    )
+    right = {"token": token, "password": PASSWORD}
+    assert client.post("/api/auth/confirm", json=right).status_code == 400
+    assert db.scalar(select(m.PendingRegistration)) is None
