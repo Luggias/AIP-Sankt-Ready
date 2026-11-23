@@ -264,9 +264,59 @@ class BookingOut(BaseModel):
     id: int
     start: datetime
     duration_minutes: int
-    online: bool
+    online: bool  # from the setup once there is one, otherwise from the slot
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
     partner: PersonOut
+    # FR-11: "none" (nothing saved yet), "draft" (saved without link or place, nobody agreed),
+    # "you" (waiting for my agreement), "partner" (waiting for the partner's),
+    # "agreed" (both agreed to the current setup)
+    setup: str = "none"
+
+
+Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Text2000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class SetupIn(BaseModel):
+    """FR-11: what the two students agree on for one session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    focus: Text200 = ""  # e.g. "market sizing case, then fit questions"
+    online: bool
+    location: Text500 = ""  # online: the meeting link; in person: the place
+    preparation: Text2000 = ""  # what each prepares, e.g. a case to bring
+
+    @model_validator(mode="after")
+    def _link_is_a_link(self) -> "SetupIn":
+        # Only https links: the page shows the link as a link, so "javascript:..." must not pass.
+        if self.online and self.location and not re.fullmatch(r"https://\S+", self.location):
+            raise ValueError("Paste the meeting link, starting with https://.")
+        return self
+
+
+class SetupOut(BaseModel):
+    booking_id: int
+    start: datetime
+    duration_minutes: int
+    role: str
+    partner: PersonOut
+    proposed: bool  # someone saved a setup; before that the fields are only defaults
+    version: (
+        datetime | None
+    )  # send back when agreeing, so nobody agrees to a setup they did not see
+    focus: str
+    online: bool
+    location: str
+    preparation: str
+    agreed_by_me: bool
+    agreed_by_partner: bool
+    editable: bool  # until the session starts
+
+
+class AgreeIn(BaseModel):
+    version: AwareDatetime
 
 
 class OverviewOut(BaseModel):

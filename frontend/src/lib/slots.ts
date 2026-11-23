@@ -60,6 +60,30 @@ export interface Session {
   online: boolean
   role: "booker" | "owner"
   partner: Person
+  setup: SetupState
+}
+
+/** FR-11, who has to act: nothing saved, saved without link or place, me, the partner, done. */
+export type SetupState = "none" | "draft" | "you" | "partner" | "agreed"
+
+export interface SetupFields {
+  focus: string
+  online: boolean
+  location: string // online: meeting link; in person: place
+  preparation: string
+}
+
+export interface Setup extends SetupFields {
+  booking_id: number
+  start: string
+  duration_minutes: number
+  role: "booker" | "owner"
+  partner: Person
+  proposed: boolean
+  version: string | null
+  agreed_by_me: boolean
+  agreed_by_partner: boolean
+  editable: boolean
 }
 
 export const DURATIONS = [30, 45, 60, 90] // same as app/schemas.py SLOT_DURATIONS
@@ -133,3 +157,29 @@ export const FORMATS: { value: Format; label: string }[] = [
 
 const LABELS: Record<string, string> = Object.fromEntries([...TRACKS, ...FORMATS].map((o) => [o.value, o.label]))
 export const label = (value: string) => LABELS[value] ?? value
+
+const setupKey = (bookingId: number) => ["setup", bookingId]
+
+export const useSetup = (bookingId: number) =>
+  useQuery({ queryKey: setupKey(bookingId), queryFn: () => api<Setup>(`/bookings/${bookingId}/setup`) })
+
+/** Saving or agreeing updates the setup in place and refreshes the overview. */
+function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
+    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
+  })
+}
+
+export const useSaveSetup = (bookingId: number) =>
+  useSetupChange(bookingId, (fields: SetupFields) =>
+    api<Setup>(`/bookings/${bookingId}/setup`, { method: "PUT", body: JSON.stringify(fields) }),
+  )
+
+export const useAgreeSetup = (bookingId: number) =>
+  useSetupChange(bookingId, (version: string) =>
+    api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
+  )

@@ -592,3 +592,34 @@ Test (siehe Eintrag davor) und «Danach alles dokumentieren inkl. meinem eigenen
 **Annahmen, mit der Gruppe zu klären:** Änderung an `matching.Criteria` (mehrere Sprachen und
 Studiengänge), Obergrenze von 3000 Kandidaten-Slots für NFR-7, Format pro Slot.
 
+---
+
+## 2026-11-23: Paket E, Setup einer Session (FR-11)
+
+**Prompt:** «Ja, Setup bauen» (nach der Frage, ob heute in Paket E alles fertig ist; der Agent hatte
+korrigiert, dass nur die Frist von FR-12 auf den Entscheid in Session 2 warten muss, nicht die Seite)
+
+**Was zurückkam:**
+- **Backend:** `GET/PUT /api/bookings/{id}/setup` und `POST …/setup/agree`. Nur die beiden Beteiligten sehen
+  das Setup (sonst 404). Wer speichert, schlägt vor und stimmt zu, sobald ein Link oder Ort drinsteht; eine
+  Änderung setzt die Zustimmung der anderen Person zurück. Zugestimmt wird einer bestimmten Version; hat
+  sich das Setup inzwischen geändert, kommt 409. Gespeichert und zugestimmt wird mit Zeilensperre auf der
+  Buchung. Online nur mit `https://`-Link (damit kein `javascript:`-Link als Link erscheint).
+- **Frontend:** Seite `/sessions/:id` mit Stand («Waiting for Anna to agree», «You both agreed»), Formular
+  und klickbarem Link; nach dem Beginn nur noch zum Lesen. In der Übersicht pro kommender Session, wer
+  handeln muss, mit Link zur Seite.
+- Die Frist von FR-12 (Erinnern, Stornieren) ist nicht dabei; sie wartet auf Session 2.
+- 159 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Carla bucht, schlägt vor (Link ohne https
+  abgewiesen), Anna stimmt zu, beide sehen «agreed»; Handy-Ansicht; fremde Session zeigt «Session not found».
+
+**Was ich geprüft oder korrigiert habe:** (offen, nach eigenem Test ausfüllen)
+
+**Fehler / Debugging:**
+- Beim Durchdenken der eigenen Regeln fiel eine Lücke auf: Speichern beide dasselbe leere Setup, hätten beide
+  «zugestimmt», ohne Link oder Ort. Jetzt zählt Speichern erst als Zustimmung, wenn ein Link oder Ort da ist.
+- Im Browser-Test hängte das Testwerkzeug neuen Text an den alten an, statt ihn zu ersetzen. Kein Fehler der
+  App; die Prüfung auf `https://` hat den kaputten Link richtig abgewiesen.
+
+**Annahmen, mit der Gruppe zu klären:** Speichern gilt als eigene Zustimmung; Änderungen bis zum Beginn;
+Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfristigen Buchungen.
+

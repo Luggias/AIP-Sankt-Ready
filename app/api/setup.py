@@ -1,0 +1,129 @@
+"""Session setup (FR-11): the two students agree on focus, online or in person, link or place,
+and preparation.
+
+How it works [CS 1, package E]:
+
+* Either student proposes a setup by saving it; saving counts as their own agreement once it
+  has a link or a place (before that it is a draft).
+* Any change resets the other's agreement (FR-12: they agree to the current setup only).
+* The other agrees to exactly the version they saw (`version`); if it changed in the meantime,
+  they get 409 and look again.
+* Until a setup is saved, the page shows defaults (online or in person from the slot).
+* Setups can be changed until the session starts.
+
+Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement).
+That is BWL 2's `setup_status`, run by the tick job, and waits for the decision on bookings made
+shortly before the start (Session 2).
+
+Concurrency: saving and agreeing lock the booking row, so the two students' requests for the
+same session run one after the other.
+"""
+
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import delete, select
+
+from app.api.slots import person
+from app.auth import CurrentUser
+from app.db import DbSession, utcnow
+from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
+from app.schemas import AgreeIn, SetupIn, SetupOut
+
+router = APIRouter(tags=["setup"])
+
+NOT_FOUND = "Session not found."
+
+
+def _session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
+    """The active booking with its slot, if the user takes part; otherwise 404."""
+    query = (
+        select(Booking, Slot)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
+    )
+    row = db.execute(query.with_for_update(of=Booking) if lock else query).first()
+    if row is None or user_id not in (row.Booking.booker_id, row.Slot.owner_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
+    return row.Booking, row.Slot
+
+
+def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
+    partner_id = slot.owner_id if booking.booker_id == user_id else booking.booker_id
+    setup = db.get(BookingSetup, booking.id)
+    agreed = set(
+        db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
+    )
+    return SetupOut(
+        booking_id=booking.id,
+        start=slot.start,
+        duration_minutes=slot.duration_minutes,
+        role="booker" if booking.booker_id == user_id else "owner",
+        partner=person(db.get(Profile, partner_id)),
+        proposed=setup is not None,
+        version=setup.updated_at if setup else None,
+        focus=setup.focus if setup else "",
+        online=setup.online if setup else slot.online,
+        location=setup.location if setup else "",
+        preparation=setup.preparation if setup else "",
+        agreed_by_me=user_id in agreed,
+        agreed_by_partner=partner_id in agreed,
+        editable=slot.start > utcnow(),
+    )
+
+
+def _not_started(slot: Slot) -> None:
+    if slot.start <= utcnow():
+        raise HTTPException(status.HTTP_409_CONFLICT, "This session has already started.")
+
+
+@router.get("/bookings/{booking_id}/setup")
+def get_setup(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
+    booking, slot = _session(db, booking_id, user.id)
+    return _out(db, booking, slot, user.id)
+
+
+@router.put("/bookings/{booking_id}/setup")
+def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession) -> SetupOut:
+    """Propose or change the setup. Saving agrees to it; a change resets the partner's agreement."""
+    booking, slot = _session(db, booking_id, user.id, lock=True)
+    _not_started(slot)
+    setup = db.get(BookingSetup, booking.id)
+    fields = body.model_dump()
+    if setup is None:
+        setup = BookingSetup(booking_id=booking.id, **fields)
+        db.add(setup)
+    elif any(getattr(setup, key) != value for key, value in fields.items()):
+        for key, value in fields.items():
+            setattr(setup, key, value)
+        db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
+    else:
+        pass  # nothing changed: agreements stay
+    setup.updated_at = utcnow()  # the new version, also when nothing changed
+    db.flush()
+    # Without a link or place it is a draft: nobody agrees to it, not even by saving it twice.
+    if setup.location and db.get(SetupAgreement, (booking.id, user.id)) is None:
+        db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
+    db.commit()
+    return _out(db, booking, slot, user.id)
+
+
+@router.post("/bookings/{booking_id}/setup/agree")
+def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> SetupOut:
+    """Agree to the setup the partner proposed, in the version the student saw."""
+    booking, slot = _session(db, booking_id, user.id, lock=True)
+    _not_started(slot)
+    setup = db.get(BookingSetup, booking.id)
+    if setup is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "There is no setup to agree to yet.")
+    if abs(setup.updated_at - body.version) > timedelta(microseconds=1):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "The setup has just changed. Check it again, then agree."
+        )
+    if not setup.location:
+        need = "a meeting link" if setup.online else "a place"
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The setup needs {need} first.")
+    if db.get(SetupAgreement, (booking.id, user.id)) is None:
+        db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
+        db.commit()
+    return _out(db, booking, slot, user.id)

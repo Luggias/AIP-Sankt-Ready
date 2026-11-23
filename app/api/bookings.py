@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Profile, Slot
+from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
 from app.repositories import is_booked, to_domain_slot
 from app.schemas import BookingIn, BookingOut, OverviewOut
 from app.services import rules
@@ -91,18 +91,41 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         .order_by(Slot.start)
     ).all()
 
+    ids = [booking.id for booking, *_ in rows]
+    setups = {
+        s.booking_id: s
+        for s in db.scalars(select(BookingSetup).where(BookingSetup.booking_id.in_(ids)))
+    }
+    agreed: dict[int, set[int]] = {}
+    for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
+        agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
+
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
         mine_to_book = booking.booker_id == user.id
+        partner = owner if mine_to_book else booker
+        setup = setups.get(booking.id)
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
             duration_minutes=slot.duration_minutes,
-            online=slot.online,
+            online=setup.online if setup else slot.online,
             role="booker" if mine_to_book else "owner",
-            partner=person(owner if mine_to_book else booker),
+            partner=person(partner),
+            setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     return OverviewOut(upcoming=upcoming, past=past)
+
+
+def _setup_state(setup: BookingSetup | None, agreed: set[int], me: int, partner: int) -> str:
+    """FR-11 for the overview: who has to act on the setup (see BookingOut.setup)."""
+    if setup is None:
+        return "none"
+    if me in agreed and partner in agreed:
+        return "agreed"
+    if partner in agreed:
+        return "you"
+    return "partner" if me in agreed else "draft"

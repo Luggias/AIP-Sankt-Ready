@@ -22,7 +22,7 @@ export function OverviewPage() {
               Upcoming
             </h2>
             {overview.data.upcoming.length ? (
-              <SessionList sessions={overview.data.upcoming} />
+              <SessionList sessions={overview.data.upcoming} upcoming />
             ) : (
               <EmptyState title="Nothing booked yet">
                 Book a slot of someone else, or publish your own so others can book you.
@@ -53,7 +53,7 @@ export function OverviewPage() {
   )
 }
 
-function SessionList({ sessions }: { sessions: Session[] }) {
+function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upcoming?: boolean }) {
   return (
     <ul className="divide-y border-y">
       {sessions.map((s) => (
@@ -63,8 +63,29 @@ function SessionList({ sessions }: { sessions: Session[] }) {
             <SessionTime start={s.start} minutes={s.duration_minutes} online={s.online} />
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
+          {upcoming && <SetupLine session={s} />}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** FR-11: where the setup stands, and the way to it. */
+function SetupLine({ session }: { session: Session }) {
+  const partner = session.partner.name.split(" ")[0]
+  const [text, action, urgent] = {
+    none: ["No setup yet.", "Propose a setup", true],
+    draft: ["The setup needs a meeting link or a place.", "Complete the setup", true],
+    you: [`${partner} proposed a setup.`, "Check and agree", true],
+    partner: [`Waiting for ${partner} to agree to the setup.`, "View setup", false],
+    agreed: ["Setup agreed.", "View setup", false],
+  }[session.setup] as [string, string, boolean]
+  return (
+    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <span className={urgent ? "font-medium" : "text-muted-foreground"}>{text}</span>
+      <Link to={`/sessions/${session.id}`} className="underline underline-offset-4">
+        {action}
+      </Link>
+    </p>
   )
 }
