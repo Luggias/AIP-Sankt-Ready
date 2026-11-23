@@ -515,3 +515,17 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 **Gelernt:** Selbst testen mit echten Daten (mehrere Konten, echte Abläufe wie Doppelbuchung) findet
 Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine harmlose Annahme
 (1 h Vorlauf) kann an einer ganz anderen Stelle eine Anforderung berühren (FR-12).
+
+---
+
+## 2026-11-23: Review von CS 2 (Lukas) zu PR #5
+
+**Prompt:** keiner; Auto-fix für PR #5 hat den Kommentar von Lukas gemeldet, der Agent hat ihn umgesetzt.
+
+**Was zurückkam:**
+- Abfrage von «My slots» lädt keine längst vergangenen Slots mehr (Filter in der Datenbank), mit neuem Test.
+- Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
+- Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
+
+**Was ich geprüft oder korrigiert habe:** (offen)
+

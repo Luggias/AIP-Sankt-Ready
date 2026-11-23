@@ -63,6 +63,9 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
     except IntegrityError:  # NFR-3: another booking won the race for this slot
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_BOOKED) from None
+    # NFR-8 (package H, CS 2): the confirmation mail to both goes out here, right after the commit,
+    # not through the 10-minute tick. Agreed with CS 2 in the review of PR #5: tell CS 2 before
+    # changing this spot.
     return BookingOut(
         id=booking.id,
         start=slot.start,

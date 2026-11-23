@@ -86,7 +86,12 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
         select(Slot, Booking, Profile)
         .outerjoin(Booking, _active_booking(Slot.id))
         .outerjoin(Profile, Profile.student_id == Booking.booker_id)
-        .where(Slot.owner_id == user.id, Slot.deleted_at.is_(None))
+        .where(
+            Slot.owner_id == user.id,
+            Slot.deleted_at.is_(None),
+            # Only slots that may not have ended yet; the exact end is checked below (review CS 2).
+            Slot.start > now - LONGEST,
+        )
         .order_by(Slot.start)
     ).all()
     return [
