@@ -1,0 +1,96 @@
+"""Slots, bookings and the session setup. FR-4, FR-7, FR-10, FR-11, FR-12, NFR-3."""
+
+import enum
+from datetime import datetime
+
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+from app.models._columns import created_at, str_enum, tz_datetime, updated_at
+
+
+class Slot(Base):
+    """A published time slot. ``booked`` of domain.types.Slot is derived from bookings."""
+
+    __tablename__ = "slots"
+    __table_args__ = (CheckConstraint("duration_minutes > 0", name="duration_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # RESTRICT: a user or slot with history cannot be hard-deleted (ratings and points stay, NFR-4).
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    start: Mapped[datetime] = tz_datetime(index=True)
+    duration_minutes: Mapped[int] = mapped_column(Integer)
+    online: Mapped[bool] = mapped_column(Boolean)
+    created_at: Mapped[datetime] = created_at()
+    deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # FR-4: soft delete
+
+
+class BookingStatus(enum.Enum):
+    ACTIVE = "active"
+    CANCELLED = "cancelled"
+
+
+class CancelReason(enum.Enum):
+    BY_STUDENT = "by_student"  # FR-10: points via booking_rules.cancellation_points
+    SETUP_TIMEOUT = "setup_timeout"  # FR-12: no points
+    SUSPENSION = "suspension"  # FR-29: no points for the other student
+
+
+class Booking(Base):
+    __tablename__ = "bookings"
+    __table_args__ = (
+        # NFR-3: at most one active booking per slot, enforced by the database itself,
+        # so 20 simultaneous requests cannot create a double booking.
+        Index(
+            "uq_bookings_active_slot",
+            "slot_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+            sqlite_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slot_id: Mapped[int] = mapped_column(ForeignKey("slots.id", ondelete="RESTRICT"))
+    booker_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
+    status: Mapped[BookingStatus] = mapped_column(
+        str_enum(BookingStatus, "booking_status"), default=BookingStatus.ACTIVE
+    )
+    created_at: Mapped[datetime] = created_at()
+    cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    cancelled_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    cancel_reason: Mapped[CancelReason | None] = mapped_column(
+        str_enum(CancelReason, "cancel_reason"), nullable=True
+    )
+
+
+class BookingSetup(Base):
+    """FR-11: what both students agree on. A change resets all agreements (FR-12)."""
+
+    __tablename__ = "booking_setups"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    focus: Mapped[str] = mapped_column(String(200), default="")
+    online: Mapped[bool] = mapped_column(Boolean, default=True)
+    location: Mapped[str] = mapped_column(String(500), default="")  # room or online link
+    preparation: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = updated_at()
+
+
+class SetupAgreement(Base):
+    """FR-12: one row per student who accepted the current setup."""
+
+    __tablename__ = "setup_agreements"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    agreed_at: Mapped[datetime] = created_at()
