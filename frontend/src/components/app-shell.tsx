@@ -1,0 +1,76 @@
+import type { ReactNode } from "react"
+
+import { SiteHeader } from "@/components/site-header"
+import { label, type Person } from "@/lib/slots"
+import { formatDay, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
+
+/** Frame of the pages for logged-in students. */
+export function AppShell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="min-h-svh">
+      <SiteHeader />
+      <main className="mx-auto max-w-[1200px] px-4 pt-10 pb-24 sm:px-6 sm:pt-14">
+        <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
+        {intro && <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p>}
+        <div className="mt-10">{children}</div>
+      </main>
+    </div>
+  )
+}
+
+export function EmptyState({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="self-start rounded-[1.5rem] border border-dashed px-6 py-10">
+      <p className="font-medium">{title}</p>
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{children}</p>
+    </div>
+  )
+}
+
+/**
+ * When a session takes place, in the viewer's time zone. For a viewer outside St. Gallen
+ * (exchange semester), the St. Gallen time follows, because the partner is usually there.
+ */
+export function SessionTime({ start, minutes, online }: { start: string; minutes: number; online: boolean }) {
+  return (
+    <p className="text-lg tabular-nums">
+      {formatTimeRange(start, minutes)}
+      <span className="ml-3 text-sm text-muted-foreground">{online ? "Online" : "In person"}</span>
+      {isAbroad && (
+        <span className="mt-0.5 block text-sm text-muted-foreground">
+          {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}
+          {formatTimeRange(start, minutes, HOME_ZONE)} in St. Gallen
+        </span>
+      )}
+    </p>
+  )
+}
+
+/**
+ * The same summary of a person everywhere a slot or session is shown (review of PR #5 by CS 1):
+ * name, programme, what they prepare for (if given), and tracks, formats and languages.
+ */
+export function PersonSummary({ prefix, person }: { prefix?: string; person: Person }) {
+  const names = new Intl.DisplayNames(["en"], { type: "language" })
+  const tags = [
+    ...person.tracks.map(label),
+    ...person.formats.map(label),
+    ...person.languages.map((l) => names.of(l) ?? l),
+  ]
+  return (
+    <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
+      <p>
+        {prefix && `${prefix} `}
+        <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
+      </p>
+      {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
+      <ul className="flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks, formats and languages`}>
+        {tags.map((tag) => (
+          <li key={tag} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
+            {tag}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}

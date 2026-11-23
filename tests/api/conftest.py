@@ -115,9 +115,14 @@ def confirm(client: TestClient, token: str, password: str = PASSWORD):
     return client.post("/api/auth/confirm", json={"token": token, "password": password})
 
 
-def sign_up(client: TestClient, outbox: Outbox, email: str = "anna.muster@student.unisg.ch"):
+def sign_up(
+    client: TestClient,
+    outbox: Outbox,
+    email: str = "anna.muster@student.unisg.ch",
+    name: str = "Anna Muster",
+):
     """Register and click the confirmation link: the client is logged in afterwards."""
-    assert register(client, email).status_code == 202
+    assert register(client, email, profile=PROFILE | {"name": name}).status_code == 202
     response = confirm(client, outbox.last_token())
     assert response.status_code == 201, response.text
     return response.json()

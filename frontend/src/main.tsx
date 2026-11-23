@@ -7,7 +7,9 @@ import { RouterProvider } from "react-router/dom"
 import "./index.css"
 import { RequireAuth } from "@/components/require-auth"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
-import { OverviewPage, SlotsPage } from "@/pages/app-placeholder"
+import { FindPage } from "@/pages/find"
+import { OverviewPage } from "@/pages/overview"
+import { SlotsPage } from "@/pages/slots"
 import { ConfirmPage } from "@/pages/confirm"
 import { LandingPage } from "@/pages/landing"
 import { LoginPage } from "@/pages/login"
@@ -26,6 +28,7 @@ const router = createBrowserRouter([
   // Logged in only.
   { path: "/slots", element: <RequireAuth><SlotsPage /></RequireAuth> },
   { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
+  { path: "/find", element: <RequireAuth><FindPage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
 
