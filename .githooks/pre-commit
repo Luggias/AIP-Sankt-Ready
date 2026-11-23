@@ -2,6 +2,11 @@
 # Regression tests before every commit (test setup of CS 2, Aufteilung Abschnitt 2).
 # Turn on once per clone:   git config core.hooksPath .githooks
 # Skip once in an emergency: git commit --no-verify   (the CI still runs everything)
+#
+# The checks run on exactly what is staged, not on the working directory: the staged files are
+# copied to a temporary folder and checked there (review of PR #6 by CS 1). Unstaged changes can
+# therefore neither hide a broken commit nor break a good one, and the working directory is
+# never touched (no stash).
 set -e
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -9,11 +14,32 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 0
 fi
 
+ROOT=$(git rev-parse --show-toplevel)
+STAGED=$(mktemp -d "${TMPDIR:-/tmp}/sanktready-pre-commit.XXXXXX")
+trap 'rm -rf "$STAGED"' EXIT
+git checkout-index --all --prefix="$STAGED/"
+cd "$STAGED"
+
+# The project's environment, synced to the staged lock file; no .env, as in the CI.
+export UV_PROJECT_ENVIRONMENT="$ROOT/.venv"
+
 echo "pre-commit: ruff"
-uv run ruff check .
-uv run ruff format --check .
+uv run --frozen ruff check .
+uv run --frozen ruff format --check .
 
 echo "pre-commit: pytest"
 # -x stops at the first failure; -q keeps the output short. Postgres-only tests skip
 # themselves without TEST_DATABASE_URL.
-uv run pytest -x -q --no-cov
+uv run --frozen pytest -x -q --no-cov -p no:cacheprovider
+
+# Frontend only when a file under frontend/ is staged (review of PR #6 by CS 1): lint and the
+# TypeScript check of the build. Uses the installed node_modules of the working directory.
+if git -C "$ROOT" diff --cached --name-only | grep -q '^frontend/'; then
+  if [ -d "$ROOT/frontend/node_modules" ]; then
+    echo "pre-commit: frontend lint and types"
+    ln -s "$ROOT/frontend/node_modules" frontend/node_modules
+    (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b)
+  else
+    echo "pre-commit: frontend/node_modules missing, skipping frontend checks (the CI runs them)." >&2
+  fi
+fi
