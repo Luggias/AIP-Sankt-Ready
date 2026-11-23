@@ -13,7 +13,7 @@ Session 2 ist am **Dienstag, 24.11.2026**. Alle Pakete A–E sind eingeplant und
 - Hosting: **Variante B, Azure for Students** (Abschnitt 6).
 - Region: **Poland Central** statt Switzerland North, weil Azure dort keinen Postgres-Server für das Studenten-Abo anlegt (ADR-0004, 22.11.2026). NFR-5 («Schweiz oder EU») bleibt erfüllt.
 - Mail: **Brevo**, nicht Azure, um das Guthaben zu schonen. Absender auf der eigenen Domain `sanktready.tsuhner.com` (Abschnitt 7).
-- Sprache der Oberfläche: **Englisch** (britische Schreibweise, z. B. «practise», «programme»). Doku und Commits im Team bleiben wie bisher.
+- Sprache der Oberfläche: **Englisch** (britische Schreibweise, z. B. «practise», «programme»), weil der Kurs auf Englisch ist und alle HSG-Studierenden das Tool nutzen können sollen, auch wer nicht Deutsch spricht. Doku und Commits im Team bleiben wie bisher.
 - Repo liegt auf einem persönlichen GitHub-Konto: Die gitleaks-Action in der CI braucht keine Lizenz.
 
 ---

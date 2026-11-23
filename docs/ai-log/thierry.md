@@ -79,8 +79,9 @@ darum A-Eintrag für die App.
 `lang="en"`, Bildbeschreibung (aria-label) übersetzt. Im Browser auf Desktop und Handy geprüft.
 
 **Was ich geprüft oder korrigiert habe:**
-- Entscheid mitgeteilt: Die Oberfläche ist englisch (britische Schreibweise, z. B. «practise»,
-  «programme»). Doku und Commits im Team bleiben wie bisher. _(Begründung ergänzen, falls es eine gibt.)_
+- Entschieden: Die Oberfläche ist englisch (britische Schreibweise, z. B. «practise», «programme»).
+  Begründung: Der Kurs ist auf Englisch, und alle Studierenden der HSG sollen das Tool nutzen können,
+  auch wer nicht Deutsch spricht. Doku und Commits im Team bleiben wie bisher.
 - Festgelegt, dass das Repo auf einem persönlichen GitHub-Konto liegt. Daraus folgte, dass die
   gitleaks-Action keine Lizenz braucht.
 - Gefragt, wann ich den Code reviewen soll: vor dem PR selbst, danach im Draft-PR durch CS 2. Daraus
