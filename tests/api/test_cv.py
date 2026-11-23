@@ -193,6 +193,24 @@ def test_a_lecture_hall_behind_one_ip_can_all_read_their_cv(client, use_extracto
     assert [upload(client).status_code for _ in range(30)] == [200] * 30
 
 
+def test_one_ip_cannot_use_up_the_daily_budget_of_everyone(client, use_extractor):
+    """Automated security review of PR #7: with 60 per hour, one IP could take all of cv_total
+    (200 per day) in a few hours. A daily limit per IP keeps most of the budget for others."""
+    use_extractor(FakeExtractor(GOOD))
+    ip = "testclient"
+    per_day = rate_limit.cv_by_ip_day.limit
+    assert per_day < rate_limit.cv_total.limit / 2
+    sent = 0
+    while sent < per_day:
+        rate_limit.cv_by_ip.reset(ip)  # a new hour
+        rate_limit.cv_requests_by_ip.reset(ip)
+        assert upload(client).status_code == 200
+        sent += 1
+    rate_limit.cv_by_ip.reset(ip)
+    rate_limit.cv_requests_by_ip.reset(ip)
+    assert upload(client).status_code == 429
+
+
 @pytest.mark.parametrize("prefix", [b"\r\n", b"\xef\xbb\xbf", b" " * 1000])
 def test_fr19_a_pdf_whose_header_follows_a_few_bytes_is_accepted(client, use_extractor, prefix):
     """Own /code-review of PR #7: PDF readers accept "%PDF-" within the first 1024 bytes."""

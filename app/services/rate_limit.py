@@ -128,12 +128,16 @@ cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is 
 # A lecture hall on HSG Wi-Fi shares one IP: room for 30 students who retry once or twice
 # (own /code-review of #7; 10 locked out the demo). The bill is capped by cv_total.
 cv_by_ip = RateLimiter(60, HOUR)
+# One IP must not use up the shared budget (automated security review of #7): a lecture hall
+# gets 80 a day, so at least 3 IPs are needed to exhaust cv_total.
+cv_by_ip_day = RateLimiter(80, DAY)
 cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
 
 ALL = [
     confirm_by_link,
     cv_requests_by_ip,
     cv_by_ip,
+    cv_by_ip_day,
     cv_total,
     login_by_account_and_ip,
     login_by_account,

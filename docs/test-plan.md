@@ -46,7 +46,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (20 Tests), `tests/test_cv_extractor.py` (10 Tests, davon 4 durch den Parser des SDK); Überspringen während des Lesens im Browser geprüft | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (21 Tests), `tests/test_cv_extractor.py` (10 Tests, davon 4 durch den Parser des SDK); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -85,3 +85,4 @@ bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review
 | CV: Hörsaal hinter einer IP nach 10 Uploads gesperrt | eigenes `/code-review` PR #7 | `test_a_lecture_hall_behind_one_ip_can_all_read_their_cv` |
 | CV: PDF mit Bytes vor `%PDF-` abgelehnt | eigenes `/code-review` PR #7 | `test_fr19_a_pdf_whose_header_follows_a_few_bytes_is_accepted` |
 | CV: bis zu 4 Minuten Warten vor «unavailable» | eigenes `/code-review` PR #7 | `test_counting_tokens_has_a_short_timeout_and_no_retry` |
+| CV: eine IP konnte mit 60/h das ganze Tagesbudget (200) aufbrauchen | automatischer Security-Review PR #7 | `test_one_ip_cannot_use_up_the_daily_budget_of_everyone` |

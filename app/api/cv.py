@@ -61,6 +61,7 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
     if (
         not rate_limit.cv_requests_by_ip.try_hit(ip)
         or rate_limit.cv_by_ip.blocked(ip)
+        or rate_limit.cv_by_ip_day.blocked(ip)
         or rate_limit.cv_total.blocked("all")
     ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
@@ -76,7 +77,11 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
 
     # Check and count in one step, right before the call that costs money: uploads sent at the
     # same moment cannot all pass a separate check (regression test: simultaneous uploads).
-    if not (rate_limit.cv_by_ip.try_hit(ip) and rate_limit.cv_total.try_hit("all")):
+    if not (
+        rate_limit.cv_by_ip.try_hit(ip)
+        and rate_limit.cv_by_ip_day.try_hit(ip)
+        and rate_limit.cv_total.try_hit("all")
+    ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
     try:
         # The SDK call blocks; a thread keeps the event loop free for other students.
