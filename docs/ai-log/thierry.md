@@ -78,6 +78,14 @@ darum A-Eintrag für die App.
 **Was zurückkam:** Alle Texte der Landing-Page, Kopfzeile, Fusszeile und Platzhalterseiten übersetzt,
 `lang="en"`, Bildbeschreibung (aria-label) übersetzt. Im Browser auf Desktop und Handy geprüft.
 
+**Was ich geprüft oder korrigiert habe:**
+- Entscheid mitgeteilt: Die Oberfläche ist englisch (britische Schreibweise, z. B. «practise»,
+  «programme»). Doku und Commits im Team bleiben wie bisher. _(Begründung ergänzen, falls es eine gibt.)_
+- Festgelegt, dass das Repo auf einem persönlichen GitHub-Konto liegt. Daraus folgte, dass die
+  gitleaks-Action keine Lizenz braucht.
+- Gefragt, wann ich den Code reviewen soll: vor dem PR selbst, danach im Draft-PR durch CS 2. Daraus
+  entstand der Ablauf, den wir für alle Pakete nutzen (Draft-PR → eigene und automatische Review → Ready).
+
 **Fehler / Debugging:** Das Ersetzungsskript des Agents brach ab, weil `str.replace` beide Vorkommen
 von «Zur Startseite» schon beim ersten Durchgang ersetzt hatte und die zweite Prüfung fehlschlug.
 Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, dass keine deutschen Texte übrig sind.
@@ -85,6 +93,12 @@ Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, d
 ---
 
 ## 2026-11-22: Erster CI-Lauf auf GitHub (PR #2) schlägt fehl
+
+**Prompt:** «die checks sind schon fehlgeschlagen»
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst bemerkt, dass die Checks auf GitHub rot waren, obwohl der Agent lokal alles grün gemeldet hatte.
+- Auto-fix für den PR eingeschaltet, damit spätere CI-Fehler ohne Umweg behoben werden.
 
 **Fehler / Debugging:**
 - `frontend`: `npm ci` brach ab mit «package.json and package-lock.json … are in sync … Missing: @emnapi/core@2.0.0-beta.2».
