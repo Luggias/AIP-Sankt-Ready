@@ -130,4 +130,4 @@ def test_development_accepts_localhost_and_127_0_0_1(monkeypatch, make_app):
     body = {"email": "a@student.unisg.ch", "password": "x"}
     for origin in ["http://localhost:5173", "http://127.0.0.1:5173"]:
         response = dev.post("/api/auth/login", json=body, headers={"Origin": origin})
-        assert response.status_code != 403, origin
+        assert response.status_code == 401, origin  # wrong password, but not blocked (403)

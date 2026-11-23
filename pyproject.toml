@@ -30,6 +30,17 @@ testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
 
+[tool.coverage.run]
+# Branch coverage: an untested `else` counts as a gap, not only an untested line (CS 2 test setup).
+branch = true
+source = ["app", "domain"]
+
+[tool.coverage.report]
+# The CI fails below this value. 88 % on 23.11.2026; raise it as the modules of BWL 1-3 arrive.
+fail_under = 85
+show_missing = true
+skip_covered = true
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
