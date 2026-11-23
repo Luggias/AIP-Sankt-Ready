@@ -216,7 +216,7 @@ Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
 - **CS 1 (Thierry):** Besitzer des Abos.
 - **GitHub Actions:** Managed Identity `id-sanktready-deploy`, Contributor nur auf `rg-sanktready`;
   vertraut nur Workflows auf `main` von `Luggias/AIP-Sankt-Ready`.
-- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 24.11.2026. Eine Gast-Einladung war nicht
+- **CS 2 (Lukas):** Rolle Contributor auf `rg-sanktready` seit 23.11.2026. Eine Gast-Einladung war nicht
   nötig, weil seine HSG-Adresse schon zum Tenant gehört. Contributor sieht auch die Werte der Secrets.
 
 ## Bekannte Eigenheiten

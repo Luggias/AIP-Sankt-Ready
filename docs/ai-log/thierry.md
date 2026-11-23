@@ -364,7 +364,7 @@ Prüfung zeigen kann. Mailpit hat keinen Link-Scanner.
 
 ---
 
-## 2026-11-24: Eigene Review der Dateien von PR #4
+## 2026-11-23: Eigene Review der Dateien von PR #4
 
 **Prompt (meine Befunde):**
 > «Wieso Postgres Version 16 und wieso backup-retention 7? Wieso diese App-Einstellungen?
@@ -388,7 +388,7 @@ Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur a
 
 ---
 
-## 2026-11-24: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
+## 2026-11-23: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
 
 **Was kam:** drei Reviews auf GitHub, von Auto-fix gemeldet und direkt umgesetzt.
 - **PR #2:** keine Code-Befunde; Approve nach Bestätigung der Typ-Änderungen in Session 2.
