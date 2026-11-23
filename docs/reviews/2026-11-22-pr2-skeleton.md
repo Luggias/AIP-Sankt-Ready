@@ -123,6 +123,17 @@ Name ein zweites Mal ergänzt. Lösung: Namen in `op.f(...)` einpacken, das mark
 - Wer lokal arbeitet, braucht jetzt `SECRET_KEY` und `TICK_SECRET` in `.env`
   (`cp .env.example .env` reicht).
 
+## Review durch CS 2 (Lukas, 24.11.2026)
+
+Gelesen: `domain/types.py`, die Models, `app/config.py`, die CI; das Frontend grob.
+
+- Gut gelöst: Secrets ohne Default, `ON DELETE RESTRICT` (ADR-0003), Partial Unique Index für NFR-3,
+  Schema-Tests auf SQLite und Postgres.
+- Keine blockierenden Befunde. Approve, sobald die Gruppe die Änderungen an `domain/types.py` in Session 2
+  bestätigt hat (`major` → `programme`, `target_firms`, Filter `firm` in `Criteria`).
+- Folge für BWL 1: PR #1 baut noch auf `major` und einer eigenen Kopie von `types.py` auf und muss nach
+  dem Merge auf `main` rebased werden.
+
 ## Gelernt
 
 - Eine automatische Review findet viel, aber **sie kennt das Fachliche nicht**. Die beiden

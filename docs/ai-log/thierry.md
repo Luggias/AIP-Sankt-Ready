@@ -385,3 +385,35 @@ Review-Protokoll (T2–T5); die Meldung im Skript korrigiert.
 
 **Gelernt:** Generierter Code enthält auch Spuren der Zusammenarbeit (Hinweise an den Agenten), die im
 Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur auf Logik.
+
+---
+
+## 2026-11-24: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
+
+**Was kam:** drei Reviews auf GitHub, von Auto-fix gemeldet und direkt umgesetzt.
+- **PR #2:** keine Code-Befunde; Approve nach Bestätigung der Typ-Änderungen in Session 2.
+- **PR #3:**
+  - Wichtig: Fremde konnten ein Konto auf eine fremde Adresse mit ihrem eigenen Passwort vorbereiten.
+  - Ein Test lief gegen die echte Datenbank.
+  - Der Reset-Link hatte keine Zeilensperre.
+  - FR-22: Das Semester war vorausgewählt.
+- **PR #4:** Die Rate-Limits gelten pro Replica, darum `maxReplicas 1`.
+
+**Was umgesetzt wurde:**
+- Auf der Bestätigungsseite ist das Passwort aus der Registrierung nochmals einzugeben (Variante b von Lukas),
+  nach 5 Fehlversuchen ist der Link verbraucht. Die Mail sagt «Not you? Ignore this e-mail, nothing will be created.»
+- Tests: Fixture `make_app`, und die App-Engine zeigt in Tests auf `sqlite://`. Geprüft mit gestopptem Postgres.
+- `with_for_update()` beim Reset-Link; das Semester startet leer.
+- `--max-replicas 1` im Skript und live; Docstring und Runbook mit der bekannten Grenze bei Scale-to-zero.
+- Live ausgerollt (Revision `ca-sanktready--0000008`); im Browser geprüft: falsches Passwort → Meldung,
+  richtiges → «Publish your first slots».
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen: z. B. wie du die Reviews von Lukas bewertet hast,
+ob du Variante a oder b gewählt hättest)_
+- …
+
+**Offen:** Lukas als Gast auf `rg-sanktready` einladen (Entscheid CS 1); in Session 2 die Typ-Änderungen
+bestätigen lassen; ersten automatischen Deploy nach dem Merge prüfen.
+
+**Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
+Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
