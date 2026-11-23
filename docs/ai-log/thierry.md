@@ -423,3 +423,37 @@ gemeinsam mit Lukas prüfen.
 
 **Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
 Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
+
+---
+
+## 2026-11-24: Paket D, Slots, Buchung, Übersicht (Branch `cs1/slots-booking`)
+
+**Prompt:** «kann D auch schon vor der Session gemacht werden?»
+
+**Was zurückkam:**
+- **Backend:**
+  - `POST/DELETE /api/slots`, `GET /api/slots/mine`, `GET /api/slots/open`, `POST /api/bookings`, `GET /api/overview`.
+  - `app/services/rules.py` ruft die BWL-Module und nutzt bis zu deren Fertigstellung eine Ersatzlogik.
+  - `app/repositories.py` übersetzt Datenbank-Zeilen in Domain-Typen.
+- **NFR-3:** Testaufbau mit 20 gleichzeitigen Buchungen gegen Postgres (genau eine 201, 19-mal 409); läuft in der CI mit.
+- **Frontend:**
+  - «My slots» (veröffentlichen, sehen, wer gebucht hat, freie löschen), «Book a slot» (Zwischenlösung bis zur
+    Suche in E) und die Übersicht.
+  - Zeiten in Zürcher Zeit, inklusive Sommerzeit.
+  - Navigation für eingeloggte Personen.
+- 128 Tests, Coverage 91 %. Ganzer Ablauf im Browser: Dora veröffentlicht, Ben bucht, beide sehen die
+  Session; Überschneidung abgelehnt; Handy-Ansicht geprüft.
+- Dazu eine Übersicht für Session 2 als Webseite (Stand, Entscheide der Gruppe, Demo-Ablauf).
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
+- …
+
+**Fehler / Debugging:**
+- Auf dem Handy war die neue Navigation zu breit, und die Seite liess sich seitlich scrollen (509 statt 375 Pixel).
+  Lösung: Die Links bekommen auf schmalen Bildschirmen eine eigene Zeile unter dem Logo.
+- In den Tests hiessen alle Testpersonen «Anna Muster», weil sie dasselbe Testprofil benutzten. Ein Test
+  prüfte darum versehentlich nichts Sinnvolles («Booked by Anna Muster» bei Annas eigenem Slot). Jetzt
+  bekommt jede Testperson ihren eigenen Namen.
+
+**Annahmen, mit der Gruppe zu klären:** die Regeln für Slots (1 h Vorlauf, 90 Tage, Viertelstunden,
+30/45/60/90 min, höchstens 30 offene). Gehören sie in `domain/booking_rules.py` von BWL 2?
