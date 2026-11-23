@@ -93,6 +93,9 @@ login_by_account_and_ip = RateLimiter(5, 15 * MINUTE)  # locks only the guessing
 login_by_account = RateLimiter(50, 15 * MINUTE)  # brakes guessing from many machines
 login_by_ip = RateLimiter(100, 15 * MINUTE)  # one machine trying many addresses
 
+# Confirmation: wrong passwords per link. After 5, the link is deleted (app/api/auth.py).
+confirm_by_link = RateLimiter(5, DAY)
+
 # E-mails (confirmation, hint, reset).
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
@@ -100,6 +103,7 @@ mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
 ALL = [
+    confirm_by_link,
     login_by_account_and_ip,
     login_by_account,
     login_by_ip,

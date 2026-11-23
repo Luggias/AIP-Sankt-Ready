@@ -132,6 +132,9 @@ class RegisterIn(BaseModel):
 
 class ConfirmIn(BaseModel):
     token: str = Field(min_length=10, max_length=200)
+    # The password chosen at registration (review of PR #3 by CS 2): only the person who
+    # registered can turn the link into an account, not whoever owns the mailbox.
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
 
 
 class LoginIn(BaseModel):

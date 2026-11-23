@@ -53,6 +53,7 @@ CONFIRMATION_VALID = timedelta(hours=24)  # FR-23
 RESET_VALID = timedelta(hours=1)  # FR-24
 
 INVALID_LINK = "This link is invalid or has expired."
+WRONG_CONFIRM_PASSWORD = "This is not the password you chose when you signed up."
 
 
 def _link(path: str, **params: str) -> str:
@@ -135,7 +136,13 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
 @router.post("/auth/confirm", status_code=status.HTTP_201_CREATED)
 @public
 def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
-    """FR-2, FR-23: the link was clicked, so the account and profile are created now."""
+    """FR-2, FR-23: the link was clicked, so the account and profile are created now.
+
+    The student also enters the password chosen at registration (review of PR #3 by CS 2).
+    Otherwise someone could register a stranger's address with their *own* password: the
+    stranger clicks the link, and the account exists with a password the stranger does not
+    know but the other person does.
+    """
     pending = db.scalar(
         select(PendingRegistration)
         .where(
@@ -148,6 +155,15 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     )
     if pending is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
+    if not verify_password(pending.password_hash, body.password):
+        rate_limit.confirm_by_link.hit(pending.token_hash)
+        if rate_limit.confirm_by_link.blocked(pending.token_hash):
+            # Too many wrong passwords: the link is used up, the person registers again.
+            db.delete(pending)
+            db.commit()
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
+        db.rollback()  # release the row lock
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_CONFIRM_PASSWORD)
     if db.scalar(select(User.id).where(User.email == pending.email)) is not None:
         db.delete(pending)
         db.commit()
@@ -249,11 +265,15 @@ def confirm_password_reset(body: ResetConfirmIn, db: DbSession) -> None:
     """FR-24: set the new password; the link works once and logs out every device."""
     now = utcnow()
     reset = db.scalar(
-        select(PasswordResetToken).where(
+        select(PasswordResetToken)
+        .where(
             PasswordResetToken.token_hash == hash_token(body.token),
             PasswordResetToken.expires_at > now,
             PasswordResetToken.used_at.is_(None),
         )
+        # Postgres: a second request with the same link waits here, then finds it used
+        # (review of PR #3 by CS 2: the link must work strictly once).
+        .with_for_update()
     )
     if reset is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
