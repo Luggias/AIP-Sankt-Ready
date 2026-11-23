@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react"
+import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useParams } from "react-router"
 
 import { AppShell, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -18,9 +18,22 @@ const firstName = (name: string) => name.split(" ")[0]
  * not shown yet: it waits for the decision on bookings made shortly before the start.
  */
 export function SessionPage() {
-  const bookingId = Number(useParams().id)
+  const id = useParams().id ?? ""
+  const bookingId = /^\d{1,9}$/.test(id) ? Number(id) : null // "/sessions/abc" is not a session
   const setup = useSetup(bookingId)
+  // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
+  const [dirty, setDirty] = useState(false)
 
+  if (bookingId === null) {
+    return (
+      <AppShell title="Session">
+        <p className="text-destructive">Session not found.</p>
+        <Button asChild variant="outline" className="mt-6">
+          <Link to="/overview">Back to the overview</Link>
+        </Button>
+      </AppShell>
+    )
+  }
   if (setup.isPending) {
     return (
       <AppShell title="Session">
@@ -53,10 +66,9 @@ export function SessionPage() {
           {!data.online && data.location && <p className="text-sm">{data.location}</p>}
           <PersonSummary prefix="With" person={data.partner} />
         </section>
-        <Status setup={data} />
+        <Status setup={data} dirty={dirty} />
         {data.editable ? (
-          // A new version from the server (saved by either) starts the form again from it.
-          <SetupForm key={data.version ?? "new"} setup={data} />
+          <SetupForm setup={data} onDirty={setDirty} />
         ) : (
           <Summary setup={data} />
         )}
@@ -68,7 +80,7 @@ export function SessionPage() {
   )
 }
 
-function Status({ setup }: { setup: Setup }) {
+function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
   const agree = useAgreeSetup(setup.booking_id)
   const partner = firstName(setup.partner.name)
   const both = setup.agreed_by_me && setup.agreed_by_partner
@@ -88,9 +100,12 @@ function Status({ setup }: { setup: Setup }) {
       <p>{text}</p>
       {setup.editable && setup.agreed_by_partner && !setup.agreed_by_me && setup.version && (
         <div className="grid justify-items-start gap-2">
-          <Button size="sm" disabled={agree.isPending} onClick={() => agree.mutate(setup.version!)}>
+          <Button size="sm" disabled={agree.isPending || dirty} onClick={() => agree.mutate(setup.version!)}>
             {agree.isPending ? "Agreeing…" : "Agree to this setup"}
           </Button>
+          {dirty && (
+            <p className="text-muted-foreground">You have unsaved changes below: save or discard them first.</p>
+          )}
           <FormError>{agree.isError && errorMessage(agree.error)}</FormError>
         </div>
       )}
@@ -98,33 +113,83 @@ function Status({ setup }: { setup: Setup }) {
   )
 }
 
-function SetupForm({ setup }: { setup: Setup }) {
+interface FormFields {
+  focus: string
+  online: boolean
+  link: string // kept apart, so switching Online / In person loses neither (review of PR #8)
+  place: string
+  preparation: string
+}
+
+const toForm = (setup: Setup): FormFields => ({
+  focus: setup.focus,
+  online: setup.online,
+  link: setup.online ? setup.location : "",
+  place: setup.online ? "" : setup.location,
+  preparation: setup.preparation,
+})
+
+const toSetup = (f: FormFields): SetupFields => ({
+  focus: f.focus.trim(),
+  online: f.online,
+  location: (f.online ? f.link : f.place).trim(),
+  preparation: f.preparation.trim(),
+})
+
+const same = (a: SetupFields, b: SetupFields) =>
+  a.focus === b.focus && a.online === b.online && a.location === b.location && a.preparation === b.preparation
+
+function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean) => void }) {
   const save = useSaveSetup(setup.booking_id)
-  const [fields, setFields] = useState<SetupFields>({
-    focus: setup.focus,
-    online: setup.online,
-    location: setup.location,
-    preparation: setup.preparation,
-  })
+  const [fields, setFields] = useState(() => toForm(setup))
+  const [base, setBase] = useState(setup) // the version the form started from
   const [error, setError] = useState<string>()
-  const update = (changes: Partial<SetupFields>) => setFields({ ...fields, ...changes })
-  const changed = (["focus", "online", "location", "preparation"] as const).some((k) => fields[k] !== setup[k])
+  const update = (changes: Partial<FormFields>) => setFields({ ...fields, ...changes })
   const partner = firstName(setup.partner.name)
+  const edited = !same(toSetup(fields), base)
+
+  // A new version arrived (the partner's change, or our own save). Without own edits, or when it is
+  // exactly what we typed, the form follows it; otherwise the edits stay and a notice explains.
+  if (setup.version !== base.version && (!edited || same(toSetup(fields), setup))) {
+    setBase(setup)
+    if (!same(toSetup(fields), setup)) setFields(toForm(setup))
+  }
+  const overtaken = setup.version !== base.version
+  const changed = !same(toSetup(fields), setup)
+  useEffect(() => onDirty(changed && setup.proposed), [changed, setup.proposed, onDirty])
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const location = fields.location.trim()
-    if (fields.online && location && !/^https:\/\/\S+$/.test(location)) {
+    const body = toSetup(fields)
+    if (body.online && body.location && !/^https:\/\/\S+$/.test(body.location)) {
       setError("Paste the meeting link, starting with https://.")
       return
     }
     setError(undefined)
-    save.mutate({ ...fields, location })
+    save.mutate(body)
   }
 
   return (
     <form className="grid gap-6" onSubmit={submit} noValidate>
       <h2 className="text-xl font-medium tracking-[-0.02em]">Setup</h2>
+      {overtaken && (
+        <div role="alert" className="grid justify-items-start gap-2 rounded-2xl bg-muted px-5 py-4 text-sm">
+          <p>
+            {partner} changed the setup in the meantime (shown above). Your edits below are kept; saving them
+            replaces {partner}&apos;s version.
+          </p>
+          <button
+            type="button"
+            className="underline underline-offset-4"
+            onClick={() => {
+              setFields(toForm(setup))
+              setBase(setup)
+            }}
+          >
+            Discard my edits and show {partner}&apos;s version
+          </button>
+        </div>
+      )}
       <Choices
         legend="Where"
         multiple={false}
@@ -133,7 +198,7 @@ function SetupForm({ setup }: { setup: Setup }) {
           { value: "in_person", label: "In person" },
         ]}
         value={[fields.online ? "online" : "in_person"]}
-        onChange={([where]) => update({ online: where === "online", location: "" })}
+        onChange={([where]) => update({ online: where === "online" })}
       />
       {fields.online ? (
         <Field
@@ -141,9 +206,10 @@ function SetupForm({ setup }: { setup: Setup }) {
           hint="Create a meeting in Zoom, Microsoft Teams or Google Meet and paste the link."
           placeholder="https://…"
           inputMode="url"
-          value={fields.location}
+          maxLength={500}
+          value={fields.link}
           error={error}
-          onChange={(e) => update({ location: e.target.value })}
+          onChange={(e) => update({ link: e.target.value })}
         />
       ) : (
         <Field
@@ -151,8 +217,8 @@ function SetupForm({ setup }: { setup: Setup }) {
           hint="Where on campus or elsewhere, as exact as needed to find each other."
           placeholder="e.g. Library, group room 3"
           maxLength={500}
-          value={fields.location}
-          onChange={(e) => update({ location: e.target.value })}
+          value={fields.place}
+          onChange={(e) => update({ place: e.target.value })}
         />
       )}
       <Field

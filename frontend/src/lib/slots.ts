@@ -160,8 +160,18 @@ export const label = (value: string) => LABELS[value] ?? value
 
 const setupKey = (bookingId: number) => ["setup", bookingId]
 
-export const useSetup = (bookingId: number) =>
-  useQuery({ queryKey: setupKey(bookingId), queryFn: () => api<Setup>(`/bookings/${bookingId}/setup`) })
+/**
+ * While the page is open, the partner's changes come in without a reload: on returning to the tab
+ * and every 30 seconds (review of PR #8). `bookingId` null means the address is not a session.
+ */
+export const useSetup = (bookingId: number | null) =>
+  useQuery({
+    queryKey: setupKey(bookingId ?? 0),
+    queryFn: () => api<Setup>(`/bookings/${bookingId}/setup`),
+    enabled: bookingId !== null,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+  })
 
 /** Saving or agreeing updates the setup in place and refreshes the overview. */
 function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {

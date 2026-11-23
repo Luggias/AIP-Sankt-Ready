@@ -18,7 +18,7 @@ from sqlalchemy import and_, func, select
 
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Profile, Slot, User
+from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
 from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
 from app.services import rules
 
@@ -83,9 +83,10 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
     """FR-4: one's own slots that have not ended yet, with who booked them."""
     now = utcnow()
     rows = db.execute(
-        select(Slot, Booking, Profile)
+        select(Slot, Booking, Profile, BookingSetup.online)
         .outerjoin(Booking, _active_booking(Slot.id))
         .outerjoin(Profile, Profile.student_id == Booking.booker_id)
+        .outerjoin(BookingSetup, BookingSetup.booking_id == Booking.id)
         .where(
             Slot.owner_id == user.id,
             Slot.deleted_at.is_(None),
@@ -99,11 +100,12 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             id=slot.id,
             start=slot.start,
             duration_minutes=slot.duration_minutes,
-            online=slot.online,
+            # A setup decides online or in person, as in the overview (review of PR #8).
+            online=slot.online if setup_online is None else setup_online,
             booked=booking is not None,
             booked_by=person(profile) if profile else None,
         )
-        for slot, booking, profile in rows
+        for slot, booking, profile, setup_online in rows
         if _end(slot) > now
     ]
 

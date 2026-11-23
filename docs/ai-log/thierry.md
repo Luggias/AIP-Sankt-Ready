@@ -612,7 +612,11 @@ korrigiert, dass nur die Frist von FR-12 auf den Entscheid in Session 2 warten m
 - 159 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Carla bucht, schlägt vor (Link ohne https
   abgewiesen), Anna stimmt zu, beide sehen «agreed»; Handy-Ansicht; fremde Session zeigt «Session not found».
 
-**Was ich geprüft oder korrigiert habe:** (offen, nach eigenem Test ausfüllen)
+**Was ich geprüft oder korrigiert habe:** (Setup selbst im Browser getestet und den Code gelesen)
+- Das Setup passt so, wie es ist.
+- Entschieden: Speichern gilt als eigene Zustimmung.
+- Die Felder (Online oder vor Ort, Link oder Ort, Fokus, Vorbereitung) reichen.
+- Code reviewt (`app/api/setup.py`, die Regeln im Docstring), passt.
 
 **Fehler / Debugging:**
 - Beim Durchdenken der eigenen Regeln fiel eine Lücke auf: Speichern beide dasselbe leere Setup, hätten beide
@@ -633,6 +637,29 @@ Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfri
 - Abfrage von «My slots» lädt keine längst vergangenen Slots mehr (Filter in der Datenbank), mit neuem Test.
 - Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
 - Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
+
+**Was ich geprüft oder korrigiert habe:** (offen)
+
+---
+
+## 2026-11-24: Paket E, automatische Review des Setups (PR #8)
+
+**Prompt:** «Ja, Review starten», danach «Bitte fülle mein Feld im KI-Log, und fixe alle automatischen
+Review-Befunde.»
+
+**Was zurückkam:**
+- Sechs Befunde, alle umgesetzt oder übergeben:
+  - Speichern ohne Änderung erzeugte eine neue Version, und die Zustimmung der anderen Person scheiterte.
+    Jetzt bleibt die Version gleich.
+  - «My slots» zeigte bei geändertem Setup noch die Art des Slots (online oder vor Ort); jetzt die des Setups.
+  - Umschalten zwischen Online und vor Ort löschte Link oder Ort; jetzt bleiben beide erhalten.
+  - `/sessions/abc` zeigte eine technische Meldung; jetzt «Session not found».
+  - Änderungen der anderen Person kamen erst nach Neuladen. Jetzt alle 30 Sekunden und beim Zurückkehren in
+    den Tab; eigene ungespeicherte Eingaben bleiben, ein Hinweis erklärt die Lage, und «Agree» ist gesperrt,
+    solange man ungespeicherte Änderungen hat.
+  - Keine Mail an die andere Person bei einem neuen Vorschlag: gehört zu den Mails von CS 2 (Paket H). Die
+    Stelle im Code ist markiert und im Plan als Absprache festgehalten, nicht selbst gebaut.
+- 162 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Anna ändert per API, während Carla tippt.
 
 **Was ich geprüft oder korrigiert habe:** (offen)
 

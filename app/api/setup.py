@@ -91,15 +91,18 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
     setup = db.get(BookingSetup, booking.id)
     fields = body.model_dump()
     if setup is None:
-        setup = BookingSetup(booking_id=booking.id, **fields)
+        setup = BookingSetup(booking_id=booking.id, **fields, updated_at=utcnow())
         db.add(setup)
     elif any(getattr(setup, key) != value for key, value in fields.items()):
         for key, value in fields.items():
             setattr(setup, key, value)
+        setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
-    else:
-        pass  # nothing changed: agreements stay
-    setup.updated_at = utcnow()  # the new version, also when nothing changed
+        # CS 2 (mails, package H): tell the partner here that there is a new setup to agree to,
+        # once FR-12 can cancel bookings without agreement (review of PR #8). Agree with CS 2
+        # before changing this spot.
+    # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
+    # make the partner's agreement fail).
     db.flush()
     # Without a link or place it is a draft: nobody agrees to it, not even by saving it twice.
     if setup.location and db.get(SetupAgreement, (booking.id, user.id)) is None:

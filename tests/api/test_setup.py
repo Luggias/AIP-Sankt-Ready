@@ -84,6 +84,20 @@ def test_saving_the_same_setup_again_keeps_the_agreements(session):
     ben.post(url(booking, "/agree"), json={"version": first["version"]})
     again = anna.put(url(booking), json=ONLINE).json()
     assert (again["agreed_by_me"], again["agreed_by_partner"]) == (True, True)
+    assert again["version"] == first["version"]
+
+
+def test_saving_twice_does_not_break_a_pending_agreement(session):
+    anna, ben, booking = session
+    seen = anna.put(url(booking), json=ONLINE).json()
+    anna.put(url(booking), json=ONLINE)  # e.g. a second tab or a double click
+    assert ben.post(url(booking, "/agree"), json={"version": seen["version"]}).status_code == 200
+
+
+def test_my_slots_shows_online_or_in_person_from_the_setup(session):
+    anna, _, booking = session  # the slot itself is in person
+    anna.put(url(booking), json=ONLINE)
+    assert [s["online"] for s in anna.get("/api/slots/mine").json()] == [True]
 
 
 def test_without_link_or_place_nobody_agrees(session):
