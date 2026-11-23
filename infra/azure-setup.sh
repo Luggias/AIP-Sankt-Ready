@@ -219,9 +219,16 @@ deploy_id() {
   az identity create -g $RG -n $DEPLOY_ID -l $LOC -o none
   client_id=$(az identity show -g $RG -n $DEPLOY_ID --query clientId -o tsv)
   principal_id=$(az identity show -g $RG -n $DEPLOY_ID --query principalId -o tsv)
-  az identity federated-credential create -g $RG --identity-name $DEPLOY_ID -n github-main \
+  # The subject must be exactly what GitHub sends. Repos with "immutable subject claims" (the
+  # default for this repo) send owner and repo with their IDs, e.g.
+  # repo:Luggias@157932318/AIP-Sankt-Ready@1461179331:ref:refs/heads/main, so ask GitHub for the
+  # prefix instead of building it from the name (first deploy failed with AADSTS700213).
+  local prefix
+  prefix=$(gh api "repos/${REPO}/actions/oidc/customization/sub" --jq .sub_claim_prefix 2>/dev/null)
+  prefix=${prefix:-repo:${REPO}}
+  az identity federated-credential create -g $RG --identity-name $DEPLOY_ID -n github-main-immutable \
     --issuer https://token.actions.githubusercontent.com \
-    --subject "repo:${REPO}:ref:refs/heads/main" \
+    --subject "${prefix}:ref:refs/heads/main" \
     --audiences api://AzureADTokenExchange -o none
   # Rights only inside the resource group.
   az role assignment create --assignee-object-id "$principal_id" \
