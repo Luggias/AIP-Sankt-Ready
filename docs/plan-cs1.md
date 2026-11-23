@@ -250,6 +250,7 @@ Offen (Stand 23.11.2026):
 - **Format pro Slot statt im Profil** (Vorschlag CS 1, 23.11.2026): Ein Slot trägt das Format der Session, die Suche filtert danach; das Profil behält die Formate als Vorliebe. Betrifft `domain/types.py` (`Slot`), FR-3, FR-4, FR-5, die Datenbank und die Tests von BWL 1. Erst nach dem Entscheid in Session 2 umbauen.
 - **Bachelor-Abkürzungen** in `domain/programmes.py` prüfen (stehen nicht auf unisg.ch).
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
+- **Merge-Reihenfolge auf `main`** (Stand 24.11.2026): #2 → #3 → #4 → #6 → #5 → #8 → #7. #6 (Test-Setup, CS 2) direkt nach #4, weil klein und das Coverage-Gate mit #5/#8 hält (93 %). #7 (CV-Upload, CS 2) zuletzt, nach dem Entscheid zu Abhängigkeit `anthropic`, Budget und NFR-5; mit #8 nur ein kleiner Konflikt in `app/main.py`. PR #1 (BWL 1) nach dem Entscheid zu `domain/types.py`. Reviews CS 1 zu #6 und #7 als Kommentar auf GitHub (24.11.2026).
 - **Erster automatischer Deploy** nach dem Merge auf `main` prüfen.
 
 ## 9. Quellen
