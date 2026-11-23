@@ -81,7 +81,8 @@ def create_app() -> FastAPI:
         if (static / "assets").is_dir():  # finding R7: do not crash without assets
             app.mount("/assets", StaticFiles(directory=static / "assets"), name="assets")
 
-        @app.get("/{path:path}", include_in_schema=False)
+        # HEAD as well: Outlook's link scanner checks links from e-mails with HEAD first.
+        @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
         @public  # the HTML shell of the frontend holds no data (NFR-1)
         def spa(path: str) -> FileResponse:
             file = (static / path).resolve()

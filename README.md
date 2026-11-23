@@ -3,13 +3,16 @@
 Mock-Interviews unter HSG-Studierenden: Partner finden, Termin buchen, gegenseitig Feedback geben.
 Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 
+**Live:** https://sanktready.tsuhner.com (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
+
 | Teil | Technik | Ordner |
 |---|---|---|
 | Fachlogik (BWL 1–3) | reines Python, nur Standardbibliothek | `domain/` |
 | Backend | FastAPI, SQLAlchemy 2, Alembic, Postgres | `app/`, `migrations/` |
 | Frontend | Vite, React, TypeScript, Tailwind v4, shadcn/ui | `frontend/` |
 | Tests | pytest | `tests/` |
-| Doku | Plan, Architekturentscheide (ADR), KI-Logs | `docs/` |
+| Deployment | Docker-Image, Azure Container Apps, GitHub Actions | `Dockerfile`, `infra/`, `.github/workflows/` |
+| Doku | Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs | `docs/` |
 
 ## Schnellstart
 
@@ -40,6 +43,23 @@ npm --prefix frontend run dev                   # Frontend auf http://localhost:
   auf Azure kein Secret unbemerkt fehlt). Die Werte aus `.env.example` reichen lokal.
 - Alle Mails (Bestätigung, Passwort-Reset) landen lokal in Mailpit: http://localhost:8025.
   Mit `MAIL_BACKEND=console` stehen sie stattdessen im Log der API.
+
+### Als Container (wie in Produktion)
+
+```bash
+docker build -t sankt-ready .
+docker run --env-file .env -e DATABASE_URL=postgresql+psycopg://sanktready:sanktready@host.docker.internal:5433/sanktready -p 8001:8000 sankt-ready
+```
+
+Der Container führt beim Start die Migrationen aus und liefert API und Frontend auf http://localhost:8001 aus.
+
+## Deployment und Betrieb
+
+- Nach jedem Merge auf `main` mit grüner CI baut `.github/workflows/deploy.yml` das Image, legt es in
+  GHCR ab und rollt es auf Azure aus (Login per OIDC, keine gespeicherten Passwörter).
+- Die Azure-Ressourcen sind mit `infra/azure-setup.sh` angelegt, persönliche Zugangsdaten mit
+  `infra/set-secrets.sh`.
+- Alles Weitere (Kosten, Logs, Rollback, Datenbank, Domain): `docs/runbook.md`.
 
 ## Für die Fachlogik-Module (BWL 1–3)
 

@@ -1,9 +1,14 @@
 # ADR-0002: Hosting auf Azure for Students, Mail über Brevo
 
-- **Status:** beschlossen
+- **Status:** beschlossen; die Region ist ersetzt durch ADR-0004 (Poland Central)
 - **Datum:** 2026-11-22
 - **Verantwortlich:** CS 1
 - **Betrifft:** NFR-5, NFR-7, NFR-8; FR-1, FR-2, FR-8, FR-9, FR-12, FR-23, FR-24, FR-30
+
+> **Nachtrag 23.11.2026:** Die Region ist jetzt **Poland Central** statt Switzerland North, weil Azure
+> dort keinen Postgres-Server für das Studenten-Abo anlegt. Details und alle Versuche in ADR-0004. Die
+> übrigen Entscheide gelten weiter. Ausserdem: Image in GHCR (mit GitHub-Token), Deploy per OIDC über
+> eine Managed Identity, Umgebung im Modus WorkloadProfiles (siehe `docs/runbook.md`).
 
 ## Kontext
 

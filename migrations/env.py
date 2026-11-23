@@ -3,7 +3,7 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 import app.models  # noqa: F401  (registers all tables)
 from app.config import get_settings
@@ -46,6 +46,12 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        if connection.dialect.name == "postgresql":
+            # Every container runs the migrations at start (docker/start.sh). If Azure starts two
+            # replicas at once, the second waits here until the first is done, then finds
+            # nothing left to do. Released when the connection closes.
+            connection.execute(text("SELECT pg_advisory_lock(72017)"))
+            connection.commit()
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
