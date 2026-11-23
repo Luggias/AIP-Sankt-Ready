@@ -85,7 +85,9 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 - KI-Log pro Person in `docs/ai-log/<name>.md` (Vorlage: `docs/ai-log/_template.md`).
 - Keine echten Studierendendaten, Passwörter oder Schlüssel im Repo (NFR-5). Die CI prüft das mit gitleaks.
 - **Regressionstests vor jedem Commit:** einmal pro Klon `git config core.hooksPath .githooks`.
-  Danach laufen ruff und alle Tests bei jedem `git commit`; schlägt etwas fehl, wird nicht committet.
+  Danach laufen ruff und alle Tests bei jedem `git commit`, und zwar auf genau dem gestagten Stand
+  (eine temporäre Kopie; ungestagte Änderungen zählen nicht). Bei Dateien unter `frontend/` kommen
+  oxlint und der TypeScript-Check dazu. Schlägt etwas fehl, wird nicht committet.
   Testplan und Coverage-Regeln: `docs/test-plan.md`.
 
 ## Nützliche Befehle
