@@ -66,13 +66,22 @@ export function CvUpload({
   const [notice, setNotice] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
 
+  // FR-19: skipping is always possible, also while the CV is read (review of PR #7 by CS 1).
+  // Skipping aborts the request, so a late answer cannot overwrite what the student types.
+  const controller = useRef<AbortController | null>(null)
+
   const upload = useMutation({
-    mutationFn: (pdf: File) =>
-      api<CvOut>("/cv/suggestions", {
+    mutationFn: (pdf: File) => {
+      controller.current?.abort()
+      const current = new AbortController()
+      controller.current = current
+      return api<CvOut>("/cv/suggestions", {
         method: "POST",
         headers: { "Content-Type": "application/pdf" },
         body: pdf,
-      }),
+        signal: current.signal,
+      })
+    },
     onSuccess: (result) => {
       if (result.status === "ok") onSuggestions(filled(result.suggestions))
       else setNotice(NOTICE[result.status])
@@ -100,6 +109,12 @@ export function CvUpload({
     event.preventDefault()
     setDragging(false)
     choose(event.dataTransfer.files[0])
+  }
+
+  function skip() {
+    controller.current?.abort()
+    upload.reset()
+    onSkip()
   }
 
   const reading = upload.isPending
@@ -157,7 +172,7 @@ export function CvUpload({
       <FormError>{localError ?? (upload.isError ? errorMessage(upload.error) : notice)}</FormError>
 
       <div className="mt-2 flex items-center justify-end gap-4 border-t pt-6">
-        <Button type="button" size="lg" variant={file && !reading ? "default" : "ghost"} onClick={onSkip} disabled={reading}>
+        <Button type="button" size="lg" variant={file && !reading ? "default" : "ghost"} onClick={skip}>
           {file && !reading ? "Continue" : "Fill in myself"}
         </Button>
       </div>

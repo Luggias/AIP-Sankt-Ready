@@ -29,10 +29,22 @@ log = logging.getLogger(__name__)
 
 MAX_CV_BYTES = 5 * 1024 * 1024  # FR-19: at most 5 MB
 PDF_MAGIC = b"%PDF-"
+# Cost cap per upload (review of PR #7 by CS 1): 5 MB can hold hundreds of pages, and every page
+# costs input tokens. A CV has 1-3 pages; this allows about 5 pages with images. Counting is free.
+# Worst case per day: cv_total (200) x 25k tokens x $4 per million = $20. Calibrate with a real key.
+MAX_CV_TOKENS = 25_000
 
 
 class CvUnavailable(Exception):
     """The model could not be asked or gave no usable answer; the student fills in by hand."""
+
+
+class CvTooLong(Exception):
+    """The CV has more tokens than MAX_CV_TOKENS; the model is not asked."""
+
+    def __init__(self, tokens: int) -> None:
+        super().__init__(f"{tokens} input tokens, at most {MAX_CV_TOKENS}")
+        self.tokens = tokens
 
 
 class CvSuggestions(BaseModel):
@@ -90,17 +102,24 @@ class AnthropicCvExtractor:
                 "data": base64.standard_b64encode(pdf).decode("ascii"),
             },
         }
+        messages = [
+            {
+                "role": "user",
+                "content": [document, {"type": "text", "text": "Suggest the values."}],
+            }
+        ]
         try:
+            # Free and without inference: refuse long PDFs before the call that costs money.
+            counted = self._client.messages.count_tokens(
+                model=self._model, system=SYSTEM_PROMPT, messages=messages
+            )
+            if counted.input_tokens > MAX_CV_TOKENS:
+                raise CvTooLong(counted.input_tokens)
             response = self._client.beta.messages.parse(
                 model=self._model,
                 max_tokens=4000,
                 system=SYSTEM_PROMPT,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [document, {"type": "text", "text": "Suggest the values."}],
-                    }
-                ],
+                messages=messages,
                 output_format=CvSuggestions,
                 # Reading a CV is simple: low effort is faster and cheaper.
                 output_config={"effort": "low"},

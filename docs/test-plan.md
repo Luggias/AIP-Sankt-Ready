@@ -44,7 +44,7 @@ Beweis für Korrektheit; massgebend ist, dass jede FR einen Test hat (Tabelle un
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (12 Tests), `tests/test_cv_extractor.py` (3 Tests) | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (15 Tests), `tests/test_cv_extractor.py` (5 Tests); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -77,3 +77,5 @@ bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review
 |---|---|---|
 | Test verband sich mit der echten DB statt SQLite | Review PR #3 (CS 2) | `test_development_accepts_localhost_and_127_0_0_1` (Fixture `make_app`; `tests/conftest.py` setzt `DATABASE_URL=sqlite://`, CS 1) |
 | CV-Rate-Limit: gleichzeitige Uploads kamen alle durch (Prüfen und Zählen getrennt) | automatischer Security-Review PR #7 | `test_simultaneous_uploads_cannot_pass_the_rate_limit` |
+| CV: Kosten pro Upload unbegrenzt (5 MB = Hunderte Seiten) | Review PR #7 (CS 1) | `test_a_cv_with_too_many_tokens_is_refused_before_the_paid_call`, `test_fr19_a_cv_that_is_too_long_is_refused_with_a_message` |
+| CV: abgelehnte Uploads (kein PDF, kein Key) zählten nicht | Review PR #7 (CS 1) | `test_rejected_uploads_count_against_a_limit_before_the_body_is_read` |

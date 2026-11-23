@@ -17,6 +17,7 @@ from app.services.cv import (
     MAX_CV_BYTES,
     PDF_MAGIC,
     CvExtractor,
+    CvTooLong,
     CvUnavailable,
     ProfileSuggestions,
     clean,
@@ -54,8 +55,14 @@ TOO_MANY = "Too many uploads. Fill in your profile yourself or try again later."
 @public  # FR-18/19: the CV step comes before the account exists
 async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
     ip = rate_limit.client_ip(request)
-    # Cheap early answer before reading 5 MB; the binding check is try_hit below.
-    if rate_limit.cv_by_ip.blocked(ip) or rate_limit.cv_total.blocked("all"):
+    # Every request counts before its body is read, also those refused later (non-PDF, no key):
+    # nobody sends 5 MB bodies without end (review of PR #7 by CS 1). The model limits below are
+    # only an early answer here; the binding check for them is try_hit before the call.
+    if (
+        not rate_limit.cv_requests_by_ip.try_hit(ip)
+        or rate_limit.cv_by_ip.blocked(ip)
+        or rate_limit.cv_total.blocked("all")
+    ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
     pdf = await _read_limited(request)
@@ -73,6 +80,13 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
     try:
         # The SDK call blocks; a thread keeps the event loop free for other students.
         raw = await run_in_threadpool(extractor.extract, pdf)
+    except CvTooLong as error:
+        log.info("CV refused: %s", error)
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            "Your CV is too long to read. Upload a shorter version (1-3 pages) or fill in "
+            "yourself.",
+        ) from None
     except CvUnavailable as error:
         log.warning("CV suggestions unavailable: %s", error)
         return CvOut(status="unavailable", suggestions=empty)  # FR-22: fill in by hand

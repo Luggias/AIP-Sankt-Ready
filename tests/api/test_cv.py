@@ -9,7 +9,13 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import rate_limit
-from app.services.cv import MAX_CV_BYTES, CvSuggestions, CvUnavailable, get_cv_extractor
+from app.services.cv import (
+    MAX_CV_BYTES,
+    CvSuggestions,
+    CvTooLong,
+    CvUnavailable,
+    get_cv_extractor,
+)
 
 PDF = b"%PDF-1.7\n" + b"x" * 1000  # starts like a PDF; the fake never reads the rest
 URL = "/api/cv/suggestions"
@@ -17,13 +23,18 @@ HEADERS = {"Content-Type": "application/pdf"}
 
 
 class FakeExtractor:
-    def __init__(self, answer: CvSuggestions | None = None, error: bool = False) -> None:
+    def __init__(
+        self, answer: CvSuggestions | None = None, error: bool = False, too_long: bool = False
+    ) -> None:
         self.answer = answer or CvSuggestions()
         self.error = error
+        self.too_long = too_long
         self.calls: list[bytes] = []
 
     def extract(self, pdf: bytes) -> CvSuggestions:
         self.calls.append(pdf)
+        if self.too_long:
+            raise CvTooLong(99_999)
         if self.error:
             raise CvUnavailable("provider down")
         return self.answer
@@ -195,6 +206,23 @@ def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
     codes = asyncio.run(send_all())
     assert len(fake.calls) == 10
     assert sorted(codes) == [200] * 10 + [429] * 10
+
+
+def test_fr19_a_cv_that_is_too_long_is_refused_with_a_message(client, use_extractor):
+    """Review of PR #7 by CS 1: cost per upload is capped by the token count of the CV."""
+    use_extractor(FakeExtractor(too_long=True))
+    response = upload(client)
+    assert response.status_code == 413
+    assert "shorter" in response.json()["detail"]
+
+
+def test_rejected_uploads_count_against_a_limit_before_the_body_is_read(client, use_extractor):
+    """Review of PR #7 by CS 1: non-PDFs (415) and uploads without a key were never counted, so
+    one machine could send 5 MB bodies without end. Every request now counts, before reading."""
+    use_extractor(None)
+    for _ in range(30):
+        assert upload(client, body=b"not a pdf").status_code == 415
+    assert upload(client).status_code == 429
 
 
 def test_cross_site_upload_is_blocked(client, use_extractor):
