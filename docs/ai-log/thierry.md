@@ -477,3 +477,41 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
 
 **Annahmen, mit der Gruppe zu klären:** die Regeln für Slots (1 h Vorlauf, 90 Tage, Viertelstunden,
 30/45/60/90 min, höchstens 30 offene). Gehören sie in `domain/booking_rules.py` von BWL 2?
+
+---
+
+## 2026-11-24: Paket D, zweiter Test und automatische Review (PR #5)
+
+**Prompt (gekürzt):**
+> «lass lokal laufen und gib mir die logins fürs testen»
+> Danach meine Punkte: Warum mindestens 1 h im Voraus? Was ist mit Studierenden im Ausland (lokale
+> Zeitzone)? Zielfirmen auch bei «Book a slot», die Anzeige der Person überall gleich. Die Fehlermeldung
+> im Zeitfeld schiebt das Formular hoch, und der Inhalt verschwindet beim Hineinklicken. Bei einer
+> Doppelbuchung sehe ich keine Fehlermeldung. «Setze alle Befunde vom automatischen Code-Review auch um.
+> Das seed_local-Skript bitte nicht committen.»
+
+**Was zurückkam:**
+- Lokale Testkonten (Anna, Ben, Carla) über ein Skript, das nur lokal liegt (über `.git/info/exclude` ausgeschlossen).
+- Alle fünf Punkte und alle acht Befunde der automatischen Review umgesetzt; Protokoll in
+  `docs/reviews/2026-11-24-pr5-slots.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit drei Testkonten im Browser gearbeitet und fünf eigene Befunde gefunden (T6–T10), darunter zwei
+  Fehler, die die automatische Review nicht hatte: Das Zeitfeld leerte sich beim Hineinklicken, und die
+  Fehlermeldung verschob das Formular.
+- Die Vorlaufzeit von 1 Stunde hinterfragt. Sie war eine Annahme des Agenten, die nicht zum Gebrauch
+  passt (kurz davor in Person treffen). Dabei kam ein Widerspruch zu FR-12 heraus, der jetzt offen in Plan
+  und Review-Protokoll steht.
+- An Studierende im Austauschsemester gedacht; daraus entstand die Anzeige in der eigenen Zeitzone mit St. Galler Zeit daneben.
+- Entschieden, dass das Testskript nicht ins Repo kommt.
+
+**Fehler / Debugging:**
+- Die Zeilensperren (`FOR UPDATE`) für Buchen und Löschen ändern das Verhalten bei 20 gleichzeitigen
+  Buchungen: Sie laufen jetzt nacheinander, und die Prüfung davor meldet «already booked». Der NFR-3-Test
+  bleibt grün; der Unique Index bleibt die letzte Sicherung.
+- Für den Test im Ausland liess sich die Zeitzone des Browsers nicht umstellen; darum ein Schalter in
+  `localStorage`, nur für Tests.
+
+**Gelernt:** Selbst testen mit echten Daten (mehrere Konten, echte Abläufe wie Doppelbuchung) findet
+Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine harmlose Annahme
+(1 h Vorlauf) kann an einer ganz anderen Stelle eine Anforderung berühren (FR-12).

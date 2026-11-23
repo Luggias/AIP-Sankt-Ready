@@ -52,12 +52,12 @@ def test_fr4_publish_and_list_own_slots(anna: TestClient):
 @pytest.mark.parametrize(
     ("start", "minutes", "message"),
     [
-        (datetime.now(UTC) + timedelta(minutes=20), 60, "at least 1 hour"),
+        (in_days(-1), 60, "in the future"),
         (in_days(120), 60, "next 90 days"),
         (in_days(3).replace(minute=10), 60, "quarter hour"),
         (in_days(3), 50, "duration"),
     ],
-    ids=["too-soon", "too-far", "not-quarter-hour", "odd-duration"],
+    ids=["in-the-past", "too-far", "not-quarter-hour", "odd-duration"],
 )
 def test_fr4_slot_rules(anna: TestClient, start: datetime, minutes: int, message: str):
     response = publish(anna, start, minutes)
@@ -171,3 +171,57 @@ def test_fr17_overview_for_booker_and_owner(anna: TestClient, ben: TestClient, d
     assert for_anna["upcoming"][0]["partner"]["name"] == "Ben Beispiel"
     # What the partner is preparing for, shown in the overview instead of the programme.
     assert for_ben["upcoming"][0]["partner"]["target_firms"] == ["McKinsey", "BCG"]
+
+
+# --- Review of PR #5 and own test by CS 1 ----------------------------------------------------
+
+
+def next_quarter_hour() -> datetime:
+    now = datetime.now(UTC)
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    return hour + timedelta(minutes=15 * (now.minute // 15 + 1))
+
+
+def test_a_slot_can_start_right_away(anna: TestClient, ben: TestClient):
+    """CS 1: also just before, e.g. to meet in person or only get the rating."""
+    slot = publish(anna, next_quarter_hour(), 30).json()
+    assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 201
+
+
+def test_nobody_books_two_sessions_at_the_same_time(
+    anna: TestClient, ben: TestClient, outbox: Outbox
+):
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.test@student.unisg.ch", name="Carla Test")
+    at_two = publish(anna, in_days(3, 13)).json()
+    half_past = publish(carla, in_days(3, 13) + timedelta(minutes=30)).json()
+    assert ben.post("/api/bookings", json={"slot_id": at_two["id"]}).status_code == 201
+    response = ben.post("/api/bookings", json={"slot_id": half_past["id"]})
+    assert response.status_code == 409
+    assert "another session at this time" in response.json()["detail"]
+
+
+def test_own_slot_and_booked_session_must_not_overlap(anna: TestClient, ben: TestClient):
+    slot = publish(anna, in_days(3, 13)).json()
+    ben.post("/api/bookings", json={"slot_id": slot["id"]})
+    # Ben cannot publish a slot during the session he booked ...
+    assert publish(ben, in_days(3, 13) + timedelta(minutes=15)).status_code == 409
+    # ... and cannot book a slot during one of his own slots.
+    own = publish(ben, in_days(5, 13)).json()
+    assert own
+    other = publish(anna, in_days(5, 13)).json()
+    response = ben.post("/api/bookings", json={"slot_id": other["id"]})
+    assert response.status_code == 409
+    assert "one of your slots" in response.json()["detail"]
+
+
+def test_fr29_slots_of_suspended_students_are_hidden_and_not_bookable(
+    anna: TestClient, ben: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    from app.services import rules
+
+    slot = publish(anna, in_days(3)).json()
+    anna_id = anna.get("/api/me").json()["id"]
+    monkeypatch.setattr(rules, "suspended_students", lambda now: {anna_id})
+    assert ben.get("/api/slots/open").json() == []
+    assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 409

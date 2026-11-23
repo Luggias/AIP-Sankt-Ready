@@ -13,7 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.slots import person
+from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
@@ -30,7 +30,11 @@ ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one
 def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
     """FR-7: book a free slot of another student."""
     now = utcnow()
-    slot = db.scalar(select(Slot).where(Slot.id == body.slot_id, Slot.deleted_at.is_(None)))
+    lock_student(db, user.id)  # a double click books once, and the clash check sees it
+    # Lock the slot: it cannot be deleted while this booking is made (review of PR #5).
+    slot = db.scalar(
+        select(Slot).where(Slot.id == body.slot_id, Slot.deleted_at.is_(None)).with_for_update()
+    )
     owner = db.get(Profile, slot.owner_id) if slot else None
     if slot is None or owner is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Slot not found.")
@@ -46,6 +50,11 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
         if user.id in suspended:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot book.")
         raise HTTPException(status.HTTP_409_CONFLICT, "This slot has already started or passed.")
+    if slot.owner_id in suspended:  # FR-29: a suspended student's slots cannot be booked
+        raise HTTPException(status.HTTP_409_CONFLICT, "This slot is no longer available.")
+    problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
+    if problem:  # review of PR #5: nobody has two sessions at the same time
+        raise HTTPException(status.HTTP_409_CONFLICT, problem)
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)

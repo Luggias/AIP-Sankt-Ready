@@ -1,10 +1,10 @@
 import { Link, useSearchParams } from "react-router"
 
-import { AppShell, EmptyState, PersonLine } from "@/components/app-shell"
+import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { type Session, useOverview } from "@/lib/slots"
-import { formatDay, formatTimeRange } from "@/lib/time"
+import { formatDay } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
@@ -59,11 +59,10 @@ function SessionList({ sessions }: { sessions: Session[] }) {
       {sessions.map((s) => (
         <li key={s.id} className="py-4">
           <p className="text-sm text-muted-foreground">{formatDay(s.start)}</p>
-          <p className="mt-0.5 text-lg tabular-nums">
-            {formatTimeRange(s.start, s.duration_minutes)}
-            <span className="ml-3 text-sm text-muted-foreground">{s.online ? "Online" : "In person"}</span>
-          </p>
-          <PersonLine prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} detail="preparing" />
+          <div className="mt-0.5">
+            <SessionTime start={s.start} minutes={s.duration_minutes} online={s.online} />
+          </div>
+          <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
         </li>
       ))}
     </ul>

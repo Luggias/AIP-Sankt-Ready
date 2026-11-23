@@ -99,6 +99,8 @@ export function TimeInput({
 
   const suggestions = useMemo(() => {
     if (text === null) return []
+    // Untouched field: the quarter hours around the current time, starting at its hour.
+    if (text === value) return QUARTERS.filter((t) => t >= `${value.slice(0, 2)}:00`).slice(0, 8)
     const digits = text.replace(/\D/g, "")
     if (!digits) return QUARTERS.filter((t) => t >= "07:00" && t <= "21:00").slice(0, 8)
     // "9" finds 09:00 and 09:15 …, "14" finds 14:00 …, "143" finds 14:30 and 14:45.
@@ -106,11 +108,13 @@ export function TimeInput({
       const hhmm = t.replace(":", "")
       return hhmm.startsWith(digits) || hhmm.startsWith(`0${digits}`)
     }).slice(0, 8)
-  }, [text])
+  }, [text, value])
   const open = text !== null && suggestions.length > 0
 
   function commit(choice?: string) {
-    const result = choice ?? (text === null ? value : toQuarterHour(text))
+    // Nothing typed, or the field emptied: keep the time, no error (review of PR #5).
+    const untouched = text === null || text === value || text.trim() === ""
+    const result = choice ?? (untouched ? value : toQuarterHour(text))
     if (result) {
       onChange(result)
       setInvalid(false)
@@ -156,15 +160,16 @@ export function TimeInput({
           inputMode="numeric"
           autoComplete="off"
           value={text ?? value}
+          // The time stays visible and is only selected, so typing replaces it (CS 1: the
+          // field used to empty itself as soon as you clicked into it).
           onFocus={() => {
-            setText("")
+            setText(value)
             setActive(0)
             selectAll()
           }}
           onMouseUp={() => {
-            // A click into the already focused field opens the list again.
             if (text === null) {
-              setText("")
+              setText(value)
               setActive(0)
               selectAll()
             }
@@ -172,6 +177,7 @@ export function TimeInput({
           onChange={(e) => {
             setText(e.target.value)
             setActive(0)
+            setInvalid(false)
           }}
           onKeyDown={onKeyDown}
           onBlur={() => commit()}
@@ -204,11 +210,14 @@ export function TimeInput({
           </ul>
         )}
       </div>
-      {invalid && (
-        <p id={`${id}-error`} className="text-sm text-destructive">
-          Type a time like 14:00 or 1415.
-        </p>
-      )}
+      {/* Under the field, but outside the layout: the form does not jump (CS 1). */}
+      <div className="relative h-0">
+        {invalid && (
+          <p id={`${id}-error`} className="absolute top-0.5 right-0 text-right text-xs whitespace-nowrap text-destructive">
+            Not a time. Type e.g. 14:00 or 1415.
+          </p>
+        )}
+      </div>
     </div>
   )
 }

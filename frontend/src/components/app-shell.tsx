@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 
 import { SiteHeader } from "@/components/site-header"
 import { label, type Person } from "@/lib/slots"
+import { formatDay, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
 export function AppShell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
@@ -27,33 +28,29 @@ export function EmptyState({ title, children }: { title: string; children: React
 }
 
 /**
- * "Booked by Ben Beispiel, Master in …" or, with detail="preparing",
- * "With Ben Beispiel, preparing for McKinsey, BCG" (nothing extra if no firms are given).
+ * When a session takes place, in the viewer's time zone. For a viewer outside St. Gallen
+ * (exchange semester), the St. Gallen time follows, because the partner is usually there.
  */
-export function PersonLine({
-  prefix,
-  person,
-  detail = "programme",
-}: {
-  prefix?: string
-  person: Person
-  detail?: "programme" | "preparing"
-}) {
-  const extra =
-    detail === "preparing"
-      ? person.target_firms.length > 0 && `preparing for ${person.target_firms.join(", ")}`
-      : person.programme
+export function SessionTime({ start, minutes, online }: { start: string; minutes: number; online: boolean }) {
   return (
-    <p className="mt-1 text-sm text-muted-foreground">
-      {prefix && `${prefix} `}
-      <span className="font-medium text-foreground">{person.name}</span>
-      {extra && <span>, {extra}</span>}
+    <p className="text-lg tabular-nums">
+      {formatTimeRange(start, minutes)}
+      <span className="ml-3 text-sm text-muted-foreground">{online ? "Online" : "In person"}</span>
+      {isAbroad && (
+        <span className="mt-0.5 block text-sm text-muted-foreground">
+          {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}
+          {formatTimeRange(start, minutes, HOME_ZONE)} in St. Gallen
+        </span>
+      )}
     </p>
   )
 }
 
-/** Tracks, formats and languages as quiet chips. */
-export function PersonTags({ person }: { person: Person }) {
+/**
+ * The same summary of a person everywhere a slot or session is shown (review of PR #5 by CS 1):
+ * name, programme, what they prepare for (if given), and tracks, formats and languages.
+ */
+export function PersonSummary({ prefix, person }: { prefix?: string; person: Person }) {
   const names = new Intl.DisplayNames(["en"], { type: "language" })
   const tags = [
     ...person.tracks.map(label),
@@ -61,12 +58,19 @@ export function PersonTags({ person }: { person: Person }) {
     ...person.languages.map((l) => names.of(l) ?? l),
   ]
   return (
-    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks, formats and languages`}>
-      {tags.map((tag) => (
-        <li key={tag} className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-          {tag}
-        </li>
-      ))}
-    </ul>
+    <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
+      <p>
+        {prefix && `${prefix} `}
+        <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
+      </p>
+      {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
+      <ul className="flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks, formats and languages`}>
+        {tags.map((tag) => (
+          <li key={tag} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
+            {tag}
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }

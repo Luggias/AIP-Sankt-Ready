@@ -1,62 +1,87 @@
 /**
- * Times: the API speaks UTC (ISO strings with a zone), people think in St. Gallen time.
- * Everything a student types or reads is Europe/Zurich, including the switch to summer time.
+ * Times: the API speaks UTC (ISO strings with a zone). People see and type times in the time
+ * zone of their own browser, so a student on exchange in Lisbon or Singapore reads local
+ * time (summer time included). HSG is in St. Gallen; when the browser is elsewhere, the
+ * St. Gallen time is shown next to it (review of PR #5 by CS 1).
  */
-export const ZONE = "Europe/Zurich"
+export const HOME_ZONE = "Europe/Zurich"
 
-const parts = new Intl.DateTimeFormat("en-GB", {
-  timeZone: ZONE,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-})
+function detectZone() {
+  // For testing only: localStorage "sankt-ready:time-zone" = "America/New_York" pretends to be abroad.
+  try {
+    const override = localStorage.getItem("sankt-ready:time-zone")
+    if (override) {
+      new Intl.DateTimeFormat("en-GB", { timeZone: override }) // throws for an unknown zone
+      return override
+    }
+  } catch {
+    // storage blocked or unknown zone: use the browser's
+  }
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || HOME_ZONE
+}
 
-/** How far Zurich wall-clock time is ahead of UTC at a given instant, in ms. */
-function zurichOffset(instant: number) {
-  const p = Object.fromEntries(parts.formatToParts(new Date(instant)).map((x) => [x.type, x.value]))
+/** The viewer's time zone, e.g. "Europe/Zurich" or "Europe/Lisbon". */
+export const VIEWER_ZONE = detectZone()
+export const isAbroad = VIEWER_ZONE !== HOME_ZONE
+
+const partsFormats = new Map<string, Intl.DateTimeFormat>()
+function parts(zone: string, instant: number) {
+  let format = partsFormats.get(zone)
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    })
+    partsFormats.set(zone, format)
+  }
+  return Object.fromEntries(format.formatToParts(new Date(instant)).map((x) => [x.type, x.value]))
+}
+
+/** How far the zone's wall-clock time is ahead of UTC at a given instant, in ms. */
+function zoneOffset(zone: string, instant: number) {
+  const p = parts(zone, instant)
   const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute)
   return asUtc - Math.floor(instant / 60_000) * 60_000
 }
 
-/** "2026-12-10" + "14:00" in Zurich -> "2026-12-10T13:00:00.000Z". */
-export function zurichToUtcIso(date: string, time: string) {
+/** "2026-12-10" + "14:00" in a zone -> UTC ISO string ("2026-12-10T13:00:00.000Z" for Zurich). */
+export function toUtcIso(date: string, time: string, zone = VIEWER_ZONE) {
   const [y, mo, d] = date.split("-").map(Number)
   const [h, mi] = time.split(":").map(Number)
   const wall = Date.UTC(y, mo - 1, d, h, mi)
-  let instant = wall - zurichOffset(wall)
-  instant = wall - zurichOffset(instant) // second pass: right offset around the DST switch
+  let instant = wall - zoneOffset(zone, wall)
+  instant = wall - zoneOffset(zone, instant) // second pass: right offset around the DST switch
   return new Date(instant).toISOString()
 }
 
-/** Today's date in Zurich as "YYYY-MM-DD" (for <input type="date"> limits). */
-export function zurichDate(offsetDays = 0) {
-  const p = Object.fromEntries(
-    parts.formatToParts(new Date(Date.now() + offsetDays * 86_400_000)).map((x) => [x.type, x.value]),
-  )
+/** A date in the zone as "YYYY-MM-DD", today or some days from now. */
+export function localDate(offsetDays = 0, zone = VIEWER_ZONE) {
+  const p = parts(zone, Date.now() + offsetDays * 86_400_000)
   return `${p.year}-${p.month}-${p.day}`
 }
 
-const dayFormat = new Intl.DateTimeFormat("en-GB", {
-  timeZone: ZONE,
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-})
-const timeFormat = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "2-digit", minute: "2-digit" })
+/** Short name of a zone for labels: "Lisbon" from "Europe/Lisbon". */
+export const zoneLabel = (zone = VIEWER_ZONE) => zone.split("/").pop()!.replaceAll("_", " ")
 
-/** "Thursday 10 December" */
-export const formatDay = (iso: string) => dayFormat.format(new Date(iso))
+/** "Thursday 10 December" in the zone */
+export const formatDay = (iso: string, zone = VIEWER_ZONE) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long" }).format(
+    new Date(iso),
+  )
 
-/** "14:00–15:00" */
-export function formatTimeRange(iso: string, minutes: number) {
+/** "14:00–15:00" in the zone */
+export function formatTimeRange(iso: string, minutes: number, zone = VIEWER_ZONE) {
+  const format = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" })
   const start = new Date(iso)
-  return `${timeFormat.format(start)}–${timeFormat.format(new Date(start.getTime() + minutes * 60_000))}`
+  return `${format.format(start)}–${format.format(new Date(start.getTime() + minutes * 60_000))}`
 }
 
-/** Group items by their Zurich day, keeping the order. */
+/** Group items by their day in the viewer's zone, keeping the order. */
 export function byDay<T extends { start: string }>(items: T[]) {
   const groups: { day: string; items: T[] }[] = []
   for (const item of items) {

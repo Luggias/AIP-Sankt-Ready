@@ -112,23 +112,33 @@ def scenario(engine, request) -> Iterator[Scenario]:
 
 
 def book_simultaneously(scenario: Scenario) -> Counter:
-    """Every student sends POST /api/bookings at the same moment; returns the status codes."""
-    barrier = threading.Barrier(len(scenario.clients))
-    codes: list[int] = []
+    """Every student sends POST /api/bookings at the same moment; returns the status codes.
+
+    A thread that fails reports its error as an entry in the Counter instead of hanging the
+    others at the barrier (review of PR #5): the barrier gives up after 30 s.
+    """
+    barrier = threading.Barrier(len(scenario.clients), timeout=30)
+    results: list[int | str] = []
     lock = threading.Lock()
 
     def attempt(client: TestClient) -> None:
-        barrier.wait()  # all threads leave this line together
-        code = client.post("/api/bookings", json={"slot_id": scenario.slot_id}).status_code
+        try:
+            barrier.wait()  # all threads leave this line together
+            result: int | str = client.post(
+                "/api/bookings", json={"slot_id": scenario.slot_id}
+            ).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            barrier.abort()
+            result = f"{type(error).__name__}: {error}"
         with lock:
-            codes.append(code)
+            results.append(result)
 
     threads = [threading.Thread(target=attempt, args=(c,)) for c in scenario.clients]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=60)
-    return Counter(codes)
+    return Counter(results)
 
 
 def active_bookings(engine, slot_id: int) -> int:

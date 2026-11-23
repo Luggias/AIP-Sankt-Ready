@@ -124,15 +124,17 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] CS 2 (Lukas) hat die Rolle Contributor auf `rg-sanktready` (24.11.2026; schon im HSG-Tenant, keine Gast-Einladung nötig)
 - [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
-### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking` · erledigt (lokal, PR folgt)
-- [x] FR-4: Slots veröffentlichen und löschen, solange sie frei sind (Soft Delete). Regeln [Annahme CS 1]: Start mindestens 1 h und höchstens 90 Tage voraus, auf die Viertelstunde, Dauer 30/45/60/90 min, eigene Slots überschneiden sich nicht, höchstens 30 offene Slots pro Person
+### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking` · erledigt (PR #5, Review `docs/reviews/2026-11-24-pr5-slots.md`)
+- [x] FR-4: Slots veröffentlichen und löschen, solange sie frei sind (Soft Delete). Regeln [Annahme CS 1]: Start in der Zukunft (auch kurz davor) und höchstens 90 Tage voraus, auf die Viertelstunde, Dauer 30/45/60/90 min, keine Überschneidung mit eigenen Slots oder gebuchten Sessions, höchstens 30 offene Slots pro Person
 - [x] FR-7: Buchung atomar: Der Partial Unique Index entscheidet, die zweite Buchung bekommt 409. Davor prüft `can_book` (BWL 2); bis das Modul fertig ist, greift eine Ersatzlogik mit derselben Bedeutung (`app/services/rules.py`)
 - [x] FR-17: Übersicht mit kommenden Buchungen und vergangenen Sessions, als Buchende und als Besitzerin des Slots
 - [x] Testaufbau für NFR-3 (`tests/db/test_nfr3_concurrency.py`): 20 gleichzeitige Requests gegen Postgres, ergibt genau eine Buchung. Fixtures `scenario` und `book_simultaneously` für die Testfälle von BWL 2
 - [x] Zwischenlösung bis zur Suche (E): Seite «Book a slot» mit allen offenen Slots anderer, gesperrte Personen ausgeblendet (FR-29, Ersatzlogik: noch niemand gesperrt)
-- [x] Zeiten im Frontend in Zürcher Zeit (inkl. Sommerzeit), an die API in UTC (`frontend/src/lib/time.ts`)
+- [x] Zeiten im Frontend in der Zeitzone des Browsers (für Austauschsemester), daneben die St. Galler Zeit, an die API in UTC (`frontend/src/lib/time.ts`)
+- [x] Review PR #5: niemand hat zwei Sessions gleichzeitig, Zeilensperren gegen Löschen/Buchen und Doppelklick, einheitliche Personenanzeige, Fehlermeldungen bleiben sichtbar
 - [x] Nach eigenem Test (CS 1): Kalender im Stil der App, Zeitfeld zum Tippen mit Aufrunden auf die Viertelstunde, Hinweis «Länge gilt für beide zusammen», «In person» statt «On campus», in der Übersicht wofür sich die andere Person vorbereitet statt des Studiengangs
 - Offen für später: Stornieren (FR-10, `cancellation_points` von BWL 2) und Setup (FR-11, Paket E)
+- **Offen, mit BWL 2 klären:** Buchungen kurz vor Beginn widersprechen FR-12 (Setup bis 24 h vorher, sonst Storno). Vorschlag im Review-Protokoll von PR #5
 
 ### E: Suche, Setup, Kalender-Spike · Branch `cs1/search-setup`
 - [ ] Suchseite (FR-5, FR-6) an `find_partners` anbinden
@@ -238,6 +240,7 @@ Erledigt:
 - ~~Gratis-Kontingent Postgres B1ms~~: greift, im Portal bestätigt; Kostenregeln in Paket C
 
 Offen (Stand 23.11.2026):
+- **FR-12 vs. Buchen kurz vor Beginn:** mit BWL 2 klären, bevor das Setup (Paket E) kommt.
 - **Session 2 mit der Gruppe:** Änderungen an `domain/types.py` (`programme`, `target_firms`) bestätigen; Tier-Einteilung der Firmen (`domain/firms.py`) mit BWL 1; Sperrdauer «vier Kalendermonate oder 120 Tage» mit BWL 3.
 - **Bachelor-Abkürzungen** in `domain/programmes.py` prüfen (stehen nicht auf unisg.ch).
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.

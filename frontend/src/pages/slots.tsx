@@ -1,13 +1,13 @@
 import { type FormEvent, useId, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
-import { AppShell, EmptyState, PersonLine } from "@/components/app-shell"
+import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { errorMessage, useMe } from "@/lib/auth"
 import { DURATIONS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
-import { byDay, formatTimeRange, zurichDate, zurichToUtcIso } from "@/lib/time"
+import { byDay, formatTimeRange, isAbroad, localDate, toUtcIso, zoneLabel } from "@/lib/time"
 
 /** FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. */
 export function SlotsPage() {
@@ -32,7 +32,10 @@ export function SlotsPage() {
 function PublishForm() {
   const id = useId()
   const publish = usePublishSlot()
-  const [date, setDate] = useState(zurichDate(1))
+  const [chosenDate, setDate] = useState(localDate(1))
+  // A page left open overnight: a day that is now in the past becomes today (review of PR #5).
+  const today = localDate(0)
+  const date = chosenDate < today ? today : chosenDate
   const [time, setTime] = useState("14:00")
   const [minutes, setMinutes] = useState("60")
   const [mode, setMode] = useState<"online" | "in-person">("online")
@@ -42,7 +45,7 @@ function PublishForm() {
     event.preventDefault()
     setPublished(false)
     publish.mutate(
-      { start: zurichToUtcIso(date, time), duration_minutes: Number(minutes), online: mode === "online" },
+      { start: toUtcIso(date, time), duration_minutes: Number(minutes), online: mode === "online" },
       { onSuccess: () => setPublished(true) },
     )
   }
@@ -53,7 +56,7 @@ function PublishForm() {
         Publish a slot
       </h2>
       <div className="grid grid-cols-[1fr_8rem] gap-3">
-        <DatePicker label="Day" value={date} onChange={setDate} min={zurichDate(0)} max={zurichDate(90)} />
+        <DatePicker label="Day" value={date} onChange={setDate} min={today} max={localDate(90)} />
         <TimeInput label="Start" value={time} onChange={setTime} />
       </div>
       <Choices
@@ -75,7 +78,10 @@ function PublishForm() {
         onChange={([m]) => setMode(m as "online" | "in-person")}
       />
       <p className="text-sm text-muted-foreground">
-        Times are St. Gallen time. Where you meet, or which video call you use, you agree on after the booking.
+        {isAbroad
+          ? `Times are in your time zone (${zoneLabel()}); the St. Gallen time is shown next to each slot.`
+          : "Times are St. Gallen time."}{" "}
+        Where you meet, or which video call you use, you agree on after the booking.
       </p>
       <FormError>{publish.isError && errorMessage(publish.error)}</FormError>
       {published && (
@@ -114,11 +120,8 @@ function MySlotList() {
             {group.items.map((slot) => (
               <li key={slot.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
                 <div className="min-w-0">
-                  <p className="text-lg tabular-nums">
-                    {formatTimeRange(slot.start, slot.duration_minutes)}
-                    <span className="ml-3 text-sm text-muted-foreground">{slot.online ? "Online" : "In person"}</span>
-                  </p>
-                  {slot.booked_by && <PersonLine prefix="Booked by" person={slot.booked_by} />}
+                  <SessionTime start={slot.start} minutes={slot.duration_minutes} online={slot.online} />
+                  {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
                 </div>
                 {slot.booked ? (
                   <span className="rounded-full bg-success/12 px-3 py-1 text-sm font-medium text-success">Booked</span>
