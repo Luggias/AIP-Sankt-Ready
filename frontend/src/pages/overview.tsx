@@ -61,9 +61,9 @@ function SessionList({ sessions }: { sessions: Session[] }) {
           <p className="text-sm text-muted-foreground">{formatDay(s.start)}</p>
           <p className="mt-0.5 text-lg tabular-nums">
             {formatTimeRange(s.start, s.duration_minutes)}
-            <span className="ml-3 text-sm text-muted-foreground">{s.online ? "Online" : "On campus"}</span>
+            <span className="ml-3 text-sm text-muted-foreground">{s.online ? "Online" : "In person"}</span>
           </p>
-          <PersonLine prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
+          <PersonLine prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} detail="preparing" />
         </li>
       ))}
     </ul>

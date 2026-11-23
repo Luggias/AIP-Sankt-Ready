@@ -26,9 +26,6 @@ export function SiteHeader() {
       </Link>
       {me.data ? (
         <>
-          <Button variant="ghost" className="sm:order-last" disabled={logout.isPending} onClick={() => logout.mutate()}>
-            Log out
-          </Button>
           {/* Phones: the three links get their own row under the logo, so nothing overflows. */}
           <nav
             aria-label="Main"
@@ -49,6 +46,10 @@ export function SiteHeader() {
               </NavLink>
             ))}
           </nav>
+          {/* After the links in the DOM, so the keyboard order matches what you see on a laptop. */}
+          <Button variant="ghost" disabled={logout.isPending} onClick={() => logout.mutate()}>
+            Log out
+          </Button>
         </>
       ) : (
         <nav className="flex items-center gap-1 sm:gap-2">

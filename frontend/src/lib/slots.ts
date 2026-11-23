@@ -9,6 +9,7 @@ export interface Person {
   tracks: string[]
   formats: string[]
   languages: string[]
+  target_firms: string[]
 }
 
 export interface MySlot {

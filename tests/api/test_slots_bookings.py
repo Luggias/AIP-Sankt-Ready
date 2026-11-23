@@ -169,3 +169,5 @@ def test_fr17_overview_for_booker_and_owner(anna: TestClient, ben: TestClient, d
     for_anna = anna.get("/api/overview").json()
     assert [b["role"] for b in for_anna["upcoming"]] == ["owner"]
     assert for_anna["upcoming"][0]["partner"]["name"] == "Ben Beispiel"
+    # What the partner is preparing for, shown in the overview instead of the programme.
+    assert for_ben["upcoming"][0]["partner"]["target_firms"] == ["McKinsey", "BCG"]

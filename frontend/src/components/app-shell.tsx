@@ -26,13 +26,28 @@ export function EmptyState({ title, children }: { title: string; children: React
   )
 }
 
-/** "Booked by Ben Beispiel · MA Banking and Finance" style line, without the middle dot. */
-export function PersonLine({ prefix, person }: { prefix?: string; person: Person }) {
+/**
+ * "Booked by Ben Beispiel, Master in …" or, with detail="preparing",
+ * "With Ben Beispiel, preparing for McKinsey, BCG" (nothing extra if no firms are given).
+ */
+export function PersonLine({
+  prefix,
+  person,
+  detail = "programme",
+}: {
+  prefix?: string
+  person: Person
+  detail?: "programme" | "preparing"
+}) {
+  const extra =
+    detail === "preparing"
+      ? person.target_firms.length > 0 && `preparing for ${person.target_firms.join(", ")}`
+      : person.programme
   return (
     <p className="mt-1 text-sm text-muted-foreground">
       {prefix && `${prefix} `}
       <span className="font-medium text-foreground">{person.name}</span>
-      {person.programme && <span>, {person.programme}</span>}
+      {extra && <span>, {extra}</span>}
     </p>
   )
 }

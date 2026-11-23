@@ -1,20 +1,13 @@
 import { type FormEvent, useId, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
-import { Choices, FormError } from "@/components/form"
 import { AppShell, EmptyState, PersonLine } from "@/components/app-shell"
+import { DatePicker, TimeInput } from "@/components/date-time"
+import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { errorMessage, useMe } from "@/lib/auth"
 import { DURATIONS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
 import { byDay, formatTimeRange, zurichDate, zurichToUtcIso } from "@/lib/time"
-
-// Quarter hours from 07:00 to 21:45 (the API accepts any quarter hour; this keeps the list short).
-const TIMES = Array.from({ length: 60 }, (_, i) => {
-  const minutes = 7 * 60 + i * 15
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
-})
 
 /** FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. */
 export function SlotsPage() {
@@ -42,7 +35,7 @@ function PublishForm() {
   const [date, setDate] = useState(zurichDate(1))
   const [time, setTime] = useState("14:00")
   const [minutes, setMinutes] = useState("60")
-  const [mode, setMode] = useState<"online" | "on-site">("online")
+  const [mode, setMode] = useState<"online" | "in-person">("online")
   const [published, setPublished] = useState(false)
 
   function submit(event: FormEvent) {
@@ -59,35 +52,13 @@ function PublishForm() {
       <h2 id={`${id}-title`} className="text-xl font-medium tracking-[-0.02em]">
         Publish a slot
       </h2>
-      <div className="grid grid-cols-[1fr_auto] gap-3">
-        <div className="grid gap-2">
-          <Label htmlFor={`${id}-date`}>Day</Label>
-          <Input
-            id={`${id}-date`}
-            type="date"
-            min={zurichDate(0)}
-            max={zurichDate(90)}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            required
-          />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor={`${id}-time`}>Start</Label>
-          <select
-            id={`${id}-time`}
-            value={time}
-            onChange={(e) => setTime(e.target.value)}
-            className="h-11 rounded-xl border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-          >
-            {TIMES.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </select>
-        </div>
+      <div className="grid grid-cols-[1fr_8rem] gap-3">
+        <DatePicker label="Day" value={date} onChange={setDate} min={zurichDate(0)} max={zurichDate(90)} />
+        <TimeInput label="Start" value={time} onChange={setTime} />
       </div>
       <Choices
         legend="Length"
+        hint="For both of you together: you take turns, so 60 minutes are about 30 minutes each."
         multiple={false}
         options={DURATIONS.map((d) => ({ value: String(d), label: `${d} min` }))}
         value={[minutes]}
@@ -98,12 +69,14 @@ function PublishForm() {
         multiple={false}
         options={[
           { value: "online", label: "Online" },
-          { value: "on-site", label: "On campus" },
+          { value: "in-person", label: "In person" },
         ]}
         value={[mode]}
-        onChange={([m]) => setMode(m as "online" | "on-site")}
+        onChange={([m]) => setMode(m as "online" | "in-person")}
       />
-      <p className="text-sm text-muted-foreground">Times are St. Gallen time. Where exactly you meet, you agree on after the booking.</p>
+      <p className="text-sm text-muted-foreground">
+        Times are St. Gallen time. Where you meet, or which video call you use, you agree on after the booking.
+      </p>
       <FormError>{publish.isError && errorMessage(publish.error)}</FormError>
       {published && (
         <p role="status" className="text-sm text-success">
@@ -143,7 +116,7 @@ function MySlotList() {
                 <div className="min-w-0">
                   <p className="text-lg tabular-nums">
                     {formatTimeRange(slot.start, slot.duration_minutes)}
-                    <span className="ml-3 text-sm text-muted-foreground">{slot.online ? "Online" : "On campus"}</span>
+                    <span className="ml-3 text-sm text-muted-foreground">{slot.online ? "Online" : "In person"}</span>
                   </p>
                   {slot.booked_by && <PersonLine prefix="Booked by" person={slot.booked_by} />}
                 </div>

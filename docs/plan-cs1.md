@@ -131,11 +131,12 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] Testaufbau für NFR-3 (`tests/db/test_nfr3_concurrency.py`): 20 gleichzeitige Requests gegen Postgres, ergibt genau eine Buchung. Fixtures `scenario` und `book_simultaneously` für die Testfälle von BWL 2
 - [x] Zwischenlösung bis zur Suche (E): Seite «Book a slot» mit allen offenen Slots anderer, gesperrte Personen ausgeblendet (FR-29, Ersatzlogik: noch niemand gesperrt)
 - [x] Zeiten im Frontend in Zürcher Zeit (inkl. Sommerzeit), an die API in UTC (`frontend/src/lib/time.ts`)
+- [x] Nach eigenem Test (CS 1): Kalender im Stil der App, Zeitfeld zum Tippen mit Aufrunden auf die Viertelstunde, Hinweis «Länge gilt für beide zusammen», «In person» statt «On campus», in der Übersicht wofür sich die andere Person vorbereitet statt des Studiengangs
 - Offen für später: Stornieren (FR-10, `cancellation_points` von BWL 2) und Setup (FR-11, Paket E)
 
 ### E: Suche, Setup, Kalender-Spike · Branch `cs1/search-setup`
 - [ ] Suchseite (FR-5, FR-6) an `find_partners` anbinden
-- [ ] Setup-Seite (FR-11)
+- [ ] Setup-Seite (FR-11). Bei «Online»: prüfen, ob sich ein Meeting-Link direkt erzeugen lässt (Zoom, Microsoft Teams, Google Meet) oder ob ein Feld für den Link reicht
 - [ ] **Spike Kalender:** testen, ob ein HSG-Microsoft-Konto einer eigenen Entra-App `Calendars.Read` ohne Admin-Freigabe erlauben darf. Das ist das grösste Risiko beim Kalender. Fallback ist zuerst `.ics` (FR-36).
 
 ## 5. Design: angelehnt an duna.com

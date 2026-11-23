@@ -194,6 +194,7 @@ class PersonOut(BaseModel):
     tracks: list[str]
     formats: list[str]
     languages: list[str]
+    target_firms: list[str]  # what they are preparing for (optional, may be empty)
 
 
 class SlotOut(BaseModel):

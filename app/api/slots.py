@@ -34,6 +34,7 @@ def person(profile: Profile) -> PersonOut:
         tracks=profile.tracks,
         formats=profile.formats,
         languages=profile.languages,
+        target_firms=profile.target_firms,
     )
 
 

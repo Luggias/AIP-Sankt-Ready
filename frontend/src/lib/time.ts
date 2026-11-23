@@ -67,3 +67,30 @@ export function byDay<T extends { start: string }>(items: T[]) {
   }
   return groups
 }
+
+/**
+ * Whatever was typed, as a quarter hour, rounded up: "14" -> 14:00, "1407" -> 14:15,
+ * "930" -> 09:30, "9.50" -> 10:00, "21:46" -> 22:00. Null if it is not a time.
+ */
+export function toQuarterHour(text: string): string | null {
+  const t = text.trim()
+  let hours: number
+  let minutes: number
+  if (/^\d{3,4}$/.test(t)) {
+    hours = Number(t.slice(0, -2))
+    minutes = Number(t.slice(-2))
+  } else {
+    const match = t.match(/^(\d{1,2})(?:\s*[:.hH]\s*|\s+)?(\d{1,2})?$/)
+    if (!match) return null
+    hours = Number(match[1])
+    minutes = match[2] === undefined ? 0 : Number(match[2].padEnd(2, "0"))
+  }
+  if (hours > 23 || minutes > 59) return null
+  minutes = Math.ceil(minutes / 15) * 15
+  if (minutes === 60) {
+    hours += 1
+    minutes = 0
+  }
+  if (hours > 23) return "23:45"
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`
+}

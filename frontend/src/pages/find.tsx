@@ -55,7 +55,7 @@ function OpenSlotRow({ slot }: { slot: OpenSlot }) {
       <div className="min-w-0">
         <p className="text-lg tabular-nums">
           {formatTimeRange(slot.start, slot.duration_minutes)}
-          <span className="ml-3 text-sm text-muted-foreground">{slot.online ? "Online" : "On campus"}</span>
+          <span className="ml-3 text-sm text-muted-foreground">{slot.online ? "Online" : "In person"}</span>
         </p>
         <PersonLine person={slot.owner} />
         <PersonTags person={slot.owner} />

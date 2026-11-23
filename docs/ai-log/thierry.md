@@ -445,10 +445,25 @@ Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review g
   Session; Überschneidung abgelehnt; Handy-Ansicht geprüft.
 - Dazu eine Übersicht für Session 2 als Webseite (Stand, Entscheide der Gruppe, Demo-Ablauf).
 
-**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen)_
-- …
+**Was ich geprüft oder korrigiert habe:** (Frontend selbst getestet; fünf Befunde, alle umgesetzt)
+- **Tag:** Die Kalender-Auswahl des Browsers passte nicht zum Stil der App. Jetzt ein eigener Kalender
+  (shadcn `Calendar` mit `Popover`), Montag als erster Tag, vergangene Tage und alles nach 90 Tagen gesperrt.
+- **Zeit:** Man sollte die Zeit eintippen können und auf eine Viertelstunde kommen. Jetzt ein Feld, in das
+  man «14», «1407», «930» oder «21:46» tippt; es rundet auf die nächste Viertelstunde auf (14:15, 09:30, 22:00)
+  und schlägt passende Viertelstunden vor.
+- **Länge:** Es fehlte der Hinweis, dass die Zeit für beide zusammen gilt. Jetzt: «For both of you together:
+  you take turns, so 60 minutes are about 30 minutes each.»
+- **Ort:** «On campus» gestrichen; jetzt «Online» oder «In person». Für «Online» ist im Plan festgehalten,
+  dass wir eine Integration mit Zoom, Teams oder Google Meet prüfen (Paket E, Setup).
+- **Übersicht:** Neben dem Namen steht nicht mehr der Studiengang, sondern wofür sich die Person vorbereitet,
+  falls sie das angegeben hat («preparing for McKinsey, BCG»).
 
 **Fehler / Debugging:**
+- Das neue Zeitfeld liess sich nach einer Auswahl nicht mehr überschreiben: Weiteres Tippen hing an
+  «16:15» an, daraus wurde «16:15907», keine gültige Zeit, und der alte Wert blieb. Lösung: nach jeder
+  Auswahl den Inhalt markieren, damit neues Tippen ihn ersetzt.
+- `shadcn add calendar` wollte unseren angepassten Button überschreiben; abgelehnt, nur der Kalender kam dazu.
+- Im Kopf stand «Log out» in der Tastatur-Reihenfolge vor den Links; jetzt dahinter.
 - Auf dem Handy war die neue Navigation zu breit, und die Seite liess sich seitlich scrollen (509 statt 375 Pixel).
   Lösung: Die Links bekommen auf schmalen Bildschirmen eine eigene Zeile unter dem Logo.
 - In den Tests hiessen alle Testpersonen «Anna Muster», weil sie dasselbe Testprofil benutzten. Ein Test
