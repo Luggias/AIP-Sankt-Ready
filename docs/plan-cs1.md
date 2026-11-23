@@ -121,7 +121,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
   - alle Ressourcen in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet
   - Log Analytics höchstens 0.1 GB pro Tag
 - [x] Review von PR #4 (`docs/reviews/2026-11-23-pr4-deploy.md`): Bestätigung per Knopf (Outlook-Link-Scanner), eigener DB-User für die App, Deploy nur für Pushes auf `main`, Secrets nicht auf der Kommandozeile
-- [ ] Teammitglieder per RBAC einladen (mindestens CS 2 als Mitwirkende)
+- [x] CS 2 (Lukas) hat die Rolle Contributor auf `rg-sanktready` (24.11.2026; schon im HSG-Tenant, keine Gast-Einladung nötig)
 - [x] Runbook mit Region (NFR-5) und Deployment-Diagramm: `docs/runbook.md`
 
 ### D: Slots, Buchung, Übersicht · Branch `cs1/slots-booking`
@@ -236,7 +236,6 @@ Erledigt:
 Offen (Stand 23.11.2026):
 - **Session 2 mit der Gruppe:** Änderungen an `domain/types.py` (`programme`, `target_firms`) bestätigen; Tier-Einteilung der Firmen (`domain/firms.py`) mit BWL 1; Sperrdauer «vier Kalendermonate oder 120 Tage» mit BWL 3.
 - **Bachelor-Abkürzungen** in `domain/programmes.py` prüfen (stehen nicht auf unisg.ch).
-- **CS 2 einladen:** Zugriff auf `rg-sanktready` (Gast im HSG-Tenant, Rolle Contributor).
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
 - **Erster automatischer Deploy** nach dem Merge auf `main` prüfen.
 

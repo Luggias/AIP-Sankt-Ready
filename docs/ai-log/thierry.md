@@ -408,12 +408,18 @@ Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur a
 - Live ausgerollt (Revision `ca-sanktready--0000008`); im Browser geprüft: falsches Passwort → Meldung,
   richtiges → «Publish your first slots».
 
-**Was ich geprüft oder korrigiert habe:** _(selbst ausfüllen: z. B. wie du die Reviews von Lukas bewertet hast,
-ob du Variante a oder b gewählt hättest)_
-- …
+**Was ich geprüft oder korrigiert habe:**
+- Die Befunde von Lukas finde ich gut, vor allem den mit dem Konto auf einer fremden Adresse.
+- Bei den übrigen Punkten hätte ich gleich entschieden.
+- Beim Konto auf fremder Adresse hätte ich spontan Variante a gewählt (Passwort erst auf der
+  Bestätigungsseite setzen), ohne an FR-24 zu denken. Variante b (Passwort aus der Registrierung
+  nochmals eingeben) passt zu FR-24, wonach das Passwort im letzten Onboarding-Schritt gewählt wird;
+  ich stehe hinter diesem Entscheid.
+- Entschieden, dass Lukas als Contributor auf `rg-sanktready` Zugriff bekommt. Umgesetzt als
+  Rollenzuweisung; eine Gast-Einladung brauchte es nicht, weil er schon im HSG-Tenant ist.
 
-**Offen:** Lukas als Gast auf `rg-sanktready` einladen (Entscheid CS 1); in Session 2 die Typ-Änderungen
-bestätigen lassen; ersten automatischen Deploy nach dem Merge prüfen.
+**Offen:** in Session 2 die Typ-Änderungen bestätigen lassen; ersten automatischen Deploy nach dem Merge
+gemeinsam mit Lukas prüfen.
 
 **Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
 Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
