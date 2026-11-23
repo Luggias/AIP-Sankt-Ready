@@ -537,7 +537,14 @@ beginnen und das Setup erst nach dem Entscheid zu FR-12 in Session 2 zu bauen)
 - 141 Tests, auch gegen Postgres, Coverage 93 %. Im Browser als Carla geprüft: Filter, leeres Ergebnis,
   «boston» findet BCG, Buchung aus der Suche, Handy-Ansicht.
 
-**Was ich geprüft oder korrigiert habe:** (offen, nach eigenem Test ausfüllen)
+**Was ich geprüft oder korrigiert habe:** (Suche selbst im Browser getestet; sechs Punkte, umgesetzt im
+nächsten Eintrag)
+- Das Semester sollte ein Zahlenfeld sein («mindestens dieses Semester»).
+- «At least one internship in: Any» ergibt keinen Sinn, wenn jemand noch gar kein Praktikum hatte.
+- Track und Sprachen sollen aus dem Profil vorbelegt sein; Sprachen als Mehrfachauswahl, eine Übereinstimmung genügt.
+- Grundsätzlich sollte ein Slot das Format tragen, nicht das Profil.
+- Studiengang als Mehrfachauswahl mit Enter oder Komma.
+- Gefragt, was «Students who did not give their GPA are left out» bedeutet, wenn «Any» gewählt ist.
 
 **Fehler / Debugging:**
 - Ein eigener Test erwartete eine Person, die gar nicht passen durfte (nur Law bei einer Suche nach
@@ -550,4 +557,38 @@ beginnen und das Setup erst nach dem Entscheid zu FR-12 in Session 2 zu bauen)
 **Annahmen, mit der Gruppe zu klären:** Die Schnittstelle von `find_partners` (BWL 1 nutzt noch `major`,
 kennt `firm` nicht und will einen Parameter `scores` für FR-15). Der Firmenfilter sucht in den Zielfirmen,
 nicht in den Praktikumsfirmen.
+
+---
+
+## 2026-11-23: Paket E, automatische Review und eigener Test der Suche (PR #8)
+
+**Prompt (gekürzt):** «Ja, Review starten», danach «Ja, alle fixen» mit meinen sechs Punkten aus dem
+Test (siehe Eintrag davor) und «Danach alles dokumentieren inkl. meinem eigenen KI-Log».
+
+**Was zurückkam:**
+- Automatische Review mit sechs Befunden, darunter zwei wichtige: ein kaputter oder alter Link führte in
+  eine Fehlermeldung ohne Ausweg, und die Suche lud alle freien Slots ohne Obergrenze.
+- Alle sechs Befunde und meine Punkte umgesetzt: Sprachen und Studiengänge als Mehrfachauswahl (eine
+  Übereinstimmung genügt), Semester als Zahlenfeld, «No filter» mit Erklärung bei GPA und Tier, freie
+  Firmennamen, Hinweis bei mehr als 50 Treffern, ungültige URL-Werte werden ignoriert.
+- Protokoll in `docs/reviews/2026-11-23-pr8-search.md`; Session-Übersicht ergänzt.
+- 143 Tests, auch gegen Postgres, Coverage 94 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Umbau zwei Fragen des Agenten entschieden: Das Format pro Slot wird nur als Vorschlag für
+  Session 2 dokumentiert, nicht jetzt umgebaut, weil es `domain/types.py` und die Tests von BWL 1 betrifft.
+  Der Track bleibt eine Einfachauswahl.
+- Meine Frage zum GPA-Hinweis hat gezeigt, dass der Text bei «Any» falsch verstanden werden konnte; daraus
+  wurde «No filter» mit einem Hinweis, der je nach Auswahl wechselt (gleich beim Tier).
+
+**Fehler / Debugging:**
+- Zwei eigene Tests erwarteten falsche Personen (eine ohne Deutsch bei einer Suche mit Deutsch). Der Code war
+  richtig; die Tests haben die Sprache als Pflichtfilter übersehen.
+- Nach «Clear these filters» blieb eine halb getippte Semesterzahl im Feld stehen. Lösung: Das Feld wird
+  beim Zurücksetzen neu aufgebaut.
+- Der Hinweis unter dem Semesterfeld brach zu schmal um, weil die Breite für das ganze Feld galt statt nur
+  für die Eingabe.
+
+**Annahmen, mit der Gruppe zu klären:** Änderung an `matching.Criteria` (mehrere Sprachen und
+Studiengänge), Obergrenze von 3000 Kandidaten-Slots für NFR-7, Format pro Slot.
 

@@ -36,12 +36,17 @@ export interface Match {
   slots: FreeSlot[]
 }
 
-/** FR-5: track, format and language are required, the rest is optional. */
+export interface SearchResult {
+  matches: Match[]
+  truncated: boolean // more students fit than are shown
+}
+
+/** FR-5: track, format and at least one language are required, the rest is optional. */
 export interface Criteria {
   track: Track
   format: Format
-  language: string
-  programme?: string
+  languages: string[] // at least one in common
+  programmes: string[] // empty: any programme
   semester?: number
   gpa?: Gpa
   tier?: 1 | 2 | 3
@@ -65,11 +70,13 @@ export const useMySlots = () => useQuery({ queryKey: keys.mine, queryFn: () => a
 /** The search runs again whenever a filter changes; the old result stays until the new one is in. */
 export function useSearch(criteria: Criteria | undefined) {
   const query = new URLSearchParams(
-    Object.entries(criteria ?? {}).flatMap(([k, v]) => (v === undefined || v === "" ? [] : [[k, String(v)]])),
+    Object.entries(criteria ?? {}).flatMap(([k, v]) =>
+      v === undefined || v === "" ? [] : Array.isArray(v) ? v.map((item) => [k, item]) : [[k, String(v)]],
+    ),
   ).toString()
   return useQuery({
     queryKey: [...keys.search, query],
-    queryFn: () => api<Match[]>(`/search?${query}`),
+    queryFn: () => api<SearchResult>(`/search?${query}`),
     enabled: criteria !== undefined,
     placeholderData: keepPreviousData,
   })

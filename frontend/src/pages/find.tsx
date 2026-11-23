@@ -2,38 +2,51 @@ import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
-import { SearchSelect } from "@/components/combobox"
-import { Choices } from "@/components/form"
+import { TagInput } from "@/components/combobox"
+import { Choices, Field } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
-import { firmOptions, useFirms, useProgrammes } from "@/lib/firms"
+import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
 import { formatDay } from "@/lib/time"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
-  { value: "", label: "Any" },
+  { value: "", label: "No filter" },
   { value: "5.5+", label: "5.5 and above" },
   { value: "5.0-5.49", label: "5.0 and above" },
 ]
 const TIERS = [
-  { value: "", label: "Any" },
+  { value: "", label: "No filter" },
   { value: "1", label: "Tier 1" },
   { value: "2", label: "Tier 2" },
   { value: "3", label: "Tier 3" },
 ]
-const OPTIONAL = ["programme", "semester", "gpa", "tier", "firm"] as const
+const OPTIONAL = ["programmes", "semester", "gpa", "tier", "firm"] as const
 const SHOWN_SLOTS = 3
+const LANGUAGE_CODE = /^[a-z]{2}$/
+
+type Changes = Partial<Record<keyof Criteria, string | string[] | undefined>>
+
+const isActive = (criteria: Criteria, key: (typeof OPTIONAL)[number]) =>
+  key === "programmes" ? criteria.programmes.length > 0 : criteria[key] !== undefined
+
+/** A whole number in [min, max] from the URL, otherwise undefined (no filter). */
+function whole(text: string | null, min: number, max: number) {
+  const n = Number(text)
+  return text && Number.isInteger(n) && n >= min && n <= max ? n : undefined
+}
 
 /**
  * FR-5, FR-6, FR-7: search for partners, then book one of their free slots. The filters live in
- * the URL, so the back button and a shared link keep them. Track, format and language start with
- * the student's own (first) choice from the profile.
+ * the URL, so the back button and a shared link keep them; values that are not valid (an old or
+ * edited link) are ignored instead of breaking the search (review of PR #8). Track, format and
+ * languages start with the student's own choices from the profile.
  */
 export function FindPage() {
   const me = useMe()
   const profile = me.data?.profile
+  const programmes = useProgrammes()
   const [params, setParams] = useSearchParams()
   // Kept here, not in the row: after a failed booking the list reloads and the slot's row
   // disappears, and with it any message inside it (CS 1 and review of PR #5).
@@ -45,29 +58,34 @@ export function FindPage() {
       const value = params.get(key) as T | null
       return value && allowed.includes(value) ? value : fallback
     }
-    const number = (key: string) => (params.get(key) ? Number(params.get(key)) : undefined)
+    const languages = [...new Set(params.getAll("languages").filter((l) => LANGUAGE_CODE.test(l)))]
+    const known = programmes.data?.map((p) => p.label)
+    const gpa = params.get("gpa") as Gpa | null
+    const firm = params.get("firm")?.trim().slice(0, 80)
     return {
       track: pick<Track>("track", TRACKS.map((t) => t.value), profile.tracks[0]),
       format: pick<Format>("format", FORMATS.map((f) => f.value), profile.formats[0]),
-      language: params.get("language") || profile.languages[0],
-      programme: params.get("programme") || undefined,
-      semester: number("semester"),
-      gpa: (params.get("gpa") as Gpa | null) || undefined,
-      tier: number("tier") as Criteria["tier"],
-      firm: params.get("firm") || undefined,
+      languages: languages.length ? languages : profile.languages,
+      // Until the list is loaded, keep them; the server refuses unknown ones anyway.
+      programmes: [...new Set(params.getAll("programmes"))].filter((p) => !known || known.includes(p)),
+      semester: whole(params.get("semester"), 1, 20),
+      gpa: gpa && GPAS.some((g) => g.value === gpa) ? gpa : undefined,
+      tier: whole(params.get("tier"), 1, 3) as Criteria["tier"],
+      firm: firm || undefined,
     }
-  }, [params, profile])
+  }, [params, profile, programmes.data])
 
-  function update(changes: Partial<Record<keyof Criteria, string | undefined>>) {
+  function update(changes: Changes) {
     const next = new URLSearchParams(params)
     for (const [key, value] of Object.entries(changes)) {
-      if (value) next.set(key, value)
-      else next.delete(key)
+      next.delete(key)
+      for (const item of [value ?? []].flat()) if (item) next.append(key, item)
     }
     setParams(next, { replace: true })
   }
 
   const search = useSearch(criteria)
+  const found = search.data?.matches
 
   return (
     <AppShell
@@ -87,12 +105,10 @@ export function FindPage() {
         <div className="grid gap-12 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
           <div className="grid content-start gap-6">
             <Filters criteria={criteria} ownLanguages={profile.languages} update={update} />
-            {search.data && search.data.length > 0 && (
+            {found && found.length > 0 && (
               // On phones the results come after all filters; this jumps there.
               <Button asChild variant="outline" className="justify-self-start lg:hidden">
-                <a href="#search-results">
-                  {search.data.length === 1 ? "Show 1 student" : `Show ${search.data.length} students`}
-                </a>
+                <a href="#search-results">{found.length === 1 ? "Show 1 student" : `Show ${found.length} students`}</a>
               </Button>
             )}
           </div>
@@ -101,16 +117,25 @@ export function FindPage() {
               Results
             </h2>
             {search.isPending && <p className="text-muted-foreground">Searching…</p>}
-            {search.isError && <p className="text-destructive">{errorMessage(search.error)}</p>}
-            {search.data && (
+            {search.isError && (
+              <div className="grid justify-items-start gap-3">
+                <p className="text-destructive">{errorMessage(search.error)}</p>
+                <Button variant="outline" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                  Reset all filters
+                </Button>
+              </div>
+            )}
+            {found && (
               <>
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {search.data.length === 1 ? "1 student" : `${search.data.length} students`} with free slots
+                  {search.data?.truncated
+                    ? `Showing the first ${found.length} students. Narrow the filters to see others.`
+                    : `${found.length === 1 ? "1 student" : `${found.length} students`} with free slots`}
                   {search.isPlaceholderData && " · updating…"}
                 </p>
-                {search.data.length === 0 ? (
+                {found.length === 0 ? (
                   <EmptyState title="Nobody fits right now">
-                    {OPTIONAL.some((key) => criteria[key] !== undefined)
+                    {OPTIONAL.some((key) => isActive(criteria, key))
                       ? "Try fewer filters, or another track, format or language. "
                       : "Try another track, format or language. "}
                     New slots show up here as soon as someone publishes them.
@@ -122,7 +147,7 @@ export function FindPage() {
                   </EmptyState>
                 ) : (
                   <ul className={`divide-y border-y transition-opacity ${search.isPlaceholderData ? "opacity-60" : ""}`}>
-                    {search.data.map((match) => (
+                    {found.map((match) => (
                       <MatchItem key={match.person.id} match={match} onFailed={setNotice} />
                     ))}
                   </ul>
@@ -143,15 +168,16 @@ function Filters({
 }: {
   criteria: Criteria
   ownLanguages: string[]
-  update: (changes: Partial<Record<keyof Criteria, string | undefined>>) => void
+  update: (changes: Changes) => void
 }) {
   const programmes = useProgrammes()
   const firms = useFirms()
-  const activeOptional = OPTIONAL.filter((key) => criteria[key] !== undefined).length
+  const activeOptional = OPTIONAL.filter((key) => isActive(criteria, key)).length
   // Open when a filter is set, but not on phones, where it would push the results far down.
   const [more, setMore] = useState(() => activeOptional > 0 && window.matchMedia("(min-width: 64rem)").matches)
+  const [cleared, setCleared] = useState(0) // new key for the semester field: drops half-typed text
 
-  const languages = [...new Set([...ownLanguages, ...COMMON_LANGUAGES, criteria.language])].map((code) => ({
+  const languages = [...new Set([...ownLanguages, ...COMMON_LANGUAGES, ...criteria.languages])].map((code) => ({
     value: code,
     label: languageName(code),
   }))
@@ -178,11 +204,12 @@ function Filters({
         onChange={([format]) => update({ format })}
       />
       <Choices
-        legend="Language"
-        multiple={false}
+        legend="Languages"
+        hint="Shows students who speak at least one of them."
         options={languages}
-        value={[criteria.language]}
-        onChange={([language]) => update({ language })}
+        value={criteria.languages}
+        // At least one language stays selected: a session needs a common language.
+        onChange={(chosen) => chosen.length > 0 && update({ languages: chosen })}
       />
 
       <div className="grid gap-6 border-t pt-6">
@@ -203,42 +230,59 @@ function Filters({
         </button>
         {more && (
           <div id="more-filters" className="grid gap-6">
-            <SearchSelect
-              label="Programme"
-              placeholder="Any programme"
+            <TagInput
+              label="Programmes"
+              hint="Shows students in any of them. Separate with a comma or Enter."
+              placeholder="Any programme, e.g. MBF"
               options={programmeOptions}
-              value={criteria.programme ?? ""}
-              onChange={(programme) => update({ programme })}
+              allowFree={false}
+              value={criteria.programmes}
+              onChange={(chosen) => update({ programmes: chosen })}
             />
-            <SemesterSelect value={criteria.semester} onChange={(semester) => update({ semester })} />
+            <SemesterField key={cleared} value={criteria.semester} onChange={(semester) => update({ semester })} />
             <Choices
               legend="GPA"
-              hint="Students who did not give their GPA are left out."
+              hint={
+                criteria.gpa
+                  ? "Students who did not give their GPA are not shown."
+                  : "With no filter, everyone is shown, also students without a GPA."
+              }
               multiple={false}
               options={GPAS}
               value={[criteria.gpa ?? ""]}
               onChange={([gpa]) => update({ gpa })}
             />
             <Choices
-              legend="At least one internship in"
+              legend="Internship in"
+              hint={
+                criteria.tier
+                  ? "Shows students with at least one internship in this tier."
+                  : "With no filter, everyone is shown, also students without an internship."
+              }
               multiple={false}
               options={TIERS}
               value={[criteria.tier ? String(criteria.tier) : ""]}
               onChange={([tier]) => update({ tier })}
             />
-            <SearchSelect
+            <TagInput
               label="Preparing for"
+              hint="One firm, from the list or any other name."
               placeholder="Any firm, e.g. McKinsey"
               options={firmOptions(firms.data)}
-              value={criteria.firm ?? ""}
-              onChange={(firm) => update({ firm })}
+              matchKey={firmKey}
+              max={1}
+              value={criteria.firm ? [criteria.firm] : []}
+              onChange={([firm]) => update({ firm })}
             />
             {activeOptional > 0 && (
               <Button
                 variant="outline"
                 size="sm"
                 className="justify-self-start"
-                onClick={() => update(Object.fromEntries(OPTIONAL.map((key) => [key, undefined])))}
+                onClick={() => {
+                  update(Object.fromEntries(OPTIONAL.map((key) => [key, undefined])))
+                  setCleared(cleared + 1)
+                }}
               >
                 Clear these filters
               </Button>
@@ -250,24 +294,34 @@ function Filters({
   )
 }
 
-function SemesterSelect({ value, onChange }: { value?: number; onChange: (value: string | undefined) => void }) {
+/** A number field; only whole numbers from 1 to 20 become a filter, empty means no filter. */
+function SemesterField({ value, onChange }: { value?: number; onChange: (value: string | undefined) => void }) {
+  const [text, setText] = useState(value ? String(value) : "")
+  // Follow changes from outside ("Clear these filters", back button), keep half-typed text.
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    if (whole(text, 1, 20) !== value) setText(value ? String(value) : "")
+  }
+  const valid = whole(text, 1, 20)
   return (
-    <div className="grid gap-2">
-      <Label htmlFor="semester">From semester</Label>
-      <select
-        id="semester"
-        value={value ?? ""}
-        onChange={(e) => onChange(e.target.value || undefined)}
-        className="h-11 w-40 rounded-xl border border-input bg-background px-4 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-      >
-        <option value="">Any</option>
-        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
-          <option key={n} value={n}>
-            {n} or higher
-          </option>
-        ))}
-      </select>
-    </div>
+    <Field
+      label="From semester"
+      hint="Shows students in this semester or higher."
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={20}
+      placeholder="Any"
+      className="[&_input]:max-w-40"
+      value={text}
+      error={text && !valid ? "Enter a semester from 1 to 20." : undefined}
+      onChange={(e) => {
+        setText(e.target.value)
+        const n = whole(e.target.value, 1, 20)
+        if (!e.target.value || n) onChange(n ? String(n) : undefined)
+      }}
+    />
   )
 }
 

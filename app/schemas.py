@@ -214,19 +214,19 @@ class SearchIn(BaseModel):
 
     track: Track
     format: Format
-    language: Language
-    programme: Text120 | None = None
+    languages: list[Language] = Field(min_length=1, max_length=10)  # at least one in common
+    programmes: list[Text120] = Field(default_factory=list, max_length=10)  # one of them
     semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
     gpa: Gpa | None = None  # this category or better
     tier: int | None = Field(default=None, ge=1, le=3)  # at least one internship in this tier
     firm: Firm | None = None  # one of the target firms
 
-    @field_validator("programme")
+    @field_validator("programmes")
     @classmethod
-    def _known_programme(cls, value: str | None) -> str | None:
-        if value is not None and value not in programmes.LABELS:
-            raise ValueError("Choose a programme from the list.")
-        return value
+    def _known_programmes(cls, values: list[str]) -> list[str]:
+        if any(v not in programmes.LABELS for v in values):
+            raise ValueError("Choose programmes from the list.")
+        return values
 
     @field_validator("firm")
     @classmethod
@@ -246,6 +246,12 @@ class MatchOut(BaseModel):
 
     person: PersonOut
     slots: list[FreeSlotOut]
+
+
+class SearchOut(BaseModel):
+    matches: list[MatchOut]
+    # More students fit than are shown (review of PR #8): the page asks to narrow the filters.
+    truncated: bool = False
 
 
 class BookingIn(BaseModel):

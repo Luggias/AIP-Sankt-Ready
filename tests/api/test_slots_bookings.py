@@ -22,8 +22,8 @@ def in_days(days: int, hour: int = 13) -> datetime:
 
 def open_ids(client: TestClient) -> list[int]:
     """Ids of the slots the student finds with a search that fits the test profile."""
-    found = client.get("/api/search?track=consulting&format=case_study&language=de").json()
-    return [slot["id"] for match in found for slot in match["slots"]]
+    found = client.get("/api/search?track=consulting&format=case_study&languages=de").json()
+    return [slot["id"] for match in found["matches"] for slot in match["slots"]]
 
 
 def publish(client: TestClient, start: datetime, minutes: int = 60, online: bool = True):

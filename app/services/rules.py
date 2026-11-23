@@ -52,7 +52,8 @@ def find_partners(
     """FR-5, FR-6, FR-29 (BWL 1): matching students with their free future slots.
 
     Stand-in with the rules BWL 1 wrote down in their draft (PR #1, 21.11.2026): one of the
-    profile's tracks, formats and languages equals the searched one; semester "this or
+    profile's tracks and formats equals the searched one, and it shares at least one language
+    and (if given) one programme with the search (CS 1, 23.11.2026); semester "this or
     higher"; GPA "this category or better" (no GPA does not pass); tier "at least one
     internship in it"; firm: one of the target firms, compared with firm_key. Sorted by the
     earliest free slot, then student id. The scores of FR-15 come with BWL 3.
@@ -80,8 +81,8 @@ def _meets(p: Profile, c: Criteria) -> bool:
     return (
         c.track in p.tracks
         and c.format in p.formats
-        and c.language in p.languages
-        and (c.programme is None or p.programme == c.programme)
+        and not c.languages.isdisjoint(p.languages)
+        and (not c.programmes or p.programme in c.programmes)
         and (c.semester is None or p.semester >= c.semester)
         and (c.gpa is None or (p.gpa is not None and _GPA_RANK[p.gpa] >= _GPA_RANK[c.gpa]))
         and (c.tier is None or p.internships.get(c.tier, 0) >= 1)

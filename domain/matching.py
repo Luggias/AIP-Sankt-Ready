@@ -14,9 +14,11 @@ from domain.types import Format, Gpa, Profile, Slot, Track
 class Criteria:  # FR-5
     track: Track
     format: Format
-    language: str
-    programme: str | None = None  # optional filters
-    semester: int | None = None
+    # Several languages and programmes: a profile fits if it has at least one of them
+    # (CS 1 after testing the search, 23.11.2026; to confirm with BWL 1 in Session 2).
+    languages: frozenset[str]
+    programmes: frozenset[str] = frozenset()  # optional filters; empty = any programme
+    semester: int | None = None  # this semester or higher
     gpa: Gpa | None = None
     tier: int | None = None  # >= 1 internship in this tier
     firm: str | None = None  # one of the profile's target_firms (compare with firms.firm_key)
