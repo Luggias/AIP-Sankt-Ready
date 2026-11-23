@@ -9,10 +9,10 @@ Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
 
 | Was | Befehl | Wann |
 |---|---|---|
-| Regression vor jedem Commit | `.githooks/pre-commit`: ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b` | automatisch nach `git config core.hooksPath .githooks` |
+| Regression vor jedem Commit und Merge | `.githooks/pre-commit` (und `pre-merge-commit`): ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b` | automatisch nach `git config core.hooksPath .githooks` |
 | Alles mit Coverage | `uv run pytest --cov` | lokal vor dem PR; in der CI bei jedem PR |
 | Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest` | lokal mit `docker compose up -d`; in der CI immer |
-| Nur ein Modul | `uv run pytest tests/domain/test_matching.py -v` | beim Bauen eines Moduls |
+| Nur ein Modul | `uv run pytest tests/domain/test_firms.py -v` | beim Bauen eines Moduls |
 
 **Coverage:** Branch-Coverage für `app/` und `domain/`, Mindestwert in `pyproject.toml`
 (`fail_under`, 23.11.2026: 85 %, gemessen 88 %). Die CI bricht darunter ab. Mehr Coverage ist kein
@@ -46,7 +46,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (12 Tests), `tests/test_cv_extractor.py` (3 Tests) | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py`, `tests/test_cv_extractor.py` | ⏳ PR #7 |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -68,7 +68,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | T-5 | FR-22 | API | Datei ist kein PDF (Word-Datei, leer) | 415, das LLM wird nicht gefragt |
 | T-6 | FR-20 | API | LLM schlägt ein Programm vor, das nicht in der HSG-Liste steht | Feld `programme` bleibt leer |
 
-T-4: `test_fr19_file_of_more_than_5_mb_is_refused` · T-5: `test_fr22_a_file_that_is_not_a_pdf_is_refused` · T-6: `test_fr22_values_outside_the_lists_stay_empty`.
+T-4 bis T-6 kommen mit PR #7. T-4: `test_fr19_file_of_more_than_5_mb_is_refused` · T-5: `test_fr22_a_file_that_is_not_a_pdf_is_refused` · T-6: `test_fr22_values_outside_the_lists_stay_empty`.
 
 ## Regressionstests
 
