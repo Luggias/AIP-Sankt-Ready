@@ -63,6 +63,49 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
 - **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
 - **Kosten prüfen:** Portal → Cost Management → Cost analysis, Bereich `rg-sanktready`.
 
+## Warum diese Werte
+
+Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide nachvollziehbar bleiben.
+
+**PostgreSQL 16**
+- Lokal (`docker-compose.yml`), in der CI und auf Azure läuft dieselbe Hauptversion. Was in den Tests
+  läuft, läuft so auch in Produktion; Migrationen und SQL verhalten sich überall gleich.
+- 16 wird noch bis November 2028 gepflegt, also weit über das Projektende hinaus.
+- Neuere Versionen (Azure bietet bis 18) bringen für dieses Projekt nichts, was wir brauchen. Ein
+  Wechsel hiesse, alle drei Umgebungen gleichzeitig umzustellen.
+
+**Backups 7 Tage**
+- 7 Tage ist das Minimum, das Azure zulässt (möglich sind 7 bis 35).
+- Backup-Speicher ist gratis bis zur Grösse des Datenspeichers (32 GiB); längere Aufbewahrung braucht mehr
+  Backup-Speicher und kann Kosten auslösen.
+- Für ein Semesterprojekt reicht es, einen Fehler der letzten Woche rückgängig machen zu können. Echte
+  Daten, die länger aufbewahrt werden müssten, gibt es nicht.
+
+**Container App: 0.25 vCPU, 0.5 GiB, 0–2 Replicas**
+- **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
+  uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
+  Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
+- **`minReplicas 0`:** Läuft keine Anfrage, läuft auch kein Container, und es kostet nichts. Das
+  monatliche Gratis-Kontingent (180 000 vCPU-Sekunden) entspricht nur etwa 8 Tagen Dauerbetrieb mit
+  0.25 vCPU (0.25 × 86 400 s = 21 600 vCPU-Sekunden pro Tag). Rund um die Uhr wären es geschätzt 10–15 $
+  pro Monat. Der Preis dafür ist ein Kaltstart von einigen Sekunden nach einer Pause. Für Demo und
+  Lasttest stellen wir darum kurz auf `minReplicas 1` (siehe «Betrieb»).
+- **`maxReplicas 2`:** Unter Last darf ein zweiter Container starten, mehr nicht. Das begrenzt die
+  Kosten und hält die Zahl der Container klein, weil die Rate-Limits im Speicher jedes Containers
+  zählen (`app/services/rate_limit.py`) und die Migrationen beim Start an einem Lock warten.
+
+**Warum `app-db-user` die Firewall kurz öffnet**
+- Die Datenbank lässt nur Verbindungen von Azure-Diensten durch (Regel `0.0.0.0`); der eigene Rechner
+  gehört nicht dazu.
+- Rollen anlegen und Tabellen übergeben geht nur mit SQL, das jemand mit Admin-Rechten ausführt. Das
+  Skript tut das vom eigenen Rechner aus mit Python und psycopg; dafür muss der Rechner den Server
+  erreichen.
+- Darum gibt es eine Regel nur für die eigene IP, und nur für die Dauer des Schritts. Sie wird danach
+  gelöscht, auch wenn der Schritt fehlschlägt.
+- **Alternative ohne Firewall:** dasselbe SQL als einmaliger Container Apps Job *innerhalb* von Azure
+  ausführen. Der Job bräuchte dafür aber die Admin-Verbindung als Secret, und es gäbe einen Teil mehr,
+  der kaputtgehen kann. Für einen Schritt, der selten läuft, ist die kurze Öffnung einfacher und genauso sicher.
+
 ## Konfiguration der Container App
 
 | Variable | Quelle | Wert / Zweck |

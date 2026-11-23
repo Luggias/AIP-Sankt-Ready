@@ -346,3 +346,27 @@ sieht. Die Annahmen früh mit einem echten Testlauf prüfen, und die Abwägung d
 
 **Gelernt:** Ein Test in der echten Umgebung (echtes Postfach, echte Domain) findet Fehler, die keine lokale
 Prüfung zeigen kann. Mailpit hat keinen Link-Scanner.
+
+---
+
+## 2026-11-24: Eigene Review der Dateien von PR #4
+
+**Prompt (meine Befunde):**
+> «Wieso Postgres Version 16 und wieso backup-retention 7? Wieso diese App-Einstellungen?
+> `--cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 2`. Es hat noch den ‹Tell Claude to continue
+> with the first deployment›-Kommentar im set-secrets-Skript. Wieso muss die Maschine den Server
+> erreichen in `app_db_user()`?»
+
+**Was zurückkam:** Antworten mit Begründung, jetzt im Runbook (Abschnitt «Warum diese Werte») und im
+Review-Protokoll (T2–T5); die Meldung im Skript korrigiert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Zahlen hinter den Entscheiden hinterfragt, statt sie zu übernehmen. Für den Report sind gerade diese
+  Begründungen wichtig: gleiche Postgres-Version überall, minimale Backup-Dauer wegen Kosten, `minReplicas 0`
+  wegen des Gratis-Kontingents (rund 8 Tage Dauerbetrieb).
+- Einen Rest aus der Arbeit mit dem Agenten gefunden: eine Meldung «Tell Claude …» in einem Skript, das das
+  ganze Team benutzt.
+- Den Grund für die temporäre Firewall-Regel verstanden; die Alternative ohne Firewall ist dokumentiert.
+
+**Gelernt:** Generierter Code enthält auch Spuren der Zusammenarbeit (Hinweise an den Agenten), die im
+Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur auf Logik.

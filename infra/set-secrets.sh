@@ -49,4 +49,4 @@ az containerapp secret set -g $RG -n $APP \
 az containerapp update -g $RG -n $APP -o none --set-env-vars \
   MAIL_BACKEND=brevo BREVO_API_KEY=secretref:brevo-api-key "MAIL_REPLY_TO=$reply_to"
 echo "Brevo key set on $APP (MAIL_BACKEND=brevo)."
-echo "Done. Tell Claude to continue with the first deployment."
+echo "Done. Next: deploy an image (docs/runbook.md, \"Deployment\")."
