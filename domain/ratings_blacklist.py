@@ -34,6 +34,10 @@ def validate_rating(rating: Rating, booking: Booking,
     if rating.booking_id != booking.booking_id:
         errors.append("Rating does not belong to this booking.")
 
+    # A3: a broken booking (owner = booker) would allow a self-rating
+    if owner == booker:
+        errors.append("Invalid booking: owner and booker are the same student.")
+
     # FR-14: only the two participants, and only about each other [assumption]
     if rating.rater_id not in (owner, booker):
         errors.append("Only the two participants may rate this session.")
