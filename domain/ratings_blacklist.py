@@ -2,6 +2,18 @@
 
 Signaturen und Docstrings aus aufteilung.pdf, Abschnitt 5.4. Annahmen, die die
 Angabe offen lässt, sind mit [assumption] markiert.
+
+Hinweise für den Einbau (CS 2):
+- Zeitangaben einheitlich halten: entweder überall mit Zeitzone oder überall
+  ohne. Gemischt wirft der Vergleich einen TypeError (in Session 1 festlegen).
+- validate_rating: `existing` enthält nur die bisher gespeicherten Bewertungen,
+  nicht die gerade geprüfte, sonst wird sie als Duplikat gemeldet.
+- point_from_rating erst aufrufen, wenn validate_rating die Bewertung
+  akzeptiert hat ([] zurückgegeben).
+- status: nur die Punkte EINER Person übergeben, sonst ValueError. Exakt
+  doppelte Punkte zählen einmal; doppeltes Speichern mit unterschiedlichem
+  Zeitstempel muss die Datenbank verhindern (eine Bewertung pro Person und
+  Buchung).
 """
 import calendar
 from dataclasses import dataclass
@@ -60,8 +72,11 @@ def validate_rating(rating: Rating, booking: Booking,
     # FR-26: no-show -> no scores; FR-13: otherwise all four scores 1-5
     values = [getattr(rating, f) for f in SCORE_FIELDS]
     if rating.no_show:
-        if any(v is not None for v in values):
-            errors.append("A no-show rating must not contain scores.")
+        # A6, decided by Aurel: a no-show has no scores and no written
+        # feedback (whitespace only counts as empty)
+        if any(v is not None for v in values) or rating.feedback.strip():
+            errors.append("A no-show rating must not contain scores or "
+                          "written feedback.")
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
 
