@@ -11,9 +11,9 @@ How it works [CS 1, package E]:
 * Until a setup is saved, the page shows defaults (online or in person from the slot).
 * Setups can be changed until the session starts.
 
-Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement).
-That is BWL 2's `setup_status`, run by the tick job, and waits for the decision on bookings made
-shortly before the start (Session 2).
+Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement,
+none for bookings made less than 24 h before). That is BWL 2's `setup_status`, run by the tick
+job (app/services/jobs.py, setup_deadlines).
 
 Concurrency: saving and agreeing lock the booking row, so the two students' requests for the
 same session run one after the other.
@@ -57,6 +57,7 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
     return SetupOut(
         booking_id=booking.id,
         start=slot.start,
+        format=slot.format,
         duration_minutes=slot.duration_minutes,
         role="booker" if booking.booker_id == user_id else "owner",
         partner=person(db.get(Profile, partner_id)),

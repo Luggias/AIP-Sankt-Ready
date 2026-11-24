@@ -66,7 +66,7 @@ Das Profil verliert das Feld `formats` ganz. Es bleibt auch nicht als Vorliebe z
 - Onboarding und Profilanzeige (`PersonOut`) fragen bzw. zeigen kein Format mehr.
 - Die Suche filtert nach dem Format der Slots, nicht mehr nach dem Profil. Das Format bleibt ein Pflichtfilter der Suche, wie bisher (Rückfrage an CS 1, 24.11.2026).
 - Betrifft FR-3, FR-4 und FR-5, die Datenbank (Migration), das Formular «Publish a slot» und die Tests von BWL 1.
-- CS 1 baut das nach dem Merge von #8.
+- CS 1 hat es in PR #8 gebaut (24.11.2026), zusammen mit der Frist von FR-12.
 
 ## 5. Tier-Einteilung der Firmen (BWL 1)
 

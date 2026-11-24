@@ -31,5 +31,9 @@ def cancellation_points(cancelled_at: datetime, start: datetime) -> int:
 
 def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     """FR-12: both participants agreed -> CONFIRMED; otherwise CANCEL from
-    24 h before the start, REMIND from 48 h before, else PENDING."""
+    24 h before the start, REMIND from 48 h before, else PENDING.
+
+    Booked less than 24 h before the start (booking.booked_at): the deadline
+    does not apply, so never REMIND or CANCEL, only PENDING or CONFIRMED
+    (Session 2, 24.11.2026)."""
     raise NotImplementedError("BWL 2: FR-12")

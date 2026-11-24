@@ -22,12 +22,23 @@ def in_days(days: int, hour: int = 13) -> datetime:
 
 def open_ids(client: TestClient) -> list[int]:
     """Ids of the slots the student finds with a search that fits the test profile."""
-    found = client.get("/api/search?track=consulting&format=case_study&languages=de").json()
+    found = client.get("/api/search?track=consulting&format=technical&languages=de").json()
     return [slot["id"] for match in found["matches"] for slot in match["slots"]]
 
 
-def publish(client: TestClient, start: datetime, minutes: int = 60, online: bool = True):
-    body = {"start": start.isoformat(), "duration_minutes": minutes, "online": online}
+def publish(
+    client: TestClient,
+    start: datetime,
+    minutes: int = 60,
+    online: bool = True,
+    fmt: str = "technical",
+):
+    body = {
+        "start": start.isoformat(),
+        "format": fmt,
+        "duration_minutes": minutes,
+        "online": online,
+    }
     return client.post("/api/slots", json=body)
 
 
@@ -52,7 +63,34 @@ def test_fr4_publish_and_list_own_slots(anna: TestClient):
     response = publish(anna, in_days(3))
     assert response.status_code == 201, response.text
     mine = anna.get("/api/slots/mine").json()
-    assert [(s["duration_minutes"], s["booked"]) for s in mine] == [(60, False)]
+    assert [(s["format"], s["duration_minutes"], s["booked"]) for s in mine] == [
+        ("technical", 60, False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "minutes", "ok"),
+    [
+        ("case_study", 90, True),
+        ("case_study", 60, False),
+        ("technical", 60, True),
+        ("technical", 90, True),
+        ("technical", 45, False),
+        ("personal_fit", 30, True),
+        ("personal_fit", 90, True),
+    ],
+)
+def test_fr4_duration_depends_on_the_format(anna: TestClient, fmt: str, minutes: int, ok: bool):
+    """Session 2: case study exactly 90 min, technical at least 60, personal fit at least 30."""
+    response = publish(anna, in_days(3), minutes, fmt=fmt)
+    assert response.status_code == (201 if ok else 422), response.text
+
+
+def test_fr4_a_slot_needs_exactly_one_format(anna: TestClient):
+    body = {"start": in_days(3).isoformat(), "duration_minutes": 60, "online": True}
+    assert anna.post("/api/slots", json=body).status_code == 422
+    two = body | {"format": ["technical", "personal_fit"]}
+    assert anna.post("/api/slots", json=two).status_code == 422
 
 
 def test_fr4_own_list_shows_running_but_not_ended_slots(anna: TestClient, db: Session):
@@ -74,7 +112,7 @@ def test_fr4_own_list_shows_running_but_not_ended_slots(anna: TestClient, db: Se
         (in_days(-1), 60, "in the future"),
         (in_days(120), 60, "next 90 days"),
         (in_days(3).replace(minute=10), 60, "quarter hour"),
-        (in_days(3), 50, "duration"),
+        (in_days(3), 50, "technical slot takes 60 or 90 minutes"),
     ],
     ids=["in-the-past", "too-far", "not-quarter-hour", "odd-duration"],
 )
@@ -85,7 +123,12 @@ def test_fr4_slot_rules(anna: TestClient, start: datetime, minutes: int, message
 
 
 def test_fr4_time_without_time_zone_is_rejected(anna: TestClient):
-    body = {"start": "2026-12-10T14:00:00", "duration_minutes": 60, "online": True}
+    body = {
+        "start": "2026-12-10T14:00:00",
+        "format": "technical",
+        "duration_minutes": 60,
+        "online": True,
+    }
     assert anna.post("/api/slots", json=body).status_code == 422
 
 
@@ -203,7 +246,7 @@ def next_quarter_hour() -> datetime:
 
 def test_a_slot_can_start_right_away(anna: TestClient, ben: TestClient):
     """CS 1: also just before, e.g. to meet in person or only get the rating."""
-    slot = publish(anna, next_quarter_hour(), 30).json()
+    slot = publish(anna, next_quarter_hour(), 30, fmt="personal_fit").json()
     assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 201
 
 

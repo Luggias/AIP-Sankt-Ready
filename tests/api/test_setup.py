@@ -24,7 +24,12 @@ def session(client: TestClient, outbox: Outbox) -> tuple[TestClient, TestClient,
     start = (datetime.now(UTC) + timedelta(days=3)).replace(
         hour=13, minute=0, second=0, microsecond=0
     )
-    body = {"start": start.isoformat(), "duration_minutes": 60, "online": False}
+    body = {
+        "start": start.isoformat(),
+        "format": "technical",
+        "duration_minutes": 60,
+        "online": False,
+    }
     slot = client.post("/api/slots", json=body).json()
     booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
     return client, ben, booking["id"]

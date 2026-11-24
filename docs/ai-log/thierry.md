@@ -663,3 +663,27 @@ Review-Befunde.»
 
 **Was ich geprüft oder korrigiert habe:** (offen)
 
+---
+
+## 2026-11-24: Entscheide aus Session 2 umgesetzt (PR #8)
+
+**Prompt (gekürzt):** Entscheide der Gruppe in Stichworten (Änderungen an `types.py` übernehmen, `scores` dazu,
+Bedrock mit 100 $ Budget, Slot-Regeln bleiben, FR-12 ohne Frist bei kurzfristigen Buchungen, Format pro Slot mit
+Dauer je Format, Sperrdauer 120 Tage, Abkürzungen bestätigt). Rückfragen des Agents: Profil verliert `formats`
+ganz; Format bleibt Pflichtfilter der Suche. Dann: «Würde es gerne direkt umbauen, inklusive der Fristen und
+alles was zum Paket dazugehört.»
+
+**Was zurückkam:**
+- Protokoll `docs/session-2-decisions.md`, offene Punkte im Plan nachgeführt.
+- Format pro Slot: `Slot.format` mit Dauer je Format (`domain.types.DURATIONS`), `Profile.formats` entfernt,
+  Migration mit passendem Format für bestehende Slots (auf lokalem Postgres hin und zurück geprüft). Formular
+  «Publish a slot» mit Format, die Längen passen sich an. Suche, Übersicht und Setup zeigen das Format beim Slot.
+- `find_partners` mit `scores` wie im Draft von BWL 1, Ersatzlogik sortiert gleich.
+- FR-12 im Tick-Job: Erinnerung 48 h vorher (einmal), Storno 24 h vorher ohne Punkte, Mails an beide; keine
+  Frist bei Buchungen weniger als 24 h vor Beginn. `Booking.booked_at` in `domain/types.py` dafür neu.
+- Sperrdauer 120 Tage im Docstring von BWL 3.
+- 181 Tests, auch gegen Postgres, Coverage 96 %. Im Browser: Suche nach Format, Slot mit Format veröffentlicht.
+- Nicht gebaut: Mail an die andere Person bei einem neuen Setup (Absprache mit CS 2, Paket H) und der Spike zum
+  Kalender (braucht eine Entra-App und meine Anmeldung).
+
+**Was ich geprüft oder korrigiert habe:** (offen)

@@ -60,7 +60,7 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
         <li key={s.id} className="py-4">
           <p className="text-sm text-muted-foreground">{formatDay(s.start)}</p>
           <div className="mt-0.5">
-            <SessionTime start={s.start} minutes={s.duration_minutes} online={s.online} />
+            <SessionTime start={s.start} minutes={s.duration_minutes} format={s.format} online={s.online} />
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
           {upcoming && <SetupLine session={s} />}

@@ -30,6 +30,7 @@ def to_domain_slot(slot: Slot, booked: bool) -> d.Slot:
         owner_id=slot.owner_id,
         start=slot.start,
         duration=timedelta(minutes=slot.duration_minutes),
+        format=slot.format,
         online=slot.online,
         booked=booked,
     )
@@ -41,7 +42,6 @@ def to_domain_profile(profile: Profile) -> d.Profile:
         programme=profile.programme,
         semester=profile.semester,
         tracks=frozenset(d.Track(t) for t in profile.tracks),
-        formats=frozenset(d.Format(f) for f in profile.formats),
         gpa=profile.gpa,
         internships={
             1: profile.internships_tier1,

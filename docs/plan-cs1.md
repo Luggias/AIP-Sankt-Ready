@@ -141,8 +141,9 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] Suchseite (FR-5, FR-6) an `find_partners` angebunden (PR #8, Review `docs/reviews/2026-11-23-pr8-search.md`): `GET /api/search` (Track, Format und mindestens eine Sprache Pflicht; Studiengänge, Semester, GPA, Tier, Zielfirma optional; mehrere Sprachen oder Studiengänge: einer muss passen), Seite «Book a slot» mit Filtern in der URL (ungültige Werte werden ignoriert), vorbelegt mit dem eigenen Profil, pro Person die freien Slots zum direkten Buchen. Höchstens 3000 Kandidaten-Slots und 50 Personen pro Suche, mit Hinweis, wenn mehr passen. Bis BWL 1 fertig ist, greift eine Ersatzlogik in `app/services/rules.py` mit den Regeln aus dem Draft von BWL 1 (PR #1): Semester «dieses oder höher», GPA «diese Kategorie oder besser» (ohne GPA fällt man raus), Tier «mindestens ein Praktikum», Firma über `firm_key`, sortiert nach dem frühesten freien Slot. Die Zwischenliste `GET /api/slots/open` aus D ist weg
 - [x] Setup-Seite (FR-11) `/sessions/:id`, erreichbar aus der Übersicht: Online (Meeting-Link, nur `https://`) oder vor Ort (Ort), Fokus, Vorbereitung. Wer speichert, schlägt vor und stimmt damit zu (sobald ein Link oder Ort drinsteht); die andere Person stimmt genau der gesehenen Version zu (sonst 409). Jede Änderung setzt die Zustimmungen zurück (FR-12). Änderungen bis zum Beginn. Die Übersicht zeigt pro Session, wer handeln muss
 - [ ] **Mit CS 2 (Paket H):** Mail an die andere Person, wenn ein Setup vorgeschlagen oder geändert wird (Review PR #8). Stelle in `save_setup` markiert; wichtig, sobald FR-12 Buchungen ohne Zustimmung storniert
-- [ ] FR-12 Frist (Erinnerung 48 h, Storno 24 h vorher ohne Zustimmung): `setup_status` von BWL 2 im Tick-Job. Beschlossen in Session 2: Bei Buchungen weniger als 24 h vor Beginn gilt die Frist nicht
-- [ ] Format pro Slot (beschlossen in Session 2): Case Study genau 90 min, Technical 60 oder 90, Personal Fit 30–90; Suche nach dem Format der Slots; `Profile.formats` fällt weg
+- [x] FR-12 Frist im Tick-Job (`app/services/jobs.py`, `setup_deadlines`): 48 h vor Beginn eine Erinnerung an beide (einmal, `bookings.setup_reminded_at`), 24 h vor Beginn Storno ohne Punkte (`setup_timeout`) und Mail an beide, wenn nicht beide zugestimmt haben. Bei Buchungen weniger als 24 h vor Beginn gilt die Frist nicht (Session 2). Entscheidet über `setup_status` von BWL 2, bis dahin Ersatzlogik in `app/services/rules.py`; `domain.types.Booking` hat dafür neu `booked_at`. Die Mails sind schlichte Vorlagen in `app/services/email.py`, CS 2 darf sie in Paket H umschreiben
+- [x] Format pro Slot (Session 2): `Slot.format`, genau ein Format pro Slot; Case Study genau 90 min, Technical 60 oder 90, Personal Fit 30–90 (`domain.types.DURATIONS`). `Profile.formats` ist weg (Onboarding, Profil, Datenbank). Die Suche zeigt nur Slots des gesuchten Formats (Pflichtfilter, startet mit Case Study). Migration `b7c2e19d4a31` gibt bestehenden Slots ein passendes Format
+- [x] `find_partners` mit `scores` (FR-15, Session 2), Signatur wie im Draft von BWL 1; die App übergibt leere Scores, bis BWL 3 und die Bewertungsseiten von CS 2 da sind
 - [ ] Meeting-Link: vorerst ein Feld mit Hinweis («Create a meeting in Zoom, Microsoft Teams or Google Meet and paste the link»). Einen Link automatisch zu erzeugen, bräuchte pro Anbieter eine Anmeldung mit dessen Konto (OAuth) und ist noch nicht abgeklärt
 - [ ] **Spike Kalender:** testen, ob ein HSG-Microsoft-Konto einer eigenen Entra-App `Calendars.Read` ohne Admin-Freigabe erlauben darf. Das ist das grösste Risiko beim Kalender. Fallback ist zuerst `.ics` (FR-36).
 
@@ -255,11 +256,10 @@ Beschlossen in Session 2 (24.11.2026, Protokoll `docs/session-2-decisions.md`):
 
 Offen (Stand 24.11.2026):
 - **Tier-Einteilung der Firmen** (`domain/firms.py`): BWL 1 prüft noch.
-- **Format pro Slot umbauen** (CS 1, nach dem Merge von #8): `Slot.format`, `Profile.formats` entfernen (Onboarding, `PersonOut`, Datenbank), Migration, Formular «Publish a slot» mit Dauer je Format, Suche filtert nach dem Format der Slots (bleibt Pflichtfilter); Tests von BWL 1 anpassen.
-- **FR-12 Frist im Tick-Job** (CS 1), sobald `setup_status` von BWL 2 die Regel für kurzfristige Buchungen enthält.
+- **Format pro Slot und FR-12-Frist:** in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
-- **Merge-Reihenfolge auf `main`:** erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes #8, dann #7 (nach der Umstellung auf Bedrock), PR #1 (BWL 1) nach seinen Anpassungen.
+- **Merge-Reihenfolge auf `main`:** erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes #8 (mit Format pro Slot und FR-12), dann #7 (nach der Umstellung auf Bedrock und ohne `formats`), PR #1 (BWL 1) nach seinen Anpassungen.
 
 ## 9. Quellen
 

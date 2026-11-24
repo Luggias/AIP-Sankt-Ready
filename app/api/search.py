@@ -7,8 +7,10 @@ students who are not suspended (FR-29), with their profiles, in one query.
 Size [assumption, CS 1, review of PR #8]: the filters are BWL 1's rules and run in Python, so
 the query cannot narrow by them. It loads at most MAX_CANDIDATE_SLOTS free slots, the earliest
 first. With at most 30 open slots per student that covers about 100 students with full
-calendars, well above NFR-7 (50 users); the load test checks the time per search. If HSG-wide
-use ever needs more, the required filters (track, format, language) move into the query.
+calendars, well above NFR-7 (50 users); the load test checks the time per search. The format
+belongs to the slot (Session 2), so the query already keeps only slots of the searched format;
+BWL 1's rules check it again. If HSG-wide use ever needs more, track and language move into the
+query too.
 """
 
 from datetime import timedelta
@@ -43,6 +45,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         .outerjoin(Booking, active)
         .where(
             Slot.deleted_at.is_(None),
+            Slot.format == query.format,
             Slot.start > now,
             Slot.owner_id != user.id,
             Slot.owner_id.not_in(suspended),
@@ -72,6 +75,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         [to_domain_slot(slot, booked=False) for slot, _ in rows],
         suspended,
         now,
+        scores={},  # FR-15: filled once BWL 3's scores and CS 2's rating pages are in
     )
     return SearchOut(
         matches=[
@@ -81,6 +85,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
                     FreeSlotOut(
                         id=s.slot_id,
                         start=s.start,
+                        format=s.format,
                         duration_minutes=s.duration // timedelta(minutes=1),
                         online=s.online,
                     )

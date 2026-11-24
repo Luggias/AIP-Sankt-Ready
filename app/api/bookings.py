@@ -69,6 +69,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
     return BookingOut(
         id=booking.id,
         start=slot.start,
+        format=slot.format,
         duration_minutes=slot.duration_minutes,
         online=slot.online,
         role="booker",
@@ -111,6 +112,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
+            format=slot.format,
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
             role="booker" if mine_to_book else "owner",

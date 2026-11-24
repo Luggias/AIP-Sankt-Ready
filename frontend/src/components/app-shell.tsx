@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { SiteHeader } from "@/components/site-header"
+import type { Format } from "@/lib/auth"
 import { label, type Person } from "@/lib/slots"
 import { formatDay, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
@@ -31,11 +32,23 @@ export function EmptyState({ title, children }: { title: string; children: React
  * When a session takes place, in the viewer's time zone. For a viewer outside St. Gallen
  * (exchange semester), the St. Gallen time follows, because the partner is usually there.
  */
-export function SessionTime({ start, minutes, online }: { start: string; minutes: number; online: boolean }) {
+export function SessionTime({
+  start,
+  minutes,
+  format,
+  online,
+}: {
+  start: string
+  minutes: number
+  format: Format
+  online: boolean
+}) {
   return (
     <p className="text-lg tabular-nums">
       {formatTimeRange(start, minutes)}
-      <span className="ml-3 text-sm text-muted-foreground">{online ? "Online" : "In person"}</span>
+      <span className="ml-3 text-sm text-muted-foreground">
+        {label(format)} · {online ? "Online" : "In person"}
+      </span>
       {isAbroad && (
         <span className="mt-0.5 block text-sm text-muted-foreground">
           {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}
@@ -48,13 +61,13 @@ export function SessionTime({ start, minutes, online }: { start: string; minutes
 
 /**
  * The same summary of a person everywhere a slot or session is shown (review of PR #5 by CS 1):
- * name, programme, what they prepare for (if given), and tracks, formats and languages.
+ * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
+ * each slot (Session 2), so it is shown with the time, not here.
  */
 export function PersonSummary({ prefix, person }: { prefix?: string; person: Person }) {
   const names = new Intl.DisplayNames(["en"], { type: "language" })
   const tags = [
     ...person.tracks.map(label),
-    ...person.formats.map(label),
     ...person.languages.map((l) => names.of(l) ?? l),
   ]
   return (
@@ -64,7 +77,7 @@ export function PersonSummary({ prefix, person }: { prefix?: string; person: Per
         <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
-      <ul className="flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks, formats and languages`}>
+      <ul className="flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks and languages`}>
         {tags.map((tag) => (
           <li key={tag} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
             {tag}

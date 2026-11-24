@@ -17,7 +17,7 @@ from pydantic import (
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
-from domain.types import Format, Gpa, Track
+from domain.types import DURATIONS, Format, Gpa, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
 _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
@@ -51,14 +51,13 @@ class _ProfileFields(BaseModel):
     programme: Text120  # one of domain.programmes.LABELS
     semester: int = Field(ge=1, le=20)
     tracks: list[Track] = Field(min_length=1)
-    formats: list[Format] = Field(min_length=1)
     languages: list[Language] = Field(min_length=1, max_length=10)
     gpa: Gpa | None = None
     # FR-3b: firms of completed internships; the tiers are derived from them, never typed in.
     internship_firms: list[Firm] = Field(default_factory=list, max_length=20)
     target_firms: list[Firm] = Field(default_factory=list, max_length=10)
 
-    @field_validator("tracks", "formats", "languages")
+    @field_validator("tracks", "languages")
     @classmethod
     def _unique(cls, values: list) -> list:
         return list(dict.fromkeys(values))
@@ -165,24 +164,32 @@ class Accepted(BaseModel):
 
 # --- Slots, bookings, overview (package D) -----------------------------------------------
 
-SLOT_DURATIONS = (30, 45, 60, 90)  # minutes [assumption: what a mock interview needs]
+SLOT_DURATIONS = sorted({m for minutes in DURATIONS.values() for m in minutes})  # all formats
+FORMAT_NAMES = {
+    Format.CASE: "case study",
+    Format.TECHNICAL: "technical",
+    Format.FIT: "personal fit",
+}
 
 
 class SlotIn(BaseModel):
-    """FR-4. `start` must carry a time zone; the frontend sends UTC (Europe/Zurich converted)."""
+    """FR-4. `start` must carry a time zone; the frontend sends UTC (Europe/Zurich converted).
+    Session 2: one format per slot, with a duration that fits it (domain.types.DURATIONS)."""
 
     model_config = ConfigDict(extra="forbid")
 
     start: AwareDatetime
+    format: Format
     duration_minutes: int
     online: bool
 
-    @field_validator("duration_minutes")
-    @classmethod
-    def _known_duration(cls, value: int) -> int:
-        if value not in SLOT_DURATIONS:
-            raise ValueError(f"Choose a duration of {', '.join(map(str, SLOT_DURATIONS))} minutes.")
-        return value
+    @model_validator(mode="after")
+    def _duration_fits_format(self) -> "SlotIn":
+        allowed = DURATIONS[self.format]
+        if self.duration_minutes not in allowed:
+            minutes = " or ".join(map(str, allowed))
+            raise ValueError(f"A {FORMAT_NAMES[self.format]} slot takes {minutes} minutes.")
+        return self
 
 
 class PersonOut(BaseModel):
@@ -192,7 +199,6 @@ class PersonOut(BaseModel):
     name: str
     programme: str
     tracks: list[str]
-    formats: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
 
@@ -200,6 +206,7 @@ class PersonOut(BaseModel):
 class SlotOut(BaseModel):
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
     online: bool
     booked: bool
@@ -213,7 +220,7 @@ class SearchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     track: Track
-    format: Format
+    format: Format  # of the slots (Session 2)
     languages: list[Language] = Field(min_length=1, max_length=10)  # at least one in common
     programmes: list[Text120] = Field(default_factory=list, max_length=10)  # one of them
     semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
@@ -237,6 +244,7 @@ class SearchIn(BaseModel):
 class FreeSlotOut(BaseModel):
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
     online: bool
 
@@ -263,6 +271,7 @@ class BookingOut(BaseModel):
 
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
     online: bool  # from the setup once there is one, otherwise from the slot
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
@@ -299,6 +308,7 @@ class SetupIn(BaseModel):
 class SetupOut(BaseModel):
     booking_id: int
     start: datetime
+    format: Format
     duration_minutes: int
     role: str
     partner: PersonOut

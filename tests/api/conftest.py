@@ -91,7 +91,6 @@ PROFILE = {
     "programme": "Master in Strategy and International Management (SIM)",
     "semester": 3,
     "tracks": ["consulting"],
-    "formats": ["case_study", "personal_fit"],
     "languages": ["de", "en"],
     "gpa": "5.0-5.49",
     "internship_firms": ["mckinsey", "Start-up XY", "Migros"],

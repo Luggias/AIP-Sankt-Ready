@@ -1,9 +1,10 @@
 """Time slots: publish, list, delete (FR-4). Others find them through the search (search.py).
 
-Rules for publishing [assumption, CS 1]: the start lies in the future (also just before:
-people may meet in person or only need the link) and at most 90 days ahead, on a quarter
-hour; the duration is one of SLOT_DURATIONS; a slot must not clash with the student's own
-slots or with sessions they booked; at most 30 open slots per student.
+Rules for publishing [CS 1, confirmed in Session 2]: the start lies in the future (also just
+before: people may meet in person or only need the link) and at most 90 days ahead, on a quarter
+hour; one format per slot with a duration that fits it (domain.types.DURATIONS); a slot must not
+clash with the student's own slots or with sessions they booked; at most 30 open slots per
+student.
 
 Concurrency: publishing and booking first lock the student's own row (`lock_student`), so two
 requests of the same person (a double click) run one after the other and the clash check
@@ -38,7 +39,6 @@ def person(profile: Profile) -> PersonOut:
         name=profile.name,
         programme=profile.programme,
         tracks=profile.tracks,
-        formats=profile.formats,
         languages=profile.languages,
         target_firms=profile.target_firms,
     )
@@ -99,6 +99,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
         SlotOut(
             id=slot.id,
             start=slot.start,
+            format=slot.format,
             duration_minutes=slot.duration_minutes,
             # A setup decides online or in person, as in the overview (review of PR #8).
             online=slot.online if setup_online is None else setup_online,
@@ -138,13 +139,18 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         raise HTTPException(CONFLICT, problem)
 
     slot = Slot(
-        owner_id=user.id, start=start, duration_minutes=body.duration_minutes, online=body.online
+        owner_id=user.id,
+        start=start,
+        format=body.format,
+        duration_minutes=body.duration_minutes,
+        online=body.online,
     )
     db.add(slot)
     db.commit()
     return SlotOut(
         id=slot.id,
         start=slot.start,
+        format=slot.format,
         duration_minutes=slot.duration_minutes,
         online=slot.online,
         booked=False,

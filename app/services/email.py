@@ -13,9 +13,11 @@ Test mail with the configured backend (e.g. Brevo, with the key in your local .e
 import logging
 import smtplib
 from dataclasses import dataclass
+from datetime import datetime
 from email.message import EmailMessage
 from functools import lru_cache
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -145,6 +147,48 @@ def password_reset_mail(to: str, link: str) -> Mail:
             f"{link}\n\n"
             "The link is valid for 1 hour and works once. If you did not ask for it,\n"
             "you can ignore this e-mail; your password stays the same.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+ZURICH = ZoneInfo("Europe/Zurich")
+
+
+def _when(start: datetime) -> str:
+    """E-mails show Zurich time (domain/types.py), e.g. "Tue 1 Dec 2026, 14:00"."""
+    local = start.astimezone(ZURICH)
+    return f"{local:%a} {local.day} {local:%b %Y, %H:%M}"
+
+
+def setup_reminder_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
+    """FR-12: 48 h before the start, the setup is not agreed by both yet."""
+    return Mail(
+        to=to,
+        subject="Agree on the setup of your mock interview",
+        text=(
+            "Hello,\n\n"
+            f"your session with {partner} on {_when(start)} (Zurich time) has no setup\n"
+            "that both of you agreed to yet. Please check it and agree, or change it:\n\n"
+            f"{link}\n\n"
+            "If you both have not agreed 24 hours before the start, the session is\n"
+            "cancelled automatically, without points for anyone.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+def setup_cancelled_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
+    """FR-12: 24 h before the start, the setup was still not agreed by both."""
+    return Mail(
+        to=to,
+        subject="Your mock interview was cancelled",
+        text=(
+            "Hello,\n\n"
+            f"your session with {partner} on {_when(start)} (Zurich time) was cancelled,\n"
+            "because you did not both agree on the setup 24 hours before the start.\n"
+            "Nobody gets points for this.\n\n"
+            "You can book or publish a new slot at any time.\n\n"
             "Sankt Ready"
         ),
     )

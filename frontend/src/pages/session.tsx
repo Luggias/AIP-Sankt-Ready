@@ -57,7 +57,7 @@ export function SessionPage() {
       <div className="grid max-w-3xl gap-10">
         <section aria-label="When and with whom" className="grid gap-1">
           <p className="text-sm text-muted-foreground">{formatDay(data.start)}</p>
-          <SessionTime start={data.start} minutes={data.duration_minutes} online={data.online} />
+          <SessionTime start={data.start} minutes={data.duration_minutes} format={data.format} online={data.online} />
           {data.online && data.location.startsWith("https://") && (
             <p className="text-sm">
               <MeetingLink href={data.location} />

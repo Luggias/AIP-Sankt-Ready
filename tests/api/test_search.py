@@ -11,6 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services import rules
+from domain.matching import Criteria
+from domain.types import Format, Profile, Slot, Track
 from tests.api.conftest import PROFILE, Outbox, sign_up
 
 BASE = {"track": "consulting", "format": "case_study", "languages": "de"}
@@ -21,8 +24,14 @@ def in_days(days: int, hour: int = 13) -> datetime:
     return day.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
-def publish(client: TestClient, days: int, hour: int = 13) -> int:
-    body = {"start": in_days(days, hour).isoformat(), "duration_minutes": 60, "online": True}
+def publish(client: TestClient, days: int, hour: int = 13, fmt: str = "case_study") -> int:
+    minutes = {"case_study": 90, "technical": 60, "personal_fit": 30}[fmt]
+    body = {
+        "start": in_days(days, hour).isoformat(),
+        "format": fmt,
+        "duration_minutes": minutes,
+        "online": True,
+    }
     response = client.post("/api/slots", json=body)
     assert response.status_code == 201, response.text
     return response.json()["id"]
@@ -81,12 +90,44 @@ def test_fr6_sorted_by_the_earliest_free_slot(searcher: TestClient, outbox: Outb
 
 def test_fr5_track_format_and_language_must_fit(searcher: TestClient, outbox: Outbox):
     publish(student(outbox, "Ben Beispiel", tracks=["law"]), 2)
-    publish(student(outbox, "Carla Costa", formats=["technical"]), 2, 15)
+    publish(student(outbox, "Carla Costa"), 2, 15, fmt="technical")
     publish(student(outbox, "Dario Dorn", languages=["en"]), 3)
     publish(student(outbox, "Eva Egli", tracks=["law", "consulting"]), 3, 15)
     assert names(searcher) == ["Eva Egli"]
     assert names(searcher, track="law") == ["Ben Beispiel", "Eva Egli"]
     assert names(searcher, languages="en") == ["Dario Dorn", "Eva Egli"]  # Ben: only law
+
+
+def test_fr5_the_format_is_the_slots_not_the_persons(searcher: TestClient, outbox: Outbox):
+    """Session 2: a student with slots of several formats is found for each, with only the
+    slots of the searched format."""
+    ben = student(outbox, "Ben Beispiel")
+    case, technical = publish(ben, 2), publish(ben, 3, fmt="technical")
+    for fmt, slot_id in (("case_study", case), ("technical", technical)):
+        matches = searcher.get("/api/search", params=BASE | {"format": fmt}).json()["matches"]
+        assert [(s["id"], s["format"]) for s in matches[0]["slots"]] == [(slot_id, fmt)]
+    assert names(searcher, format="personal_fit") == []
+
+
+def test_fr15_scores_order_students_with_the_same_first_slot():
+    """Stand-in for BWL 1 (draft PR #1): same earliest slot -> higher average score first,
+    students without scores last, then student id. The app passes no scores yet (BWL 3)."""
+    start = in_days(2)
+    profiles = [
+        Profile(i, "x", 3, frozenset({Track.CONSULTING}), None, {}, frozenset({"de"}))
+        for i in (2, 3, 4, 5)
+    ]
+    slots = [
+        Slot(10 + i, i, start, timedelta(minutes=90), Format.CASE, online=True, booked=False)
+        for i in (2, 3, 4, 5)
+    ]
+    criteria = Criteria(Track.CONSULTING, Format.CASE, frozenset({"de"}))
+    scores = {2: None, 3: {"a": 3.0, "b": 3.0}, 5: {"a": 4.0, "b": 5.0}}
+    found = rules.find_partners(
+        1, criteria, profiles, slots, set(), start - timedelta(days=1), scores
+    )
+    assert [m.profile.student_id for m in found] == [5, 3, 2, 4]
+    assert found[0].scores == {"a": 4.0, "b": 5.0}
 
 
 def test_fr5_optional_filters(searcher: TestClient, outbox: Outbox):

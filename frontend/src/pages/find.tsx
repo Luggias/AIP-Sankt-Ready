@@ -40,8 +40,9 @@ function whole(text: string | null, min: number, max: number) {
 /**
  * FR-5, FR-6, FR-7: search for partners, then book one of their free slots. The filters live in
  * the URL, so the back button and a shared link keep them; values that are not valid (an old or
- * edited link) are ignored instead of breaking the search (review of PR #8). Track, format and
- * languages start with the student's own choices from the profile.
+ * edited link) are ignored instead of breaking the search (review of PR #8). Track and languages
+ * start with the student's own choices from the profile. The format belongs to the slots
+ * (Session 2) and stays a required filter; it starts with case study.
  */
 export function FindPage() {
   const me = useMe()
@@ -64,7 +65,7 @@ export function FindPage() {
     const firm = params.get("firm")?.trim().slice(0, 80)
     return {
       track: pick<Track>("track", TRACKS.map((t) => t.value), profile.tracks[0]),
-      format: pick<Format>("format", FORMATS.map((f) => f.value), profile.formats[0]),
+      format: pick<Format>("format", FORMATS.map((f) => f.value), "case_study"),
       languages: languages.length ? languages : profile.languages,
       // Until the list is loaded, keep them; the server refuses unknown ones anyway.
       programmes: [...new Set(params.getAll("programmes"))].filter((p) => !known || known.includes(p)),
@@ -198,6 +199,7 @@ function Filters({
       />
       <Choices
         legend="Format"
+        hint="Each slot is for one format; you see only slots of this one."
         multiple={false}
         options={FORMATS}
         value={[criteria.format]}
@@ -360,7 +362,7 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
     <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>
-        <SessionTime start={slot.start} minutes={slot.duration_minutes} online={slot.online} />
+        <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
       </div>
       {confirming ? (
         <div className="flex gap-2 sm:justify-end">

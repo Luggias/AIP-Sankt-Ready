@@ -119,6 +119,12 @@ def test_fr3b_tiers_come_from_the_internship_firms(client: TestClient, outbox: O
     ) == (1, 0, 2)
 
 
+def test_profile_has_no_formats(client: TestClient):
+    """Session 2: the format belongs to each slot, the onboarding no longer asks for it."""
+    response = register(client, profile=PROFILE | {"formats": ["case_study"]})
+    assert response.status_code == 422
+
+
 def test_fr3b_tier_counts_cannot_be_typed_in(client: TestClient):
     response = register(client, profile=PROFILE | {"internships_tier1": 5})
     assert response.status_code == 422

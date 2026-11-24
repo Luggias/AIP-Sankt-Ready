@@ -12,7 +12,7 @@ import { errorMessage, type Gpa, MIN_PASSWORD, type ProfileDraft as Profile } fr
 import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, languageName, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
-import { FORMATS, TRACKS } from "@/lib/slots"
+import { TRACKS } from "@/lib/slots"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
@@ -42,7 +42,6 @@ const EMPTY: Profile = {
   programme: "",
   semester: null, // FR-22: no preselection (review of PR #3 by CS 2)
   tracks: [],
-  formats: [],
   languages: [],
   gpa: null,
   internship_firms: [],
@@ -198,13 +197,6 @@ export function OnboardingPage() {
             error={err("tracks")}
             onChange={(tracks) => update({ tracks })}
           />
-          <Choices
-            legend="Interview formats you want to practise"
-            options={FORMATS}
-            value={profile.formats}
-            error={err("formats")}
-            onChange={(formats) => update({ formats })}
-          />
           <TagInput
             label={
               <>
@@ -270,9 +262,6 @@ export function OnboardingPage() {
             <Summary label="Tracks" onEdit={() => setStep(2)}>
               {profile.tracks.map((t) => label(TRACKS, t)).join(", ")}
             </Summary>
-            <Summary label="Formats" onEdit={() => setStep(2)}>
-              {profile.formats.map((f) => label(FORMATS, f)).join(", ")}
-            </Summary>
             <Summary label="Preparing for" onEdit={() => setStep(2)}>
               {profile.target_firms.length ? profile.target_firms.join(", ") : <span className="text-muted-foreground">No firms yet</span>}
             </Summary>
@@ -322,7 +311,6 @@ function validate(step: number, p: Profile): Record<string, string> {
   }
   if (step === 2) {
     if (!p.tracks.length) e.tracks = "Choose at least one track."
-    if (!p.formats.length) e.formats = "Choose at least one format."
   }
   return e
 }

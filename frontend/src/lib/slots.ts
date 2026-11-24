@@ -8,7 +8,6 @@ export interface Person {
   name: string
   programme: string
   tracks: string[]
-  formats: string[]
   languages: string[]
   target_firms: string[]
 }
@@ -16,6 +15,7 @@ export interface Person {
 export interface MySlot {
   id: number
   start: string
+  format: Format
   duration_minutes: number
   online: boolean
   booked: boolean
@@ -26,6 +26,7 @@ export interface MySlot {
 export interface FreeSlot {
   id: number
   start: string
+  format: Format
   duration_minutes: number
   online: boolean
 }
@@ -41,7 +42,7 @@ export interface SearchResult {
   truncated: boolean // more students fit than are shown
 }
 
-/** FR-5: track, format and at least one language are required, the rest is optional. */
+/** FR-5: track, format (of the slots) and at least one language are required, the rest is optional. */
 export interface Criteria {
   track: Track
   format: Format
@@ -56,6 +57,7 @@ export interface Criteria {
 export interface Session {
   id: number
   start: string
+  format: Format
   duration_minutes: number
   online: boolean
   role: "booker" | "owner"
@@ -76,6 +78,7 @@ export interface SetupFields {
 export interface Setup extends SetupFields {
   booking_id: number
   start: string
+  format: Format
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
@@ -86,7 +89,12 @@ export interface Setup extends SetupFields {
   editable: boolean
 }
 
-export const DURATIONS = [30, 45, 60, 90] // same as app/schemas.py SLOT_DURATIONS
+/** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
+export const DURATIONS: Record<Format, number[]> = {
+  case_study: [90],
+  technical: [60, 90],
+  personal_fit: [30, 45, 60, 90],
+}
 
 const keys = { mine: ["slots", "mine"], search: ["slots", "search"], overview: ["overview"] }
 
@@ -120,7 +128,7 @@ function useRefresh() {
 export function usePublishSlot() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: (body: { start: string; duration_minutes: number; online: boolean }) =>
+    mutationFn: (body: { start: string; format: Format; duration_minutes: number; online: boolean }) =>
       api<MySlot>("/slots", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: refresh,
   })
