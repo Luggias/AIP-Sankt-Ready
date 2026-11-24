@@ -41,7 +41,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
-| FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
+| FR-7, 10, 12, Teil 29 | BWL 2 | B-1 bis B-4 und Grenzfälle, `tests/domain/test_booking_rules.py` (15 Tests) | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
