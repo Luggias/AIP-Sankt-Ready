@@ -4,7 +4,9 @@ Every job must be safe to run twice or late: it only looks at the current state 
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -52,6 +54,10 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     without points and both are told. Bookings made less than 24 h before the start have no
     deadline (Session 2).
 
+    Only a booking whose reminder went out is cancelled (review of PR #8): if the job did not run
+    in the 24 hours before the deadline (an outage, or bookings older than the job), nobody was
+    told of the deadline, so the booking stays, like one made shortly before the start.
+
     Each booking is locked while it is decided, like saving and agreeing to a setup (setup.py),
     so an agreement in the same moment either counts or comes after the cancellation.
     """
@@ -89,7 +95,7 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             ),
             now,
         )
-        if decision == SetupStatus.CANCEL:
+        if decision == SetupStatus.CANCEL and booking.setup_reminded_at is not None:
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_at = now
             booking.cancel_reason = CancelReason.SETUP_TIMEOUT  # FR-12: no points
@@ -99,22 +105,28 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
         elif decision == SetupStatus.REMIND and booking.setup_reminded_at is None:
             booking.setup_reminded_at = now
             db.commit()
-            _tell_both(db, mailer, booking, slot, setup_reminder_mail)
+            link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
+            _tell_both(db, mailer, booking, slot, partial(setup_reminder_mail, link=link))
             counts["setup_reminders"] += 1
         else:
             db.rollback()  # release the lock
     return counts
 
 
-def _tell_both(db: Session, mailer: EmailSender, booking: Booking, slot: Slot, template) -> None:
-    """One mail to each student. A failed mail is logged and does not stop the other jobs: the
-    booking is already decided, and the overview shows the state."""
+def _tell_both(
+    db: Session,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    template: Callable[..., Mail],
+) -> None:
+    """One mail to each student, from ``template(to, partner, start)``. A failed mail is logged and
+    does not stop the other jobs: the booking is already decided, and the overview shows it."""
     pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
         partner = db.get(Profile, partner_id)
-        link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
-        mail: Mail = template(email, partner.name if partner else "your partner", slot.start, link)
+        mail = template(email, partner.name if partner else "your partner", slot.start)
         try:
             mailer.send(mail)
         except Exception:

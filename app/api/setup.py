@@ -13,13 +13,13 @@ How it works [CS 1, package E]:
 
 Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement,
 none for bookings made less than 24 h before). That is BWL 2's `setup_status`, run by the tick
-job (app/services/jobs.py, setup_deadlines).
+job (app/services/jobs.py, setup_deadlines). The pages only show it (`agree_by`).
 
 Concurrency: saving and agreeing lock the booking row, so the two students' requests for the
 same session run one after the other.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, select
@@ -29,6 +29,7 @@ from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
 from app.schemas import AgreeIn, SetupIn, SetupOut
+from app.services import rules
 
 router = APIRouter(tags=["setup"])
 
@@ -69,8 +70,15 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         preparation=setup.preparation if setup else "",
         agreed_by_me=user_id in agreed,
         agreed_by_partner=partner_id in agreed,
+        agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, utcnow()),
         editable=slot.start > utcnow(),
     )
+
+
+def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
+    """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by)."""
+    deadline = rules.setup_deadline(booking.created_at, slot.start)
+    return deadline if deadline and not both_agreed and now < deadline else None
 
 
 def _not_started(slot: Slot) -> None:

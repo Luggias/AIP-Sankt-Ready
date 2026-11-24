@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useParams } from "react-router"
 
-import { AppShell, PersonSummary, SessionTime } from "@/components/app-shell"
+import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -98,6 +98,7 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
       className={`grid gap-3 rounded-2xl px-5 py-4 text-sm ${both ? "bg-primary/8" : "bg-muted"}`}
     >
       <p>{text}</p>
+      {setup.agree_by && <Deadline iso={setup.agree_by} />}
       {setup.editable && setup.agreed_by_partner && !setup.agreed_by_me && setup.version && (
         <div className="grid justify-items-start gap-2">
           <Button size="sm" disabled={agree.isPending || dirty} onClick={() => agree.mutate(setup.version!)}>

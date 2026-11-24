@@ -13,6 +13,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from app.api.setup import agree_by
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
@@ -74,6 +75,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
         online=slot.online,
         role="booker",
         partner=person(owner),
+        agree_by=agree_by(booking, slot, both_agreed=False, now=now),
     )
 
 
@@ -109,6 +111,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         mine_to_book = booking.booker_id == user.id
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
+        both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
@@ -118,6 +121,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             role="booker" if mine_to_book else "owner",
             partner=person(partner),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
+            agree_by=agree_by(booking, slot, both, now),
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)

@@ -63,6 +63,7 @@ export interface Session {
   role: "booker" | "owner"
   partner: Person
   setup: SetupState
+  agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
 }
 
 /** FR-11, who has to act: nothing saved, saved without link or place, me, the partner, done. */
@@ -86,6 +87,7 @@ export interface Setup extends SetupFields {
   version: string | null
   agreed_by_me: boolean
   agreed_by_partner: boolean
+  agree_by: string | null // as in Session
   editable: boolean
 }
 

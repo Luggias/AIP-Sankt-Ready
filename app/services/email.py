@@ -178,7 +178,7 @@ def setup_reminder_mail(to: str, partner: str, start: datetime, link: str) -> Ma
     )
 
 
-def setup_cancelled_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
+def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
     """FR-12: 24 h before the start, the setup was still not agreed by both."""
     return Mail(
         to=to,

@@ -122,3 +122,11 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     if now >= start - REMIND_BEFORE:
         return SetupStatus.REMIND
     return SetupStatus.PENDING
+
+
+def setup_deadline(booked_at: datetime, start: datetime) -> datetime | None:
+    """FR-12 for the pages (review of PR #8): when both must have agreed to the setup, or None for
+    a booking made less than 24 h before the start. The same rule as setup_status above; if BWL 2
+    changes the deadline there, change it here too."""
+    deadline = start - CANCEL_BEFORE
+    return deadline if booked_at <= deadline else None

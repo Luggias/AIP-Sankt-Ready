@@ -74,6 +74,17 @@ export const formatDay = (iso: string, zone = VIEWER_ZONE) =>
     new Date(iso),
   )
 
+/** "Wed 9 Dec, 14:00" in the zone: a moment that is not a session, like the FR-12 deadline */
+export const formatMoment = (iso: string, zone = VIEWER_ZONE) =>
+  new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso))
+
 /** "14:00–15:00" in the zone */
 export function formatTimeRange(iso: string, minutes: number, zone = VIEWER_ZONE) {
   const format = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" })

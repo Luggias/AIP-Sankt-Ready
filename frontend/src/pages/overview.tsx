@@ -1,6 +1,6 @@
 import { Link, useSearchParams } from "react-router"
 
-import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { type Session, useOverview } from "@/lib/slots"
@@ -81,11 +81,14 @@ function SetupLine({ session }: { session: Session }) {
     agreed: ["Setup agreed.", "View setup", false],
   }[session.setup] as [string, string, boolean]
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-      <span className={urgent ? "font-medium" : "text-muted-foreground"}>{text}</span>
-      <Link to={`/sessions/${session.id}`} className="underline underline-offset-4">
-        {action}
-      </Link>
-    </p>
+    <div className="mt-3 grid gap-1 text-sm">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className={urgent ? "font-medium" : "text-muted-foreground"}>{text}</span>
+        <Link to={`/sessions/${session.id}`} className="underline underline-offset-4">
+          {action}
+        </Link>
+      </p>
+      {session.agree_by && <Deadline iso={session.agree_by} />}
+    </div>
   )
 }

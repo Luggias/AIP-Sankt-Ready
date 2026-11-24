@@ -280,6 +280,9 @@ class BookingOut(BaseModel):
     # "you" (waiting for my agreement), "partner" (waiting for the partner's),
     # "agreed" (both agreed to the current setup)
     setup: str = "none"
+    # FR-12: both must agree by then, or the session is cancelled. None once both agreed, after
+    # the deadline, and for bookings made less than 24 h before the start (no deadline).
+    agree_by: datetime | None = None
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -322,6 +325,7 @@ class SetupOut(BaseModel):
     preparation: str
     agreed_by_me: bool
     agreed_by_partner: bool
+    agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
 
 

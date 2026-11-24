@@ -687,3 +687,25 @@ alles was zum Paket dazugehört.»
   Kalender (braucht eine Entra-App und meine Anmeldung).
 
 **Was ich geprüft oder korrigiert habe:** (offen)
+
+---
+
+## 2026-11-24: Review des Umbaus (PR #8)
+
+**Prompt:** «Yes, start review», danach meine Antworten zu den fünf Befunden: 1. «falls es für später auch noch
+relevant sein sollte, dann setz deinen Vorschlag um», 2. «umsetzen», 3. «das sollte möglich sein», 4. «Parameter
+raus», 5. «Finde ich okay».
+
+**Was zurückkam:**
+- Fünf Befunde, zwei wichtig. Umgesetzt:
+  - Storno nur, wenn vorher die Erinnerung rausging. Lief der Tick-Job vor der Frist nicht (Ausfall, Buchungen
+    von vor dem Deploy), bleibt die Session wie eine kurzfristige Buchung.
+  - Übersicht und Setup-Seite zeigen die Frist: «Agree by Wed 25 Nov, 16:00, or the session is cancelled
+    automatically.» Im API als `agree_by`, leer nach beidseitiger Zustimmung, nach der Frist und ohne Frist.
+  - Der unbenutzte Link in der Storno-Mail ist weg.
+- Bewusst so gelassen: Neu buchen nach einem Storno weniger als 24 h vorher ist ohne Frist möglich; die
+  Erinnerung kommt bei Buchungen 24 bis 48 h vorher kurz nach der Buchung.
+- 183 Tests gegen Postgres, Coverage 93 %. Im Browser: Buchung für übermorgen zeigt die Frist in Übersicht und
+  Setup-Seite.
+
+**Was ich geprüft oder korrigiert habe:** (offen)

@@ -49,6 +49,12 @@ def run(db: Session, outbox: Outbox, now: datetime) -> dict[str, int]:
     return jobs.setup_deadlines(db, now, outbox)
 
 
+def remind(db: Session, outbox: Outbox, start: datetime) -> None:
+    """The tick 47 hours before the start: the reminder, which must come before a cancellation."""
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 1
+    outbox.mails.clear()
+
+
 def test_fr12_reminder_48_hours_before_goes_to_both_once(session, db: Session, outbox: Outbox):
     anna, _, booking_id, start = session
     assert run(db, outbox, start - timedelta(hours=49))["setup_reminders"] == 0
@@ -67,6 +73,7 @@ def test_fr12_reminder_48_hours_before_goes_to_both_once(session, db: Session, o
 
 def test_fr12_cancelled_24_hours_before_without_points(session, db: Session, outbox: Outbox):
     anna, ben, booking_id, start = session
+    remind(db, outbox, start)
     counts = run(db, outbox, start - timedelta(hours=23))
     assert counts["setup_cancellations"] == 1
     booking = db.get(m.Booking, booking_id)
@@ -76,6 +83,7 @@ def test_fr12_cancelled_24_hours_before_without_points(session, db: Session, out
     assert db.query(m.Point).count() == 0
     assert {mail.subject for mail in outbox.mails} == {"Your mock interview was cancelled"}
     assert len(outbox.mails) == 2
+    assert all("/sessions/" not in mail.text for mail in outbox.mails)  # nothing left to open
     assert anna.get("/api/overview").json()["upcoming"] == []
     assert ben.get(f"/api/bookings/{booking_id}/setup").status_code == 404
     assert run(db, outbox, start - timedelta(hours=22))["setup_cancellations"] == 0  # once
@@ -100,14 +108,45 @@ def test_fr12_agreed_by_both_is_neither_reminded_nor_cancelled(
 def test_fr12_agreed_by_one_is_not_enough(session, db: Session, outbox: Outbox):
     anna, _, booking_id, start = session
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    remind(db, outbox, start)
     assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+
+
+def test_fr12_no_cancellation_without_a_reminder(session, db: Session, outbox: Outbox):
+    """Review of PR #8: if the job did not run before the deadline (an outage, or bookings older
+    than the job), nobody heard of the deadline, so the session stays."""
+    _, _, booking_id, start = session
+    assert run(db, outbox, start - timedelta(hours=23)) == {
+        "setup_reminders": 0,
+        "setup_cancellations": 0,
+    }
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
+    assert outbox.mails == []
+
+
+def test_fr12_the_pages_show_the_deadline(session):
+    anna, ben, booking_id, start = session
+    deadline = start - timedelta(hours=24)
+    entry = anna.get("/api/overview").json()["upcoming"][0]
+    assert datetime.fromisoformat(entry["agree_by"]) == deadline
+    setup = ben.get(f"/api/bookings/{booking_id}/setup").json()
+    assert datetime.fromisoformat(setup["agree_by"]) == deadline
+    setup = anna.put(
+        f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK}
+    ).json()
+    assert datetime.fromisoformat(setup["agree_by"]) == deadline  # one agreement is not enough
+    agreed = ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+    assert agreed.json()["agree_by"] is None
+    assert anna.get("/api/overview").json()["upcoming"][0]["agree_by"] is None
 
 
 def test_fr12_no_deadline_when_booked_less_than_24_hours_before(
     client: TestClient, db: Session, outbox: Outbox
 ):
     """Session 2: whoever books shortly before cannot agree 24 h ahead, so nothing happens."""
-    _, booking_id, start = book(client, outbox, timedelta(hours=5))
+    ben, booking_id, start = book(client, outbox, timedelta(hours=5))
+    assert client.get("/api/overview").json()["upcoming"][0]["agree_by"] is None
+    assert ben.get(f"/api/bookings/{booking_id}/setup").json()["agree_by"] is None
     assert run(db, outbox, start - timedelta(hours=1)) == {
         "setup_reminders": 0,
         "setup_cancellations": 0,
@@ -123,6 +162,9 @@ def test_fr12_runs_with_the_tick(session, client: TestClient):
 
 def test_fr12_a_failed_mail_does_not_stop_the_job(session, db: Session):
     _, _, booking_id, start = session
+    booking = db.get(m.Booking, booking_id)
+    booking.setup_reminded_at = start - timedelta(hours=47)
+    db.commit()
 
     class Broken:
         def send(self, mail):

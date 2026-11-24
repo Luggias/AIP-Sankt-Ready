@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { SiteHeader } from "@/components/site-header"
 import type { Format } from "@/lib/auth"
 import { label, type Person } from "@/lib/slots"
-import { formatDay, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
+import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
 export function AppShell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
@@ -55,6 +55,16 @@ export function SessionTime({
           {formatTimeRange(start, minutes, HOME_ZONE)} in St. Gallen
         </span>
       )}
+    </p>
+  )
+}
+
+/** FR-12 (review of PR #8): until when both must agree to the setup, or the session is cancelled. */
+export function Deadline({ iso }: { iso: string }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Agree by {formatMoment(iso)}
+      {isAbroad && ` (${formatMoment(iso, HOME_ZONE)} in St. Gallen)`}, or the session is cancelled automatically.
     </p>
   )
 }
