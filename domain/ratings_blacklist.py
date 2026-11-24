@@ -74,9 +74,10 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist.
     """
-    # Only ratings already accepted by validate_rating are passed in, so
-    # every rating that is not a no-show has all scores set.
-    with_scores = [r for r in received if not r.no_show]
+    # B1: "ratings with scores" = not a no-show AND all three public scores
+    # set; an incomplete rating is skipped instead of crashing the average.
+    with_scores = [r for r in received if not r.no_show
+                   and all(getattr(r, f) is not None for f in PUBLIC_SCORES)]
     if len(with_scores) < MIN_RATINGS_FOR_SCORES:
         return None
     # performance stays private (FR-16) and is not part of the public scores
