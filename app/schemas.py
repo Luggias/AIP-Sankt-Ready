@@ -1,9 +1,11 @@
 """Request and response bodies of the API (Pydantic)."""
 
 import re
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -159,3 +161,74 @@ class MeOut(BaseModel):
 
 class Accepted(BaseModel):
     status: str = "accepted"
+
+
+# --- Slots, bookings, overview (package D) -----------------------------------------------
+
+SLOT_DURATIONS = (30, 45, 60, 90)  # minutes [assumption: what a mock interview needs]
+
+
+class SlotIn(BaseModel):
+    """FR-4. `start` must carry a time zone; the frontend sends UTC (Europe/Zurich converted)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: AwareDatetime
+    duration_minutes: int
+    online: bool
+
+    @field_validator("duration_minutes")
+    @classmethod
+    def _known_duration(cls, value: int) -> int:
+        if value not in SLOT_DURATIONS:
+            raise ValueError(f"Choose a duration of {', '.join(map(str, SLOT_DURATIONS))} minutes.")
+        return value
+
+
+class PersonOut(BaseModel):
+    """What students see of each other next to a slot or booking (FR-6)."""
+
+    id: int
+    name: str
+    programme: str
+    tracks: list[str]
+    formats: list[str]
+    languages: list[str]
+    target_firms: list[str]  # what they are preparing for (optional, may be empty)
+
+
+class SlotOut(BaseModel):
+    id: int
+    start: datetime
+    duration_minutes: int
+    online: bool
+    booked: bool
+    booked_by: PersonOut | None = None  # only on one's own slots
+
+
+class OpenSlotOut(BaseModel):
+    id: int
+    start: datetime
+    duration_minutes: int
+    online: bool
+    owner: PersonOut
+
+
+class BookingIn(BaseModel):
+    slot_id: int
+
+
+class BookingOut(BaseModel):
+    """FR-17: one entry of the overview, from the point of view of the logged-in student."""
+
+    id: int
+    start: datetime
+    duration_minutes: int
+    online: bool
+    role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
+    partner: PersonOut
+
+
+class OverviewOut(BaseModel):
+    upcoming: list[BookingOut]
+    past: list[BookingOut]

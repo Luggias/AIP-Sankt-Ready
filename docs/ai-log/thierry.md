@@ -423,3 +423,109 @@ gemeinsam mit Lukas prüfen.
 
 **Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
 Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
+
+---
+
+## 2026-11-23: Paket D, Slots, Buchung, Übersicht (Branch `cs1/slots-booking`)
+
+**Prompt:** «kann D auch schon vor der Session gemacht werden?»
+
+**Was zurückkam:**
+- **Backend:**
+  - `POST/DELETE /api/slots`, `GET /api/slots/mine`, `GET /api/slots/open`, `POST /api/bookings`, `GET /api/overview`.
+  - `app/services/rules.py` ruft die BWL-Module und nutzt bis zu deren Fertigstellung eine Ersatzlogik.
+  - `app/repositories.py` übersetzt Datenbank-Zeilen in Domain-Typen.
+- **NFR-3:** Testaufbau mit 20 gleichzeitigen Buchungen gegen Postgres (genau eine 201, 19-mal 409); läuft in der CI mit.
+- **Frontend:**
+  - «My slots» (veröffentlichen, sehen, wer gebucht hat, freie löschen), «Book a slot» (Zwischenlösung bis zur
+    Suche in E) und die Übersicht.
+  - Zeiten in Zürcher Zeit, inklusive Sommerzeit.
+  - Navigation für eingeloggte Personen.
+- 128 Tests, Coverage 91 %. Ganzer Ablauf im Browser: Dora veröffentlicht, Ben bucht, beide sehen die
+  Session; Überschneidung abgelehnt; Handy-Ansicht geprüft.
+- Dazu eine Übersicht für Session 2 als Webseite (Stand, Entscheide der Gruppe, Demo-Ablauf).
+
+**Was ich geprüft oder korrigiert habe:** (Frontend selbst getestet; fünf Befunde, alle umgesetzt)
+- **Tag:** Die Kalender-Auswahl des Browsers passte nicht zum Stil der App. Jetzt ein eigener Kalender
+  (shadcn `Calendar` mit `Popover`), Montag als erster Tag, vergangene Tage und alles nach 90 Tagen gesperrt.
+- **Zeit:** Man sollte die Zeit eintippen können und auf eine Viertelstunde kommen. Jetzt ein Feld, in das
+  man «14», «1407», «930» oder «21:46» tippt; es rundet auf die nächste Viertelstunde auf (14:15, 09:30, 22:00)
+  und schlägt passende Viertelstunden vor.
+- **Länge:** Es fehlte der Hinweis, dass die Zeit für beide zusammen gilt. Jetzt: «For both of you together:
+  you take turns, so 60 minutes are about 30 minutes each.»
+- **Ort:** «On campus» gestrichen; jetzt «Online» oder «In person». Für «Online» ist im Plan festgehalten,
+  dass wir eine Integration mit Zoom, Teams oder Google Meet prüfen (Paket E, Setup).
+- **Übersicht:** Neben dem Namen steht nicht mehr der Studiengang, sondern wofür sich die Person vorbereitet,
+  falls sie das angegeben hat («preparing for McKinsey, BCG»).
+
+**Fehler / Debugging:**
+- Das neue Zeitfeld liess sich nach einer Auswahl nicht mehr überschreiben: Weiteres Tippen hing an
+  «16:15» an, daraus wurde «16:15907», keine gültige Zeit, und der alte Wert blieb. Lösung: nach jeder
+  Auswahl den Inhalt markieren, damit neues Tippen ihn ersetzt.
+- `shadcn add calendar` wollte unseren angepassten Button überschreiben; abgelehnt, nur der Kalender kam dazu.
+- **CI rot (frontend), zum zweiten Mal derselbe Fehler wie beim ersten Lauf von PR #2:** `npm ci` meldete
+  «Missing: @emnapi/core … from lock file». `shadcn add` hatte auf dem Mac `npm install` ausgeführt, und npm
+  lässt dabei Abhängigkeiten von Paketen weg, die nur unter Linux gebraucht werden. Lösung diesmal: die
+  Lock-Datei in einem `node:24`-Container erzeugen (`npm install --package-lock-only`) und `npm ci`, Lint
+  und Build dort prüfen. Lehre: Nach jedem `npm install`/`shadcn add` auf dem Mac die Lock-Datei so neu erzeugen.
+- Im Kopf stand «Log out» in der Tastatur-Reihenfolge vor den Links; jetzt dahinter.
+- Auf dem Handy war die neue Navigation zu breit, und die Seite liess sich seitlich scrollen (509 statt 375 Pixel).
+  Lösung: Die Links bekommen auf schmalen Bildschirmen eine eigene Zeile unter dem Logo.
+- In den Tests hiessen alle Testpersonen «Anna Muster», weil sie dasselbe Testprofil benutzten. Ein Test
+  prüfte darum versehentlich nichts Sinnvolles («Booked by Anna Muster» bei Annas eigenem Slot). Jetzt
+  bekommt jede Testperson ihren eigenen Namen.
+
+**Annahmen, mit der Gruppe zu klären:** die Regeln für Slots (1 h Vorlauf, 90 Tage, Viertelstunden,
+30/45/60/90 min, höchstens 30 offene). Gehören sie in `domain/booking_rules.py` von BWL 2?
+
+---
+
+## 2026-11-23: Paket D, zweiter Test und automatische Review (PR #5)
+
+**Prompt (gekürzt):**
+> «lass lokal laufen und gib mir die logins fürs testen»
+> Danach meine Punkte: Warum mindestens 1 h im Voraus? Was ist mit Studierenden im Ausland (lokale
+> Zeitzone)? Zielfirmen auch bei «Book a slot», die Anzeige der Person überall gleich. Die Fehlermeldung
+> im Zeitfeld schiebt das Formular hoch, und der Inhalt verschwindet beim Hineinklicken. Bei einer
+> Doppelbuchung sehe ich keine Fehlermeldung. «Setze alle Befunde vom automatischen Code-Review auch um.
+> Das seed_local-Skript bitte nicht committen.»
+
+**Was zurückkam:**
+- Lokale Testkonten (Anna, Ben, Carla) über ein Skript, das nur lokal liegt (über `.git/info/exclude` ausgeschlossen).
+- Alle fünf Punkte und alle acht Befunde der automatischen Review umgesetzt; Protokoll in
+  `docs/reviews/2026-11-23-pr5-slots.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit drei Testkonten im Browser gearbeitet und fünf eigene Befunde gefunden (T6–T10), darunter zwei
+  Fehler, die die automatische Review nicht hatte: Das Zeitfeld leerte sich beim Hineinklicken, und die
+  Fehlermeldung verschob das Formular.
+- Die Vorlaufzeit von 1 Stunde hinterfragt. Sie war eine Annahme des Agenten, die nicht zum Gebrauch
+  passt (kurz davor in Person treffen). Dabei kam ein Widerspruch zu FR-12 heraus, der jetzt offen in Plan
+  und Review-Protokoll steht.
+- An Studierende im Austauschsemester gedacht; daraus entstand die Anzeige in der eigenen Zeitzone mit St. Galler Zeit daneben.
+- Entschieden, dass das Testskript nicht ins Repo kommt.
+
+**Fehler / Debugging:**
+- Die Zeilensperren (`FOR UPDATE`) für Buchen und Löschen ändern das Verhalten bei 20 gleichzeitigen
+  Buchungen: Sie laufen jetzt nacheinander, und die Prüfung davor meldet «already booked». Der NFR-3-Test
+  bleibt grün; der Unique Index bleibt die letzte Sicherung.
+- Für den Test im Ausland liess sich die Zeitzone des Browsers nicht umstellen; darum ein Schalter in
+  `localStorage`, nur für Tests.
+
+**Gelernt:** Selbst testen mit echten Daten (mehrere Konten, echte Abläufe wie Doppelbuchung) findet
+Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine harmlose Annahme
+(1 h Vorlauf) kann an einer ganz anderen Stelle eine Anforderung berühren (FR-12).
+
+---
+
+## 2026-11-23: Review von CS 2 (Lukas) zu PR #5
+
+**Prompt:** keiner; Auto-fix für PR #5 hat den Kommentar von Lukas gemeldet, der Agent hat ihn umgesetzt.
+
+**Was zurückkam:**
+- Abfrage von «My slots» lädt keine längst vergangenen Slots mehr (Filter in der Datenbank), mit neuem Test.
+- Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
+- Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
+
+**Was ich geprüft oder korrigiert habe:** (offen)
+
