@@ -98,11 +98,21 @@ def status(points: list[Point], now: datetime) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
     suspended for 4 months from that moment; when the suspension
     ends, the points go back to 0."""
+    # D2: the caller must pass the points of ONE student only; mixing two
+    # students would add up their points and suspend someone wrongly.
+    if len({p.student_id for p in points}) > 1:
+        raise ValueError("status() expects the points of one student only.")
+
     total = 0
     suspended_until = None
 
+    # D1: the same point stored twice (e.g. double submit) counts once.
+    # Only exact duplicates are removed; two real points always differ.
+    # Sorting by booking and reason as well makes the result deterministic
+    # when two points share the same time stamp (a set has no fixed order).
     # [assumption] points after `now` do not count yet
-    for point in sorted((p for p in points if p.at <= now), key=lambda p: p.at):
+    for point in sorted({p for p in points if p.at <= now},
+                        key=lambda p: (p.at, p.booking_id, p.reason.value)):
         if suspended_until is not None:
             if point.at < suspended_until:
                 # Decided by Aurel: points during a suspension are ignored;
