@@ -1,0 +1,4 @@
+#!/bin/sh
+# A merge without conflicts does not run pre-commit; this runs the same checks on the merge
+# result before the merge commit is made (code review of PR #6).
+exec "$(git rev-parse --show-toplevel)/.githooks/pre-commit"
