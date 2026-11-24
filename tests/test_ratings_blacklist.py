@@ -275,3 +275,53 @@ def test_fr28_month_end_is_clipped():
     """[assumption] Kalendermonate; 31.10. + 4 Monate = 28.2.2027."""
     points = [no_show(at(30, 10)), no_show(at(31, 10), booking_id=3)]
     assert status(points, at(31, 10)) == Status(4, at(28, 2, 2027))
+
+
+# --- Sonderfälle aus der Prüfung vom 24.11. (D1, D2, B1, A3, A6) -----------
+
+def test_fr28_d1_duplicate_point_counts_once():
+    """D1: derselbe No-Show doppelt gespeichert (z.B. Doppelklick) ->
+    nur einmal zählen: 1 + 2 = 3 Punkte, nicht gesperrt."""
+    dup = no_show(at(5, 11))
+    assert status([late(at(1, 11)), dup, dup], at(6, 11)) == Status(3, None)
+
+
+def test_fr28_d2_points_of_two_students_raise():
+    """D2: Punkte zweier Studierender in einer Liste -> klarer Fehler
+    statt einer falschen Sperre."""
+    mixed = [no_show(at(1, 11)),
+             Point(9, Reason.NO_SHOW, 7, at(2, 11))]
+    with pytest.raises(ValueError):
+        status(mixed, at(3, 11))
+
+
+def test_fr15_b1_rating_without_scores_is_not_counted():
+    """B1: Bewertung ohne No-Show, aber mit fehlendem Score -> zählt nicht
+    als "rating with scores" und führt nicht zum Absturz."""
+    broken = Rating(100, BOOKER, OWNER, END, punctuality=None,
+                    engagement=4, preparation=4, performance=4)
+    assert scores([rating(), rating(), broken]) is None
+    result = scores([rating(p=5), rating(p=4), rating(p=3), broken])
+    assert result["punctuality"] == 4.0
+
+
+def test_fr14_a3_owner_equals_booker_is_invalid():
+    """A3: kaputte Buchung (Besitzer = buchende Person) -> Selbstbewertung
+    wird abgelehnt."""
+    self_slot = Slot(11, 5, START, timedelta(hours=1), True, True)
+    self_booking = Booking(101, self_slot, 5, frozenset({5}))
+    bad = rating(rater=5, rated=5, booking_id=101)
+    assert validate_rating(bad, self_booking, []) != []
+
+
+def test_fr26_a6_no_show_with_feedback_is_invalid():
+    """A6, Entscheidung Aurel: No-Show ohne Freitext."""
+    bad = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True,
+                 feedback="ist nicht erschienen")
+    assert validate_rating(bad, BOOKING, []) != []
+
+
+def test_fr26_a6_no_show_with_blank_feedback_is_valid():
+    blank = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True,
+                   feedback="   ")
+    assert validate_rating(blank, BOOKING, []) == []
