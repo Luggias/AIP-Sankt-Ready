@@ -329,6 +329,13 @@ class SetupOut(BaseModel):
     agreed_by_partner: bool
     agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
+    free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
+
+
+class CancelOut(BaseModel):
+    """FR-10: the points the student who cancelled received (0 or 1)."""
+
+    points: int
 
 
 class AgreeIn(BaseModel):
