@@ -54,6 +54,15 @@ def test_fr11_defaults_before_anyone_proposes(session):
     assert state(anna) == state(ben) == "none"
 
 
+def test_only_the_two_students_see_each_others_address_for_the_teams_invitation(session):
+    """Teams button (CS 1): the partner's address is in the setup of the session, nowhere else."""
+    anna, ben, booking = session
+    assert ben.get(url(booking)).json()["partner_email"] == "anna.muster@student.unisg.ch"
+    assert anna.get(url(booking)).json()["partner_email"] == "ben.beispiel@student.unisg.ch"
+    assert "email" not in str(anna.get("/api/overview").json())
+    assert "email" not in str(ben.get("/api/slots/mine").json())
+
+
 def test_fr11_propose_then_agree(session):
     anna, ben, booking = session
     proposed = anna.put(url(booking), json=ONLINE).json()

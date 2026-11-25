@@ -83,6 +83,7 @@ export interface Setup extends SetupFields {
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
+  partner_email: string // only the two students of a session see it (Teams invitation)
   proposed: boolean
   version: string | null
   agreed_by_me: boolean
@@ -203,3 +204,25 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/**
+ * Microsoft Teams opens its form for a new meeting, filled in with the time, a title and the
+ * partner's address; saving it there invites the partner. No sign-in to Microsoft from our side:
+ * HSG lets students grant third-party apps only email and sign-in rights (calendar spike, CS 1).
+ * Documented format: learn.microsoft.com, "Deep link to a workflow in Teams".
+ */
+export function teamsMeetingUrl(setup: Setup): string {
+  const end = new Date(Date.parse(setup.start) + setup.duration_minutes * 60_000)
+  const params = {
+    subject: `Sankt Ready: ${label(setup.format)} mock interview with ${setup.partner.name}`,
+    startTime: new Date(setup.start).toISOString(),
+    endTime: end.toISOString(),
+    content: `Booked on Sankt Ready: ${window.location.origin}/sessions/${setup.booking_id}`,
+    attendees: setup.partner_email,
+  }
+  // encodeURIComponent, not URLSearchParams: Teams does not read "+" as a space.
+  const query = Object.entries(params)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join("&")
+  return `https://teams.microsoft.com/l/meeting/new?${query}`
+}

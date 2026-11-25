@@ -709,3 +709,26 @@ raus», 5. «Finde ich okay».
   Setup-Seite.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
+
+## 2026-11-25: Spike Kalender und Knopf für Teams-Meetings (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass uns mit dem Entra / Kalender und den Meeting-Links weitermachen», danach die Texte von FR-31–38 und
+die Fragen, ob wir einen Feed pro Person veröffentlichen und Meeting-Links für Zoom oder Google Meet erzeugen könnten.
+
+**Was zurückkam:**
+- Spike ohne etwas anzulegen: Der Agent fand, dass das Azure-Abo im Tenant der HSG liegt, und las dort die
+  Einstellungen. Ergebnis: Studierende dürfen keine Apps registrieren und nur `email`, `openid` und
+  `offline_access` freigeben. Kalender und Teams über Graph gehen also nur mit Freigabe der HSG-IT.
+- Vorschlag: Kalender über Feeds und Einladungen per Mail statt Anmeldung; Meeting-Link über einen Teams-Link, der
+  das Formular für ein neues Meeting vorausfüllt. Zoom-Links pro Session über ein zentrales Konto gehen nicht
+  (40 Minuten im Gratiskonto, ein Meeting pro Host); ein eingebetteter Videocall mit dem Zoom Video SDK wäre
+  möglich (10 000 Gratisminuten pro Monat).
+- Gebaut: Link «Create a Teams meeting» beim Feld für den Meeting-Link; die Setup-Seite zeigt dafür den beiden
+  Teilnehmenden die Adresse der anderen Person, mit Test, dass sie sonst nirgends erscheint.
+
+**Fehler / Debugging:** Nach einem Wechsel auf das veraltete lokale `main` meldete Vite fehlende Dateien und
+beantwortete API-Aufrufe mit 404. Ursache war der Branch-Wechsel des Agents selbst; Frontend-Server neu gestartet.
+
+**Was ich geprüft oder korrigiert habe:** In Outlook im Web mit dem HSG-Konto geprüft, dass «Publish a calendar» mit
+«Can view when I'm busy» angeboten wird. Entschieden: alle drei Kalender-Varianten als Kombination; für Meetings
+zuerst den Teams-Knopf, für das Zoom Video SDK einen Branch mit Plan für die Gruppe. FR-35 gibt es nicht mehr.

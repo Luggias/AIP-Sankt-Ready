@@ -6,7 +6,7 @@ import { Choices, Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
-import { type Setup, type SetupFields, useAgreeSetup, useSaveSetup, useSetup } from "@/lib/slots"
+import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useSaveSetup, useSetup } from "@/lib/slots"
 import { formatDay } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
@@ -224,7 +224,20 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       {fields.online ? (
         <Field
           label="Meeting link"
-          hint="Create a meeting in Zoom, Microsoft Teams or Google Meet and paste the link."
+          hint={
+            <>
+              <a
+                href={teamsMeetingUrl(setup)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Create a Teams meeting
+              </a>{" "}
+              with the time and {partner} filled in. Save it in Teams ({partner} gets the invitation), then paste
+              its link here. A Zoom or Google Meet link works too.
+            </>
+          }
           placeholder="https://…"
           inputMode="url"
           maxLength={500}

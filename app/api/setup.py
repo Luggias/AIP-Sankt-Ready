@@ -27,7 +27,7 @@ from sqlalchemy import delete, select
 from app.api.slots import person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
+from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
 from app.services import rules
 
@@ -62,6 +62,7 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         duration_minutes=slot.duration_minutes,
         role="booker" if booking.booker_id == user_id else "owner",
         partner=person(db.get(Profile, partner_id)),
+        partner_email=db.scalar(select(User.email).where(User.id == partner_id)),
         proposed=setup is not None,
         version=setup.updated_at if setup else None,
         focus=setup.focus if setup else "",
