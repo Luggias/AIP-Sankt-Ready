@@ -773,3 +773,28 @@ grün.
 **Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
+
+## 2026-11-25: Zoom-Plan geprüft und getestet (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Mach weiter mit dem Zoom-Plan. Hier auch wieder Auto-Review und mir die manuellen Punkte durchgeben»,
+danach «Bau die lokale Testseite für das Video SDK» und «Yes, update the ADR».
+
+**Was zurückkam:**
+- `main` in den Branch gemergt; das ADR heisst jetzt 0006, weil 0005 seit PR #7 das Bedrock-ADR ist.
+- Review des ADR mit 7 Befunden, 2 wichtig: Alternativen, die NFR-5 einfacher erfüllen, fehlten (EU-Anbieter,
+  eigener Server, HSG-Zoom-Lizenz); ein Token blieb nach einem Storno gültig, und gesperrte Studierende waren nicht
+  ausgeschlossen. Dazu: Host-Rolle offen, was Zoom bekommt, Daily, veralteter Branch-Verweis und Kreditkarte,
+  Abschnittsnamen.
+- Lokale Testseite im Scratchpad (nicht im Repo): UI Toolkit von Zoom, Token vom eigenen kleinen Server, der die
+  Schlüssel aus der `.env` liest und nie anzeigt. Signatur mit einem Fake-Schlüssel geprüft.
+- Aus der Zoom-Doku: Ein Token gilt mindestens 30 Minuten; `geo_regions` kennt nur Länder (DE, NL), kein «EU».
+- ADR überarbeitet: Testergebnis, Prüfungen vor dem Token (aktive Buchung, keine Sperre, Zeitfenster), Host-Rolle,
+  `DE,NL` im Token und im Konto, was Zoom bekommt, neue Alternativen, offene Punkte.
+
+**Fehler / Debugging:** Der erste Call lief trotz `DE,NL` im Token über Ashburn (USA), rund 116 ms. Die Region im
+Token wirkt nur, wenn sie im Konto aktiviert ist.
+
+**Was ich geprüft oder korrigiert habe:** Im eigenen Konto nachgesehen, dass die HSG-Lizenz Zoom-Meetings bis 30
+Stunden mit 300 Teilnehmenden erlaubt. Ein Testkonto für das Video SDK angelegt, die Schlüssel selbst in die `.env`
+eingetragen und mit zwei Browserfenstern getestet. Die Gegenstelle in `chrome://webrtc-internals` abgelesen. Danach
+im Konto Deutschland und Niederlande aktiviert: Der Call lief über Frankfurt, rund 22 ms.
