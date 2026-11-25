@@ -709,3 +709,19 @@ raus», 5. «Finde ich okay».
   Setup-Seite.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
+
+---
+
+## 2026-11-25: Review von PR #11 (BWL 2) nach dem Merge von #8
+
+**Prompt:** «Haben wir #11 schon code-reviewed und hab ich auch schon drübergeschaut?», danach «Yes, review first».
+
+**Was zurückkam:**
+- Feststellung: #11 hatte keine automatische Review und keine dokumentierte eigene Prüfung, nur meine Freigabe vom
+  24.11. (vor Session 2). Probe-Merge: Konflikt mit `main` in `domain/booking_rules.py`.
+- Automatische Review: 4 Befunde, 2 wichtig (Regel aus Session 2 fehlt in `setup_status`; Tests ohne `format` und
+  `booked_at`), 2 klein (Stornieren nach dem Beginn billiger als No-show; Fristen doppelt in `app/services/rules.py`).
+- Ein Kommentar auf PR #11 mit den drei nötigen Anpassungen, der Frage zu Stornos nach dem Beginn und dem, was CS 1
+  übernimmt. Protokoll `docs/reviews/2026-11-25-pr11-booking-rules.md`.
+
+**Was ich geprüft oder korrigiert habe:** (offen)
