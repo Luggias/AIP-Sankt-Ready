@@ -223,6 +223,33 @@ def test_fr22_a_pdf_header_after_1024_bytes_is_refused(client, use_extractor):
     assert upload(client, body=b" " * 1024 + PDF).status_code == 415
 
 
+def test_a_refused_model_call_counts_against_no_limit():
+    """Review of PR #7 by CS 1: when cv_total refused, cv_by_ip and cv_by_ip_day had already
+    counted the upload. Now a refused call counts nowhere. Tested on the counting step itself:
+    the route's early check usually answers 429 before, so only uploads arriving together reach
+    this point with the budget full."""
+    from fastapi import HTTPException
+
+    from app.api.cv import _count_model_call
+
+    for _ in range(rate_limit.cv_total.limit):
+        rate_limit.cv_total.hit("all")
+    with pytest.raises(HTTPException) as refused:
+        _count_model_call("10.0.0.1")
+    assert refused.value.status_code == 429
+    assert len(rate_limit.cv_by_ip) == 0  # nothing left behind for this IP
+    assert len(rate_limit.cv_by_ip_day) == 0
+
+
+def test_undo_takes_back_only_the_latest_hit():
+    limiter = rate_limit.RateLimiter(2, rate_limit.HOUR)
+    assert limiter.try_hit("a") and limiter.try_hit("a")
+    limiter.undo("a")
+    assert limiter.try_hit("a")
+    assert not limiter.try_hit("a")
+    limiter.undo("unknown")  # nothing to take back: no error
+
+
 def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
     """Regression (automated security review of PR #7): the limit was checked before reading the
     body and counted only afterwards, so uploads sent at the same moment all passed the check.

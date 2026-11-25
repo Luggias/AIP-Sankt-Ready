@@ -84,6 +84,16 @@ class RateLimiter:
             hits.append(now)
             return True
 
+    def undo(self, key: str) -> None:
+        """Take back the latest hit of ``key``, e.g. when a later limit refused the request after
+        this one had counted it (review of PR #7 by CS 1)."""
+        with self._lock:
+            hits = self._hits.get(key)
+            if hits:
+                hits.pop()
+                if not hits:
+                    del self._hits[key]
+
     def reset(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:
