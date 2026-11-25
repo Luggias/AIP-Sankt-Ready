@@ -518,6 +518,117 @@ Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine
 
 ---
 
+## 2026-11-23: Paket E, Suche (Branch `cs1/search-setup`)
+
+**Prompt:** «Ja, E starten» (nach der Frage, ob wir bereit sind für E; vorgeschlagen war, mit der Suche zu
+beginnen und das Setup erst nach dem Entscheid zu FR-12 in Session 2 zu bauen)
+
+**Was zurückkam:**
+- **Backend:** `GET /api/search` mit Track, Format und Sprache als Pflicht, dazu optional Studiengang,
+  Semester, GPA, Tier und Zielfirma. Die Suche lädt die freien Slots anderer (ohne gesperrte Personen,
+  FR-29) und ruft `find_partners` von BWL 1 über `app/services/rules.py` auf.
+- **Ersatzlogik**, bis BWL 1 fertig ist: dieselben Regeln, die BWL 1 im Draft (PR #1) festgehalten hat
+  (Semester «oder höher», GPA «oder besser», Tier «mindestens ein Praktikum», sortiert nach dem frühesten
+  freien Slot). Zielfirmen werden wie im Profil normalisiert, «mck» findet also McKinsey.
+- **Frontend:** «Book a slot» mit Filtern links (auf dem Handy oben, «More filters» zugeklappt, ein Knopf
+  springt zu den Ergebnissen). Pflichtfelder sind mit dem eigenen Profil vorbelegt, alle Filter stehen in
+  der URL. Pro Person die gleiche Anzeige wie überall (`PersonSummary`) und die freien Slots zum Buchen.
+- Die Zwischenliste aller offenen Slots aus Paket D ist ersetzt.
+- 141 Tests, auch gegen Postgres, Coverage 93 %. Im Browser als Carla geprüft: Filter, leeres Ergebnis,
+  «boston» findet BCG, Buchung aus der Suche, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:** (Suche selbst im Browser getestet; sechs Punkte, umgesetzt im
+nächsten Eintrag)
+- Das Semester sollte ein Zahlenfeld sein («mindestens dieses Semester»).
+- «At least one internship in: Any» ergibt keinen Sinn, wenn jemand noch gar kein Praktikum hatte.
+- Track und Sprachen sollen aus dem Profil vorbelegt sein; Sprachen als Mehrfachauswahl, eine Übereinstimmung genügt.
+- Grundsätzlich sollte ein Slot das Format tragen, nicht das Profil.
+- Studiengang als Mehrfachauswahl mit Enter oder Komma.
+- Gefragt, was «Students who did not give their GPA are left out» bedeutet, wenn «Any» gewählt ist.
+
+**Fehler / Debugging:**
+- Ein eigener Test erwartete eine Person, die gar nicht passen durfte (nur Law bei einer Suche nach
+  Consulting). Der Code war richtig, der Test falsch.
+- Der Firmenfilter fand «mck» zuerst nicht: Die Profile speichern normalisierte Namen («McKinsey»), die
+  Suche verglich aber den rohen Suchbegriff. Lösung: den Suchbegriff gleich normalisieren wie das Profil.
+- Auf dem Handy standen die Ergebnisse erst nach allen Filtern (bei 1300 Pixeln). Darum ist «More filters»
+  dort zugeklappt, und ein Knopf springt zu den Ergebnissen.
+
+**Annahmen, mit der Gruppe zu klären:** Die Schnittstelle von `find_partners` (BWL 1 nutzt noch `major`,
+kennt `firm` nicht und will einen Parameter `scores` für FR-15). Der Firmenfilter sucht in den Zielfirmen,
+nicht in den Praktikumsfirmen.
+
+---
+
+## 2026-11-23: Paket E, automatische Review und eigener Test der Suche (PR #8)
+
+**Prompt (gekürzt):** «Ja, Review starten», danach «Ja, alle fixen» mit meinen sechs Punkten aus dem
+Test (siehe Eintrag davor) und «Danach alles dokumentieren inkl. meinem eigenen KI-Log».
+
+**Was zurückkam:**
+- Automatische Review mit sechs Befunden, darunter zwei wichtige: ein kaputter oder alter Link führte in
+  eine Fehlermeldung ohne Ausweg, und die Suche lud alle freien Slots ohne Obergrenze.
+- Alle sechs Befunde und meine Punkte umgesetzt: Sprachen und Studiengänge als Mehrfachauswahl (eine
+  Übereinstimmung genügt), Semester als Zahlenfeld, «No filter» mit Erklärung bei GPA und Tier, freie
+  Firmennamen, Hinweis bei mehr als 50 Treffern, ungültige URL-Werte werden ignoriert.
+- Protokoll in `docs/reviews/2026-11-23-pr8-search.md`; Session-Übersicht ergänzt.
+- 143 Tests, auch gegen Postgres, Coverage 94 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Umbau zwei Fragen des Agenten entschieden: Das Format pro Slot wird nur als Vorschlag für
+  Session 2 dokumentiert, nicht jetzt umgebaut, weil es `domain/types.py` und die Tests von BWL 1 betrifft.
+  Der Track bleibt eine Einfachauswahl.
+- Meine Frage zum GPA-Hinweis hat gezeigt, dass der Text bei «Any» falsch verstanden werden konnte; daraus
+  wurde «No filter» mit einem Hinweis, der je nach Auswahl wechselt (gleich beim Tier).
+
+**Fehler / Debugging:**
+- Zwei eigene Tests erwarteten falsche Personen (eine ohne Deutsch bei einer Suche mit Deutsch). Der Code war
+  richtig; die Tests haben die Sprache als Pflichtfilter übersehen.
+- Nach «Clear these filters» blieb eine halb getippte Semesterzahl im Feld stehen. Lösung: Das Feld wird
+  beim Zurücksetzen neu aufgebaut.
+- Der Hinweis unter dem Semesterfeld brach zu schmal um, weil die Breite für das ganze Feld galt statt nur
+  für die Eingabe.
+
+**Annahmen, mit der Gruppe zu klären:** Änderung an `matching.Criteria` (mehrere Sprachen und
+Studiengänge), Obergrenze von 3000 Kandidaten-Slots für NFR-7, Format pro Slot.
+
+---
+
+## 2026-11-23: Paket E, Setup einer Session (FR-11)
+
+**Prompt:** «Ja, Setup bauen» (nach der Frage, ob heute in Paket E alles fertig ist; der Agent hatte
+korrigiert, dass nur die Frist von FR-12 auf den Entscheid in Session 2 warten muss, nicht die Seite)
+
+**Was zurückkam:**
+- **Backend:** `GET/PUT /api/bookings/{id}/setup` und `POST …/setup/agree`. Nur die beiden Beteiligten sehen
+  das Setup (sonst 404). Wer speichert, schlägt vor und stimmt zu, sobald ein Link oder Ort drinsteht; eine
+  Änderung setzt die Zustimmung der anderen Person zurück. Zugestimmt wird einer bestimmten Version; hat
+  sich das Setup inzwischen geändert, kommt 409. Gespeichert und zugestimmt wird mit Zeilensperre auf der
+  Buchung. Online nur mit `https://`-Link (damit kein `javascript:`-Link als Link erscheint).
+- **Frontend:** Seite `/sessions/:id` mit Stand («Waiting for Anna to agree», «You both agreed»), Formular
+  und klickbarem Link; nach dem Beginn nur noch zum Lesen. In der Übersicht pro kommender Session, wer
+  handeln muss, mit Link zur Seite.
+- Die Frist von FR-12 (Erinnern, Stornieren) ist nicht dabei; sie wartet auf Session 2.
+- 159 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Carla bucht, schlägt vor (Link ohne https
+  abgewiesen), Anna stimmt zu, beide sehen «agreed»; Handy-Ansicht; fremde Session zeigt «Session not found».
+
+**Was ich geprüft oder korrigiert habe:** (Setup selbst im Browser getestet und den Code gelesen)
+- Das Setup passt so, wie es ist.
+- Entschieden: Speichern gilt als eigene Zustimmung.
+- Die Felder (Online oder vor Ort, Link oder Ort, Fokus, Vorbereitung) reichen.
+- Code reviewt (`app/api/setup.py`, die Regeln im Docstring), passt.
+
+**Fehler / Debugging:**
+- Beim Durchdenken der eigenen Regeln fiel eine Lücke auf: Speichern beide dasselbe leere Setup, hätten beide
+  «zugestimmt», ohne Link oder Ort. Jetzt zählt Speichern erst als Zustimmung, wenn ein Link oder Ort da ist.
+- Im Browser-Test hängte das Testwerkzeug neuen Text an den alten an, statt ihn zu ersetzen. Kein Fehler der
+  App; die Prüfung auf `https://` hat den kaputten Link richtig abgewiesen.
+
+**Annahmen, mit der Gruppe zu klären:** Speichern gilt als eigene Zustimmung; Änderungen bis zum Beginn;
+Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfristigen Buchungen.
+
+---
+
 ## 2026-11-23: Review von CS 2 (Lukas) zu PR #5
 
 **Prompt:** keiner; Auto-fix für PR #5 hat den Kommentar von Lukas gemeldet, der Agent hat ihn umgesetzt.
@@ -527,5 +638,74 @@ Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine
 - Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
 - Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Kommentar in `book()` gelesen: Er gibt die Absprache mit Lukas richtig wieder. «My slots» lokal geöffnet: Vergangene Slots fehlen, kommende sind da.
 
+---
+
+## 2026-11-24: Paket E, automatische Review des Setups (PR #8)
+
+**Prompt:** «Ja, Review starten», danach «Bitte fülle mein Feld im KI-Log, und fixe alle automatischen
+Review-Befunde.»
+
+**Was zurückkam:**
+- Sechs Befunde, alle umgesetzt oder übergeben:
+  - Speichern ohne Änderung erzeugte eine neue Version, und die Zustimmung der anderen Person scheiterte.
+    Jetzt bleibt die Version gleich.
+  - «My slots» zeigte bei geändertem Setup noch die Art des Slots (online oder vor Ort); jetzt die des Setups.
+  - Umschalten zwischen Online und vor Ort löschte Link oder Ort; jetzt bleiben beide erhalten.
+  - `/sessions/abc` zeigte eine technische Meldung; jetzt «Session not found».
+  - Änderungen der anderen Person kamen erst nach Neuladen. Jetzt alle 30 Sekunden und beim Zurückkehren in
+    den Tab; eigene ungespeicherte Eingaben bleiben, ein Hinweis erklärt die Lage, und «Agree» ist gesperrt,
+    solange man ungespeicherte Änderungen hat.
+  - Keine Mail an die andere Person bei einem neuen Vorschlag: gehört zu den Mails von CS 2 (Paket H). Die
+    Stelle im Code ist markiert und im Plan als Absprache festgehalten, nicht selbst gebaut.
+- 162 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Anna ändert per API, während Carla tippt.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal mit zwei Konten (Carla und Anna) alles durchgespielt: Speichern ohne Änderung lässt die Zustimmung der anderen Person zu, «My slots» zeigt online oder vor Ort aus dem Setup, Link und Ort bleiben beim Umschalten (nach einem Neuladen nicht, das lassen wir so), `/sessions/abc` zeigt «Session not found», Änderungen der anderen Person kommen an, während man im Fenster ist. Dabei gefunden: Der Hinweis sagte «(shown above)», oben standen aber nur Ort oder Link, nicht Fokus und Vorbereitung. Korrigiert: Der Hinweis listet jetzt die Werte der anderen Person, die von den eigenen Eingaben abweichen.
+
+---
+
+## 2026-11-24: Entscheide aus Session 2 umgesetzt (PR #8)
+
+**Prompt (gekürzt):** Entscheide der Gruppe in Stichworten (Änderungen an `types.py` übernehmen, `scores` dazu,
+Bedrock mit 100 $ Budget, Slot-Regeln bleiben, FR-12 ohne Frist bei kurzfristigen Buchungen, Format pro Slot mit
+Dauer je Format, Sperrdauer 120 Tage, Abkürzungen bestätigt). Rückfragen des Agents: Profil verliert `formats`
+ganz; Format bleibt Pflichtfilter der Suche. Dann: «Würde es gerne direkt umbauen, inklusive der Fristen und
+alles was zum Paket dazugehört.»
+
+**Was zurückkam:**
+- Protokoll `docs/session-2-decisions.md`, offene Punkte im Plan nachgeführt.
+- Format pro Slot: `Slot.format` mit Dauer je Format (`domain.types.DURATIONS`), `Profile.formats` entfernt,
+  Migration mit passendem Format für bestehende Slots (auf lokalem Postgres hin und zurück geprüft). Formular
+  «Publish a slot» mit Format, die Längen passen sich an. Suche, Übersicht und Setup zeigen das Format beim Slot.
+- `find_partners` mit `scores` wie im Draft von BWL 1, Ersatzlogik sortiert gleich.
+- FR-12 im Tick-Job: Erinnerung 48 h vorher (einmal), Storno 24 h vorher ohne Punkte, Mails an beide; keine
+  Frist bei Buchungen weniger als 24 h vor Beginn. `Booking.booked_at` in `domain/types.py` dafür neu.
+- Sperrdauer 120 Tage im Docstring von BWL 3.
+- 181 Tests, auch gegen Postgres, Coverage 96 %. Im Browser: Suche nach Format, Slot mit Format veröffentlicht.
+- Nicht gebaut: Mail an die andere Person bei einem neuen Setup (Absprache mit CS 2, Paket H) und der Spike zum
+  Kalender (braucht eine Entra-App und meine Anmeldung).
+
+**Was ich geprüft oder korrigiert habe:** Das Protokoll `docs/session-2-decisions.md` am 25.11.2026 gegengelesen: Es stimmt mit dem überein, was wir in Session 2 beschlossen haben. Das Formular «Publish a slot» lokal mit allen drei Formaten durchgespielt: Die Längen passen sich dem Format an, und die Slots erscheinen mit ihrem Format. Daten in Azure vor der Migration angeschaut (25.11.2026, mit dem Agent, nur lesend, Firewall kurz für meine IP geöffnet und danach wieder geschlossen): 3 Profile, 1 Slot (60 min, wird «technical»), keine aktiven Buchungen in der Zukunft. Die Migration ändert also praktisch nichts. Dabei die liegengebliebene Firewall-Regel vom 23.11. gelöscht und den falschen Befehl im Runbook korrigiert.
+
+---
+
+## 2026-11-24: Review des Umbaus (PR #8)
+
+**Prompt:** «Yes, start review», danach meine Antworten zu den fünf Befunden: 1. «falls es für später auch noch
+relevant sein sollte, dann setz deinen Vorschlag um», 2. «umsetzen», 3. «das sollte möglich sein», 4. «Parameter
+raus», 5. «Finde ich okay».
+
+**Was zurückkam:**
+- Fünf Befunde, zwei wichtig. Umgesetzt:
+  - Storno nur, wenn vorher die Erinnerung rausging. Lief der Tick-Job vor der Frist nicht (Ausfall, Buchungen
+    von vor dem Deploy), bleibt die Session wie eine kurzfristige Buchung.
+  - Übersicht und Setup-Seite zeigen die Frist: «Agree by Wed 25 Nov, 16:00, or the session is cancelled
+    automatically.» Im API als `agree_by`, leer nach beidseitiger Zustimmung, nach der Frist und ohne Frist.
+  - Der unbenutzte Link in der Storno-Mail ist weg.
+- Bewusst so gelassen: Neu buchen nach einem Storno weniger als 24 h vorher ist ohne Frist möglich; die
+  Erinnerung kommt bei Buchungen 24 bis 48 h vorher kurz nach der Buchung.
+- 183 Tests gegen Postgres, Coverage 93 %. Im Browser: Buchung für übermorgen zeigt die Frist in Übersicht und
+  Setup-Seite.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.

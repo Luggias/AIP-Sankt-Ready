@@ -1,0 +1,98 @@
+"""Partner search (FR-5, FR-6): students who fit the criteria and have free slots.
+
+The rules are BWL 1's (domain/matching.py, called through app.services.rules with a stand-in
+until it is filled in). This module only loads the candidates: free future slots of other
+students who are not suspended (FR-29), with their profiles, in one query.
+
+Size [assumption, CS 1, review of PR #8]: the filters are BWL 1's rules and run in Python, so
+the query cannot narrow by them. It loads at most MAX_CANDIDATE_SLOTS free slots, the earliest
+first. With at most 30 open slots per student that covers about 100 students with full
+calendars, well above NFR-7 (50 users); the load test checks the time per search. The format
+belongs to the slot (Session 2), so the query already keeps only slots of the searched format;
+BWL 1's rules check it again. If HSG-wide use ever needs more, track and language move into the
+query too.
+"""
+
+from datetime import timedelta
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from sqlalchemy import select
+
+from app.api.slots import person
+from app.auth import CurrentUser
+from app.db import DbSession, utcnow
+from app.models import Booking, BookingStatus, Profile, Slot
+from app.repositories import to_domain_profile, to_domain_slot
+from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
+from app.services import rules
+from domain.matching import Criteria
+
+router = APIRouter(tags=["search"])
+
+MAX_RESULTS = 50  # students per search; the earliest free slot decides who comes first
+MAX_CANDIDATE_SLOTS = 3000
+
+
+@router.get("/search")
+def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession) -> SearchOut:
+    now = utcnow()
+    suspended = rules.suspended_students(now)
+    active = (Booking.slot_id == Slot.id) & (Booking.status == BookingStatus.ACTIVE)
+    rows = db.execute(
+        select(Slot, Profile)
+        .join(Profile, Profile.student_id == Slot.owner_id)
+        .outerjoin(Booking, active)
+        .where(
+            Slot.deleted_at.is_(None),
+            Slot.format == query.format,
+            Slot.start > now,
+            Slot.owner_id != user.id,
+            Slot.owner_id.not_in(suspended),
+            Booking.id.is_(None),
+        )
+        .order_by(Slot.start, Slot.id)
+        .limit(MAX_CANDIDATE_SLOTS + 1)
+    ).all()
+    cut = len(rows) > MAX_CANDIDATE_SLOTS
+    rows = rows[:MAX_CANDIDATE_SLOTS]
+    profiles = {profile.student_id: profile for _, profile in rows}
+
+    criteria = Criteria(
+        track=query.track,
+        format=query.format,
+        languages=frozenset(query.languages),
+        programmes=frozenset(query.programmes),
+        semester=query.semester,
+        gpa=query.gpa,
+        tier=query.tier,
+        firm=query.firm,
+    )
+    matches = rules.find_partners(
+        user.id,
+        criteria,
+        [to_domain_profile(p) for p in profiles.values()],
+        [to_domain_slot(slot, booked=False) for slot, _ in rows],
+        suspended,
+        now,
+        scores={},  # FR-15: filled once BWL 3's scores and CS 2's rating pages are in
+    )
+    return SearchOut(
+        matches=[
+            MatchOut(
+                person=person(profiles[m.profile.student_id]),
+                slots=[
+                    FreeSlotOut(
+                        id=s.slot_id,
+                        start=s.start,
+                        format=s.format,
+                        duration_minutes=s.duration // timedelta(minutes=1),
+                        online=s.online,
+                    )
+                    for s in m.free_slots
+                ],
+            )
+            for m in matches[:MAX_RESULTS]
+        ],
+        truncated=cut or len(matches) > MAX_RESULTS,
+    )

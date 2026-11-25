@@ -1,9 +1,10 @@
-"""Time slots: publish, list, delete (FR-4), and the open slots of others (until search, E).
+"""Time slots: publish, list, delete (FR-4). Others find them through the search (search.py).
 
-Rules for publishing [assumption, CS 1]: the start lies in the future (also just before:
-people may meet in person or only need the link) and at most 90 days ahead, on a quarter
-hour; the duration is one of SLOT_DURATIONS; a slot must not clash with the student's own
-slots or with sessions they booked; at most 30 open slots per student.
+Rules for publishing [CS 1, confirmed in Session 2]: the start lies in the future (also just
+before: people may meet in person or only need the link) and at most 90 days ahead, on a quarter
+hour; one format per slot with a duration that fits it (domain.types.DURATIONS); a slot must not
+clash with the student's own slots or with sessions they booked; at most 30 open slots per
+student.
 
 Concurrency: publishing and booking first lock the student's own row (`lock_student`), so two
 requests of the same person (a double click) run one after the other and the clash check
@@ -18,8 +19,8 @@ from sqlalchemy import and_, func, select
 
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Profile, Slot, User
-from app.schemas import SLOT_DURATIONS, OpenSlotOut, PersonOut, SlotIn, SlotOut
+from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
+from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
 from app.services import rules
 
 router = APIRouter(tags=["slots"])
@@ -38,7 +39,6 @@ def person(profile: Profile) -> PersonOut:
         name=profile.name,
         programme=profile.programme,
         tracks=profile.tracks,
-        formats=profile.formats,
         languages=profile.languages,
         target_firms=profile.target_firms,
     )
@@ -83,9 +83,10 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
     """FR-4: one's own slots that have not ended yet, with who booked them."""
     now = utcnow()
     rows = db.execute(
-        select(Slot, Booking, Profile)
+        select(Slot, Booking, Profile, BookingSetup.online)
         .outerjoin(Booking, _active_booking(Slot.id))
         .outerjoin(Profile, Profile.student_id == Booking.booker_id)
+        .outerjoin(BookingSetup, BookingSetup.booking_id == Booking.id)
         .where(
             Slot.owner_id == user.id,
             Slot.deleted_at.is_(None),
@@ -98,12 +99,14 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
         SlotOut(
             id=slot.id,
             start=slot.start,
+            format=slot.format,
             duration_minutes=slot.duration_minutes,
-            online=slot.online,
+            # A setup decides online or in person, as in the overview (review of PR #8).
+            online=slot.online if setup_online is None else setup_online,
             booked=booking is not None,
             booked_by=person(profile) if profile else None,
         )
-        for slot, booking, profile in rows
+        for slot, booking, profile, setup_online in rows
         if _end(slot) > now
     ]
 
@@ -136,13 +139,18 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         raise HTTPException(CONFLICT, problem)
 
     slot = Slot(
-        owner_id=user.id, start=start, duration_minutes=body.duration_minutes, online=body.online
+        owner_id=user.id,
+        start=start,
+        format=body.format,
+        duration_minutes=body.duration_minutes,
+        online=body.online,
     )
     db.add(slot)
     db.commit()
     return SlotOut(
         id=slot.id,
         start=slot.start,
+        format=slot.format,
         duration_minutes=slot.duration_minutes,
         online=slot.online,
         booked=False,
@@ -161,35 +169,3 @@ def delete_slot(slot_id: int, user: CurrentUser, db: DbSession) -> None:
         raise HTTPException(CONFLICT, "This slot is booked. Cancel the booking instead.")
     slot.deleted_at = utcnow()
     db.commit()
-
-
-@router.get("/slots/open")
-def open_slots(user: CurrentUser, db: DbSession) -> list[OpenSlotOut]:
-    """Free future slots of other students. Interim list until the search (FR-5, FR-6) with
-    BWL 1's find_partners arrives in package E; suspended students are hidden (FR-29)."""
-    now = utcnow()
-    suspended = rules.suspended_students(now)
-    rows = db.execute(
-        select(Slot, Profile)
-        .join(Profile, Profile.student_id == Slot.owner_id)
-        .outerjoin(Booking, _active_booking(Slot.id))
-        .where(
-            Slot.deleted_at.is_(None),
-            Slot.start > now,
-            Slot.owner_id != user.id,
-            Slot.owner_id.not_in(suspended),  # in the query, before the limit (review PR #5)
-            Booking.id.is_(None),
-        )
-        .order_by(Slot.start)
-        .limit(200)
-    ).all()
-    return [
-        OpenSlotOut(
-            id=slot.id,
-            start=slot.start,
-            duration_minutes=slot.duration_minutes,
-            online=slot.online,
-            owner=person(profile),
-        )
-        for slot, profile in rows
-    ]

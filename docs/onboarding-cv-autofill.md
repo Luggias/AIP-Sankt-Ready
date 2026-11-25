@@ -29,13 +29,15 @@ Danach geht es zu Schritt 1. Gespeichert wird erst nach der Bestätigung in Schr
 | `internship_firms` | Liste von Firmennamen | Berufserfahrung, nur Praktika | **Daraus berechnet der Server die Tiers (FR-3b).** Die Tier-Zahlen nicht selbst schicken, der Server lehnt sie ab. Unbekannte Firmen zählen als Tier 3. Namen dürfen roh sein («McKinsey & Company»), der Server normalisiert sie. |
 | `target_firms` | Liste von Firmennamen | meist nicht im CV | Nur füllen, wenn der CV es klar sagt (z. B. ein Anschreiben im selben PDF). |
 | `tracks` | `consulting`, `law`, `investment_banking`, `private_equity`, `other` | aus Praktika und Studium ableiten | Vorschlag, die Person bestätigt. |
-| `formats` | `case_study`, `technical`, `personal_fit` | nicht im CV | Leer lassen. |
 | `gpa` | `5.5+`, `5.0-5.49`, `<5.0` oder `null` | Notenschnitt, falls angegeben | Nur die HSG-Skala; andere Skalen nicht umrechnen. |
+
+Seit Session 2 (24.11.2026) gibt es kein Feld `formats` mehr: Das Format gehört zu jedem Slot, nicht zur
+Person. Ein Profil mit `formats` lehnt der Server ab (422), der CV-Upload darf es also nicht mehr schicken.
 
 ## Listen, gegen die abgeglichen wird
 
-- Programme: `domain/programmes.py` (über `GET /api/programmes`). Die Bachelor-Abkürzungen stehen
-  nicht auf unisg.ch und sind vor der Präsentation zu prüfen.
+- Programme: `domain/programmes.py` (über `GET /api/programmes`). Die Bachelor-Abkürzungen sind in
+  Session 2 bestätigt.
 - Firmen, Aliase und Tiers: `domain/firms.py` (über `GET /api/firms`). Die Einteilung in Tiers ist
   eine Annahme ([assumption] in FR-3b) und mit BWL 1 abzustimmen.
 - Sprachen: ISO-639-1-Codes, Namen zeigt der Browser (`frontend/src/lib/languages.ts`).

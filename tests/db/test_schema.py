@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.db import Base
 from domain.testing import utc
-from domain.types import Reason
+from domain.types import Format, Reason
 
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -56,7 +56,13 @@ def _slot(db: Session) -> tuple[m.Slot, int]:
     booker = m.User(email=f"booker-{tag}@student.unisg.ch", password_hash="x")
     db.add_all([owner, booker])
     db.flush()
-    slot = m.Slot(owner_id=owner.id, start=utc(2026, 12, 10, 13), duration_minutes=60, online=True)
+    slot = m.Slot(
+        owner_id=owner.id,
+        start=utc(2026, 12, 10, 13),
+        format=Format.TECHNICAL,
+        duration_minutes=60,
+        online=True,
+    )
     db.add(slot)
     db.flush()
     return slot, booker.id

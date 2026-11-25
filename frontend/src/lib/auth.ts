@@ -14,7 +14,6 @@ export interface ProfileDraft {
   programme: string // label from GET /api/programmes
   semester: number | null // null until entered: no preselection without a CV (FR-22)
   tracks: Track[]
-  formats: Format[]
   languages: string[] // ISO 639-1 codes
   gpa: Gpa | null
   internship_firms: string[] // FR-3b: tiers are derived from these on the server

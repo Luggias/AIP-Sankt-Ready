@@ -24,10 +24,18 @@ class Track(Enum):
     OTHER = "other"
 
 
-class Format(Enum):
+class Format(Enum):  # of a slot, not of a person (Session 2, 24.11.2026)
     CASE = "case_study"
     TECHNICAL = "technical"
     FIT = "personal_fit"
+
+
+# FR-4: the durations a slot of each format may have, in minutes (Session 2, 24.11.2026).
+DURATIONS = {
+    Format.CASE: (90,),
+    Format.TECHNICAL: (60, 90),
+    Format.FIT: (30, 45, 60, 90),
+}
 
 
 class Gpa(Enum):  # FR-3a
@@ -50,7 +58,7 @@ class Profile:  # FR-3
     programme: str  # HSG programme, bachelor or master (was "major", renamed after review)
     semester: int
     tracks: frozenset[Track]
-    formats: frozenset[Format]
+    # No formats: the format belongs to each slot (Session 2, 24.11.2026).
     gpa: Gpa | None
     internships: dict[int, int]  # tier 1-3 -> count (FR-3b)
     languages: frozenset[str]  # e.g. {"de", "en"}
@@ -64,7 +72,8 @@ class Slot:  # FR-4
     slot_id: int
     owner_id: int
     start: datetime  # aware, UTC
-    duration: timedelta
+    duration: timedelta  # one of DURATIONS[format]
+    format: Format
     online: bool
     booked: bool
 
@@ -75,6 +84,7 @@ class Booking:  # FR-7, FR-11
     slot: Slot
     booker_id: int
     agreed: frozenset[int]  # students who accepted the setup
+    booked_at: datetime  # aware, UTC; FR-12 does not apply to bookings made < 24 h before
 
 
 @dataclass(frozen=True)
