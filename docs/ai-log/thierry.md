@@ -773,3 +773,28 @@ grün.
 **Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
+
+## 2026-11-25: Kalender, alle drei Teile (Branch `cs1/calendar`)
+
+**Prompt:** «Bezüglich dem Kalender möchte ich alle 3 Varianten umsetzen als Kombi, also Einladungen per Mail und
+eigenen Feed, und Feed lesen.» Davor: Teams-Knopf bauen, für das Zoom Video SDK einen Branch mit Plan.
+
+**Was zurückkam:**
+- Einladungen per Mail (FR-36, FR-37): Einladung bei der Buchung, Update bei jeder Setup-Änderung, Absage beim
+  Storno; über SMTP so aufgebaut, dass Outlook sie selbst einträgt, über die Brevo-API als Anhang.
+- Eigener Feed pro Person zum Abonnieren, ohne Login, mit Schalter für die Einladungen.
+- Kalender lesen über den Link eines veröffentlichten Kalenders (FR-31–34, FR-38): belegte Zeiten alle 10
+  Minuten, Vorschläge aus Wochenfenstern, Warnung bei Konflikten, abgesicherter Abruf fremder Links.
+- Seite `/calendar`, zwei Migrationen, neue Bibliotheken `icalendar` und `recurring-ical-events`.
+- Teams-Knopf auf `cs1/teams-link`, Vorschlag für das Zoom Video SDK als ADR-0005 auf `cs1/zoom-plan`.
+- Doku `docs/calendar.md` mit Vorschlag für den Wortlaut von FR-31, FR-36 und FR-37.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- Die Storno-Mail an die stornierende Person selbst hätte deren Kontingent «pro auslösende Person» verbraucht;
+  eigene Mails zählen jetzt nur für das eigene Postfach.
+- Vorschläge sprangen nach einem belegten Termin um die ganze Dauer weiter und verpassten Lücken; jetzt geht es
+  nach einem Konflikt eine Viertelstunde weiter.
+- Ein Test schrieb Zürcher Ortszeit mit dem UTC-Kennzeichen `Z` ins .ics.
+- Auf dem Handy war das Feld für den Wochentag zusammengequetscht; es steht dort jetzt in einer eigenen Zeile.
+
+**Was ich geprüft oder korrigiert habe:** (offen)

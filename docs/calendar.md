@@ -1,0 +1,89 @@
+# Kalender (FR-31 bis FR-38)
+
+- **Stand:** 2026-11-25, Branch `cs1/calendar` (baut auf `cs1/cancel`, PR #13, auf)
+- **Owner:** CS 1 (Thierry)
+- **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
+
+## Warum ohne Anmeldung bei Microsoft oder Google
+
+Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt im Tenant
+«Universitaet St.Gallen». Dort lesend abgefragt (`policies/authorizationPolicy`):
+
+- Studierende dürfen keine Apps registrieren (`allowedToCreateApps: false`). Unsere App läge in einem
+  fremden Tenant, ohne verifizierten Herausgeber.
+- Zustimmen dürfen Studierende nur Apps verifizierter Herausgeber und nur für Rechte, die die HSG als
+  «low impact» eingestuft hat (`microsoft-user-default-low`): `email`, `openid`, `offline_access`.
+- `Calendars.Read`, `Calendars.ReadWrite` und Teams-Meetings über Microsoft Graph brauchen darum die Freigabe
+  eines Admins der HSG-IT. Microsoft verlangt das seit Ende 2025 ohnehin standardmässig für Exchange- und
+  Teams-Daten (Message Center MC1163922).
+- «Publish a calendar» mit «Can view when I'm busy» bietet das Outlook der HSG an (geprüft von CS 1).
+
+## Wie es funktioniert: drei Teile
+
+| Teil | FR | Wie | Code |
+|---|---|---|---|
+| Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert: Update mit höherer `SEQUENCE`. Storno (durch eine Person oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
+| Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. | `app/api/calendar.py` |
+| Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Der Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen. | `app/services/busy.py`, `app/api/calendar.py` |
+
+**Seite:** `/calendar` in der Navigation; Warnung bei Konflikten auf «My slots».
+
+### Einzelheiten
+
+- **Outlook und Einladungen:** Outlook erkennt eine Einladung nur als `text/calendar; method=REQUEST` in
+  `multipart/alternative`, ohne `Content-Disposition`. Das geht nur über SMTP (Brevo-Relay). Über die
+  Brevo-API geht die Einladung als Anhang `invite.ics`; Gmail und Apple Mail lesen das als Einladung, Outlook
+  zeigt nur die Datei. Siehe «Offen» unten.
+- **FR-38:** Eine belegte Zeit, die genau eine eigene Session ist (die angenommene Einladung), zählt nicht.
+- **FR-33:** Wöchentliche Fenster in Zürcher Zeit, dazu Format und Länge. Vorschläge im Raster der Länge,
+  auf die Viertelstunde, ohne Überschneidung mit belegten Zeiten, eigenen Slots und eigenen Sessions; nach
+  einem Konflikt wird die nächste Viertelstunde versucht. Veröffentlicht wird über `POST /api/slots`, also
+  mit allen Regeln von FR-4.
+- **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, ist auf «My slots» rot markiert. Die
+  Person bekommt pro Slot einmal eine Mail.
+- **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
+  keine Kalenderdaten.
+- **Mail-Limits:** Buchungs- und Setup-Mails höchstens 20 pro Postfach und 40 pro auslösende Person und Tag;
+  Storno-Mails 5 und 10 (Review von FR-10). Mails an die auslösende Person selbst zählen nur für ihr Postfach.
+- **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
+  auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
+  10 Sekunden, 5 MB.
+
+## Abweichungen vom Wortlaut der FRs (für den Report)
+
+Vorschlag CS 1, von der Gruppe zu bestätigen:
+
+> **FR-31:** The system shall let a student connect one external calendar (Microsoft 365/Outlook, Apple/iCloud
+> Calendar or Google Calendar) by the link of the published calendar after giving explicit consent, and
+> disconnect it at any time, which deletes all stored access data and calendar information of that student.
+
+> **FR-36:** The system shall, when a slot is booked, send each student a calendar invitation by e-mail with
+> date, time, partner's name, interview focus, meeting format and the meeting place or online link, which
+> their calendar adds itself. Students may instead subscribe to their own Sankt Ready calendar feed.
+
+> **FR-37:** The system shall update the calendar entries of FR-36 when the setup of FR-11 changes and remove
+> them when the booking is cancelled (FR-10, FR-12, FR-29), in both cases within 5 minutes.
+
+FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
+
+## Bekannt und bewusst so
+
+- **DNS-Rebinding:** Zwischen der Prüfung der Adresse und dem Abruf bleibt eine kleine Lücke; ein Angreifer
+  bräuchte einen eigenen DNS-Server mit sehr kurzer Gültigkeit. Für das Projekt akzeptiert.
+- **Google-Feeds** enthalten die Titel der Termine. Der Parser liest sie, gespeichert oder geloggt wird nichts
+  davon. Outlooks Link «Can view when I'm busy» enthält gar keine Titel.
+- **Abonnierte Feeds** lädt Outlook nur alle paar Stunden, Google alle 8 bis 24 Stunden neu; Apple lässt 5
+  Minuten zu. Für FR-37 zählen darum die Einladungen per Mail.
+- Der Tick-Job liest alle verbundenen Kalender nacheinander, je höchstens 10 Sekunden. Bei vielen Personen
+  wäre das parallel zu machen.
+
+## Offen
+
+1. **Brevo-SMTP-Relay für Outlook:** Ein SMTP-Schlüssel in Brevo (Konto CS 1), als Secrets `SMTP_USER`,
+   `SMTP_PASSWORD` in Azure, dazu `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
+   `SMTP_STARTTLS=true`. Bis dahin kommen Einladungen in Outlook nur als Anhang an.
+2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail.
+3. **FR-8 (CS 2):** Die Mail nach der Buchung ist jetzt die Mail mit der Einladung (`booked_mail`). CS 2 kann
+   sie zur Bestätigung von FR-8 umschreiben; die Stelle in `book()` war mit CS 2 abgesprochen (Review PR #5).
+4. **FR-29 (Sperre):** Stornos wegen einer Sperre gibt es noch nicht; wenn sie kommen, brauchen sie wie die
+   anderen Stornos eine Absage im Kalender.
