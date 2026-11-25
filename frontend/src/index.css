@@ -151,6 +151,32 @@
   ::selection {
     background: color-mix(in oklab, var(--dusk) 35%, transparent);
   }
+  /*
+   * Hand cursor on everything clickable. Tailwind v4 no longer sets it on buttons (v3 did), so it
+   * only showed where `cursor-pointer` was written by hand. Disabled controls keep the arrow.
+   */
+  :where(
+      button,
+      select,
+      summary,
+      [role="button"],
+      [role="tab"],
+      [role="option"],
+      [role="menuitem"],
+      [role="checkbox"],
+      [role="radio"],
+      [role="switch"],
+      input:is([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"])
+    ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+  :where(button, select, input, [role="button"], [role="option"], [role="menuitem"]):is(
+      :disabled,
+      [aria-disabled="true"],
+      [data-disabled]
+    ) {
+    cursor: not-allowed;
+  }
 }
 
 /* The one orchestrated motion: ridges rise into place once on page load. */
