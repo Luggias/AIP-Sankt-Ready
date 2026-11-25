@@ -686,7 +686,7 @@ alles was zum Paket dazugehört.»
 - Nicht gebaut: Mail an die andere Person bei einem neuen Setup (Absprache mit CS 2, Paket H) und der Spike zum
   Kalender (braucht eine Entra-App und meine Anmeldung).
 
-**Was ich geprüft oder korrigiert habe:** Das Protokoll `docs/session-2-decisions.md` am 25.11.2026 gegengelesen: Es stimmt mit dem überein, was wir in Session 2 beschlossen haben. Das Formular «Publish a slot» lokal mit allen drei Formaten durchgespielt: Die Längen passen sich dem Format an, und die Slots erscheinen mit ihrem Format.
+**Was ich geprüft oder korrigiert habe:** Das Protokoll `docs/session-2-decisions.md` am 25.11.2026 gegengelesen: Es stimmt mit dem überein, was wir in Session 2 beschlossen haben. Das Formular «Publish a slot» lokal mit allen drei Formaten durchgespielt: Die Längen passen sich dem Format an, und die Slots erscheinen mit ihrem Format. Daten in Azure vor der Migration angeschaut (25.11.2026, mit dem Agent, nur lesend, Firewall kurz für meine IP geöffnet und danach wieder geschlossen): 3 Profile, 1 Slot (60 min, wird «technical»), keine aktiven Buchungen in der Zukunft. Die Migration ändert also praktisch nichts. Dabei die liegengebliebene Firewall-Regel vom 23.11. gelöscht und den falschen Befehl im Runbook korrigiert.
 
 ---
 

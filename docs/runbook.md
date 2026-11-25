@@ -182,8 +182,8 @@ az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
   und den alten Server löschen (Kostenregel: nur ein Server).
 - Für den Zugriff vom eigenen Rechner kurz die eigene IP in der Firewall freigeben und danach wieder entfernen:
   ```bash
-  az postgres flexible-server firewall-rule create -g rg-sanktready -n psql-sanktready -r me --start-ip-address <IP> --end-ip-address <IP>
-  az postgres flexible-server firewall-rule delete -g rg-sanktready -n psql-sanktready -r me --yes
+  az postgres flexible-server firewall-rule create -g rg-sanktready -s psql-sanktready -n me --start-ip-address <IP> --end-ip-address <IP>
+  az postgres flexible-server firewall-rule delete -g rg-sanktready -s psql-sanktready -n me --yes
   ```
 
 **Datenbank-Passwörter wechseln:**
