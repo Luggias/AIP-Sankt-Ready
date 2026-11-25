@@ -1,4 +1,4 @@
-# ADR-0005: Videocall in der App mit dem Zoom Video SDK
+# ADR-0006: Videocall in der App mit dem Zoom Video SDK
 
 - **Status:** vorgeschlagen, zur Diskussion und Freigabe durch die Gruppe
 - **Datum:** 2026-11-25
