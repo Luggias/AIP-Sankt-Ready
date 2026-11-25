@@ -157,14 +157,17 @@ def _tell_partner(
 
     A real cancellation always reaches the partner (review of PR #13, decided by CS 1): if the
     session begins within CANCEL_MAIL_ALWAYS, only the daily total applies, otherwise the partner
-    might turn up for nothing. Limits are checked and counted in one step (try_hit), so
-    cancellations at the same moment cannot all pass. Beyond a limit the mail is skipped; the
-    cancellation stands. A failed mail is only logged."""
-    allowed = soon or (
-        rate_limit.cancel_mails_by_recipient.try_hit(mail.to)
-        and rate_limit.cancel_mails_by_sender.try_hit(str(sender))
-    )
-    if not allowed or not rate_limit.mails_total.try_hit("all"):
+    might turn up for nothing. All limits are checked and counted in one step (try_hit_all):
+    cancellations at the same moment cannot all pass, and a refused mail counts towards none of
+    them. Beyond a limit the mail is skipped; the cancellation stands. A failed mail is only
+    logged."""
+    checks = [(rate_limit.mails_total, "all")]
+    if not soon:
+        checks += [
+            (rate_limit.cancel_mails_by_recipient, mail.to),
+            (rate_limit.cancel_mails_by_sender, str(sender)),
+        ]
+    if not rate_limit.try_hit_all(*checks):
         log.warning("Mail limit reached; no cancellation mail for booking %s", booking_id)
         return
     try:

@@ -73,16 +73,7 @@ class RateLimiter:
         """Check and count in one step under the lock: False if the limit is reached, else the
         hit is counted. For costly calls, where ``blocked`` then ``hit`` would let requests that
         arrive together all pass the check before any of them is counted."""
-        with self._lock:
-            now = time.monotonic()
-            self._sweep(now)
-            hits = self._prune(key, now)
-            if hits is not None and len(hits) >= self.limit:
-                return False
-            if hits is None:
-                hits = self._hits[key] = deque()
-            hits.append(now)
-            return True
+        return try_hit_all((self, key))
 
     def reset(self, key: str | None = None) -> None:
         with self._lock:
@@ -93,6 +84,32 @@ class RateLimiter:
 
     def __len__(self) -> int:
         return len(self._hits)
+
+
+def try_hit_all(*checks: tuple[RateLimiter, str]) -> bool:
+    """Like ``try_hit`` for several limits at once, all or nothing: if one is reached, none is
+    counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
+    request that a later one refuses. The locks are taken in a fixed order, so two calls with
+    the same limiters cannot wait for each other."""
+    limiters = sorted({id(limiter): limiter for limiter, _ in checks}.values(), key=id)
+    for limiter in limiters:
+        limiter._lock.acquire()
+    try:
+        now = time.monotonic()
+        for limiter, key in checks:
+            hits = limiter._prune(key, now)
+            if hits is not None and len(hits) >= limiter.limit:
+                return False
+        for limiter, key in checks:
+            limiter._sweep(now)
+            hits = limiter._prune(key, now)
+            if hits is None:
+                hits = limiter._hits[key] = deque()
+            hits.append(now)
+        return True
+    finally:
+        for limiter in reversed(limiters):
+            limiter._lock.release()
 
 
 def client_ip(request: Request) -> str:
