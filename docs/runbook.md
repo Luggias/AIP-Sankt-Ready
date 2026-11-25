@@ -221,12 +221,13 @@ this account» scheitert:
    gesperrt; Sonnet 4.6 und Haiku 4.5 laufen. Die Freigabe von Sonnet 5.5 ist im Support-Fall angefragt;
    kommt sie, genügt `CV_MODEL=eu.anthropic.claude-sonnet-5-5`.
 5. **API-Schlüssel:** Bedrock → API-Schlüssel → langfristig, Ablauf nach der Präsentation. Lokal in `.env`,
-   auf Azure als Secret mit `infra/set-secrets.sh` (CS 1).
+   auf Azure als Secret mit `infra/set-secrets.sh bedrock` (CS 1; nur dieser Schritt).
 6. **Zählen erlauben.** Die Policy des Schlüssels (`AmazonBedrockLimitedAccess`) enthält `bedrock:CountTokens`
    nicht; ohne diese Erlaubnis sagt jeder Upload «unavailable». Dem Benutzer des Schlüssels
-   (`BedrockAPIKey-…`) eine eigene Policy geben:
+   (`BedrockAPIKey-…`) eine eigene Policy geben (alle EU-Regionen, damit ein Wechsel von `BEDROCK_REGION`
+   das Zählen nicht stilllegt):
    ```bash
-   aws iam put-user-policy --user-name BedrockAPIKey-XXXX --policy-name AllowCountTokens --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"bedrock:CountTokens","Resource":"arn:aws:bedrock:eu-north-1::foundation-model/anthropic.*"}]}'
+   aws iam put-user-policy --user-name BedrockAPIKey-XXXX --policy-name AllowCountTokens --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"bedrock:CountTokens","Resource":"arn:aws:bedrock:eu-*::foundation-model/anthropic.*"}]}'
    ```
 
 Erster echter Aufruf (25.11.2026, erfundenes CV, eine Seite): 3097 Tokens hinein, 89 heraus, 7.7 s, alle
