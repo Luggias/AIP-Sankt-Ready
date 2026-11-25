@@ -724,4 +724,4 @@ raus», 5. «Finde ich okay».
 - Ein Kommentar auf PR #11 mit den drei nötigen Anpassungen, der Frage zu Stornos nach dem Beginn und dem, was CS 1
   übernimmt. Protokoll `docs/reviews/2026-11-25-pr11-booking-rules.md`.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Code von #11 und die fünf wichtigen Stellen selbst gelesen (`setup_status`, `cancellation_points`, `can_book`, Konstanten, Testplan): passt von meiner Seite, bis auf die zwei wichtigen Befunde. Entschieden: Stornieren nach dem Beginn verbietet die API, BWL 2 ändert dafür nichts; genau 24 h vor Beginn gibt 0 Punkte. Beides im Kommentar auf #11 ergänzt.
