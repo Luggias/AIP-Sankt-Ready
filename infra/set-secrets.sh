@@ -10,6 +10,8 @@
 #    and used for "docker login ghcr.io" on this Mac.
 # 2. Brevo API key: taken from BREVO_API_KEY in your .env (or asked for), stored as a
 #    Container App secret; the app then sends real e-mails.
+# 3. Bedrock API key for the CV upload (from CS 2): taken from AWS_BEARER_TOKEN_BEDROCK in your
+#    .env (or asked for; empty = skip). BEDROCK_REGION and CV_MODEL keep the defaults in the code.
 #
 # Nothing is printed or written to a file in this repository.
 set -euo pipefail
@@ -36,8 +38,10 @@ az containerapp registry set -g $RG -n $APP --server ghcr.io \
 echo "Registry ghcr.io set on $APP."
 
 # Same as python-dotenv: optional quotes around the value are not part of it.
-brevo_key=$(grep -E '^BREVO_API_KEY=' "$ROOT/.env" 2>/dev/null | cut -d= -f2- \
-  | sed -E "s/^[\"']//; s/[\"']\$//" || true)
+from_env() {
+  grep -E "^$1=" "$ROOT/.env" 2>/dev/null | cut -d= -f2- | sed -E "s/^[\"']//; s/[\"']\$//" || true
+}
+brevo_key=$(from_env BREVO_API_KEY)
 if [ -z "$brevo_key" ]; then
   read -rsp "Brevo API key: " brevo_key
   echo
@@ -49,4 +53,17 @@ az containerapp secret set -g $RG -n $APP \
 az containerapp update -g $RG -n $APP -o none --set-env-vars \
   MAIL_BACKEND=brevo BREVO_API_KEY=secretref:brevo-api-key "MAIL_REPLY_TO=$reply_to"
 echo "Brevo key set on $APP (MAIL_BACKEND=brevo)."
+
+bedrock_key=$(from_env AWS_BEARER_TOKEN_BEDROCK)
+if [ -z "$bedrock_key" ]; then
+  read -rsp "Bedrock API key for the CV upload (empty = skip): " bedrock_key
+  echo
+fi
+if [ -n "$bedrock_key" ]; then
+  az containerapp secret set -g $RG -n $APP \
+    --secrets "$(as_file bedrock "aws-bearer-token-bedrock=$bedrock_key")" -o none
+  az containerapp update -g $RG -n $APP -o none --set-env-vars \
+    AWS_BEARER_TOKEN_BEDROCK=secretref:aws-bearer-token-bedrock
+  echo "Bedrock key set on $APP (CV upload reads CVs)."
+fi
 echo "Done. Next: deploy an image (docs/runbook.md, \"Deployment\")."

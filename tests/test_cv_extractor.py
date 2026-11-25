@@ -1,6 +1,7 @@
 """The call to Claude on Amazon Bedrock in BedrockCvExtractor, without network: only HTTP is
 replaced, so the SDK builds and parses the requests as in production."""
 
+import base64
 import json
 
 import httpx2
@@ -82,7 +83,9 @@ def test_tokens_are_counted_in_the_eu_for_the_foundation_model():
     count = bedrock.requests[0]
     assert count.url.host == "bedrock-runtime.eu-north-1.amazonaws.com"
     assert count.url.path == "/model/anthropic.claude-sonnet-4-6/count-tokens"
-    counted = json.loads(json.loads(count.content)["input"]["invokeModel"]["body"])
+    # The body is a blob: base64 of the JSON, as Bedrock's JSON protocol expects.
+    blob = json.loads(count.content)["input"]["invokeModel"]["body"]
+    counted = json.loads(base64.b64decode(blob))
     assert counted["messages"][0]["content"][0]["type"] == "document"
 
 

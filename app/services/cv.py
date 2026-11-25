@@ -142,9 +142,12 @@ class BedrockCvExtractor:
             "system": system,
             "messages": messages,
         }
+        # The API types "body" as a blob, which its JSON protocol sends as base64; plain JSON
+        # gets a 400 without a message (first test with a real key, 25.11.2026).
+        encoded = base64.standard_b64encode(json.dumps(body).encode()).decode("ascii")
         response = self._http.post(
             self._count_url,
-            json={"input": {"invokeModel": {"body": json.dumps(body)}}},
+            json={"input": {"invokeModel": {"body": encoded}}},
             headers={"Authorization": f"Bearer {self._api_key}"},
             timeout=15.0,
         )
