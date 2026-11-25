@@ -230,18 +230,31 @@ export function teamsMeetingUrl(setup: Setup): string {
 }
 
 /**
+ * The saved setup links a Teams meeting, which stays in the calendars after a cancellation: we cannot
+ * remove it (review of the Teams button). By host, like has_teams_meeting in app/api/bookings.py.
+ */
+export function hasTeamsMeeting(setup: Setup): boolean {
+  if (!setup.online) return false
+  try {
+    return ["teams.microsoft.com", "teams.live.com"].includes(new URL(setup.location.trim()).hostname.toLowerCase())
+  } catch {
+    return false // not a URL
+  }
+}
+
+/**
  * FR-10: cancel a session, then show the overview with a notice (0 or 1 blacklist point).
  * Navigating here, not in the page: the page loses its session data once the setup is dropped, and
  * a callback passed to mutate() does not run for a component that is gone (fix after own test).
  */
-export function useCancelSession(bookingId: number) {
+export function useCancelSession(bookingId: number, teams = false) {
   const refresh = useRefresh()
   const client = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
     mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
     onSuccess: ({ points }) => {
-      navigate(`/overview?cancelled=${points}`)
+      navigate(`/overview?cancelled=${points}${teams ? "&teams=1" : ""}`)
       client.removeQueries({ queryKey: setupKey(bookingId) })
     },
     onSettled: refresh,

@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
-import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import { type Setup, type SetupFields, hasTeamsMeeting, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
@@ -335,7 +335,7 @@ function TextArea({
  * before the start it gives a blacklist point; the page says so before and in the pop-up.
  */
 function CancelSession({ setup }: { setup: Setup }) {
-  const cancel = useCancelSession(setup.booking_id)
+  const cancel = useCancelSession(setup.booking_id, hasTeamsMeeting(setup))
   const [open, setOpen] = useState(false)
   const partner = firstName(setup.partner.name)
   const free = setup.free_cancel_until
