@@ -121,6 +121,8 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `TICK_SECRET` | Secret `tick-secret` | gleicher Wert im Tick-Job |
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
 | `MAIL_BACKEND` | Klartext | `brevo` |
+| `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bedrock-token` | Bedrock-API-Key für den CV-Upload (PR #7, Session 2); von CS 1 mit `infra/set-bedrock-secret.sh` gesetzt. Budget-Alarm 100 $ in AWS |
+| `BEDROCK_REGION` | Klartext | `eu-north-1` (nur EU-Regionen, NFR-5) |
 | `SMTP_USER`, `SMTP_PASSWORD` | Secrets (noch nicht gesetzt) | Brevo-SMTP-Relay für Kalender-Einladungen, die Outlook selbst einträgt; dann `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true` (`docs/calendar.md`) |
 | `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
