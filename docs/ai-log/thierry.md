@@ -784,7 +784,7 @@ eigenen Feed, und Feed lesen.» Davor: Teams-Knopf bauen, für das Zoom Video SD
   Storno; über SMTP so aufgebaut, dass Outlook sie selbst einträgt, über die Brevo-API als Anhang.
 - Eigener Feed pro Person zum Abonnieren, ohne Login, mit Schalter für die Einladungen.
 - Kalender lesen über den Link eines veröffentlichten Kalenders (FR-31–34, FR-38): belegte Zeiten alle 10
-  Minuten, Vorschläge aus Wochenfenstern, Warnung bei Konflikten, abgesicherter Abruf fremder Links.
+  Minuten, Vorschläge aus Wochenfenstern, Hinweis bei Konflikten, abgesicherter Abruf fremder Links.
 - Seite `/calendar`, zwei Migrationen, neue Bibliotheken `icalendar` und `recurring-ical-events`.
 - Teams-Knopf auf `cs1/teams-link`, Vorschlag für das Zoom Video SDK als ADR-0005 auf `cs1/zoom-plan`.
 - Doku `docs/calendar.md` mit Vorschlag für den Wortlaut von FR-31, FR-36 und FR-37.

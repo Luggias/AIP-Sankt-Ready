@@ -27,8 +27,6 @@ class Slot(Base):
     online: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = created_at()
     deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # FR-4: soft delete
-    # FR-34: when the owner was told by mail that the free slot clashes with their calendar
-    calendar_warned_at: Mapped[datetime | None] = tz_datetime(nullable=True)
 
 
 class BookingStatus(enum.Enum):

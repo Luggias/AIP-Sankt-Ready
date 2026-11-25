@@ -30,7 +30,6 @@ from app.services import busy, calendar, rules
 from app.services.email import (
     EmailSender,
     Mail,
-    calendar_clash_mail,
     setup_cancelled_mail,
     setup_reminder_mail,
 )
@@ -151,11 +150,11 @@ def _tell_both(
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
 
 
-def sync_calendars(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
-    """FR-32: read every connected calendar again. FR-34: tell the student once per free slot
-    that their calendar is now busy during it. One calendar that cannot be read does not stop the
-    others; its error shows on the calendar page."""
-    counts = {"calendars_synced": 0, "calendar_clash_mails": 0}
+def sync_calendars(db: Session, now: datetime) -> dict[str, int]:
+    """FR-32: read every connected calendar again. One calendar that cannot be read does not stop
+    the others; its error shows on the calendar page. FR-34 is a quiet note on "My slots", no mail
+    (CS 1, 25.11.2026)."""
+    counts = {"calendars_synced": 0}
     due = db.scalars(
         select(CalendarSettings).where(
             CalendarSettings.source_url.is_not(None),
@@ -168,22 +167,4 @@ def sync_calendars(db: Session, now: datetime, mailer: EmailSender) -> dict[str,
     for settings in due:
         busy.sync(db, settings, now)
         counts["calendars_synced"] += 1
-        new = [
-            s
-            for s in busy.clashing_free_slots(db, settings.student_id, now)
-            if s.calendar_warned_at is None
-        ]
-        if not new:
-            continue
-        for slot in new:
-            slot.calendar_warned_at = now
-        db.commit()
-        to = db.scalar(select(User.email).where(User.id == settings.student_id))
-        link = f"{get_settings().app_base_url.rstrip('/')}/slots"
-        mail = calendar_clash_mail(to, [s.start for s in new], link)
-        try:
-            mailer.send(mail)
-            counts["calendar_clash_mails"] += 1
-        except Exception:
-            log.exception("Sending %r failed", mail.subject)
     return counts

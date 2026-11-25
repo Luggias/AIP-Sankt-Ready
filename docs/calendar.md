@@ -39,8 +39,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   auf die Viertelstunde, ohne Überschneidung mit belegten Zeiten, eigenen Slots und eigenen Sessions; nach
   einem Konflikt wird die nächste Viertelstunde versucht. Veröffentlicht wird über `POST /api/slots`, also
   mit allen Regeln von FR-4.
-- **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, ist auf «My slots» rot markiert. Die
-  Person bekommt pro Slot einmal eine Mail.
+- **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, bekommt auf «My slots» einen dezenten
+  Hinweis («Note: your calendar shows you busy then»). Keine Mail (Entscheid CS 1, 25.11.2026).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
 - **Mail-Limits:** Buchungs- und Setup-Mails höchstens 20 pro Postfach und 40 pro auslösende Person und Tag;

@@ -347,23 +347,6 @@ def setup_changed_mail(
     )
 
 
-def calendar_clash_mail(to: str, starts: list[datetime], link: str) -> Mail:
-    """FR-34: free published slots now clash with a busy time of the connected calendar."""
-    lines = "\n".join(f"- {_when(start)}" for start in starts)
-    return Mail(
-        to=to,
-        subject="Your calendar is busy during an open slot",
-        text=(
-            "Hello,\n\n"
-            "your calendar now shows a busy time during these open slots (Zurich time):\n\n"
-            f"{lines}\n\n"
-            "If you cannot make it, delete the slot before someone books it:\n\n"
-            f"{link}\n\n"
-            "Sankt Ready"
-        ),
-    )
-
-
 if __name__ == "__main__":
     import sys
 

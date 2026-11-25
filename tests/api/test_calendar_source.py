@@ -109,13 +109,13 @@ def test_fr32_the_tick_job_reads_again_and_keeps_old_times_on_errors(
     connect(anna)
     settings = db.scalar(select(m.CalendarSettings))
     now = settings.source_synced_at
-    assert jobs.sync_calendars(db, now + timedelta(minutes=5), outbox)["calendars_synced"] == 0
+    assert jobs.sync_calendars(db, now + timedelta(minutes=5))["calendars_synced"] == 0
     server.body = ics_with((soon, soon + timedelta(hours=1)))
-    assert jobs.sync_calendars(db, now + timedelta(minutes=10), outbox)["calendars_synced"] == 1
+    assert jobs.sync_calendars(db, now + timedelta(minutes=10))["calendars_synced"] == 1
     assert len(busy_rows(db)) == 1
 
     server.error = "The calendar could not be loaded. Try again later."
-    jobs.sync_calendars(db, now + timedelta(minutes=20), outbox)
+    jobs.sync_calendars(db, now + timedelta(minutes=20))
     assert len(busy_rows(db)) == 1  # the last known busy times stay
     assert anna.get("/api/calendar").json()["error"] == server.error
 
@@ -171,9 +171,10 @@ def test_fr33_invalid_windows_are_refused(anna, body):
     assert anna.put("/api/calendar/availability", json=body).status_code == 422
 
 
-def test_fr34_a_clashing_free_slot_is_flagged_and_mailed_once(
+def test_fr34_a_clashing_free_slot_gets_a_note_but_no_mail(
     anna, server, db: Session, outbox: Outbox
 ):
+    """CS 1, 25.11.2026: a quiet note on My slots, no mail."""
     slot_start = quarter_hour(timedelta(days=3))
     body = {"start": slot_start.isoformat(), "format": "technical", "duration_minutes": 60}
     anna.post("/api/slots", json=body | {"online": True})
@@ -183,13 +184,9 @@ def test_fr34_a_clashing_free_slot_is_flagged_and_mailed_once(
     server.body = ics_with((slot_start + timedelta(minutes=30), slot_start + timedelta(hours=2)))
     now = db.scalar(select(m.CalendarSettings)).source_synced_at
     outbox.mails.clear()
-    counts = jobs.sync_calendars(db, now + timedelta(minutes=10), outbox)
-    assert counts["calendar_clash_mails"] == 1
-    [mail] = outbox.mails
-    assert mail.subject == "Your calendar is busy during an open slot"
+    jobs.sync_calendars(db, now + timedelta(minutes=10))
     assert anna.get("/api/slots/mine").json()[0]["calendar_clash"] is True
-    jobs.sync_calendars(db, now + timedelta(minutes=20), outbox)
-    assert len(outbox.mails) == 1  # once per slot
+    assert outbox.mails == []
 
 
 def test_fr38_the_entry_of_an_own_session_is_not_busy(booked, server, db: Session):  # noqa: F811

@@ -1,4 +1,5 @@
 import { type FormEvent, useId, useState } from "react"
+import { CircleAlert } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -138,9 +139,11 @@ function MySlotList() {
                 <div className="min-w-0">
                   <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
                   {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
+                  {/* FR-34: a quiet note, no mail (CS 1, 25.11.2026) */}
                   {slot.calendar_clash && (
-                    <p className="mt-1 text-sm font-medium text-destructive">
-                      Your calendar is busy then. Delete the slot if you cannot make it.
+                    <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+                      Note: your calendar shows you busy then.
                     </p>
                   )}
                 </div>

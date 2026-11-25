@@ -28,5 +28,5 @@ def tick(
     return (
         jobs.delete_expired(db, now)
         | jobs.setup_deadlines(db, now, mailer)
-        | jobs.sync_calendars(db, now, mailer)
+        | jobs.sync_calendars(db, now)
     )
