@@ -1,29 +1,82 @@
-"""The student's calendar (CS 1): own feed to subscribe to, invitations by mail (FR-36).
+"""The student's calendar (CS 1): own feed to subscribe to, invitations by mail (FR-36), the
+connected calendar with its busy times and the proposed slots (FR-31 to FR-33).
 
 The feed link works without login, because calendar programs cannot log in. It holds a secret of
 256 random bits; only its hash is stored, like login sessions. A new link replaces the old one,
 so a link that got out can be stopped. How the calendar works overall: app/services/calendar.py.
 """
 
+from datetime import datetime, time, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Response, status
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import delete, select
 
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
-from app.models import CalendarSettings
-from app.services import calendar
+from app.models import AvailabilityWindow, BusyTime, CalendarSettings
+from app.services import busy, calendar
 from app.services.security import hash_token, new_token
+from domain.types import DURATIONS, Format
 
 router = APIRouter(tags=["calendar"])
+
+
+class WindowIO(BaseModel):
+    """FR-33: a weekly window in Zurich time, on the quarter hour."""
+
+    weekday: int = Field(ge=0, le=6)  # 0 = Monday
+    earliest: time
+    latest: time
+
+    @model_validator(mode="after")
+    def _valid(self) -> "WindowIO":
+        for value in (self.earliest, self.latest):
+            if value.minute % 15 or value.second or value.microsecond:
+                raise ValueError("Windows start and end on the quarter hour.")
+        if self.latest <= self.earliest:
+            raise ValueError("A window must end after it starts.")
+        return self
 
 
 class CalendarOut(BaseModel):
     feed: bool  # an own feed link exists
     invitations: bool  # FR-36: invitations by mail
     feed_url: str | None = None  # only right after creating it; afterwards only the hash is known
+    # FR-31, FR-32: the connected calendar (the link itself is never sent back: it is secret)
+    connected: bool = False
+    synced_at: datetime | None = None
+    error: str | None = None
+    # FR-33
+    windows: list[WindowIO] = []
+    minutes: int | None = None
+    format: Format | None = None
+
+
+class SourceIn(BaseModel):
+    url: str = Field(max_length=2000)
+    # FR-31: explicit consent to reading the busy times
+    consent: bool
+
+
+class AvailabilityIn(BaseModel):
+    windows: list[WindowIO] = Field(max_length=21)
+    minutes: int
+    format: Format
+
+    @model_validator(mode="after")
+    def _duration_fits_format(self) -> "AvailabilityIn":
+        if self.minutes not in DURATIONS[self.format]:
+            allowed = ", ".join(str(m) for m in DURATIONS[self.format])
+            raise ValueError(f"This format takes {allowed} minutes.")
+        return self
+
+
+class ProposalOut(BaseModel):
+    start: datetime
+    duration_minutes: int
+    format: Format
 
 
 class InvitationsIn(BaseModel):
@@ -38,18 +91,26 @@ def _settings(db, student_id: int) -> CalendarSettings:
     return settings
 
 
-def _out(settings: CalendarSettings | None, feed_url: str | None = None) -> CalendarOut:
+def _out(db, student_id: int, feed_url: str | None = None) -> CalendarOut:
+    settings = calendar.settings_of(db, student_id)
     feed = settings is not None and settings.feed_token_hash is not None
+    windows = [WindowIO(**vars(w)) for w in busy.windows_of(db, student_id)]
     return CalendarOut(
         feed=feed,
         invitations=not feed or settings.invitations,
         feed_url=feed_url,
+        connected=settings is not None and settings.source_url is not None,
+        synced_at=settings.source_synced_at if settings else None,
+        error=settings.source_error if settings else None,
+        windows=windows,
+        minutes=settings.proposal_minutes if settings else None,
+        format=settings.proposal_format if settings else None,
     )
 
 
 @router.get("/calendar")
 def get_calendar(user: CurrentUser, db: DbSession) -> CalendarOut:
-    return _out(calendar.settings_of(db, user.id))
+    return _out(db, user.id)
 
 
 @router.post("/calendar/feed")
@@ -60,7 +121,7 @@ def create_feed(user: CurrentUser, db: DbSession) -> CalendarOut:
     settings.feed_token_hash = token_hash
     settings.feed_created_at = utcnow()
     db.commit()
-    return _out(settings, f"{calendar.base_url()}/api/feed/{token}.ics")
+    return _out(db, user.id, f"{calendar.base_url()}/api/feed/{token}.ics")
 
 
 @router.delete("/calendar/feed", status_code=status.HTTP_204_NO_CONTENT)
@@ -85,7 +146,80 @@ def set_invitations(body: InvitationsIn, user: CurrentUser, db: DbSession) -> Ca
     settings = _settings(db, user.id)
     settings.invitations = body.invitations
     db.commit()
-    return _out(settings)
+    return _out(db, user.id)
+
+
+@router.put("/calendar/source")
+def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
+    """FR-31: connect the calendar by the link of a published calendar. It is read right away; a
+    link that cannot be read is not stored."""
+    if not body.consent:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Agree that Sankt Ready reads your busy times first.",
+        )
+    url = busy.normalise_url(body.url)
+    now = utcnow()
+    try:
+        times = busy.parse_busy(busy.fetch(url), now, now + busy.HORIZON)
+    except busy.SourceError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    settings = _settings(db, user.id)
+    settings.source_url = url
+    settings.source_connected_at = now
+    busy.store(db, settings, times, now)
+    return _out(db, user.id)
+
+
+@router.delete("/calendar/source", status_code=status.HTTP_204_NO_CONTENT)
+def disconnect(user: CurrentUser, db: DbSession) -> None:
+    """FR-31: disconnect; the link and every busy time are deleted. The windows stay: they are
+    the student's own input, not calendar data."""
+    settings = calendar.settings_of(db, user.id)
+    if settings is not None:
+        settings.source_url = None
+        settings.source_connected_at = None
+        settings.source_synced_at = None
+        settings.source_error = None
+    db.execute(delete(BusyTime).where(BusyTime.student_id == user.id))
+    db.commit()
+
+
+@router.put("/calendar/availability")
+def set_availability(body: AvailabilityIn, user: CurrentUser, db: DbSession) -> CalendarOut:
+    """FR-33: weekly windows and what a proposed slot looks like."""
+    settings = _settings(db, user.id)
+    settings.proposal_minutes = body.minutes
+    settings.proposal_format = body.format
+    db.execute(delete(AvailabilityWindow).where(AvailabilityWindow.student_id == user.id))
+    db.add_all(AvailabilityWindow(student_id=user.id, **w.model_dump()) for w in body.windows)
+    db.commit()
+    return _out(db, user.id)
+
+
+@router.get("/calendar/proposals")
+def proposals(user: CurrentUser, db: DbSession) -> list[ProposalOut]:
+    """FR-33: free times inside the windows that do not overlap the calendar, the student's own
+    slots or their sessions. The student picks which to publish (POST /api/slots)."""
+    settings = calendar.settings_of(db, user.id)
+    if settings is None or settings.source_url is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Connect your calendar first.")
+    if not settings.proposal_minutes or not settings.proposal_format:
+        return []
+    now = utcnow()
+    end = now + busy.HORIZON + timedelta(days=1)
+    blocked = (
+        busy.busy_of(db, user.id, now, end)
+        + busy.own_slots(db, user.id, now, end)
+        + busy.own_sessions(db, user.id, now, end)
+    )
+    starts = busy.proposals(busy.windows_of(db, user.id), settings.proposal_minutes, now, blocked)
+    return [
+        ProposalOut(
+            start=s, duration_minutes=settings.proposal_minutes, format=settings.proposal_format
+        )
+        for s in starts
+    ]
 
 
 Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{20,100}$")]

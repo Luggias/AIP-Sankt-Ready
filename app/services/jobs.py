@@ -5,10 +5,10 @@ Every job must be safe to run twice or late: it only looks at the current state 
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import partial
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -16,6 +16,7 @@ from app.models import (
     AuthSession,
     Booking,
     BookingStatus,
+    CalendarSettings,
     CancelReason,
     PasswordResetToken,
     PendingRegistration,
@@ -25,8 +26,14 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import calendar, rules
-from app.services.email import EmailSender, Mail, setup_cancelled_mail, setup_reminder_mail
+from app.services import busy, calendar, rules
+from app.services.email import (
+    EmailSender,
+    Mail,
+    calendar_clash_mail,
+    setup_cancelled_mail,
+    setup_reminder_mail,
+)
 from domain import types as d
 from domain.booking_rules import SetupStatus
 
@@ -139,3 +146,44 @@ def _tell_both(
             mailer.send(mail)
         except Exception:
             log.exception("Sending %r for booking %s failed", mail.subject, booking.id)
+
+
+SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
+
+
+def sync_calendars(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """FR-32: read every connected calendar again. FR-34: tell the student once per free slot
+    that their calendar is now busy during it. One calendar that cannot be read does not stop the
+    others; its error shows on the calendar page."""
+    counts = {"calendars_synced": 0, "calendar_clash_mails": 0}
+    due = db.scalars(
+        select(CalendarSettings).where(
+            CalendarSettings.source_url.is_not(None),
+            or_(
+                CalendarSettings.source_synced_at.is_(None),
+                CalendarSettings.source_synced_at <= now - SYNC_EVERY,
+            ),
+        )
+    ).all()
+    for settings in due:
+        busy.sync(db, settings, now)
+        counts["calendars_synced"] += 1
+        new = [
+            s
+            for s in busy.clashing_free_slots(db, settings.student_id, now)
+            if s.calendar_warned_at is None
+        ]
+        if not new:
+            continue
+        for slot in new:
+            slot.calendar_warned_at = now
+        db.commit()
+        to = db.scalar(select(User.email).where(User.id == settings.student_id))
+        link = f"{get_settings().app_base_url.rstrip('/')}/slots"
+        mail = calendar_clash_mail(to, [s.start for s in new], link)
+        try:
+            mailer.send(mail)
+            counts["calendar_clash_mails"] += 1
+        except Exception:
+            log.exception("Sending %r failed", mail.subject)
+    return counts

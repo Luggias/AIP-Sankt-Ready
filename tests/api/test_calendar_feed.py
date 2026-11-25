@@ -27,11 +27,9 @@ def test_defaults_without_a_feed(client: TestClient, outbox: Outbox):
     from tests.api.conftest import sign_up
 
     sign_up(client, outbox)
-    assert client.get("/api/calendar").json() == {
-        "feed": False,
-        "invitations": True,
-        "feed_url": None,
-    }
+    state = client.get("/api/calendar").json()
+    assert (state["feed"], state["invitations"], state["feed_url"]) == (False, True, None)
+    assert (state["connected"], state["windows"]) == (False, [])
 
 
 def test_the_feed_shows_the_students_sessions_without_login(booked, stranger: TestClient):  # noqa: F811

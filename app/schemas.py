@@ -211,6 +211,8 @@ class SlotOut(BaseModel):
     online: bool
     booked: bool
     booked_by: PersonOut | None = None  # only on one's own slots
+    # FR-34: a free slot that overlaps a busy time of the connected calendar
+    calendar_clash: bool = False
 
 
 class SearchIn(BaseModel):

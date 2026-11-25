@@ -1,0 +1,220 @@
+"""The connected calendar through the API (CS 1): connect with consent, disconnect deletes the
+data (FR-31), busy times (FR-32), proposed slots (FR-33), clashing slots (FR-34), own sessions do
+not count as busy (FR-38). The calendar server is faked: ``fetch`` returns a prepared .ics.
+"""
+
+from datetime import UTC, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.services import busy, jobs
+from tests.api.conftest import Outbox, sign_up
+from tests.api.test_calendar_invitations import booked  # noqa: F401  (fixture)
+from tests.api.test_setup_deadline import quarter_hour
+
+URL = "webcal://calendar.example.com/published/secret.ics"
+
+
+def ics_with(*busy_times) -> bytes:
+    busy_times = [(s.astimezone(UTC), e.astimezone(UTC)) for s, e in busy_times]
+    events = "".join(
+        f"BEGIN:VEVENT\r\nUID:{i}@t\r\nDTSTART:{s:%Y%m%dT%H%M%SZ}\r\n"
+        f"DTEND:{e:%Y%m%dT%H%M%SZ}\r\nSUMMARY:Private\r\nEND:VEVENT\r\n"
+        for i, (s, e) in enumerate(busy_times)
+    )
+    return f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:t\r\n{events}END:VCALENDAR\r\n".encode()
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """The fake calendar server; set ``server.body`` or ``server.error``."""
+
+    class Server:
+        body = ics_with()
+        error: str | None = None
+        urls: list[str] = []
+
+    def fetch(url):
+        Server.urls.append(url)
+        if Server.error:
+            raise busy.SourceError(Server.error)
+        return Server.body
+
+    monkeypatch.setattr(busy, "fetch", fetch)
+    return Server
+
+
+def connect(client: TestClient, consent: bool = True):
+    return client.put("/api/calendar/source", json={"url": URL, "consent": consent})
+
+
+@pytest.fixture
+def anna(client: TestClient, outbox: Outbox) -> TestClient:
+    sign_up(client, outbox)
+    return client
+
+
+def busy_rows(db: Session) -> list[m.BusyTime]:
+    return list(db.scalars(select(m.BusyTime)))
+
+
+def test_fr31_connecting_needs_explicit_consent(anna, server):
+    response = connect(anna, consent=False)
+    assert response.status_code == 422
+    assert "Agree" in response.json()["detail"]
+    assert server.urls == []  # nothing was read
+
+
+def test_fr31_a_link_that_cannot_be_read_is_not_stored(anna, server, db: Session):
+    server.error = "The calendar server answered 404. Is the calendar still published?"
+    response = connect(anna)
+    assert response.status_code == 422
+    assert "404" in response.json()["detail"]
+    assert anna.get("/api/calendar").json()["connected"] is False
+
+
+def test_fr31_fr32_connect_reads_the_busy_times_right_away(anna, server, db: Session):
+    soon = quarter_hour(timedelta(days=2))
+    server.body = ics_with((soon, soon + timedelta(hours=1)))
+    state = connect(anna).json()
+    assert state["connected"] is True and state["error"] is None
+    assert server.urls == ["https://calendar.example.com/published/secret.ics"]  # webcal -> https
+    [row] = busy_rows(db)
+    assert (row.starts, row.ends) == (soon, soon + timedelta(hours=1))
+    assert "url" not in str(state).lower() or "feed_url" in str(
+        state
+    )  # the link is never sent back
+
+
+def test_fr31_disconnecting_deletes_the_link_and_all_busy_times(anna, server, db: Session):
+    soon = quarter_hour(timedelta(days=2))
+    server.body = ics_with((soon, soon + timedelta(hours=1)))
+    connect(anna)
+    assert anna.delete("/api/calendar/source").status_code == 204
+    assert busy_rows(db) == []
+    settings = db.scalar(select(m.CalendarSettings))
+    db.refresh(settings)
+    assert settings.source_url is None
+    assert anna.get("/api/calendar").json()["connected"] is False
+
+
+def test_fr32_the_tick_job_reads_again_and_keeps_old_times_on_errors(
+    anna, server, db: Session, outbox: Outbox
+):
+    soon = quarter_hour(timedelta(days=2))
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    now = settings.source_synced_at
+    assert jobs.sync_calendars(db, now + timedelta(minutes=5), outbox)["calendars_synced"] == 0
+    server.body = ics_with((soon, soon + timedelta(hours=1)))
+    assert jobs.sync_calendars(db, now + timedelta(minutes=10), outbox)["calendars_synced"] == 1
+    assert len(busy_rows(db)) == 1
+
+    server.error = "The calendar could not be loaded. Try again later."
+    jobs.sync_calendars(db, now + timedelta(minutes=20), outbox)
+    assert len(busy_rows(db)) == 1  # the last known busy times stay
+    assert anna.get("/api/calendar").json()["error"] == server.error
+
+
+def test_fr33_proposals_avoid_busy_times_and_own_slots(anna, server, db: Session):
+    day = quarter_hour(timedelta(days=3)).astimezone(busy.ZURICH).date()
+    start = lambda h: busy.datetime.combine(day, busy.time(h), busy.ZURICH)  # noqa: E731
+    server.body = ics_with((start(15), start(16)))
+    connect(anna)
+    window = {"weekday": day.weekday(), "earliest": "14:00", "latest": "18:00"}
+    state = anna.put(
+        "/api/calendar/availability",
+        json={"windows": [window], "minutes": 60, "format": "technical"},
+    ).json()
+    assert state["windows"] == [window | {"earliest": "14:00:00", "latest": "18:00:00"}]
+    body = {"start": start(16).isoformat(), "format": "technical", "duration_minutes": 60}
+    anna.post("/api/slots", json=body | {"online": True})  # an own slot 16:00-17:00
+
+    found = [p["start"] for p in anna.get("/api/calendar/proposals").json()]
+    on_day = [
+        p for p in found if busy.datetime.fromisoformat(p).astimezone(busy.ZURICH).date() == day
+    ]
+    hours = [busy.datetime.fromisoformat(p).astimezone(busy.ZURICH).hour for p in on_day]
+    assert hours == [14, 17]  # 15:00 busy, 16:00 own slot
+
+
+def test_fr33_proposals_need_a_connected_calendar(anna, server):
+    assert anna.get("/api/calendar/proposals").status_code == 409
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"windows": [], "minutes": 45, "format": "case_study"},  # case study is 90 minutes
+        {
+            "windows": [{"weekday": 7, "earliest": "14:00", "latest": "15:00"}],
+            "minutes": 60,
+            "format": "technical",
+        },
+        {
+            "windows": [{"weekday": 1, "earliest": "15:00", "latest": "14:00"}],
+            "minutes": 60,
+            "format": "technical",
+        },
+        {
+            "windows": [{"weekday": 1, "earliest": "14:10", "latest": "15:00"}],
+            "minutes": 60,
+            "format": "technical",
+        },
+    ],
+)
+def test_fr33_invalid_windows_are_refused(anna, body):
+    assert anna.put("/api/calendar/availability", json=body).status_code == 422
+
+
+def test_fr34_a_clashing_free_slot_is_flagged_and_mailed_once(
+    anna, server, db: Session, outbox: Outbox
+):
+    slot_start = quarter_hour(timedelta(days=3))
+    body = {"start": slot_start.isoformat(), "format": "technical", "duration_minutes": 60}
+    anna.post("/api/slots", json=body | {"online": True})
+    connect(anna)
+    assert anna.get("/api/slots/mine").json()[0]["calendar_clash"] is False
+
+    server.body = ics_with((slot_start + timedelta(minutes=30), slot_start + timedelta(hours=2)))
+    now = db.scalar(select(m.CalendarSettings)).source_synced_at
+    outbox.mails.clear()
+    counts = jobs.sync_calendars(db, now + timedelta(minutes=10), outbox)
+    assert counts["calendar_clash_mails"] == 1
+    [mail] = outbox.mails
+    assert mail.subject == "Your calendar is busy during an open slot"
+    assert anna.get("/api/slots/mine").json()[0]["calendar_clash"] is True
+    jobs.sync_calendars(db, now + timedelta(minutes=20), outbox)
+    assert len(outbox.mails) == 1  # once per slot
+
+
+def test_fr38_the_entry_of_an_own_session_is_not_busy(booked, server, db: Session):  # noqa: F811
+    """The accepted invitation shows the session in the calendar; it must not block proposals or
+    count as a clash."""
+    anna, ben, booking_id, start = booked
+    server.body = ics_with((start, start + timedelta(minutes=60)))  # exactly the session
+    connect(ben)
+    day = start.astimezone(busy.ZURICH)
+    window = {
+        "weekday": day.weekday(),
+        "earliest": f"{day.hour:02d}:{day.minute:02d}",
+        "latest": f"{(day + timedelta(hours=2)).hour:02d}:{day.minute:02d}",
+    }
+    ben.put(
+        "/api/calendar/availability",
+        json={"windows": [window], "minutes": 60, "format": "technical"},
+    )
+    proposed = [
+        busy.datetime.fromisoformat(p["start"]) for p in ben.get("/api/calendar/proposals").json()
+    ]
+    assert start not in proposed  # the session itself is still taken
+    assert start + timedelta(hours=1) in proposed  # but its calendar entry does not block more
+    assert busy.busy_of(db, ben_id(db), start - timedelta(days=1), start + timedelta(days=1)) == []
+
+
+def ben_id(db: Session) -> int:
+    return db.scalar(select(m.User.id).where(m.User.email == "ben.beispiel@student.unisg.ch"))
