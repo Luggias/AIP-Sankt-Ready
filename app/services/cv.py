@@ -92,8 +92,9 @@ Rules for each field (leave a field empty or null if the CV does not say it clea
 - name: first and last name of the person.
 - programme: their current HSG programme. Use exactly one label from this list, or null:
 {chr(10).join("  - " + label for label in sorted(programmes.LABELS))}
-- programme_start: the month the programme in "programme" started, as "YYYY-MM"; never the
-  start of an earlier degree (a Master student's Bachelor does not count). HSG programmes
+- programme_start: the month their current HSG programme started, as "YYYY-MM", also if you
+  leave programme null; never the start of an earlier degree (a Master student's Bachelor does
+  not count). HSG programmes
   start in September (autumn semester) or, for some Master programmes, in February (spring
   semester). If the CV gives only a year or "since autumn 2025", use September of that year;
   "since spring 2026" is "2026-02". For a Bachelor, the start of the Assessment year is the start.
@@ -300,13 +301,16 @@ def semester_from_start(start: str | None, today: date) -> int | None:
     """The current semester from the month the programme started (Bachelor: with the Assessment
     year), counted by HSG semesters. Leave and exchange are not known here; the student
     corrects the suggestion (FR-21)."""
-    found = _MONTH.match(start or "")
+    found = _MONTH.match((start or "").strip())
     if not found:
         return None
     year, month = int(found[1]), int(found[2])
     if not 1 <= month <= 12 or (year, month) > (today.year, today.month):
         return None  # a start after today (e.g. January next year) is not a semester yet
-    semester = _hsg_term(today.year, today.month) - _hsg_term(year, month) + 1
+    # No programme starts during the autumn exams: a start in January means the spring semester,
+    # like February (review of PR #15 by CS 1). For "today", January stays autumn (_hsg_term).
+    start_month = 2 if month == 1 else month
+    semester = _hsg_term(today.year, today.month) - _hsg_term(year, start_month) + 1
     return semester if 1 <= semester <= 20 else None
 
 

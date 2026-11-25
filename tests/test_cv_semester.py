@@ -30,6 +30,9 @@ from app.services.cv import CvSuggestions, clean, semester_from_start
         ("2025-09-01", date(2026, 11, 25), 3),  # a full date
         ("2025-09-1", date(2026, 11, 25), 3),
         ("2025/09", date(2026, 11, 25), 3),
+        (" 2025-09 ", date(2026, 11, 25), 3),  # spaces around (review of PR #15)
+        ("2026-01", date(2026, 11, 25), 2),  # a start in January is the spring semester
+        ("2026-01", date(2026, 3, 10), 1),  # ... so in March it is the first semester
         ("2000-09", date(2026, 11, 25), None),  # more than 20 semesters
         ("2025-13", date(2026, 11, 25), None),
         ("autumn 2025", date(2026, 11, 25), None),
@@ -59,3 +62,9 @@ def test_the_semester_is_kept_when_the_programme_is_not_recognised():
     cleaned = clean(raw, today=date(2026, 11, 25))
     assert cleaned.programme is None
     assert cleaned.semester == 3
+
+
+def test_a_start_in_january_counts_like_february():
+    """Review of PR #15 by CS 1: no programme starts during the autumn exams."""
+    for today in (date(2026, 3, 10), date(2026, 11, 25), date(2027, 1, 15)):
+        assert semester_from_start("2026-01", today) == semester_from_start("2026-02", today)
