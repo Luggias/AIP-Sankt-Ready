@@ -17,7 +17,7 @@ from app.services.cv import (
 )
 
 PDF = b"%PDF-1.7 test"
-MODEL = "eu.anthropic.claude-sonnet-5-5"
+MODEL = "eu.anthropic.claude-sonnet-4-6"
 REGION = "eu-north-1"
 
 
@@ -26,7 +26,7 @@ def answer(text: str, stop_reason: str = "end_turn") -> dict:
         "id": "msg_test",
         "type": "message",
         "role": "assistant",
-        "model": "claude-sonnet-5-5",
+        "model": "claude-sonnet-4-6",
         "content": [{"type": "text", "text": text}],
         "stop_reason": stop_reason,
         "stop_sequence": None,
@@ -81,7 +81,7 @@ def test_tokens_are_counted_in_the_eu_for_the_foundation_model():
     bedrock.extractor().extract(PDF)
     count = bedrock.requests[0]
     assert count.url.host == "bedrock-runtime.eu-north-1.amazonaws.com"
-    assert count.url.path == "/model/anthropic.claude-sonnet-5-5/count-tokens"
+    assert count.url.path == "/model/anthropic.claude-sonnet-4-6/count-tokens"
     counted = json.loads(json.loads(count.content)["input"]["invokeModel"]["body"])
     assert counted["messages"][0]["content"][0]["type"] == "document"
 

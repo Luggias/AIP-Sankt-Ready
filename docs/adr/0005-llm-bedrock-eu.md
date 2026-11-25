@@ -14,8 +14,8 @@ Die Gruppe hat die Abhängigkeit `anthropic` freigegeben und ein Budget von 100 
 
 ## Entscheid
 
-Claude Sonnet 5.5 läuft über **Amazon Bedrock** mit dem geografischen Profil
-`eu.anthropic.claude-sonnet-5-5`, aufgerufen in `eu-north-1` (Stockholm). Das Profil verteilt nur auf
+Claude Sonnet 4.6 läuft über **Amazon Bedrock** mit dem geografischen Profil
+`eu.anthropic.claude-sonnet-4-6`, aufgerufen in `eu-north-1` (Stockholm). Das Profil verteilt nur auf
 sechs EU-Regionen. Der Code nutzt weiter das SDK `anthropic` (Client `AnthropicBedrock`, API-Schlüssel
 als Bearer-Token, kein `boto3`). Die App startet nicht, wenn `CV_MODEL` kein `eu.`-Profil oder
 `BEDROCK_REGION` keine `eu-`-Region ist.
@@ -40,5 +40,9 @@ als Bearer-Token, kein `boto3`). Die App startet nicht, wenn `CV_MODEL` kein `eu
   das «unavailable».
 - Schlüssel und Konto liegen bei CS 2, das Secret in Azure setzt CS 1. Nach der Präsentation den
   Schlüssel löschen (Ablauf 31.12.2026).
-- Erneut prüfen: ob CountTokens mit dem API-Schlüssel und für Sonnet 5.5 funktioniert (erster Aufruf
-  mit echtem Schlüssel), und ob Haiku 5.5 für das Auslesen reicht (billiger).
+- Welches Modell, entscheidet auch AWS: Das neue Konto hat nur «reduced quotas», die neuesten Modelle
+  (Sonnet 5.5, Sonnet 5, Haiku 5.5) sind gesperrt. Darum Sonnet 4.6 (3.30 $ / 16.50 $ pro Million Tokens
+  im EU-Profil); Haiku 4.5 liefe auch. Sonnet 5.5 ist im Support-Fall angefragt; der Wechsel ist nur
+  `CV_MODEL`.
+- CountTokens zählt für Sonnet 4.6 in Stockholm (mit IAM-Anmeldung geprüft, 25.11.2026). Erneut prüfen:
+  ob es auch den API-Schlüssel annimmt (erster Aufruf mit echtem Schlüssel).

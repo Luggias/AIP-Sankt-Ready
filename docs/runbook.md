@@ -18,8 +18,7 @@ Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
-  `eu.anthropic.claude-sonnet-5-5`: Es rechnet nur in EU-Regionen (Stockholm, Paris, Mailand, Spanien,
-  Irland, Frankfurt). Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
+  `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 
 ## Aufbau
@@ -130,7 +129,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
 | `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (läuft am 31.12.2026 ab); ohne ihn sagt der CV-Upload «unavailable» |
 | `BEDROCK_REGION` | Klartext | `eu-north-1`; die App startet nur mit einer `eu-`-Region (NFR-5) |
-| `CV_MODEL` | Klartext | `eu.anthropic.claude-sonnet-5-5`; die App startet nur mit einem `eu.`-Profil (NFR-5) |
+| `CV_MODEL` | Klartext | `eu.anthropic.claude-sonnet-4-6`; die App startet nur mit einem `eu.`-Profil (NFR-5) |
 | Registry `ghcr.io` | Secret | GitHub-Token (classic, `read:packages`) von CS 1 |
 
 Die Secrets stehen nur in Azure und werden nirgends ausgegeben. Einsehen kann sie, wer Rechte auf der
@@ -213,27 +212,30 @@ this account» scheitert:
 2. **Anwendungsfall an Anthropic** (einmal pro Konto): Bedrock → Modellkatalog → Claude → «Submit use case details».
 3. **Vereinbarung pro Modell** (Marketplace-Abo, Abrechnung pro Token, keine Grundgebühr):
    ```bash
-   TOKEN=$(aws bedrock list-foundation-model-agreement-offers --region eu-north-1 --model-id anthropic.claude-sonnet-5-5 --query 'offers[0].offerToken' --output text)
-   aws bedrock create-foundation-model-agreement --region eu-north-1 --model-id anthropic.claude-sonnet-5-5 --offer-token "$TOKEN"
+   TOKEN=$(aws bedrock list-foundation-model-agreement-offers --region eu-north-1 --model-id anthropic.claude-sonnet-4-6 --query 'offers[0].offerToken' --output text)
+   aws bedrock create-foundation-model-agreement --region eu-north-1 --model-id anthropic.claude-sonnet-4-6 --offer-token "$TOKEN"
    ```
 4. **Kontingente.** Neue Konten bekommen 0 Anfragen und 0 Tokens pro Minute. Erhöhung über Service Quotas
-   (`L-94A31E46`, Tokens pro Minute für Sonnet 5.5 im EU-Profil) bzw. einen Support-Fall.
+   (z. B. `L-94A31E46`) bzw. einen Support-Fall. AWS gab am 25.11.2026 Bedrock in Stockholm frei, aber nur
+   mit «reduced quotas»: Die neuesten Modelle (Sonnet 5.5, Sonnet 5, Haiku 5.5) sind auf dieser Stufe
+   gesperrt; Sonnet 4.6 und Haiku 4.5 laufen. Die Freigabe von Sonnet 5.5 ist im Support-Fall angefragt;
+   kommt sie, genügt `CV_MODEL=eu.anthropic.claude-sonnet-5-5`.
 5. **API-Schlüssel:** Bedrock → API-Schlüssel → langfristig, Ablauf nach der Präsentation. Lokal in `.env`,
    auf Azure als Secret (CS 1).
 
 Diagnose, welcher Schritt fehlt:
 ```bash
-aws bedrock get-foundation-model-availability --region eu-north-1 --model-id anthropic.claude-sonnet-5-5
-aws service-quotas list-service-quotas --service-code bedrock --region eu-north-1 --query "Quotas[?contains(QuotaName,'Sonnet 5.5')].[QuotaName,Value]" --output table
+aws bedrock get-foundation-model-availability --region eu-north-1 --model-id anthropic.claude-sonnet-4-6
+aws service-quotas list-service-quotas --service-code bedrock --region eu-north-1 --query "Quotas[?contains(QuotaName,'Sonnet 4.6')].[QuotaName,Value]" --output table
 ```
 `agreementAvailability`, `authorizationStatus` und `entitlementAvailability` müssen auf `AVAILABLE`
 bzw. `AUTHORIZED` stehen, die Kontingente über 0.
 
-**Kosten.** Preise aus dem Marketplace-Angebot (25.11.2026), Sonnet 5.5 im EU-Profil: 2.20 $ pro Million
-Tokens Eingabe, 11 $ Ausgabe (10 % mehr als «Global»). Ein typisches CV (etwa 4000 Tokens hinein, 500
-heraus) kostet rund 1.5 Rappen. Schlimmster Fall mit den Grenzen im Code (`cv_total` 200 pro Tag,
-`MAX_CV_TOKENS` 25 000, `MAX_ANSWER_TOKENS` 1500): 200 × (25 000 × 2.20 + 1500 × 11) / 10⁶ = **14.30 $ pro
-Tag**, etwas mehr, weil das Zählen das JSON-Schema der Antwort nicht mitzählt. Das Budget von 100 $ wäre damit nach sieben Tagen Missbrauch aufgebraucht; deshalb den
+**Kosten.** Preise aus dem Marketplace-Angebot (25.11.2026), Sonnet 4.6 im EU-Profil: 3.30 $ pro Million
+Tokens Eingabe, 16.50 $ Ausgabe (10 % mehr als «Global»). Ein typisches CV (etwa 4000 Tokens hinein, 500
+heraus) kostet rund 2 Rappen. Schlimmster Fall mit den Grenzen im Code (`cv_total` 200 pro Tag,
+`MAX_CV_TOKENS` 25 000, `MAX_ANSWER_TOKENS` 1500): 200 × (25 000 × 3.30 + 1500 × 16.50) / 10⁶ = **21.45 $ pro
+Tag**, etwas mehr, weil das Zählen das JSON-Schema der Antwort nicht mitzählt. Das Budget von 100 $ wäre damit nach fünf Tagen Missbrauch aufgebraucht; deshalb den
 Budget-Alarm in AWS setzen und den Schlüssel nach der Präsentation löschen.
 
 ## Eigene Domain

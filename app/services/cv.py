@@ -34,8 +34,8 @@ MAX_CV_BYTES = 5 * 1024 * 1024  # FR-19: at most 5 MB
 PDF_MAGIC = b"%PDF-"
 # Cost cap per upload (review of PR #7 by CS 1): 5 MB can hold hundreds of pages, and every page
 # costs input tokens. A CV has 1-3 pages; this allows about 5 pages with images. Counting is free.
-# Worst case per day with Sonnet 5.5 on the EU profile ($2.20 in, $11 out per million tokens,
-# AWS Marketplace offer, 25.11.2026): cv_total (200) x (25k x 2.20 + 1500 x 11) / 1e6 = $14.30.
+# Worst case per day with Sonnet 4.6 on the EU profile ($3.30 in, $16.50 out per million tokens,
+# AWS Marketplace offer, 25.11.2026): cv_total (200) x (25k x 3.30 + 1500 x 16.50) / 1e6 = $21.45.
 # The count leaves out the JSON schema of the answer (a few hundred tokens), so the real worst
 # case is slightly higher (own /code-review of the Bedrock change).
 MAX_CV_TOKENS = 25_000

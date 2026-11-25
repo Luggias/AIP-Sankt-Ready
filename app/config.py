@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     aws_bearer_token_bedrock: str = ""
     # Own name, not AWS_REGION: a developer's shell often sets AWS_REGION for other work.
     bedrock_region: str = "eu-north-1"  # Stockholm; the EU profile routes to EU regions only
-    cv_model: str = "eu.anthropic.claude-sonnet-5-5"
+    cv_model: str = "eu.anthropic.claude-sonnet-4-6"
 
     # Built frontend, served by FastAPI in production (see Dockerfile).
     static_dir: Path = ROOT / "static"
@@ -55,7 +55,7 @@ class Settings(BaseSettings):
         # An old .env from before the switch to Bedrock still says CV_MODEL=claude-opus-5-5.
         if not self.cv_model.startswith("eu."):
             raise ValueError(
-                "CV_MODEL must be an EU inference profile such as eu.anthropic.claude-sonnet-5-5; "
+                "CV_MODEL must be an EU inference profile such as eu.anthropic.claude-sonnet-4-6; "
                 "compare your .env with .env.example"
             )
         if not re.fullmatch(r"eu-[a-z]+-[0-9]", self.bedrock_region):
