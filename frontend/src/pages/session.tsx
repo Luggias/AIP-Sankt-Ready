@@ -137,6 +137,18 @@ const toSetup = (f: FormFields): SetupFields => ({
   preparation: f.preparation.trim(),
 })
 
+/** The partner's values where they differ from one's own edits, for the notice (review of PR #8:
+ * "shown above" only showed the place or link, not focus and preparation). */
+function differences(mine: SetupFields, theirs: SetupFields): [string, string][] {
+  const rows: [string, string][] = []
+  if (mine.online !== theirs.online) rows.push(["Where", theirs.online ? "Online" : "In person"])
+  if (mine.location !== theirs.location)
+    rows.push([theirs.online ? "Meeting link" : "Place", theirs.location || "(empty)"])
+  if (mine.focus !== theirs.focus) rows.push(["Focus", theirs.focus || "(empty)"])
+  if (mine.preparation !== theirs.preparation) rows.push(["Preparation", theirs.preparation || "(empty)"])
+  return rows
+}
+
 const same = (a: SetupFields, b: SetupFields) =>
   a.focus === b.focus && a.online === b.online && a.location === b.location && a.preparation === b.preparation
 
@@ -176,9 +188,17 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       {overtaken && (
         <div role="alert" className="grid justify-items-start gap-2 rounded-2xl bg-muted px-5 py-4 text-sm">
           <p>
-            {partner} changed the setup in the meantime (shown above). Your edits below are kept; saving them
-            replaces {partner}&apos;s version.
+            {partner} changed the setup in the meantime. Where {partner}&apos;s version differs from your edits:
           </p>
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+            {differences(toSetup(fields), setup).map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="whitespace-pre-wrap break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>Your edits below are kept; saving them replaces {partner}&apos;s version.</p>
           <button
             type="button"
             className="underline underline-offset-4"

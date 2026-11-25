@@ -638,7 +638,7 @@ Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfri
 - Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
 - Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Kommentar in `book()` gelesen: Er gibt die Absprache mit Lukas richtig wieder. «My slots» lokal geöffnet: Vergangene Slots fehlen, kommende sind da.
 
 ---
 
@@ -661,7 +661,7 @@ Review-Befunde.»
     Stelle im Code ist markiert und im Plan als Absprache festgehalten, nicht selbst gebaut.
 - 162 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Anna ändert per API, während Carla tippt.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal mit zwei Konten (Carla und Anna) alles durchgespielt: Speichern ohne Änderung lässt die Zustimmung der anderen Person zu, «My slots» zeigt online oder vor Ort aus dem Setup, Link und Ort bleiben beim Umschalten (nach einem Neuladen nicht, das lassen wir so), `/sessions/abc` zeigt «Session not found», Änderungen der anderen Person kommen an, während man im Fenster ist. Dabei gefunden: Der Hinweis sagte «(shown above)», oben standen aber nur Ort oder Link, nicht Fokus und Vorbereitung. Korrigiert: Der Hinweis listet jetzt die Werte der anderen Person, die von den eigenen Eingaben abweichen.
 
 ---
 
