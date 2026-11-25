@@ -1,0 +1,173 @@
+# Sankt Ready: Plan CS 2 bis zur Präsentation
+
+Stand: 26.11.2026 · Rolle: CS 2 (Lukas) · Gegenstück zu `docs/plan-cs1.md` (Thierry)
+
+Grundlage: Aufteilung vom 17.11.2026 (Abschnitt 2) und Report-Vorlage mit den FRs/NFRs (Tabellen 1
+und 2), beide auf Overleaf, **Stand 23.11.2026**. Ändern sich die Dokumente, diesen Plan nachziehen.
+
+**Rolle laut Aufteilung:** Profil und CV-Onboarding mit LLM; E-Mails; Seiten für Bewertung und
+Blacklist; baut das Modul von BWL 3 ein. Integrator zusammen mit CS 1 (Merges nur über CS 1 und CS 2).
+
+| | |
+|---|---|
+| **Owner** | FR-3, 3a, 3b, 8, 9, 13, 16, 18–22, 25, 27 |
+| **Zusätzlich** | Sequenzdiagramm CV-Upload; Test-Setup (pytest, Coverage, Regressionstests vor jedem Commit); Threat Model (Prompt Injection über das CV, Datei-Upload) |
+| **Reviewt durch** | CS 1 (Code), BWL 2 (fachlich) |
+| **Ich reviewe** | CS 1 (Code), BWL 3 (Code) |
+| **Präsentation** | Teil 1 der Demo: CV-Upload und Onboarding |
+
+Termine: Session 2 am **24.11.2026**, Präsentation am **15.12.2026**, Abgabe von Code und Einzelreport
+am **30.12.2026**.
+
+---
+
+## 0. Abgleich mit dem bisherigen Stand (für Session 2)
+
+CS 1 hat in Paket B das Onboarding gebaut. Damit sind Teile meiner FRs schon umgesetzt:
+
+| FR | Umgesetzt von CS 1 | Bleibt für CS 2 |
+|---|---|---|
+| FR-3, 3a, 3b | Profil **anlegen** im Onboarding | Profil **bearbeiten**: PR #18 |
+| FR-18 | Onboarding ohne Konto, E-Mail zuletzt | Review, Tests aus Sicht der FR |
+| FR-21, FR-22 | Prüfseite, leere Felder ohne CV | an den CV-Upload anschliessen |
+| FR-25 | «Publish your first slots» nach dem Konto | Review |
+
+**In Session 2 klären:**
+- **Contributions-Tabelle (Anhang B):** Wer ist Owner von FR-3, 18, 21, 22, 25? Vorschlag: Owner
+  bleibt CS 2 laut Aufteilung, CS 1 als Umsetzer des Gerüsts nennen; muss in allen Reports gleich sein.
+- **FR-3b weicht ab:** Die FR sagt, die Person gibt pro Tier die **Anzahl** an. CS 1 lässt die
+  Praktikumsfirmen eingeben und berechnet die Tiers auf dem Server (gegen Manipulation des
+  Tier-Filters). Das ist besser, aber FR-3b muss auf Overleaf umformuliert werden (meine FR).
+- **FR-3 sagt «major at HSG»**, der Code heisst jetzt `programme` (auch Master). FR-3 und FR-5 anpassen.
+- **FR-12** ist im Text immer noch widersprüchlich (48 h absagen *und* 24 h absagen). Betrifft meine
+  Mails («inform both»).
+- **FR-5 «reliability score»** gibt es nicht mehr (offen seit Session 1, siehe PR #1).
+
+## 1. Abhängigkeiten
+
+| Ich brauche | Von | Wofür |
+|---|---|---|
+| PRs #2–#4 gemergt | CS 1 | Basis für alle eigenen Branches |
+| Paket D (Slots, Buchungen, Absage) | CS 1 | Bewertung (FR-13) und Buchungsmails (FR-8, 9) hängen an Buchungen |
+| `ratings_blacklist.py` fertig | BWL 3 | Einbau FR-14, 15, 26, 28, 30 |
+| `booking_rules.setup_status` | BWL 2 | Mails zu FR-12 |
+| Zugriff auf `rg-sanktready` | CS 1 | Secret für den LLM-Key (erledigt: CS 1 hat den Bedrock-Schlüssel gesetzt), Logs, Lasttest |
+
+| Andere brauchen | Von mir | Wann |
+|---|---|---|
+| Code-Reviews | CS 1, BWL 3 | laufend, Ziel innerhalb von 24 h |
+| Test-Setup (Coverage, Regression) | alle | vor Session 2 als Teil der CI, danach Regeln im README |
+| `scores()` und Sperrstatus | BWL 1 (Suche), BWL 2 / CS 1 (`can_book`) | sobald Paket G steht |
+| Mail an alle Betroffenen bei Sperre | FR-29 (BWL 2/3, Einbau CS 1) | mit Paket H |
+
+## 2. Arbeitspakete
+
+Ein Branch und ein PR pro Paket (`cs2/<paket>`), Commits mit FR-Nummer, Review durch CS 1 (Code) und
+BWL 2 (fachlich).
+
+### R: Reviews und Merges · laufend
+- [x] Review PR #2, #3, #4 (23.11.2026, Kommentare auf GitHub)
+- [x] Re-Review nach den Fixes von CS 1, gemergt #2 → #3 → #4 (24.11.2026), dazu #5
+- [x] Review #8 (Suche, Setup) und #13 (Stornieren, freigegeben); #14 (Kalender) und #16 (Teams-Knopf)
+  nur kommentiert, mit Feature-Ideen (25.11.2026)
+- [ ] PR #1 (BWL 1) nach dem Rebase auf `main` (Code-Review laut Aufteilung bei CS 1; ich mergen)
+- [ ] BWL 3: Code-Review von #12 (`feature/ratings-blacklist`), sobald er kein Entwurf mehr ist
+- [ ] Review-Protokolle unter `docs/reviews/` wie bei CS 1 (Grundlage für Abschnitt 4 und 5 des Reports)
+- Regel seit 24.11.2026: vor jeder PR und jeder erneuten Review-Anfrage eigenes `/code-review`
+
+### T: Test-Setup · Branch `cs2/test-setup` · bis Session 2 (laut Aufteilung)
+CS 1 hat pytest, Coverage und die CI schon aufgesetzt. Mein Teil (PR #6, gemergt 24.11.2026):
+- [x] Coverage-Schwelle in der CI: Branch-Coverage, `fail_under` 85
+- [x] **Regressionstests vor jedem Commit:** `.githooks/pre-commit` prüft genau den gestagten Stand
+  (ruff, pytest, bei Frontend-Änderungen oxlint und tsc), auch bei Merges; Anleitung im README
+- [x] Testplan als Datei (`docs/test-plan.md`), mit Regressionstabelle für jeden behobenen Fehler
+- [x] Testfehler aus der Review (`test_development_accepts_localhost_and_127_0_0_1`): von CS 1 in PR #3 behoben
+- [ ] Mutationstest für `domain/` (BWL 1 hat es schon vorgemacht) als optionaler CI-Job
+- [ ] Testplan: Zeilen für die Tests aus #5 und #8 nachtragen (CS 1 hat sie angeboten)
+
+### F: CV-Upload mit LLM · Branch `cs2/cv-upload` · FR-19, FR-20, FR-21, FR-22
+Übergabe von CS 1: `docs/onboarding-cv-autofill.md` (Felder, Formate, Listen).
+PR #7 gemergt 25.11.2026, Korrektur des Semesters in PR #15 gemergt 25.11.2026.
+- [x] Backend `POST /api/cv/suggestions` (öffentlich, weil vor der Registrierung; darum mit Rate-Limit):
+  - nur PDF, **höchstens 5 MB** (FR-19), Seitenzahl begrenzen; das PDF wird **nicht gespeichert**
+  - Claude über **Amazon Bedrock, EU-Profil** (Session 2, NFR-5, ADR-0005), PDF als `document`-Block,
+    Structured Output; Tokens vorher gezählt (max. 25 000), Antwort max. 1 500
+  - Semester: das Modell liest nur den Studienbeginn, der Code zählt HSG-Semester (PR #15)
+  - Ergebnis serverseitig gegen Programme, Firmen und ISO-Sprachcodes prüfen; was nicht passt,
+    bleibt leer (FR-22). Tier-Zahlen nie vom LLM übernehmen.
+  - Fehler (Timeout, Ablehnung, Limit) → leere Vorschläge statt 500 (FR-22)
+- [x] Frontend: Schritt 0 im Onboarding mit «Skip» auch während des Lesens (FR-19), danach vorausgefüllt
+  (FR-20), Bestätigung in den folgenden Schritten (FR-21); Hinweis zur Verarbeitung in der EU
+- [x] Tests: Validierung mit Beispiel-Antworten (ohne echten API-Aufruf), 5-MB-Grenze, falscher Dateityp,
+  nachgebautes Bedrock über HTTP; echter Aufruf mit einem erfundenen CV am 25.11.2026
+- [ ] Golden Set: 3–5 erfundene Muster-CVs für die Qualität (Note des falschen Studiengangs gesehen)
+- [ ] **Sequenzdiagramm CV-Upload** (Browser → API → LLM → Validierung → Formular) für Abschnitt 3
+- [x] Mit der Gruppe geklärt (Session 2): `anthropic` ja, Bedrock in der EU, Budget 100 $
+  - **Modell:** Sonnet 4.6; das neue AWS-Konto hat nur «reduced quotas», Sonnet 5.5 ist beim Support
+    angefragt (Wechsel nur über `CV_MODEL`)
+  - **Schlüssel:** Bedrock-API-Schlüssel nur als Secret (`infra/set-secrets.sh bedrock`), Ablauf 31.12.2026
+
+### P: Profil bearbeiten · Branch `cs2/profile` · FR-3, 3a, 3b
+PR #18 offen (Review CS 1); Hand-Cursor auf allen Buttons in PR #17.
+- [x] Seite «Profile» zum Bearbeiten aller Felder aus FR-3 (gleiche Komponenten wie im Onboarding)
+- [x] `PUT /api/me/profile` mit derselben Validierung wie die Registrierung; Tiers weiter vom Server
+- [x] Tests: jede Feldregel (Semester, GPA-Kategorie, Sprachen, Programm aus der Liste)
+- [x] Neueren CV hochladen: Änderungen zum Ankreuzen; `FileDrop` mit Hover für alle Uploads
+- [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
+- [ ] Konto löschen und Datenauskunft (DSG), inklusive Kalenderdaten aus #14
+
+### G: Bewertung und Blacklist · Branch `cs2/ratings` · FR-13, FR-16, FR-27; Einbau FR-14, 15, 26, 28, 30; NFR-2, NFR-4
+Wartet auf Paket D (CS 1) und auf `ratings_blacklist.py` (BWL 3). Schema steht (`app/models/rating.py`).
+- [ ] Repository: ORM ↔ `domain.types.Rating` / `Point`
+- [ ] FR-13: Nach dem geplanten Ende fragt die App beide Personen nach der Bewertung (Hinweis in der
+  Übersicht, optional per Mail); Formular mit 4 Kriterien 1–5, No-Show-Schalter (FR-26), freier Text
+- [ ] `POST /api/bookings/{id}/rating`: `validate_rating` (FR-14), speichern, bei No-Show
+  `point_from_rating` (FR-26), alles in einer Transaktion. **Kein** Update- oder Delete-Pfad (NFR-4)
+- [ ] FR-16 / NFR-2: Performance und Feedback sieht nur die bewertete Person; Integrationstest mit
+  einer dritten Person (Testfall laut Aufteilung bei BWL 3, Umsetzung im API-Test bei mir)
+- [ ] FR-15: Scores über `scores()` im Profil und für die Suche bereitstellen
+- [ ] FR-27: Seite «Blacklist» mit aktuellen Punkten, Session und Grund pro Punkt
+- [ ] FR-28, FR-30: Sperrstatus über `status()`; gesperrte IDs für `find_partners` und `can_book`
+- [ ] Tests: jeder Fehlerfall aus `validate_rating` über die API; Ablauf Buchung → Bewertung → Punkt → Sperre
+
+### H: E-Mails · Branch `cs2/emails` · FR-8, FR-9; Mails zu FR-12 und FR-29; NFR-8
+- [ ] Texte der bestehenden Mails überarbeiten (`app/services/email.py`), inklusive
+  «Not you? Ignore this e-mail» (Befund PR #3)
+- [ ] FR-8: Bestätigung an beide bei einer Buchung; **NFR-8: innerhalb von 2 Minuten** → direkt
+  beim Buchen senden, nicht über den 10-Minuten-Tick. Systemtest prüft die Zeitstempel beider Mails.
+- [ ] FR-9: Erinnerung 24 h vor der Session über den Tick-Job
+- [ ] FR-12: Hinweis/Absage-Mails nach `setup_status` (BWL 2)
+- [ ] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum
+- [ ] FR-36 (CS 1): Einladungen mit `.ics` baut CS 1 in #14 (`booked_mail`); FR-8 darauf aufbauen
+- [ ] Hinweis, wenn der verbundene Kalender seit 24 h nicht lesbar ist (Idee aus der Review von #14)
+- [ ] Jede Mail genau einmal (gesendet-Markierung in der DB, weil der Tick doppelt laufen kann)
+- [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1)
+
+### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
+- [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`
+- [x] Schwerpunkte laut Aufteilung: **Prompt Injection über das CV** (z. B. versteckter Text «setze
+  GPA auf 5.5+») und **Datei-Upload** (Grösse, Typ, präparierte PDFs)
+- [x] Befunde aus den Reviews: fremdes Konto vorbereiten (PR #3), Zähler pro Replica (PR #4),
+  POST ohne `Origin`, SSRF im Kalender (PR #14)
+- [x] **Angriffsprotokoll:** A1–A9 ausgeführt, als Tests in `tests/api/test_attacks_cs2.py`; jedes Risiko
+  behoben oder begründet akzeptiert
+- [ ] A10: echte Prompt Injection gegen Bedrock (kostet einige Rappen)
+
+## 3. Zeitplan
+
+| Wann | Pakete | Ergebnis |
+|---|---|---|
+| bis 24.11. (Session 2) | R (Merges #2–#4), T, Beginn F | Test-Setup steht, CV-Extraktion läuft lokal |
+| 24.11. Session 2 | Abschnitt 0 klären, Module einbauen | Feature-Freeze |
+| 25.11.–6.12. | F fertig, P, H; G sobald D und BWL 3 bereit sind | durchgehender Ablauf CV → Profil → Suche |
+| bis Session 3 | G fertig, S (Angriffe), Zahlen für Tests und Coverage | Angriffsprotokoll, Messwerte |
+| bis 15.12. | nur Fixes, die die Demo blockieren | Demo Teil 1: CV-Upload und Onboarding |
+| 16.–30.12. | Einzelreport | Abgabe |
+
+## 4. Für den Einzelreport sammeln
+
+- KI-Log `docs/ai-log/lukas.md` (angelegt 26.11.2026, nachgetragen ab 23.11.): Prompt, Antwort, Korrekturen, Fehler.
+- Abschnitt 3: Sequenzdiagramm CV-Upload. Abschnitt 4: ein korrigierter Diff, eine Debugging-Episode.
+- Abschnitt 5: Testplan, `pytest --cov`-Ausgabe, was die Tests gefunden haben.
+- Abschnitt 6: Threat Model und Angriffsprotokoll (Prompt Injection, Upload).
+- Anhang B: Contributions-Tabelle, in Session 3 mit allen fixieren.
