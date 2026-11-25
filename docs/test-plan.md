@@ -42,7 +42,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
 | FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
-| FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und Mail-Limit | ✅ |
+| FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |

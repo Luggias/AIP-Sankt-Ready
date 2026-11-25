@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -8,11 +9,21 @@ import { formatDay } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const overview = useOverview()
+  // Shown once (review of FR-10): read on arrival, then dropped from the address, so a reload or
+  // going back does not report the booking or cancellation again.
+  const [{ booked, cancelled }] = useState(() => ({
+    booked: params.has("booked"),
+    cancelled: params.has("cancelled") ? Number(params.get("cancelled")) || 0 : null,
+  }))
+  useEffect(() => {
+    if (params.has("booked") || params.has("cancelled")) setParams({}, { replace: true })
+  }, [params, setParams])
 
   return (
-    <AppShell title="Overview" intro={notice(params)}>
+    <AppShell title="Overview" intro={booked ? "Booked. The session is now in your list below." : undefined}>
+      {cancelled !== null && <CancelledNotice points={cancelled} />}
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && (
@@ -53,13 +64,14 @@ export function OverviewPage() {
   )
 }
 
-/** The line under the title after booking (FR-7) or cancelling (FR-10). */
-function notice(params: URLSearchParams): string | undefined {
-  if (params.get("booked")) return "Booked. The session is now in your list below."
-  const cancelled = params.get("cancelled")
-  if (cancelled === null) return undefined
-  const point = Number(cancelled) > 0 ? " You received one blacklist point for cancelling less than 24 hours before the start." : ""
-  return `Session cancelled.${point}`
+/** FR-10: after cancelling, clearly visible, with the point if there was one. */
+function CancelledNotice({ points }: { points: number }) {
+  return (
+    <div role="status" className="mb-10 grid max-w-2xl gap-1 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
+      <p className="font-medium">Session cancelled.</p>
+      {points > 0 && <p>You received one blacklist point for cancelling less than 24 hours before the start.</p>}
+    </div>
+  )
 }
 
 function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upcoming?: boolean }) {

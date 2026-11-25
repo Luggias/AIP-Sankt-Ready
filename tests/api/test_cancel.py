@@ -151,8 +151,36 @@ def test_fr10_booking_and_cancelling_again_and_again_does_not_flood_the_inbox(
 ):
     anna, ben, booking_id, _ = session
     slot_id = anna.get("/api/slots/mine").json()[0]["id"]
-    for _ in range(12):
+    for _ in range(7):
         assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
         booking_id = ben.post("/api/bookings", json={"slot_id": slot_id}).json()["id"]
-    # At most 10 per inbox and day, like the sign-up mails; Anna's confirmation mail was one.
-    assert len(outbox.mails) == 9
+    assert len(outbox.mails) == 5  # at most 5 cancellation mails per inbox and day
+
+
+def test_fr10_cancellation_mails_do_not_use_up_the_limit_of_reset_mails(session, outbox: Outbox):
+    """Review of FR-10: own counters, so Ben cannot block Anna's password reset."""
+    anna, ben, booking_id, _ = session
+    slot_id = anna.get("/api/slots/mine").json()[0]["id"]
+    for _ in range(10):
+        ben.post(f"/api/bookings/{booking_id}/cancel")
+        booking_id = ben.post("/api/bookings", json={"slot_id": slot_id}).json()["id"]
+    outbox.mails.clear()
+    assert ben.post("/api/auth/password-reset", json={"email": ANNA}).status_code == 202
+    assert [mail.to for mail in outbox.mails] == [ANNA]
+
+
+def test_fr10_one_student_cannot_send_more_than_10_cancellation_mails_a_day(
+    client: TestClient, outbox: Outbox
+):
+    """Ben cancels 11 sessions with 11 different partners: the eleventh gets no mail."""
+    ben, booking_id, start = book(client, outbox, timedelta(days=3))
+    for i in range(11):
+        assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+        other = TestClient(app)
+        sign_up(other, outbox, f"owner{i}.test@student.unisg.ch", name=f"Owner {i}")
+        later = start + timedelta(hours=2 * (i + 1))
+        body = {"start": later.isoformat(), "format": "technical", "duration_minutes": 60}
+        slot = other.post("/api/slots", json=body | {"online": True}).json()
+        booking_id = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()["id"]
+    cancellations = [m for m in outbox.mails if m.subject == "Your mock interview was cancelled"]
+    assert len(cancellations) == 10

@@ -744,3 +744,32 @@ Mailpit nachgesehen.
 - Die Bestätigung soll ein Pop-up sein statt eines aufklappenden Abschnitts: umgesetzt mit `AlertDialog` aus
   `radix-ui` (Fokus bleibt im Dialog, Escape schliesst). Der Satz «… gets an e-mail» war unnötig und ist raus,
   ebenso in der Übersicht.
+
+## 2026-11-25: Automatische Review von FR-10 und Anpassungen (Branch `cs1/cancel`)
+
+**Prompt:** «Dann zuerst Code-Review laufen lassen», danach «Den Session-cancelled-Hinweis in der Overview bitte
+prominenter in rotem Background hervorheben … Vom Review bitte Punkt 1, 3, 4 und 5 umsetzen. Punkt 2 ist egal.»
+
+**Was zurückkam:**
+- Automatische Review (`/code-review`, Stufe medium): 5 Befunde, 1 wichtig.
+  1. Wichtig: Die Storno-Mails zählten zum Limit pro Postfach, das auch die Mails zum Zurücksetzen des Passworts
+     schützt. Wer zehnmal bucht und gratis storniert, hätte die Reset-Mails der anderen Person für einen Tag
+     blockiert. Den Fehler hatte die eigene Mail-Bremse des Agents kurz davor eingebaut.
+  2. Klein: Bis zu 30 Sekunden nach Ablauf der Frist kann das Pop-up noch «kein Punkt» anzeigen.
+  3. Klein: Eine alte Fehlermeldung bleibt beim erneuten Öffnen des Pop-ups stehen.
+  4. Klein: Der Hinweis in der Übersicht erscheint beim Neuladen wieder (er stand in der URL).
+  5. Klein: Kein Test für gleichzeitiges Stornieren auf Postgres.
+- Umgesetzt: eigene Limits für Storno-Mails (5 pro Postfach, 10 pro stornierender Person und Tag) mit drei Tests;
+  Fehler beim Öffnen zurückgesetzt; Hinweis wird beim Ankommen gelesen und aus der Adresse entfernt (gilt auch für
+  «Booked»); Postgres-Test, in dem Besitzerin und Buchender gleichzeitig stornieren.
+- Hinweis in der Übersicht als roter Kasten statt als Text unter dem Titel.
+- 191 Tests grün, Coverage 93 %.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):** Der neue Postgres-Test lief zuerst auch ohne Zeilensperre
+durch, weil sich die zwei Anfragen in der Praxis nicht überlappten. Gegenprobe mit entfernter Sperre gemacht; danach
+wartet der Test zwischen Lesen und Commit 0,3 s. Ohne Sperre schlägt er jetzt fehl (zweimal 200), mit Sperre ist er
+grün.
+
+**Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
+egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
+Hintergrund verlangt.

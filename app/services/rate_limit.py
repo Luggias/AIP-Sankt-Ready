@@ -108,6 +108,12 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
+# Cancellation mails (FR-10). Cancelling early costs nothing, so booking and cancelling again and
+# again could flood an inbox. Own counters, not mails_by_account: otherwise someone could use up
+# another student's limit and block their reset mails (review of FR-10).
+cancel_mails_by_recipient = RateLimiter(5, DAY)
+cancel_mails_by_sender = RateLimiter(10, DAY)
+
 ALL = [
     confirm_by_link,
     login_by_account_and_ip,
@@ -117,4 +123,6 @@ ALL = [
     mails_by_account,
     mails_by_ip,
     mails_total,
+    cancel_mails_by_recipient,
+    cancel_mails_by_sender,
 ]

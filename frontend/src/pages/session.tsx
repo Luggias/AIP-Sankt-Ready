@@ -324,13 +324,19 @@ function CancelSession({ setup }: { setup: Setup }) {
     ? `Cancelling is free until ${formatMoment(free)}${isAbroad ? ` (${formatMoment(free, HOME_ZONE)} in St. Gallen)` : ""}. After that it gives you one blacklist point.`
     : "It starts in less than 24 hours, so cancelling now gives you one blacklist point."
 
+  function change(next: boolean) {
+    if (cancel.isPending) return
+    if (next) cancel.reset() // no error from an earlier try (review of FR-10)
+    setOpen(next)
+  }
+
   return (
     <section aria-labelledby="cancel" className="grid justify-items-start gap-3 border-t pt-8 text-sm">
       <h2 id="cancel" className="text-base font-medium">
         Cancel the session
       </h2>
       <p className="text-muted-foreground">Can’t make it? {cost}</p>
-      <AlertDialog open={open} onOpenChange={(next) => !cancel.isPending && setOpen(next)}>
+      <AlertDialog open={open} onOpenChange={change}>
         <AlertDialogTrigger asChild>
           <Button variant="outline" size="sm">
             Cancel session

@@ -139,16 +139,22 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     mail = booking_cancelled_mail(
         email, me.name if me else "Your partner", slot.start, slot_open=not by_owner
     )
-    _tell_partner(mailer, mail, booking.id)
+    _tell_partner(mailer, mail, booking.id, sender=user.id)
     return CancelOut(points=points)
 
 
-def _tell_partner(mailer: EmailSender, mail: Mail, booking_id: int) -> None:
+def _tell_partner(mailer: EmailSender, mail: Mail, booking_id: int, sender: int) -> None:
     """Cancelling early costs nothing, so booking and cancelling again and again would flood the
-    partner's inbox and use up the daily mail budget (self-review). The mail therefore counts
-    towards the same limits as the sign-up mails: at most 10 per inbox and day, 280 in total;
-    beyond that it is skipped, and the cancellation stands. A failed mail is only logged."""
-    if rate_limit.mails_by_account.blocked(mail.to) or rate_limit.mails_total.blocked("all"):
+    partner's inbox and use up the daily mail budget (self-review). Cancellation mails have their
+    own limits: at most 5 per inbox and 10 per student who cancels, per day, and they count
+    towards the daily total. They do not touch the limit of the sign-up and reset mails, so nobody
+    can block another student's reset mails this way (review of FR-10). Beyond a limit the mail is
+    skipped; the cancellation stands. A failed mail is only logged."""
+    if (
+        rate_limit.cancel_mails_by_recipient.blocked(mail.to)
+        or rate_limit.cancel_mails_by_sender.blocked(str(sender))
+        or rate_limit.mails_total.blocked("all")
+    ):
         log.warning("Mail limit reached; no cancellation mail for booking %s", booking_id)
         return
     try:
@@ -156,7 +162,8 @@ def _tell_partner(mailer: EmailSender, mail: Mail, booking_id: int) -> None:
     except Exception:
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
         return
-    rate_limit.mails_by_account.hit(mail.to)
+    rate_limit.cancel_mails_by_recipient.hit(mail.to)
+    rate_limit.cancel_mails_by_sender.hit(str(sender))
     rate_limit.mails_total.hit("all")
 
 
