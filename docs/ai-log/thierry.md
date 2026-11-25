@@ -709,3 +709,67 @@ raus», 5. «Finde ich okay».
   Setup-Seite.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
+
+## 2026-11-25: Stornieren (FR-10, Branch `cs1/cancel`)
+
+**Prompt:** «Yes, build FR-10», nach der Frage, was neben dem Warten auf BWL 1–3 noch offen ist.
+
+**Was zurückkam:**
+- `POST /api/bookings/{id}/cancel` in `app/api/bookings.py`: beide können stornieren, nur vor dem Beginn. Weniger
+  als 24 h vorher gibt es einen Punkt über `rules.cancellation_points` (Ersatzlogik, bis BWL 2 gemergt ist).
+- Annahme des Agents: Storniert die Besitzerin, wird ihr Slot mit zurückgezogen; storniert die buchende Person, ist
+  er wieder frei. Die andere Person bekommt eine Mail.
+- Seite der Session: Abschnitt «Cancel the session» mit Frist und Warnung; Hinweis in der Übersicht. `free_cancel_until` im API, `null`, sobald es einen Punkt gibt.
+- 11 Tests in `tests/api/test_cancel.py`, 189 Tests grün, Coverage 93 %.
+
+**Vom Agent geprüft:** Im Browser mit den lokalen Testkonten eine Session drei Tage voraus als Buchende storniert
+(kein Punkt, Slot wieder frei) und eine morgen als Besitzerin (ein Punkt, Slot zurückgezogen); in Postgres und
+Mailpit nachgesehen.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- Selbst-Review: Früh stornieren kostet nichts. Ohne Limit hätte man durch Buchen und Stornieren beliebig viele Mails
+  an den Slot-Besitzer auslösen und das Tagesbudget bei Brevo aufbrauchen können. Die Storno-Mail zählt jetzt zu den
+  Mail-Limits (10 pro Postfach und Tag, 280 insgesamt), mit Test.
+- Prettier hatte die Frontend-Dateien umformatiert, obwohl das Projekt es nicht nutzt; zurückgesetzt und nur die
+  eigenen Änderungen neu eingespielt.
+- oxlint warnte vor `Date.now()` beim Rendern. Lösung wie bei `agree_by`: Das API liefert `free_cancel_until` als
+  `null`, sobald Stornieren einen Punkt kostet.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 selbst im Browser durchgeklickt.
+- Entscheid zur Verfügbarkeit des Slots nach dem Storno (frei bei Storno durch die buchende Person, zurückgezogen bei
+  Storno durch die Besitzerin) bestätigt; die Storno-Mail passt.
+- Die Bestätigung in der Übersicht erschien nicht. Ursache (vom Agent gefunden): Nach dem Storno wurden die Daten der
+  Session verworfen, bevor zur Übersicht gewechselt wurde; die Seite verlor dabei den Stornoteil, und der Wechsel im
+  Klick-Handler lief je nach Timing nicht mehr. Behoben, indem der Wechsel im Hook `useCancelSession` passiert.
+- Die Bestätigung soll ein Pop-up sein statt eines aufklappenden Abschnitts: umgesetzt mit `AlertDialog` aus
+  `radix-ui` (Fokus bleibt im Dialog, Escape schliesst). Der Satz «… gets an e-mail» war unnötig und ist raus,
+  ebenso in der Übersicht.
+
+## 2026-11-25: Automatische Review von FR-10 und Anpassungen (Branch `cs1/cancel`)
+
+**Prompt:** «Dann zuerst Code-Review laufen lassen», danach «Den Session-cancelled-Hinweis in der Overview bitte
+prominenter in rotem Background hervorheben … Vom Review bitte Punkt 1, 3, 4 und 5 umsetzen. Punkt 2 ist egal.»
+
+**Was zurückkam:**
+- Automatische Review (`/code-review`, Stufe medium): 5 Befunde, 1 wichtig.
+  1. Wichtig: Die Storno-Mails zählten zum Limit pro Postfach, das auch die Mails zum Zurücksetzen des Passworts
+     schützt. Wer zehnmal bucht und gratis storniert, hätte die Reset-Mails der anderen Person für einen Tag
+     blockiert. Den Fehler hatte die eigene Mail-Bremse des Agents kurz davor eingebaut.
+  2. Klein: Bis zu 30 Sekunden nach Ablauf der Frist kann das Pop-up noch «kein Punkt» anzeigen.
+  3. Klein: Eine alte Fehlermeldung bleibt beim erneuten Öffnen des Pop-ups stehen.
+  4. Klein: Der Hinweis in der Übersicht erscheint beim Neuladen wieder (er stand in der URL).
+  5. Klein: Kein Test für gleichzeitiges Stornieren auf Postgres.
+- Umgesetzt: eigene Limits für Storno-Mails (5 pro Postfach, 10 pro stornierender Person und Tag) mit drei Tests;
+  Fehler beim Öffnen zurückgesetzt; Hinweis wird beim Ankommen gelesen und aus der Adresse entfernt (gilt auch für
+  «Booked»); Postgres-Test, in dem Besitzerin und Buchender gleichzeitig stornieren.
+- Hinweis in der Übersicht als roter Kasten statt als Text unter dem Titel.
+- 191 Tests grün, Coverage 93 %.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):** Der neue Postgres-Test lief zuerst auch ohne Zeilensperre
+durch, weil sich die zwei Anfragen in der Praxis nicht überlappten. Gegenprobe mit entfernter Sperre gemacht; danach
+wartet der Test zwischen Lesen und Commit 0,3 s. Ohne Sperre schlägt er jetzt fehl (zweimal 200), mit Sperre ist er
+grün.
+
+**Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
+egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
+Hintergrund verlangt.
