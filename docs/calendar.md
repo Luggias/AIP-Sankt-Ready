@@ -78,6 +78,11 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
   Minuten zu. Für FR-37 zählen darum die Einladungen per Mail.
 - Der Tick-Job liest alle verbundenen Kalender nacheinander, je höchstens 10 Sekunden. Bei vielen Personen
   wäre das parallel zu machen.
+- **Teams-Meetings** (Knopf «Create a Teams meeting», Branch `cs1/teams-link`): Wer eines erstellt, hat die
+  Session zweimal im Kalender, einmal als Einladung von Sankt Ready und einmal als Teams-Meeting mit eigener UID.
+  Nach einem Storno entfernt Sankt Ready nur seine Einladung; das Teams-Meeting kann es ohne Graph-Rechte nicht
+  löschen. Ist im Setup ein Teams-Link gespeichert, sagen die Storno-Mail und die Meldung in der Übersicht darum,
+  dass man es in Teams absagen oder aus dem Kalender entfernen soll (Entscheid CS 1).
 
 ## Offen
 
