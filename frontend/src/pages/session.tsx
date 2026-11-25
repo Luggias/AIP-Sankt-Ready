@@ -234,18 +234,24 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
         <Field
           label="Meeting link"
           hint={
-            <>
-              <a
-                href={teamsMeetingUrl(setup)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-foreground underline underline-offset-4"
-              >
-                Create a Teams meeting
-              </a>{" "}
-              with the time and {partner} filled in. Save it in Teams ({partner} gets the invitation), then paste
-              its link here. A Zoom or Google Meet link works too.
-            </>
+            // Only while there is no link yet: otherwise the second student would create a second
+            // meeting with its own invitation (review of the Teams button).
+            fields.link.trim() ? (
+              "Paste a Teams, Zoom or Google Meet link."
+            ) : (
+              <>
+                <a
+                  href={teamsMeetingUrl(setup)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  Create a Teams meeting
+                </a>{" "}
+                with the time and {partner} filled in; one of you is enough. Save it in Teams ({partner} gets the
+                invitation), then paste its link here. A Zoom or Google Meet link works too.
+              </>
+            )
           }
           placeholder="https://…"
           inputMode="url"

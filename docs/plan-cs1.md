@@ -151,7 +151,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
   - Zustimmen dürfen Studierende nur Apps verifizierter Herausgeber, und nur für Rechte, die die HSG als «low impact» eingestuft hat (`microsoft-user-default-low`): `email`, `openid`, `offline_access`.
   - `Calendars.Read`, `Calendars.ReadWrite` und Teams-Meetings über Graph brauchen darum eine Admin-Freigabe der HSG-IT. Microsoft verlangt das seit Ende 2025 ohnehin standardmässig für Exchange- und Teams-Daten (MC1163922).
   - «Publish a calendar» mit «Can view when I'm busy» ist im Outlook der HSG möglich (getestet von CS 1).
-  - **Entscheid CS 1:** Kalender ohne Anmeldung, als Kombination aus drei Teilen: Einladungen per Mail (FR-36/37), ein eigener Feed pro Person zum Abonnieren, und das Lesen der belegten Zeiten über den veröffentlichten Kalender-Feed (FR-31–34, FR-38). FR-35 gibt es nicht mehr. Der Wortlaut von FR-31 und FR-36 («connect», «create an event in the connected calendar») ist im Report anzupassen.
+  - **Entscheid CS 1:** Kalender ohne Anmeldung, als Kombination aus drei Teilen: Einladungen per Mail (FR-36/37), ein eigener Feed pro Person zum Abonnieren, und das Lesen der belegten Zeiten über den veröffentlichten Kalender-Feed (FR-31–34, FR-38). FR-35 gibt es nicht mehr. Der Wortlaut von FR-31, FR-36 und FR-37 («connect», «create an event in the connected calendar») ist im Report anzupassen; Vorschlag in `docs/calendar.md` (PR #14).
 
 ## 5. Design: angelehnt an duna.com
 

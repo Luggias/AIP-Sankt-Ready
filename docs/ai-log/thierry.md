@@ -796,3 +796,26 @@ beantwortete API-Aufrufe mit 404. Ursache war der Branch-Wechsel des Agents selb
 **Was ich geprüft oder korrigiert habe:** In Outlook im Web mit dem HSG-Konto geprüft, dass «Publish a calendar» mit
 «Can view when I'm busy» angeboten wird. Entschieden: alle drei Kalender-Varianten als Kombination; für Meetings
 zuerst den Teams-Knopf, für das Zoom Video SDK einen Branch mit Plan für die Gruppe. FR-35 gibt es nicht mehr.
+
+## 2026-11-25: Review des Teams-Knopfs (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass weitermachen mit dem Teams-Link. Bitte auch da Code-Review drüberlaufen lassen und mir sagen, was
+ich manuell noch testen / anschauen sollte», danach «Bitte fixen: 1, 2, 3 (was sind da die Lösungsvarianten?), 4 ist
+egal, 5 fixen».
+
+**Was zurückkam:**
+- `main` in den Branch gemergt (Konflikte nur mit dem Stornieren aus #13 und im KI-Log).
+- Review mit fünf Befunden:
+  1. Der Datenschutz-Test suchte nach dem Wort «email», nicht nach der Adresse, und wäre bei einem Leck grün
+     geblieben; er sucht jetzt die Adressen.
+  2. Beide sahen den Teams-Link auch nach dem Speichern eines Links, also zwei Meetings mit zwei Einladungen; der
+     Link erscheint jetzt nur, solange kein Link eingetragen ist, mit «one of you is enough».
+  3. Mit den Kalender-Einladungen aus PR #14 steht eine Session zweimal im Kalender; nach einem Storno bleibt das
+     Teams-Meeting stehen. Varianten vorgelegt, noch nicht entschieden.
+  4. Neuer Tab ohne Hinweis (nicht umgesetzt).
+  5. Plan nannte nur FR-31 und FR-36 für den neuen Wortlaut; jetzt auch FR-37.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal von Hand getestet: Der Link öffnet Teams mit
+richtigem Titel, Start, Ende und Zeit, die Partneradresse ist eingetragen, Leerzeichen und der Link zur Session
+stimmen, die Einladung kommt an, und der Teams-Link lässt sich ins Feld einfügen und speichern. Dass die beiden
+Teilnehmenden die HSG-Adresse der anderen Person sehen, ist für mich in Ordnung. Befund 4 bewusst nicht umgesetzt.

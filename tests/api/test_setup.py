@@ -59,8 +59,10 @@ def test_only_the_two_students_see_each_others_address_for_the_teams_invitation(
     anna, ben, booking = session
     assert ben.get(url(booking)).json()["partner_email"] == "anna.muster@student.unisg.ch"
     assert anna.get(url(booking)).json()["partner_email"] == "ben.beispiel@student.unisg.ch"
-    assert "email" not in str(anna.get("/api/overview").json())
-    assert "email" not in str(ben.get("/api/slots/mine").json())
+    # Search for the addresses themselves, not for a key name (review of the Teams button).
+    for page in ("/api/overview", "/api/slots/mine"):
+        assert "ben.beispiel@" not in anna.get(page).text
+        assert "anna.muster@" not in ben.get(page).text
 
 
 def test_fr11_propose_then_agree(session):
