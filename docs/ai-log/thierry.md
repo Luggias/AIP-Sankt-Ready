@@ -719,8 +719,7 @@ raus», 5. «Finde ich okay».
   als 24 h vorher gibt es einen Punkt über `rules.cancellation_points` (Ersatzlogik, bis BWL 2 gemergt ist).
 - Annahme des Agents: Storniert die Besitzerin, wird ihr Slot mit zurückgezogen; storniert die buchende Person, ist
   er wieder frei. Die andere Person bekommt eine Mail.
-- Seite der Session: Abschnitt «Cancel the session» in zwei Schritten, mit Frist und Warnung; Hinweis in der
-  Übersicht. `free_cancel_until` im API, `null`, sobald es einen Punkt gibt.
+- Seite der Session: Abschnitt «Cancel the session» mit Frist und Warnung; Hinweis in der Übersicht. `free_cancel_until` im API, `null`, sobald es einen Punkt gibt.
 - 11 Tests in `tests/api/test_cancel.py`, 189 Tests grün, Coverage 93 %.
 
 **Vom Agent geprüft:** Im Browser mit den lokalen Testkonten eine Session drei Tage voraus als Buchende storniert
@@ -736,4 +735,12 @@ Mailpit nachgesehen.
 - oxlint warnte vor `Date.now()` beim Rendern. Lösung wie bei `agree_by`: Das API liefert `free_cancel_until` als
   `null`, sobald Stornieren einen Punkt kostet.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 selbst im Browser durchgeklickt.
+- Entscheid zur Verfügbarkeit des Slots nach dem Storno (frei bei Storno durch die buchende Person, zurückgezogen bei
+  Storno durch die Besitzerin) bestätigt; die Storno-Mail passt.
+- Die Bestätigung in der Übersicht erschien nicht. Ursache (vom Agent gefunden): Nach dem Storno wurden die Daten der
+  Session verworfen, bevor zur Übersicht gewechselt wurde; die Seite verlor dabei den Stornoteil, und der Wechsel im
+  Klick-Handler lief je nach Timing nicht mehr. Behoben, indem der Wechsel im Hook `useCancelSession` passiert.
+- Die Bestätigung soll ein Pop-up sein statt eines aufklappenden Abschnitts: umgesetzt mit `AlertDialog` aus
+  `radix-ui` (Fokus bleibt im Dialog, Escape schliesst). Der Satz «… gets an e-mail» war unnötig und ist raus,
+  ebenso in der Übersicht.

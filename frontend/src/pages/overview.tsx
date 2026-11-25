@@ -59,7 +59,7 @@ function notice(params: URLSearchParams): string | undefined {
   const cancelled = params.get("cancelled")
   if (cancelled === null) return undefined
   const point = Number(cancelled) > 0 ? " You received one blacklist point for cancelling less than 24 hours before the start." : ""
-  return `Cancelled. The other student was told by e-mail.${point}`
+  return `Session cancelled.${point}`
 }
 
 function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upcoming?: boolean }) {

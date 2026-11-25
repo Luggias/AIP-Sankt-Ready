@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
 import type { Format, Gpa, Track } from "@/lib/auth"
@@ -205,13 +206,21 @@ export const useAgreeSetup = (bookingId: number) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
 
-/** FR-10: cancel a session; the answer says how many blacklist points it cost (0 or 1). */
+/**
+ * FR-10: cancel a session, then show the overview with a notice (0 or 1 blacklist point).
+ * Navigating here, not in the page: the page loses its session data once the setup is dropped, and
+ * a callback passed to mutate() does not run for a component that is gone (fix after own test).
+ */
 export function useCancelSession(bookingId: number) {
   const refresh = useRefresh()
   const client = useQueryClient()
+  const navigate = useNavigate()
   return useMutation({
     mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
-    onSuccess: () => client.removeQueries({ queryKey: setupKey(bookingId) }),
+    onSuccess: ({ points }) => {
+      navigate(`/overview?cancelled=${points}`)
+      client.removeQueries({ queryKey: setupKey(bookingId) })
+    },
     onSettled: refresh,
   })
 }
