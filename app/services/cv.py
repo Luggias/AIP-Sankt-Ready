@@ -12,12 +12,15 @@ never taken from the model (FR-3b), and the student still confirms everything.
 """
 
 import base64
+import json
 import logging
 import re
 from functools import lru_cache
 from typing import Protocol
+from urllib.parse import quote
 
 import anthropic
+import httpx2
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings
@@ -31,8 +34,17 @@ MAX_CV_BYTES = 5 * 1024 * 1024  # FR-19: at most 5 MB
 PDF_MAGIC = b"%PDF-"
 # Cost cap per upload (review of PR #7 by CS 1): 5 MB can hold hundreds of pages, and every page
 # costs input tokens. A CV has 1-3 pages; this allows about 5 pages with images. Counting is free.
-# Worst case per day: cv_total (200) x 25k tokens x $4 per million = $20. Calibrate with a real key.
+# Worst case per day with Sonnet 5.5 on the EU profile ($2.20 in, $11 out per million tokens,
+# AWS Marketplace offer, 25.11.2026): cv_total (200) x (25k x 2.20 + 1500 x 11) / 1e6 = $14.30.
+# The count leaves out the JSON schema of the answer (a few hundred tokens), so the real worst
+# case is slightly higher (own /code-review of the Bedrock change).
 MAX_CV_TOKENS = 25_000
+MAX_ANSWER_TOKENS = 1_500  # the JSON answer is a few hundred tokens; caps the output cost
+# Data stays in the EU (NFR-5): only Bedrock's EU cross-region profiles ("eu.anthropic...") route
+# to EU regions alone. "global." profiles and plain model IDs are refused in app/config.py.
+EU_PROFILE_PREFIX = "eu."
+# The region becomes part of a URL that carries the key: only a plain AWS region name.
+EU_REGION = re.compile(r"eu-[a-z]+-[0-9]")
 
 
 class CvUnavailable(Exception):
@@ -85,21 +97,59 @@ Rules for each field (leave a field empty or null if the CV does not say it clea
 """
 
 
-class AnthropicCvExtractor:
-    """Asks Claude with the PDF as a document block and a structured answer (``CvSuggestions``)."""
+class BedrockCvExtractor:
+    """Asks Claude on Amazon Bedrock (EU profile, NFR-5) with the PDF as a document block and a
+    structured answer (``CvSuggestions``). Session 2: Bedrock instead of the Anthropic API,
+    because the Anthropic API cannot keep the inference in the EU."""
 
     def __init__(
-        self, api_key: str, model: str, http_client: anthropic.DefaultHttpxClient | None = None
+        self,
+        api_key: str,
+        region: str,
+        model: str,
+        http_client: httpx2.Client | None = None,
     ) -> None:
+        # NFR-5, checked here as well as in app/config.py: the extractor is also built in tests.
+        if not model.startswith(EU_PROFILE_PREFIX) or not EU_REGION.fullmatch(region):
+            raise ValueError(f"only EU profiles in EU regions, got {model!r} in {region!r}")
         # A short timeout and one retry: the student waits in the onboarding. Tests pass an
         # http_client with a mock transport, so the SDK's own parsing runs as in production.
-        self._client = anthropic.Anthropic(
-            api_key=api_key, timeout=60.0, max_retries=1, http_client=http_client
+        # With an API key (bearer token) the SDK needs no AWS packages (botocore).
+        self._client = anthropic.AnthropicBedrock(
+            api_key=api_key,
+            aws_region=region,
+            timeout=60.0,
+            max_retries=1,
+            http_client=http_client,
         )
-        # Counting is quick or not worth waiting for: at most 15 s, no retry. Before, counting
-        # and reading each took up to 2 x 60 s (own /code-review of PR #7).
-        self._quick = self._client.with_options(timeout=15.0, max_retries=0)
+        self._http = http_client or httpx2.Client()
+        self._api_key = api_key
         self._model = model
+        # Bedrock counts tokens for the foundation model, not for the profile; the count is
+        # made in our region, so the CV stays in the EU for this step too.
+        self._count_url = (
+            f"https://bedrock-runtime.{region}.amazonaws.com/model/"
+            f"{quote(model.removeprefix(EU_PROFILE_PREFIX), safe=':')}/count-tokens"
+        )
+
+    def _count_tokens(self, system: str, messages: list[dict]) -> int:
+        """Bedrock's CountTokens API: free and without inference. The SDK's Bedrock client does
+        not offer it, so the request is made here. Quick or not worth waiting for: 15 s, no
+        retry (own /code-review of PR #7)."""
+        body = {
+            "anthropic_version": "bedrock-2023-05-31",
+            "max_tokens": MAX_ANSWER_TOKENS,
+            "system": system,
+            "messages": messages,
+        }
+        response = self._http.post(
+            self._count_url,
+            json={"input": {"invokeModel": {"body": json.dumps(body)}}},
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            timeout=15.0,
+        )
+        response.raise_for_status()
+        return int(response.json()["inputTokens"])
 
     def extract(self, pdf: bytes) -> CvSuggestions:
         document = {
@@ -117,27 +167,29 @@ class AnthropicCvExtractor:
             }
         ]
         try:
-            # Free and without inference: refuse long PDFs before the call that costs money.
-            counted = self._quick.messages.count_tokens(
-                model=self._model, system=SYSTEM_PROMPT, messages=messages
-            )
-            if counted.input_tokens > MAX_CV_TOKENS:
-                raise CvTooLong(counted.input_tokens)
-            response = self._client.beta.messages.parse(
+            # Refuse long PDFs before the call that costs money. If counting fails, the model
+            # is not asked either: the cost cap holds (session 2 kept it), the student fills in.
+            tokens = self._count_tokens(SYSTEM_PROMPT, messages)
+        except (httpx2.HTTPError, KeyError, TypeError, ValueError) as error:
+            log.error("CV token count failed: %s", type(error).__name__)
+            raise CvUnavailable("could not count the tokens of the CV") from error
+        if tokens > MAX_CV_TOKENS:
+            raise CvTooLong(tokens)
+
+        try:
+            response = self._client.messages.parse(
                 model=self._model,
-                max_tokens=4000,
+                max_tokens=MAX_ANSWER_TOKENS,
                 system=SYSTEM_PROMPT,
                 messages=messages,
                 output_format=CvSuggestions,
                 # Reading a CV is simple: low effort is faster and cheaper.
                 output_config={"effort": "low"},
-                # A declined request is retried on a fallback model chosen by the API.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
             )
         except anthropic.APIConnectionError as error:  # includes timeouts
             raise CvUnavailable("no connection to the model") from error
         except anthropic.APIStatusError as error:
+            # 429 here is Bedrock's quota for the account (see docs/runbook.md, Bedrock).
             log.error(
                 "CV extraction failed: HTTP %s, request %s", error.status_code, error.request_id
             )
@@ -158,16 +210,18 @@ class AnthropicCvExtractor:
 
 
 @lru_cache
-def _anthropic_extractor(api_key: str, model: str) -> AnthropicCvExtractor:
-    return AnthropicCvExtractor(api_key, model)
+def _bedrock_extractor(api_key: str, region: str, model: str) -> BedrockCvExtractor:
+    return BedrockCvExtractor(api_key, region, model)
 
 
 def get_cv_extractor() -> CvExtractor | None:
     """FastAPI dependency; tests replace it with a fake. None if no key is configured."""
     settings = get_settings()
-    if not settings.anthropic_api_key:
+    if not settings.aws_bearer_token_bedrock:
         return None
-    return _anthropic_extractor(settings.anthropic_api_key, settings.cv_model)
+    return _bedrock_extractor(
+        settings.aws_bearer_token_bedrock, settings.bedrock_region, settings.cv_model
+    )
 
 
 # --- What the onboarding accepts ------------------------------------------------------------
@@ -178,8 +232,7 @@ _GPAS = {g.value for g in Gpa}
 
 
 class ProfileSuggestions(BaseModel):
-    """Preselected values for the onboarding; same field names and formats as ``ProfileIn``.
-    ``formats`` is missing on purpose: a CV does not say which interview format someone wants."""
+    """Preselected values for the onboarding; same field names and formats as ``ProfileIn``."""
 
     name: str | None = None
     programme: str | None = None

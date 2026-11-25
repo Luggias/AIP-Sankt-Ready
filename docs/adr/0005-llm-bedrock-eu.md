@@ -1,0 +1,44 @@
+# ADR-0005: Claude für den CV-Upload über Amazon Bedrock in der EU
+
+- **Status:** beschlossen (Session 2, 24.11.2026)
+- **Datum:** 2026-11-25
+- **Verantwortlich:** CS 2 (Lukas)
+- **Betrifft:** FR-19, FR-20, FR-22, NFR-5
+
+## Kontext
+
+Der CV-Upload schickt ein PDF mit Personendaten an ein Sprachmodell. NFR-5 verlangt, dass
+personenbezogene Daten nur in der Schweiz oder der EU verarbeitet werden. Die Anthropic API kennt als
+Datenstandort nur «global» und «us» (`inference_geo`); das CV könnte also in den USA verarbeitet werden.
+Die Gruppe hat die Abhängigkeit `anthropic` freigegeben und ein Budget von 100 $ gesetzt.
+
+## Entscheid
+
+Claude Sonnet 5.5 läuft über **Amazon Bedrock** mit dem geografischen Profil
+`eu.anthropic.claude-sonnet-5-5`, aufgerufen in `eu-north-1` (Stockholm). Das Profil verteilt nur auf
+sechs EU-Regionen. Der Code nutzt weiter das SDK `anthropic` (Client `AnthropicBedrock`, API-Schlüssel
+als Bearer-Token, kein `boto3`). Die App startet nicht, wenn `CV_MODEL` kein `eu.`-Profil oder
+`BEDROCK_REGION` keine `eu-`-Region ist.
+
+## Betrachtete Alternativen
+
+| Option | Vorteile | Nachteile |
+|---|---|---|
+| Anthropic API direkt | Code stand schon, alle Funktionen (Fallback-Modell bei Ablehnung) | keine EU-Garantie, verletzt NFR-5 |
+| **Bedrock, EU-Profil** | Daten bleiben in der EU, gleiches SDK, Preis +10 % | zweiter Cloud-Anbieter; Einrichtung bei neuem Konto aufwendig (Runbook); kein Token-Zählen im SDK |
+| Bedrock, «Global»-Profil | 10 % billiger | routet weltweit, verletzt NFR-5 |
+| Microsoft Foundry (Azure) | gleicher Anbieter wie das Hosting | für Claude keine EU-Datenzone (Stand 11.2026); Studenten-Abo unklar |
+| Amazon Nova im Free plan | harte Kostengrenze bei 100 $ | anderes SDK (`boto3`), Qualität beim Auslesen ungemessen |
+| Mistral API | europäischer Anbieter | neue Abhängigkeit, Code neu, Qualität ungemessen |
+
+## Folgen
+
+- Tokens werden vor dem Aufruf über die CountTokens-API von Bedrock gezählt (gratis), für das
+  Grundmodell in derselben Region. Klappt das Zählen nicht, wird das Modell nicht gefragt: Die
+  Kostengrenze geht vor, die Studierenden füllen von Hand aus (FR-22).
+- Den serverseitigen Fallback der Anthropic API gibt es auf Bedrock nicht. Lehnt das Modell ab, heisst
+  das «unavailable».
+- Schlüssel und Konto liegen bei CS 2, das Secret in Azure setzt CS 1. Nach der Präsentation den
+  Schlüssel löschen (Ablauf 31.12.2026).
+- Erneut prüfen: ob CountTokens mit dem API-Schlüssel und für Sonnet 5.5 funktioniert (erster Aufruf
+  mit echtem Schlüssel), und ob Haiku 5.5 für das Auslesen reicht (billiger).

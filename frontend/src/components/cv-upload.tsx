@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils"
 
 const MAX_BYTES = 5 * 1024 * 1024 // FR-19; the server checks it as well
 
-export type CvSuggestions = Partial<Omit<ProfileDraft, "formats">>
+export type CvSuggestions = Partial<ProfileDraft>
 
 interface CvOut {
   status: "ok" | "empty" | "unavailable"

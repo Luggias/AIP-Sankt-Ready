@@ -46,7 +46,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (21 Tests), `tests/test_cv_extractor.py` (10 Tests, davon 4 durch den Parser des SDK); Überspringen während des Lesens im Browser geprüft | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (21 Tests), `tests/test_cv_extractor.py` (19 Tests gegen ein nachgebautes Bedrock, ohne Netz); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -54,7 +54,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | NFR-2 | BWL 3 / CS 2 | – | ⏳ Paket G |
 | NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Requests ⏳ | ✅ / ⏳ |
 | NFR-4 | BWL 3 | `test_rating_scores_must_be_1_to_5`, `test_user_with_history_cannot_be_hard_deleted`; API ⏳ | ✅ / ⏳ |
-| NFR-5 | CS 1 | gitleaks in der CI; `test_app_refuses_to_start_without_secret` | ✅ |
+| NFR-5 | CS 1, CS 2 | gitleaks in der CI; `test_app_refuses_to_start_without_secret`; CV nur über EU-Profil und EU-Region: `test_nfr5_only_eu_profiles_in_eu_regions`, `test_nfr5_the_app_refuses_to_start_outside_the_eu` | ✅ |
 | NFR-7, 8 | CS 1 / BWL 2 | Lasttest, Systemtest | ⏳ |
 
 ## Testfälle (Auszug für den Report, Vorlage Tabelle 5)
