@@ -811,11 +811,15 @@ egal, 5 fixen».
   2. Beide sahen den Teams-Link auch nach dem Speichern eines Links, also zwei Meetings mit zwei Einladungen; der
      Link erscheint jetzt nur, solange kein Link eingetragen ist, mit «one of you is enough».
   3. Mit den Kalender-Einladungen aus PR #14 steht eine Session zweimal im Kalender; nach einem Storno bleibt das
-     Teams-Meeting stehen. Varianten vorgelegt, noch nicht entschieden.
+     Teams-Meeting stehen. Varianten: A Hinweis beim Storno, B Teams-Link ohne Teilnehmende, C als bekannte
+     Grenze dokumentieren. Umgesetzt A und C: Storno-Mail und Meldung in der Übersicht sagen, dass man das
+     Teams-Meeting in Teams absagen soll (nur wenn ein Teams-Link gespeichert ist, nach Host geprüft, mit Tests);
+     `docs/calendar.md` auf `cs1/calendar` nennt die Grenze.
   4. Neuer Tab ohne Hinweis (nicht umgesetzt).
   5. Plan nannte nur FR-31 und FR-36 für den neuen Wortlaut; jetzt auch FR-37.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal von Hand getestet: Der Link öffnet Teams mit
 richtigem Titel, Start, Ende und Zeit, die Partneradresse ist eingetragen, Leerzeichen und der Link zur Session
 stimmen, die Einladung kommt an, und der Teams-Link lässt sich ins Feld einfügen und speichern. Dass die beiden
-Teilnehmenden die HSG-Adresse der anderen Person sehen, ist für mich in Ordnung. Befund 4 bewusst nicht umgesetzt.
+Teilnehmenden die HSG-Adresse der anderen Person sehen, ist für mich in Ordnung. Befund 4 bewusst nicht umgesetzt;
+bei Befund 3 Variante A und C kombiniert.
