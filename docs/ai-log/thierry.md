@@ -686,7 +686,7 @@ alles was zum Paket dazugehört.»
 - Nicht gebaut: Mail an die andere Person bei einem neuen Setup (Absprache mit CS 2, Paket H) und der Spike zum
   Kalender (braucht eine Entra-App und meine Anmeldung).
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Das Protokoll `docs/session-2-decisions.md` am 25.11.2026 gegengelesen: Es stimmt mit dem überein, was wir in Session 2 beschlossen haben. Das Formular «Publish a slot» lokal mit allen drei Formaten durchgespielt: Die Längen passen sich dem Format an, und die Slots erscheinen mit ihrem Format.
 
 ---
 
@@ -708,4 +708,4 @@ raus», 5. «Finde ich okay».
 - 183 Tests gegen Postgres, Coverage 93 %. Im Browser: Buchung für übermorgen zeigt die Frist in Übersicht und
   Setup-Seite.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.

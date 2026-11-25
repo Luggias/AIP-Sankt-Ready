@@ -44,10 +44,16 @@ Zur Dauer siehe Punkt 4.
 
 **FR-12:** Wird eine Session weniger als 24 Stunden vor Beginn gebucht, gilt die Frist nicht, und es gibt kein automatisches Storno. Für alle anderen Buchungen gilt FR-12 wie geschrieben: Erinnerung 48 Stunden vorher, Storno 24 Stunden vorher, wenn nicht beide zugestimmt haben.
 
+**Ergänzt nach der Review von PR #8 (CS 1, 25.11.2026):** Storniert wird nur, wenn die Erinnerung vorher verschickt wurde. Im normalen Betrieb ändert das nichts, denn die Erinnerung geht 48 Stunden vor Beginn raus. Es greift nur, wenn der Tick-Job vor der Frist nicht lief (Ausfall, oder Buchungen von vor dem Deploy). Dann wusste niemand von der Frist, und die Session bleibt bestehen, wie eine kurzfristige Buchung.
+
+**Wortlaut von FR-12 für den Report:**
+
+> FR-12: 48 hours before a session, both students receive a reminder if they have not both agreed to the setup. If they still have not both agreed 24 hours before the start, the booking is cancelled automatically, without points for anyone, provided the reminder was sent. Sessions booked less than 24 hours before the start have no such deadline.
+
 **Folgen:**
-- BWL 2 berücksichtigt das in `setup_status`.
+- BWL 2 berücksichtigt das in `setup_status`. Die Bedingung mit der Erinnerung steht im Tick-Job (`app/services/jobs.py`), nicht in `setup_status`; BWL 2 muss dafür nichts ändern.
 - CS 1 baut die Frist in den Tick-Job ein.
-- Der Wortlaut von FR-12 im Report wird ergänzt.
+- Der Wortlaut von FR-12 im Report wird durch den Text oben ersetzt.
 
 ## 4. Format pro Slot (ganze Gruppe)
 
