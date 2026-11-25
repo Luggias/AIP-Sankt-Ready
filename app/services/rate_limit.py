@@ -119,6 +119,11 @@ cancel_mails_by_sender = RateLimiter(10, DAY)
 invitation_mails_by_recipient = RateLimiter(20, DAY)
 invitation_mails_by_sender = RateLimiter(40, DAY)
 
+# Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
+# 40 seconds. Without a limit one student could tie up the app or use it against another server
+# (review of the calendar).
+calendar_connects_by_student = RateLimiter(10, HOUR)
+
 ALL = [
     confirm_by_link,
     login_by_account_and_ip,
@@ -132,4 +137,5 @@ ALL = [
     cancel_mails_by_sender,
     invitation_mails_by_recipient,
     invitation_mails_by_sender,
+    calendar_connects_by_student,
 ]

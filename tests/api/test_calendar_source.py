@@ -215,3 +215,34 @@ def test_fr38_the_entry_of_an_own_session_is_not_busy(booked, server, db: Sessio
 
 def ben_id(db: Session) -> int:
     return db.scalar(select(m.User.id).where(m.User.email == "ben.beispiel@student.unisg.ch"))
+
+
+def test_connecting_is_limited_to_10_tries_an_hour(anna, server):
+    """Review: each try makes the server fetch a typed link."""
+    server.error = "The calendar server answered 404. Is the calendar still published?"
+    for _ in range(10):
+        assert connect(anna).status_code == 422
+    response = connect(anna)
+    assert response.status_code == 429
+    assert len(server.urls) == 10  # the eleventh was not fetched
+
+
+def test_one_broken_calendar_does_not_stop_the_others(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    sign_up(client, outbox)
+    ben = TestClient(client.app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    connect(client)
+    connect(ben)
+    real_sync = busy.sync
+    first = db.scalar(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id))
+
+    def sync(db, settings, now):
+        if settings.student_id == first.student_id:
+            raise RuntimeError("unexpected")
+        real_sync(db, settings, now)
+
+    monkeypatch.setattr(busy, "sync", sync)
+    later = first.source_synced_at + timedelta(minutes=10)
+    assert jobs.sync_calendars(db, later)["calendars_synced"] == 1

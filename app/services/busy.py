@@ -20,6 +20,7 @@ redirect, at most 3 redirects, 10 seconds and 5 MB.
 """
 
 import ipaddress
+import logging
 import socket
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
@@ -33,6 +34,8 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AvailabilityWindow, Booking, BookingStatus, BusyTime, CalendarSettings, Slot
+
+log = logging.getLogger(__name__)
 
 ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
@@ -65,7 +68,7 @@ def _check_host(url: str) -> None:
         raise SourceError("This calendar link cannot be read.")
     try:
         infos = socket.getaddrinfo(parts.hostname, 443, type=socket.SOCK_STREAM)
-    except OSError:
+    except (OSError, UnicodeError):  # UnicodeError: a host label over 63 characters (review)
         raise SourceError("The calendar server was not found. Check the link.") from None
     addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
     if not addresses or not all(a.is_global for a in addresses):
@@ -73,7 +76,18 @@ def _check_host(url: str) -> None:
 
 
 def fetch(url: str) -> bytes:
-    """GET the published calendar, within the fence described above."""
+    """GET the published calendar, within the fence described above. Every failure becomes a
+    SourceError with a message for the student, never a 500 (review of the calendar)."""
+    try:
+        return _fetch(url)
+    except SourceError:
+        raise
+    except Exception:  # e.g. httpx.InvalidURL, which is no httpx.HTTPError
+        log.warning("Reading a calendar link failed", exc_info=True)
+        raise SourceError("This calendar link cannot be read. Check the link.") from None
+
+
+def _fetch(url: str) -> bytes:
     for _ in range(MAX_REDIRECTS + 1):
         _check_host(url)
         try:
@@ -92,12 +106,12 @@ def fetch(url: str) -> bytes:
                         f"The calendar server answered {response.status_code}. Is the calendar "
                         "still published?"
                     )
-                body = b""
+                body = bytearray()  # grows in place, no copy per chunk (review)
                 for chunk in response.iter_bytes():
                     body += chunk
                     if len(body) > MAX_BYTES:
                         raise SourceError("This calendar is too large to read (over 5 MB).")
-                return body
+                return bytes(body)
         except httpx.HTTPError:
             raise SourceError("The calendar could not be loaded. Try again later.") from None
     raise SourceError("The calendar link redirects too often.")

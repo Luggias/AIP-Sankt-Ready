@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react"
+import { type FormEvent, useId, useRef, useState } from "react"
 import { Link } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
@@ -66,11 +66,21 @@ function Sessions({ state }: { state: CalendarState }) {
   const create = useCreateFeed()
   const stop = useStopFeed()
   const invitations = useSetInvitations()
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<"yes" | "manual">()
+  const link = useRef<HTMLElement>(null)
 
   async function copy(url: string) {
-    await navigator.clipboard.writeText(url)
-    setCopied(true)
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied("yes")
+    } catch {
+      // The browser refused the clipboard (review): select the link, so Cmd/Ctrl+C copies it.
+      const range = document.createRange()
+      if (link.current) range.selectNodeContents(link.current)
+      window.getSelection()?.removeAllRanges()
+      window.getSelection()?.addRange(range)
+      setCopied("manual")
+    }
   }
 
   return (
@@ -94,12 +104,18 @@ function Sessions({ state }: { state: CalendarState }) {
           {state.feed_url ? (
             <div className="grid gap-2">
               <p className="font-medium">Your calendar link. Copy it now: it is shown only once.</p>
-              <code className="rounded-lg bg-background px-3 py-2 text-xs break-all">{state.feed_url}</code>
+              <code ref={link} className="rounded-lg bg-background px-3 py-2 text-xs break-all">
+                {state.feed_url}
+              </code>
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" onClick={() => copy(state.feed_url!)}>
-                  {copied ? "Copied" : "Copy link"}
+                  {copied === "yes" ? "Copied" : "Copy link"}
                 </Button>
-                <span className="text-muted-foreground">Keep it to yourself, like a password.</span>
+                <span className="text-muted-foreground" role="status">
+                  {copied === "manual"
+                    ? "Your browser does not let us copy. The link is selected: copy it with Cmd+C or Ctrl+C."
+                    : "Keep it to yourself, like a password."}
+                </span>
               </div>
               <ul className="list-disc pl-5 text-muted-foreground">
                 <li>Outlook: Calendar → Add calendar → Subscribe from web.</li>

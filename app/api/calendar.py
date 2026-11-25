@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
 from app.models import AvailabilityWindow, BusyTime, CalendarSettings
-from app.services import busy, calendar
+from app.services import busy, calendar, rate_limit
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
@@ -158,6 +158,12 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Agree that Sankt Ready reads your busy times first.",
         )
+    if rate_limit.calendar_connects_by_student.blocked(str(user.id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many tries to connect a calendar. Try again in an hour.",
+        )
+    rate_limit.calendar_connects_by_student.hit(str(user.id))  # every try counts, also failed ones
     url = busy.normalise_url(body.url)
     now = utcnow()
     try:

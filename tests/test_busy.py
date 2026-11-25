@@ -226,3 +226,18 @@ def test_fetch_stops_reading_a_calendar_over_5_mb(web):
     web.pages["https://calendar.example.com/big.ics"] = FakeResponse(body=b"x" * (6 * 1024 * 1024))
     with pytest.raises(busy.SourceError, match="too large"):
         busy.fetch("https://calendar.example.com/big.ics")
+
+
+def test_a_host_name_that_cannot_be_encoded_is_a_message_not_a_crash():
+    """Review: getaddrinfo raises UnicodeEncodeError for a label over 63 characters."""
+    with pytest.raises(busy.SourceError, match="not found"):
+        busy._check_host("https://" + "a" * 70 + ".com/x.ics")
+
+
+def test_any_unexpected_error_while_fetching_becomes_a_message(web, monkeypatch):
+    def broken(*args, **kwargs):
+        raise busy.httpx.InvalidURL("bad")  # not an httpx.HTTPError
+
+    monkeypatch.setattr(busy.httpx, "stream", broken)
+    with pytest.raises(busy.SourceError, match="cannot be read"):
+        busy.fetch("https://calendar.example.com/a.ics")

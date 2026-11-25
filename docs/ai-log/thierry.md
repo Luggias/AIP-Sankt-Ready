@@ -797,4 +797,23 @@ eigenen Feed, und Feed lesen.» Davor: Teams-Knopf bauen, für das Zoom Video SD
 - Ein Test schrieb Zürcher Ortszeit mit dem UTC-Kennzeichen `Z` ins .ics.
 - Auf dem Handy war das Feld für den Wochentag zusammengequetscht; es steht dort jetzt in einer eigenen Zeile.
 
-**Was ich geprüft oder korrigiert habe:** (offen)
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 entschieden: Ein freier Slot, der mit dem Kalender
+kollidiert, löst keine Mail aus und wird nur dezent als Hinweis markiert (umgesetzt). Danach die automatische
+Review verlangt und die Befunde entschieden (nächster Eintrag).
+
+## 2026-11-25: Automatische Review des Kalenders (Branch `cs1/calendar`)
+
+**Prompt:** «Yes, review first», danach die Entscheide zu den fünf Befunden.
+
+**Was zurückkam:** `/code-review` (Stufe medium), 5 Befunde:
+1. Wichtig: Ein kaputter Link gab einen 500 statt einer Meldung (`UnicodeEncodeError` bei überlangem Hostnamen,
+   vom Agent nachgeprüft; `httpx.InvalidURL` ist kein `HTTPError`). Im Tick-Job hätte ein solcher Fehler alle
+   Kalender danach übersprungen. Behoben: jeder Fehler wird eine Meldung, jeder Kalender ist einzeln abgesichert.
+2. Wichtig: Verbinden ohne Limit; jeder Versuch lässt den Server einen fremden Link bis 40 Sekunden lang abrufen.
+   Behoben: höchstens 10 Versuche pro Person und Stunde.
+3. Klein: Eine laufende Session zählt beim Lesen als belegt (FR-38 verpasst sie). Ohne Folgen, bleibt.
+4. Klein: «Copy link» scheiterte still ohne Zugriff auf die Zwischenablage. Behoben: der Link wird markiert, mit
+   Hinweis zum Kopieren von Hand; im Browser mit verweigerter Zwischenablage geprüft.
+5. Klein: Der Abruf setzte die Antwort ineffizient zusammen. Behoben.
+
+**Was ich geprüft oder korrigiert habe:** Befunde entschieden: 1, 2 und 5 beheben, 4 wenn möglich, 3 nicht.

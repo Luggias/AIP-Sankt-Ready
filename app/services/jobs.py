@@ -165,6 +165,11 @@ def sync_calendars(db: Session, now: datetime) -> dict[str, int]:
         )
     ).all()
     for settings in due:
-        busy.sync(db, settings, now)
+        try:
+            busy.sync(db, settings, now)
+        except Exception:  # one broken calendar must not stop the others (review)
+            db.rollback()
+            log.exception("Reading the calendar of student %s failed", settings.student_id)
+            continue
         counts["calendars_synced"] += 1
     return counts

@@ -45,6 +45,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   keine Kalenderdaten.
 - **Mail-Limits:** Buchungs- und Setup-Mails höchstens 20 pro Postfach und 40 pro auslösende Person und Tag;
   Storno-Mails 5 und 10 (Review von FR-10). Mails an die auslösende Person selbst zählen nur für ihr Postfach.
+- **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Jeder Fehler beim
+  Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die anderen nicht auf.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
   10 Sekunden, 5 MB.
