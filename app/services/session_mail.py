@@ -33,16 +33,22 @@ def send(
     kind: Literal["cancel", "invitation"],
     booking_id: int,
     own: bool = False,
+    always: bool = False,
 ) -> bool:
     """Send within the limits of ``kind``; True if the mail went out. ``own``: the mail goes to
     the student who caused it (their own calendar entry); it counts only for their inbox, not as
-    sent to others."""
+    sent to others. ``always``: a real cancellation shortly before the session, which must reach
+    the partner (review of PR #13, decided by CS 1); only the daily total applies.
+
+    All limits are checked and counted in one step (try_hit_all): mails at the same moment cannot
+    all pass, and a refused mail counts towards none of them."""
     by_recipient, by_sender = LIMITS[kind]
-    if (
-        by_recipient.blocked(mail.to)
-        or (not own and by_sender.blocked(str(sender)))
-        or rate_limit.mails_total.blocked("all")
-    ):
+    checks = [(rate_limit.mails_total, "all")]
+    if not always:
+        checks.append((by_recipient, mail.to))
+        if not own:
+            checks.append((by_sender, str(sender)))
+    if not rate_limit.try_hit_all(*checks):
         log.warning("Mail limit reached; no %s mail for booking %s", kind, booking_id)
         return False
     try:
@@ -50,8 +56,4 @@ def send(
     except Exception:
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
         return False
-    by_recipient.hit(mail.to)
-    if not own:
-        by_sender.hit(str(sender))
-    rate_limit.mails_total.hit("all")
     return True

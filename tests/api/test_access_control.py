@@ -25,6 +25,7 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/logout"),
     ("POST", "/api/auth/password-reset"),
     ("POST", "/api/auth/password-reset/confirm"),
+    ("POST", "/api/cv/suggestions"),  # FR-19: before the account exists
     ("POST", "/internal/tick"),
     ("GET", "/api/feed/{token}.ics"),  # own calendar feed: the secret in the link is the access
     ("GET", "/{path:path}"),

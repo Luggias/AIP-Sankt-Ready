@@ -41,6 +41,8 @@ from app.services.email import (
 from domain.types import Reason
 
 router = APIRouter(tags=["bookings"])
+# Cancellations this close to the start are real: the mail always goes out (review of PR #13).
+CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
@@ -154,6 +156,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     db.commit()
 
     partner_id = booking.booker_id if by_owner else slot.owner_id
+    soon = slot.start - now < CANCEL_MAIL_ALWAYS  # a real cancellation: the partner must know
     for student in (partner_id, user.id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
@@ -174,6 +177,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
             kind="cancel",
             booking_id=booking.id,
             own=student == user.id,
+            always=soon and student == partner_id,
         )
     return CancelOut(points=points)
 
