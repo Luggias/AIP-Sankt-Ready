@@ -52,14 +52,18 @@ def test_fr10_booker_cancels_early_without_points_and_the_slot_is_free_again(
     assert ben.get("/api/overview").json()["upcoming"] == []
     assert anna.get("/api/overview").json()["upcoming"] == []
 
+    to_anna, to_ben = outbox.mails  # the partner first, then the one who cancelled
+    assert to_anna.to == ANNA
+    assert "Ben Beispiel cancelled your session" in to_anna.text
+    assert "slot is open again" in to_anna.text
+    assert to_ben.to == BEN
+    assert to_ben.subject == "You cancelled your mock interview"
+    # FR-37: both mails remove the calendar entry
+    assert to_anna.calendar.method == to_ben.calendar.method == "CANCEL"
+
     [slot] = anna.get("/api/slots/mine").json()
     assert slot["booked"] is False  # free again, and bookable again (NFR-3 index allows it)
     assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 201
-
-    [mail] = outbox.mails  # only the partner is told
-    assert mail.to == ANNA
-    assert "Ben Beispiel cancelled your session" in mail.text
-    assert "slot is open again" in mail.text
 
 
 def test_fr10_owner_cancels_and_the_slot_is_withdrawn(session, db: Session, outbox: Outbox):
@@ -68,10 +72,11 @@ def test_fr10_owner_cancels_and_the_slot_is_withdrawn(session, db: Session, outb
     assert anna.get("/api/slots/mine").json() == []  # not offered to others again
     slot = db.get(m.Slot, db.get(m.Booking, booking_id).slot_id)
     assert slot.deleted_at is not None
-    [mail] = outbox.mails
-    assert mail.to == BEN
-    assert "Anna Muster cancelled your session" in mail.text
-    assert "book another slot" in mail.text
+    to_ben, to_anna = outbox.mails
+    assert to_ben.to == BEN
+    assert "Anna Muster cancelled your session" in to_ben.text
+    assert "book another slot" in to_ben.text
+    assert to_anna.to == ANNA
 
 
 def test_fr10_less_than_24_hours_before_gives_the_one_who_cancels_a_point(
@@ -154,7 +159,8 @@ def test_fr10_booking_and_cancelling_again_and_again_does_not_flood_the_inbox(
     for _ in range(7):
         assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
         booking_id = ben.post("/api/bookings", json={"slot_id": slot_id}).json()["id"]
-    assert len(outbox.mails) == 5  # at most 5 cancellation mails per inbox and day
+    cancelled = [m for m in outbox.mails if m.to == ANNA and "cancelled your session" in m.text]
+    assert len(cancelled) == 5  # at most 5 cancellation mails per inbox and day
 
 
 def test_fr10_cancellation_mails_do_not_use_up_the_limit_of_reset_mails(session, outbox: Outbox):

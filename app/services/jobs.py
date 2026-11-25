@@ -25,7 +25,7 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import rules
+from app.services import calendar, rules
 from app.services.email import EmailSender, Mail, setup_cancelled_mail, setup_reminder_mail
 from domain import types as d
 from domain.booking_rules import SetupStatus
@@ -99,8 +99,9 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_at = now
             booking.cancel_reason = CancelReason.SETUP_TIMEOUT  # FR-12: no points
+            booking.calendar_sequence += 1  # FR-37: the cancellation removes the entry
             db.commit()
-            _tell_both(db, mailer, booking, slot, setup_cancelled_mail)
+            _tell_both(db, mailer, booking, slot, setup_cancelled_mail, remove_entry=True)
             counts["setup_cancellations"] += 1
         elif decision == SetupStatus.REMIND and booking.setup_reminded_at is None:
             booking.setup_reminded_at = now
@@ -119,14 +120,21 @@ def _tell_both(
     booking: Booking,
     slot: Slot,
     template: Callable[..., Mail],
+    remove_entry: bool = False,
 ) -> None:
     """One mail to each student, from ``template(to, partner, start)``. A failed mail is logged and
-    does not stop the other jobs: the booking is already decided, and the overview shows it."""
+    does not stop the other jobs: the booking is already decided, and the overview shows it.
+    ``remove_entry``: the mail also removes the calendar entry of the booking (FR-37)."""
     pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
         partner = db.get(Profile, partner_id)
-        mail = template(email, partner.name if partner else "your partner", slot.start)
+        name = partner.name if partner else "your partner"
+        if remove_entry:
+            item = calendar.entry(db, booking, slot, student_id)
+            mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
+        else:
+            mail = template(email, name, slot.start)
         try:
             mailer.send(mail)
         except Exception:

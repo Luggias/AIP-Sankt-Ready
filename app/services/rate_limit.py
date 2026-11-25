@@ -114,6 +114,11 @@ mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 cancel_mails_by_recipient = RateLimiter(5, DAY)
 cancel_mails_by_sender = RateLimiter(10, DAY)
 
+# Calendar invitations (FR-36, FR-37): after a booking and every setup change both students get
+# the updated entry. Limits like the cancellation mails, a bit higher for normal back and forth.
+invitation_mails_by_recipient = RateLimiter(20, DAY)
+invitation_mails_by_sender = RateLimiter(40, DAY)
+
 ALL = [
     confirm_by_link,
     login_by_account_and_ip,
@@ -125,4 +130,6 @@ ALL = [
     mails_total,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
+    invitation_mails_by_recipient,
+    invitation_mails_by_sender,
 ]

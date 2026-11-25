@@ -63,6 +63,9 @@ class Booking(Base):
     created_at: Mapped[datetime] = created_at()
     # FR-12: when both were reminded to agree on the setup (48 h before); sent once.
     setup_reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    # FR-36, FR-37: version of the calendar entry sent by mail; each change or cancellation
+    # sends a higher number, so calendars replace the entry instead of adding a second one.
+    calendar_sequence: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

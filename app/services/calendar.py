@@ -1,0 +1,147 @@
+"""Calendar entries for sessions: invitations by mail (FR-36, FR-37) and the own feed (CS 1).
+
+Why no direct access to the students' calendars (calendar spike, docs/plan-cs1.md): in the HSG
+tenant students may grant third-party apps only email and sign-in rights, so writing to Outlook
+needs HSG IT. Instead:
+
+- **Invitations by mail** (iMIP, RFC 6047): booking -> REQUEST, setup change -> REQUEST with a
+  higher SEQUENCE, cancellation -> CANCEL. Every entry of a booking has the same UID, so Outlook,
+  Gmail and Apple Mail update or remove the entry they already have.
+- **Own feed** (METHOD:PUBLISH): all sessions of a student as one calendar to subscribe to.
+
+Both are built here with `icalendar`. Times are UTC (domain/types.py); calendars show them in the
+reader's zone.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+
+from icalendar import Calendar, Event, vCalAddress, vText
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import Booking, BookingSetup, Profile, Slot, User
+from app.services.email import CalendarPart
+from domain.types import Format
+
+FORMAT_LABELS = {
+    Format.CASE: "Case study",
+    Format.TECHNICAL: "Technical",
+    Format.FIT: "Personal fit",
+}
+
+
+@dataclass(frozen=True)
+class SessionEntry:
+    """What one student's calendar shows of one session."""
+
+    booking_id: int
+    start: datetime
+    minutes: int
+    format: Format
+    partner: str
+    online: bool
+    location: str  # meeting link or place; "" while the setup has none
+    focus: str
+    preparation: str
+    sequence: int  # goes up with every change, so calendars take the newer version
+
+
+def _base_url() -> str:
+    return get_settings().app_base_url.rstrip("/")
+
+
+def uid(booking_id: int) -> str:
+    """The same for both students and for every version of the entry."""
+    host = urlsplit(_base_url()).hostname or "sanktready"
+    return f"booking-{booking_id}@{host}"
+
+
+def session_link(booking_id: int) -> str:
+    return f"{_base_url()}/sessions/{booking_id}"
+
+
+def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> SessionEntry:
+    """The session as ``student_id`` sees it: the other student is the partner."""
+    partner_id = slot.owner_id if booking.booker_id == student_id else booking.booker_id
+    partner = db.get(Profile, partner_id)
+    setup = db.get(BookingSetup, booking.id)
+    return SessionEntry(
+        booking_id=booking.id,
+        start=slot.start,
+        minutes=slot.duration_minutes,
+        format=slot.format,
+        partner=partner.name if partner else "your partner",
+        online=setup.online if setup else slot.online,
+        location=setup.location if setup else "",
+        focus=setup.focus if setup else "",
+        preparation=setup.preparation if setup else "",
+        sequence=booking.calendar_sequence,
+    )
+
+
+def email_of(db: Session, student_id: int) -> str:
+    return db.scalar(select(User.email).where(User.id == student_id))
+
+
+def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
+    event = Event()
+    event.add("uid", uid(item.booking_id))
+    event.add("sequence", item.sequence)
+    event.add("dtstamp", datetime.now().astimezone())
+    event.add("dtstart", item.start)
+    event.add("dtend", item.start + timedelta(minutes=item.minutes))
+    event.add("summary", f"Mock interview with {item.partner} ({FORMAT_LABELS[item.format]})")
+    where = "Meeting link" if item.online else "Place"
+    lines = [
+        f"Format: {FORMAT_LABELS[item.format]}",
+        f"{where}: {item.location or 'not agreed yet'}",
+    ]
+    if item.focus:
+        lines.append(f"Focus: {item.focus}")
+    if item.preparation:
+        lines.append(f"Preparation: {item.preparation}")
+    lines.append(f"Setup on Sankt Ready: {session_link(item.booking_id)}")
+    event.add("description", "\n".join(lines))
+    event.add("location", item.location or ("Online" if item.online else "To be agreed"))
+    event.add("url", session_link(item.booking_id))
+    event.add("status", "CANCELLED" if cancelled else "CONFIRMED")
+    event.add("transp", "OPAQUE")
+    if attendee:  # invitations name an organiser and the recipient; the feed does not
+        organizer = vCalAddress(f"mailto:{get_settings().mail_from}")
+        organizer.params["cn"] = vText("Sankt Ready")
+        event.add("organizer", organizer)
+        guest = vCalAddress(f"mailto:{attendee}")
+        guest.params["rsvp"] = vText("FALSE")  # answers would go to noreply
+        guest.params["partstat"] = vText("ACCEPTED")
+        event.add("attendee", guest)
+    return event
+
+
+def _calendar(method: str, events: list[Event], name: str | None = None) -> str:
+    calendar = Calendar()
+    calendar.add("prodid", "-//Sankt Ready//Mock interviews//EN")
+    calendar.add("version", "2.0")
+    calendar.add("method", method)
+    if name:
+        calendar.add("x-wr-calname", name)
+    for event in events:
+        calendar.add_component(event)
+    return calendar.to_ical().decode()
+
+
+def invitation(item: SessionEntry, to: str) -> CalendarPart:
+    """FR-36, FR-37: a new or changed entry for ``to``."""
+    return CalendarPart("REQUEST", _calendar("REQUEST", [_event(item, False, to)]))
+
+
+def cancellation(item: SessionEntry, to: str) -> CalendarPart:
+    """FR-37: removes the entry (same UID, higher SEQUENCE than the last invitation)."""
+    return CalendarPart("CANCEL", _calendar("CANCEL", [_event(item, True, to)]))
+
+
+def feed(items: list[SessionEntry]) -> str:
+    """The own feed of one student: all their active sessions (METHOD:PUBLISH)."""
+    return _calendar("PUBLISH", [_event(i, False, None) for i in items], "Sankt Ready")

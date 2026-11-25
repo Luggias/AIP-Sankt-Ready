@@ -2,14 +2,22 @@
 
 Backends (``MAIL_BACKEND``):
 - ``console``: print the mail to the log (default, nothing leaves the machine)
-- ``smtp``: plain SMTP, locally to Mailpit (http://localhost:8025)
+- ``smtp``: SMTP, locally to Mailpit (http://localhost:8025); with ``SMTP_USER``/``SMTP_PASSWORD``
+  and STARTTLS also Brevo's SMTP relay (smtp-relay.brevo.com:587)
 - ``brevo``: Brevo HTTP API in production (key only as a secret, NFR-5)
+
+Calendar invitations (FR-36, FR-37): a mail can carry an iCalendar part. Over SMTP it goes out the
+way Outlook and Exchange recognise as a meeting request (``multipart/alternative`` with
+``text/calendar; method=REQUEST|CANCEL``), so they put it into the calendar themselves. The Brevo
+HTTP API cannot shape the MIME parts; there it goes as an ``invite.ics`` attachment, which Gmail
+and Apple Mail read as an invitation, while Outlook only shows the file.
 
 Test mail with the configured backend (e.g. Brevo, with the key in your local .env):
 
     uv run python -m app.services.email firstname.lastname@student.unisg.ch
 """
 
+import base64
 import logging
 import smtplib
 from dataclasses import dataclass
@@ -27,10 +35,19 @@ log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
+class CalendarPart:
+    """An iCalendar invitation (iMIP, RFC 6047); ``method`` is the METHOD inside ``ics``."""
+
+    method: str  # REQUEST or CANCEL
+    ics: str
+
+
+@dataclass(frozen=True)
 class Mail:
     to: str
     subject: str
     text: str
+    calendar: CalendarPart | None = None
 
 
 class EmailSender(Protocol):
@@ -39,7 +56,24 @@ class EmailSender(Protocol):
 
 class ConsoleSender:
     def send(self, mail: Mail) -> None:
-        log.warning("E-mail to %s: %s\n%s", mail.to, mail.subject, mail.text)
+        invitation = f" (calendar {mail.calendar.method})" if mail.calendar else ""
+        log.warning("E-mail to %s: %s%s\n%s", mail.to, mail.subject, invitation, mail.text)
+
+
+def mime_message(sender: str, mail: Mail) -> EmailMessage:
+    """The mail as MIME. An invitation becomes the second alternative ``text/calendar`` with the
+    ``method`` parameter and no Content-Disposition, which is what Outlook needs to read it as a
+    meeting request instead of a file (calendar spike, CS 1)."""
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = mail.to
+    message["Subject"] = mail.subject
+    message.set_content(mail.text)
+    if mail.calendar:
+        message.add_alternative(mail.calendar.ics, subtype="calendar")
+        part = message.get_payload()[-1]
+        part.set_param("method", mail.calendar.method)
+    return message
 
 
 @dataclass
@@ -47,15 +81,17 @@ class SmtpSender:
     host: str
     port: int
     sender: str
+    user: str = ""
+    password: str = ""
+    starttls: bool = False
 
     def send(self, mail: Mail) -> None:
-        message = EmailMessage()
-        message["From"] = self.sender
-        message["To"] = mail.to
-        message["Subject"] = mail.subject
-        message.set_content(mail.text)
         with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
-            smtp.send_message(message)
+            if self.starttls:
+                smtp.starttls()
+            if self.user:
+                smtp.login(self.user, self.password)
+            smtp.send_message(mime_message(self.sender, mail))
 
 
 @dataclass
@@ -73,6 +109,9 @@ class BrevoSender:
         }
         if self.reply_to:
             body["replyTo"] = {"email": self.reply_to}
+        if mail.calendar:
+            content = base64.b64encode(mail.calendar.ics.encode()).decode()
+            body["attachment"] = [{"name": "invite.ics", "content": content}]
         response = httpx.post(
             "https://api.brevo.com/v3/smtp/email",
             headers={"api-key": self.api_key, "accept": "application/json"},
@@ -88,7 +127,14 @@ class BrevoSender:
 def make_sender(settings: Settings) -> EmailSender:
     match settings.mail_backend:
         case "smtp":
-            return SmtpSender(settings.smtp_host, settings.smtp_port, settings.mail_from)
+            return SmtpSender(
+                settings.smtp_host,
+                settings.smtp_port,
+                settings.mail_from,
+                settings.smtp_user,
+                settings.smtp_password,
+                settings.smtp_starttls,
+            )
         case "brevo":
             return BrevoSender(settings.brevo_api_key, settings.mail_from, settings.mail_reply_to)
         case _:
@@ -178,9 +224,12 @@ def setup_reminder_mail(to: str, partner: str, start: datetime, link: str) -> Ma
     )
 
 
-def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
+def setup_cancelled_mail(
+    to: str, partner: str, start: datetime, calendar: CalendarPart | None = None
+) -> Mail:
     """FR-12: 24 h before the start, the setup was still not agreed by both."""
     return Mail(
+        calendar=calendar,
         to=to,
         subject="Your mock interview was cancelled",
         text=(
@@ -194,7 +243,13 @@ def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
     )
 
 
-def booking_cancelled_mail(to: str, partner: str, start: datetime, slot_open: bool) -> Mail:
+def booking_cancelled_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    slot_open: bool,
+    calendar: CalendarPart | None = None,
+) -> Mail:
     """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
     slot, which can be booked again."""
     after = (
@@ -204,6 +259,7 @@ def booking_cancelled_mail(to: str, partner: str, start: datetime, slot_open: bo
     )
     return Mail(
         to=to,
+        calendar=calendar,
         subject="Your mock interview was cancelled",
         text=(
             "Hello,\n\n"
@@ -211,6 +267,76 @@ def booking_cancelled_mail(to: str, partner: str, start: datetime, slot_open: bo
             f"{after}\n"
             "Sankt Ready"
         ),
+    )
+
+
+def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
+    """FR-10, FR-37: the one who cancelled gets the cancellation for their own calendar."""
+    return Mail(
+        to=to,
+        subject="You cancelled your mock interview",
+        calendar=calendar,
+        text=(
+            "Hello,\n\n"
+            f"you cancelled your session with {partner} on {_when(start)} (Zurich time).\n"
+            "The entry is removed from your calendar.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+def booked_mail(
+    to: str, partner: str, start: datetime, link: str, booker: bool, calendar: CalendarPart
+) -> Mail:
+    """FR-7, FR-36: a session was booked; both get the calendar invitation.
+
+    CS 2 (FR-8, NFR-8, package H) may turn this into the confirmation mail of FR-8; it already
+    goes out right after the booking, as agreed in the review of PR #5."""
+    if booker:
+        subject = f"Booked: mock interview with {partner}"
+        first = f"you booked a session with {partner} on {_when(start)} (Zurich time)."
+    else:
+        subject = f"{partner} booked your slot"
+        first = f"{partner} booked your slot on {_when(start)} (Zurich time)."
+    return Mail(
+        to=to,
+        subject=subject,
+        calendar=calendar,
+        text=(
+            "Hello,\n\n"
+            f"{first}\n"
+            "The session is in the calendar invitation of this e-mail.\n\n"
+            "Agree on the setup (online or in person, focus, preparation) here:\n\n"
+            f"{link}\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+def setup_changed_mail(
+    to: str, partner: str, start: datetime, link: str, by_me: bool, calendar: CalendarPart
+) -> Mail:
+    """FR-11, FR-37: the setup changed; both get the updated calendar entry. The partner is asked
+    to check and agree (the spot CS 2 had marked in save_setup)."""
+    if by_me:
+        subject = "Your calendar entry was updated"
+        body = (
+            f"you changed the setup of your session with {partner} on {_when(start)}\n"
+            f"(Zurich time). {partner} now has to agree to it. Your calendar entry is updated.\n"
+        )
+    else:
+        subject = f"{partner} changed the setup of your mock interview"
+        body = (
+            f"{partner} changed the setup of your session on {_when(start)} (Zurich time).\n"
+            "Please check it and agree, or change it:\n\n"
+            f"{link}\n\n"
+            "Your calendar entry is updated.\n"
+        )
+    return Mail(
+        to=to,
+        subject=subject,
+        calendar=calendar,
+        text=f"Hello,\n\n{body}\nSankt Ready",
     )
 
 

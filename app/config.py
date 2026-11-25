@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     mail_backend: str = "console"  # console | smtp | brevo
     smtp_host: str = "localhost"
     smtp_port: int = 1025
+    # Brevo's SMTP relay (calendar invitations Outlook understands): login and STARTTLS.
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
     mail_from: str = "noreply@sanktready.tsuhner.com"
     mail_reply_to: str = ""  # a mailbox someone reads; replies to noreply would get lost
     brevo_api_key: str = ""

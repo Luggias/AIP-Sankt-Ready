@@ -22,8 +22,9 @@ same session run one after the other.
 """
 
 from datetime import datetime, timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, select
 
 from app.api.slots import person
@@ -31,9 +32,11 @@ from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
 from app.schemas import AgreeIn, SetupIn, SetupOut
-from app.services import rules
+from app.services import calendar, rules, session_mail
+from app.services.email import EmailSender, get_email_sender, setup_changed_mail
 
 router = APIRouter(tags=["setup"])
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 NOT_FOUND = "Session not found."
 
@@ -102,23 +105,25 @@ def get_setup(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
 
 
 @router.put("/bookings/{booking_id}/setup")
-def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession) -> SetupOut:
+def save_setup(
+    booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession, mailer: Mailer
+) -> SetupOut:
     """Propose or change the setup. Saving agrees to it; a change resets the partner's agreement."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
     fields = body.model_dump()
+    changed = setup is None or any(getattr(setup, key) != value for key, value in fields.items())
     if setup is None:
         setup = BookingSetup(booking_id=booking.id, **fields, updated_at=utcnow())
         db.add(setup)
-    elif any(getattr(setup, key) != value for key, value in fields.items()):
+    elif changed:
         for key, value in fields.items():
             setattr(setup, key, value)
         setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
-        # CS 2 (mails, package H): tell the partner here that there is a new setup to agree to,
-        # once FR-12 can cancel bookings without agreement (review of PR #8). Agree with CS 2
-        # before changing this spot.
+    if changed:
+        booking.calendar_sequence += 1  # FR-37: the calendars take the new version
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
@@ -126,7 +131,29 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
     if setup.location and db.get(SetupAgreement, (booking.id, user.id)) is None:
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
     db.commit()
+    if changed:
+        _tell_both(db, mailer, booking, slot, user.id)
     return _out(db, booking, slot, user.id)
+
+
+def _tell_both(db, mailer: EmailSender, booking: Booking, slot: Slot, author: int) -> None:
+    """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
+    mail CS 2 had planned at this spot, review of PR #8). CS 2 may reword setup_changed_mail."""
+    link = calendar.session_link(booking.id)
+    for student in (slot.owner_id, booking.booker_id):
+        to = calendar.email_of(db, student)
+        item = calendar.entry(db, booking, slot, student)
+        mail = setup_changed_mail(
+            to, item.partner, slot.start, link, student == author, calendar.invitation(item, to)
+        )
+        session_mail.send(
+            mailer,
+            mail,
+            sender=author,
+            kind="invitation",
+            booking_id=booking.id,
+            own=student == author,
+        )
 
 
 @router.post("/bookings/{booking_id}/setup/agree")

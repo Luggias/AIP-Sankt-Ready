@@ -97,6 +97,7 @@ def test_fr12_agreed_by_both_is_neither_reminded_nor_cancelled(
         f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK}
     ).json()
     ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+    outbox.mails.clear()  # the calendar update after saving the setup (FR-37)
     for hours in (47, 23):
         assert run(db, outbox, start - timedelta(hours=hours)) == {
             "setup_reminders": 0,
