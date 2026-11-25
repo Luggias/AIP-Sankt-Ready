@@ -130,7 +130,7 @@ def _tell_both(
         email = db.scalar(select(User.email).where(User.id == student_id))
         partner = db.get(Profile, partner_id)
         name = partner.name if partner else "your partner"
-        if remove_entry:
+        if remove_entry and calendar.wants_invitations(db, student_id):
             item = calendar.entry(db, booking, slot, student_id)
             mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
         else:

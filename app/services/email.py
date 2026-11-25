@@ -285,8 +285,14 @@ def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: Calenda
     )
 
 
+def _where_in_calendar(calendar: CalendarPart | None) -> str:
+    if calendar:
+        return "The session is in the calendar invitation of this e-mail."
+    return "The session is in your Sankt Ready calendar feed."
+
+
 def booked_mail(
-    to: str, partner: str, start: datetime, link: str, booker: bool, calendar: CalendarPart
+    to: str, partner: str, start: datetime, link: str, booker: bool, calendar: CalendarPart | None
 ) -> Mail:
     """FR-7, FR-36: a session was booked; both get the calendar invitation.
 
@@ -305,7 +311,7 @@ def booked_mail(
         text=(
             "Hello,\n\n"
             f"{first}\n"
-            "The session is in the calendar invitation of this e-mail.\n\n"
+            f"{_where_in_calendar(calendar)}\n\n"
             "Agree on the setup (online or in person, focus, preparation) here:\n\n"
             f"{link}\n\n"
             "Sankt Ready"
@@ -314,7 +320,7 @@ def booked_mail(
 
 
 def setup_changed_mail(
-    to: str, partner: str, start: datetime, link: str, by_me: bool, calendar: CalendarPart
+    to: str, partner: str, start: datetime, link: str, by_me: bool, calendar: CalendarPart | None
 ) -> Mail:
     """FR-11, FR-37: the setup changed; both get the updated calendar entry. The partner is asked
     to check and agree (the spot CS 2 had marked in save_setup)."""
@@ -329,9 +335,10 @@ def setup_changed_mail(
         body = (
             f"{partner} changed the setup of your session on {_when(start)} (Zurich time).\n"
             "Please check it and agree, or change it:\n\n"
-            f"{link}\n\n"
-            "Your calendar entry is updated.\n"
+            f"{link}\n"
         )
+        if calendar:
+            body += "\nYour calendar entry is updated.\n"
     return Mail(
         to=to,
         subject=subject,

@@ -143,9 +143,11 @@ def _tell_both(db, mailer: EmailSender, booking: Booking, slot: Slot, author: in
     for student in (slot.owner_id, booking.booker_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        mail = setup_changed_mail(
-            to, item.partner, slot.start, link, student == author, calendar.invitation(item, to)
-        )
+        wants = calendar.wants_invitations(db, student)
+        if student == author and not wants:
+            continue  # only a calendar update, and the feed already shows the change
+        invite = calendar.invitation(item, to) if wants else None
+        mail = setup_changed_mail(to, item.partner, slot.start, link, student == author, invite)
         session_mail.send(
             mailer,
             mail,

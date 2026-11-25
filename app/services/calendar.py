@@ -18,13 +18,15 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from icalendar import Calendar, Event, vCalAddress, vText
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Booking, BookingSetup, Profile, Slot, User
+from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
 from app.services.email import CalendarPart
 from domain.types import Format
+
+FEED_PAST = timedelta(days=14)
 
 FORMAT_LABELS = {
     Format.CASE: "Case study",
@@ -49,18 +51,18 @@ class SessionEntry:
     sequence: int  # goes up with every change, so calendars take the newer version
 
 
-def _base_url() -> str:
+def base_url() -> str:
     return get_settings().app_base_url.rstrip("/")
 
 
 def uid(booking_id: int) -> str:
     """The same for both students and for every version of the entry."""
-    host = urlsplit(_base_url()).hostname or "sanktready"
+    host = urlsplit(base_url()).hostname or "sanktready"
     return f"booking-{booking_id}@{host}"
 
 
 def session_link(booking_id: int) -> str:
-    return f"{_base_url()}/sessions/{booking_id}"
+    return f"{base_url()}/sessions/{booking_id}"
 
 
 def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> SessionEntry:
@@ -84,6 +86,32 @@ def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> Session
 
 def email_of(db: Session, student_id: int) -> str:
     return db.scalar(select(User.email).where(User.id == student_id))
+
+
+def settings_of(db: Session, student_id: int) -> CalendarSettings | None:
+    return db.get(CalendarSettings, student_id)
+
+
+def wants_invitations(db: Session, student_id: int) -> bool:
+    """FR-36: invitations by mail, unless the student subscribed to the own feed and turned them
+    off (otherwise every session would be in their calendar twice)."""
+    settings = settings_of(db, student_id)
+    return settings is None or settings.invitations or settings.feed_token_hash is None
+
+
+def feed_entries(db: Session, student_id: int, now: datetime) -> list[SessionEntry]:
+    """The own feed: active sessions from two weeks ago on, so recent ones stay visible."""
+    rows = db.execute(
+        select(Booking, Slot)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
+            Slot.start >= now - FEED_PAST,
+        )
+        .order_by(Slot.start)
+    ).all()
+    return [entry(db, booking, slot, student_id) for booking, slot in rows]
 
 
 def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:

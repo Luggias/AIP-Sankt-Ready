@@ -91,9 +91,8 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
     for student in (user.id, slot.owner_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        mail = booked_mail(
-            to, item.partner, slot.start, link, student == user.id, calendar.invitation(item, to)
-        )
+        invite = calendar.invitation(item, to) if calendar.wants_invitations(db, student) else None
+        mail = booked_mail(to, item.partner, slot.start, link, student == user.id, invite)
         session_mail.send(
             mailer,
             mail,
@@ -158,13 +157,16 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     for student in (partner_id, user.id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        removal = calendar.cancellation(item, to)
+        wants = calendar.wants_invitations(db, student)
+        removal = calendar.cancellation(item, to) if wants else None
         if student == partner_id:
             mail = booking_cancelled_mail(
                 to, item.partner, slot.start, slot_open=not by_owner, calendar=removal
             )
-        else:
+        elif removal:
             mail = you_cancelled_mail(to, item.partner, slot.start, removal)
+        else:  # the feed drops the session by itself; nothing to tell the one who cancelled
+            continue
         session_mail.send(
             mailer,
             mail,

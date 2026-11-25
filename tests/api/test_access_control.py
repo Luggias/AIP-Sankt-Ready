@@ -26,6 +26,7 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/password-reset"),
     ("POST", "/api/auth/password-reset/confirm"),
     ("POST", "/internal/tick"),
+    ("GET", "/api/feed/{token}.ics"),  # own calendar feed: the secret in the link is the access
     ("GET", "/{path:path}"),
     ("HEAD", "/{path:path}"),
 }
