@@ -19,7 +19,6 @@ from datetime import date, datetime
 from functools import lru_cache
 from typing import Protocol
 from urllib.parse import quote
-from zoneinfo import ZoneInfo
 
 import anthropic
 import httpx2
@@ -29,10 +28,10 @@ from app.config import get_settings
 from domain import programmes
 from domain.firms import normalize_firms
 from domain.types import Gpa, Track
+from domain.zones import ZURICH  # "today" for the semester is the date in St. Gallen
 
 log = logging.getLogger(__name__)
 
-ZURICH = ZoneInfo("Europe/Zurich")  # "today" for the semester is the date in St. Gallen
 MAX_CV_BYTES = 5 * 1024 * 1024  # FR-19: at most 5 MB
 PDF_MAGIC = b"%PDF-"
 # Cost cap per upload (review of PR #7 by CS 1): 5 MB can hold hundreds of pages, and every page
@@ -281,7 +280,9 @@ def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
-_MONTH = re.compile(r"^(\d{4})-(\d{2})$")
+# "YYYY-MM", also "YYYY-M", "YYYY/MM" or a full date: the model does not always keep to the
+# format (review of PR #15 by CS 1).
+_MONTH = re.compile(r"^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$")
 
 
 def _hsg_term(year: int, month: int) -> int:
@@ -303,8 +304,8 @@ def semester_from_start(start: str | None, today: date) -> int | None:
     if not found:
         return None
     year, month = int(found[1]), int(found[2])
-    if not 1 <= month <= 12:
-        return None
+    if not 1 <= month <= 12 or (year, month) > (today.year, today.month):
+        return None  # a start after today (e.g. January next year) is not a semester yet
     semester = _hsg_term(today.year, today.month) - _hsg_term(year, month) + 1
     return semester if 1 <= semester <= 20 else None
 
@@ -314,7 +315,8 @@ def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
     The semester is calculated from the start of the programme; the model is bad at that
     (own test with a real key, 25.11.2026). Its own number only counts if there is no start. A
     number stated in an older CV is out of date, so the start wins; after a leave or exchange
-    the student corrects it (FR-21). No semester without a recognised programme."""
+    the student corrects it (FR-21). The semester does not depend on recognising the programme:
+    if the programme stays empty, the student only fills in that (review of PR #15 by CS 1)."""
     today = today or datetime.now(ZURICH).date()
     languages = [code.strip().lower() for code in raw.languages]
     programme = _programme(raw.programme)
@@ -324,7 +326,7 @@ def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
     return ProfileSuggestions(
         name=_name(raw.name),
         programme=programme,
-        semester=semester if programme else None,
+        semester=semester,
         tracks=_unique([t for t in raw.tracks if t in _TRACKS]),
         languages=_unique([code for code in languages if _LANGUAGE.match(code)])[:10],
         gpa=raw.gpa if raw.gpa in _GPAS else None,
