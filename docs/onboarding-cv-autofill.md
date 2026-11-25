@@ -24,7 +24,7 @@ Danach geht es zu Schritt 1. Gespeichert wird erst nach der Bestätigung in Schr
 |---|---|---|---|
 | `name` | Vor- und Nachname, mindestens zwei Wörter | Kopfzeile | Der Server lehnt ein einzelnes Wort ab. |
 | `programme` | **genau ein Label** aus `GET /api/programmes`, z. B. `Master in Banking and Finance (MBF)` | Ausbildung, aktuelles HSG-Studium | Freitext wird abgelehnt. Das LLM soll auf die Liste abbilden (Name, Abkürzung oder Alias); passt nichts sicher, leer lassen. |
-| `semester` | Zahl 1–20 | Studienbeginn bis heute | Grob schätzen ist in Ordnung, die Person korrigiert. |
+| `semester` | Zahl 1–20 | Studienbeginn bis heute | Das Modell liest nur den Beginn (`YYYY-MM`); der Code zählt in HSG-Semestern (Herbst: August bis Januar, Frühjahr: Februar bis Juli; beim Bachelor inklusive Assessmentjahr). Urlaub und Austausch kennt er nicht, die Person korrigiert. |
 | `languages` | ISO-639-1-Codes, z. B. `["de", "en", "pt"]` | Sprachkenntnisse | Nur Sprachen, in denen ein Interview möglich ist (fliessend oder Muttersprache). |
 | `internship_firms` | Liste von Firmennamen | Berufserfahrung, nur Praktika | **Daraus berechnet der Server die Tiers (FR-3b).** Die Tier-Zahlen nicht selbst schicken, der Server lehnt sie ab. Unbekannte Firmen zählen als Tier 3. Namen dürfen roh sein («McKinsey & Company»), der Server normalisiert sie. |
 | `target_firms` | Liste von Firmennamen | meist nicht im CV | Nur füllen, wenn der CV es klar sagt (z. B. ein Anschreiben im selben PDF). |

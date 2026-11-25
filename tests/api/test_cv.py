@@ -4,6 +4,8 @@ The language model is replaced by a fake: these tests check what the app does wi
 not the model itself. Expected values come from the FRs and docs/onboarding-cv-autofill.md.
 """
 
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -14,7 +16,9 @@ from app.services.cv import (
     CvSuggestions,
     CvTooLong,
     CvUnavailable,
+    clean,
     get_cv_extractor,
+    semester_from_start,
 )
 
 PDF = b"%PDF-1.7\n" + b"x" * 1000  # starts like a PDF; the fake never reads the rest
@@ -293,3 +297,46 @@ def test_cross_site_upload_is_blocked(client, use_extractor):
 def _fresh_limits():
     for limiter in rate_limit.ALL:
         limiter.reset()
+
+
+# --- Semester from the start of the programme (HSG semesters, own test with a real key) ------
+
+
+@pytest.mark.parametrize(
+    ("start", "today", "expected"),
+    [
+        ("2026-09", date(2026, 11, 25), 1),  # first autumn semester
+        ("2026-09", date(2027, 1, 20), 1),  # January: exams of the same autumn semester
+        ("2026-09", date(2027, 2, 22), 2),  # February: spring semester, end of Assessment year
+        ("2026-09", date(2027, 7, 15), 2),
+        ("2026-09", date(2027, 8, 20), 3),  # August counts as the coming autumn semester
+        ("2025-09", date(2026, 11, 25), 3),
+        ("2024-09", date(2026, 11, 25), 5),
+        ("2026-02", date(2026, 11, 25), 2),  # a Master that started in spring
+        ("2027-09", date(2026, 11, 25), None),  # starts in the future
+        ("2000-09", date(2026, 11, 25), None),  # more than 20 semesters
+        ("2025-13", date(2026, 11, 25), None),
+        ("autumn 2025", date(2026, 11, 25), None),
+        (None, date(2026, 11, 25), None),
+    ],
+)
+def test_the_semester_is_counted_in_hsg_semesters(start, today, expected):
+    assert semester_from_start(start, today) == expected
+
+
+MBF = "Master in Banking and Finance (MBF)"
+
+
+def test_the_start_wins_over_the_number_the_model_guessed():
+    raw = CvSuggestions(programme=MBF, programme_start="2025-09", semester=4)
+    assert clean(raw, today=date(2026, 11, 25)).semester == 3
+
+
+def test_without_a_start_the_semester_stated_in_the_cv_is_kept():
+    raw = CvSuggestions(programme=MBF, semester=4)
+    assert clean(raw, today=date(2026, 11, 25)).semester == 4
+
+
+def test_no_semester_without_a_recognised_programme():
+    raw = CvSuggestions(programme="Exchange at Bocconi", programme_start="2026-09")
+    assert clean(raw, today=date(2026, 11, 25)).semester is None
