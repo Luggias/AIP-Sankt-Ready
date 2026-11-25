@@ -33,7 +33,7 @@ export interface Me {
   profile: Profile | null
 }
 
-const ME = ["me"] as const
+export const ME = ["me"] as const
 
 /** The logged-in student, or null for visitors (401). */
 export function useMe() {

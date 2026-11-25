@@ -9,6 +9,7 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
   { to: "/slots", label: "My slots" },
+  { to: "/profile", label: "Profile" },
 ]
 
 export function SiteHeader() {
