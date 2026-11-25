@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models._columns import created_at, str_enum, tz_datetime, updated_at
+from domain.types import Format
 
 
 class Slot(Base):
@@ -21,6 +22,8 @@ class Slot(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     start: Mapped[datetime] = tz_datetime(index=True)
     duration_minutes: Mapped[int] = mapped_column(Integer)
+    # Session 2: the format belongs to the slot; its duration is one of DURATIONS[format].
+    format: Mapped[Format] = mapped_column(str_enum(Format, "slot_format"))
     online: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = created_at()
     deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # FR-4: soft delete
@@ -58,6 +61,8 @@ class Booking(Base):
         str_enum(BookingStatus, "booking_status"), default=BookingStatus.ACTIVE
     )
     created_at: Mapped[datetime] = created_at()
+    # FR-12: when both were reminded to agree on the setup (48 h before); sent once.
+    setup_reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

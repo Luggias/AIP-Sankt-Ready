@@ -7,10 +7,13 @@ stand-ins stop running without any change here. Tests for the rules themselves b
 BWL modules (tests/domain/), not to this file.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from domain import booking_rules
-from domain.types import Slot
+from domain import booking_rules, matching
+from domain.booking_rules import SetupStatus
+from domain.firms import firm_key
+from domain.matching import Criteria, Match
+from domain.types import Booking, Gpa, Profile, Slot
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -34,3 +37,96 @@ def suspended_students(now: datetime) -> set[int]:
     pages of CS 2 are in.
     """
     return set()
+
+
+_GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
+
+
+def find_partners(
+    searcher_id: int,
+    criteria: Criteria,
+    profiles: list[Profile],
+    slots: list[Slot],
+    suspended: set[int],
+    now: datetime,
+    scores: dict[int, dict[str, float] | None] | None = None,
+) -> list[Match]:
+    """FR-5, FR-6, FR-29 (BWL 1): matching students with their free future slots.
+
+    Stand-in with the rules BWL 1 wrote down in their draft (PR #1, 21.11.2026), as confirmed in
+    Session 2: only free future slots of the searched format count (the format belongs to the
+    slot); one of the profile's tracks equals the searched one, and it shares at least one
+    language and (if given) one programme with the search; semester "this or higher"; GPA "this
+    category or better" (no GPA does not pass); tier "at least one internship in it"; firm: one
+    of the target firms, compared with firm_key. Sorted by the earliest free slot, then the
+    average of the FR-15 scores (none last), then student id.
+    """
+    try:
+        return matching.find_partners(
+            searcher_id, criteria, profiles, slots, suspended, now, scores
+        )
+    except NotImplementedError:
+        pass
+    scores = scores or {}
+    free: dict[int, list[Slot]] = {}
+    for slot in sorted(slots, key=lambda s: s.start):
+        if not slot.booked and slot.start > now and slot.format == criteria.format:
+            free.setdefault(slot.owner_id, []).append(slot)
+    matches = [
+        Match(profile=p, free_slots=free[p.student_id], scores=scores.get(p.student_id))
+        for p in profiles
+        if p.student_id != searcher_id
+        and p.student_id not in suspended
+        and p.student_id in free
+        and _meets(p, criteria)
+    ]
+    return sorted(matches, key=_order)
+
+
+def _order(m: Match) -> tuple:
+    average = sum(m.scores.values()) / len(m.scores) if m.scores else None
+    return (m.free_slots[0].start, average is None, -(average or 0), m.profile.student_id)
+
+
+def _meets(p: Profile, c: Criteria) -> bool:
+    return (
+        c.track in p.tracks
+        and not c.languages.isdisjoint(p.languages)
+        and (not c.programmes or p.programme in c.programmes)
+        and (c.semester is None or p.semester >= c.semester)
+        and (c.gpa is None or (p.gpa is not None and _GPA_RANK[p.gpa] >= _GPA_RANK[c.gpa]))
+        and (c.tier is None or p.internships.get(c.tier, 0) >= 1)
+        and (c.firm is None or firm_key(c.firm) in {firm_key(f) for f in p.target_firms})
+    )
+
+
+REMIND_BEFORE = timedelta(hours=48)
+CANCEL_BEFORE = timedelta(hours=24)
+
+
+def setup_status(booking: Booking, now: datetime) -> SetupStatus:
+    """FR-12 (BWL 2): confirmed once both agreed; otherwise remind from 48 h and cancel from 24 h
+    before the start. Bookings made less than 24 h before the start have no deadline
+    (Session 2, 24.11.2026)."""
+    try:
+        return booking_rules.setup_status(booking, now)
+    except NotImplementedError:
+        pass
+    start = booking.slot.start
+    if {booking.booker_id, booking.slot.owner_id} <= booking.agreed:
+        return SetupStatus.CONFIRMED
+    if booking.booked_at > start - CANCEL_BEFORE:
+        return SetupStatus.PENDING
+    if now >= start - CANCEL_BEFORE:
+        return SetupStatus.CANCEL
+    if now >= start - REMIND_BEFORE:
+        return SetupStatus.REMIND
+    return SetupStatus.PENDING
+
+
+def setup_deadline(booked_at: datetime, start: datetime) -> datetime | None:
+    """FR-12 for the pages (review of PR #8): when both must have agreed to the setup, or None for
+    a booking made less than 24 h before the start. The same rule as setup_status above; if BWL 2
+    changes the deadline there, change it here too."""
+    deadline = start - CANCEL_BEFORE
+    return deadline if booked_at <= deadline else None

@@ -37,6 +37,6 @@ def point_from_rating(rating: Rating) -> Point | None:
 
 def status(points: list[Point], now: datetime) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
-    suspended for 4 months from that moment; when the suspension
-    ends, the points go back to 0."""
+    suspended for 120 days from that moment (Session 2, 24.11.2026);
+    when the suspension ends, the points go back to 0."""
     raise NotImplementedError("BWL 3: FR-28, FR-30")

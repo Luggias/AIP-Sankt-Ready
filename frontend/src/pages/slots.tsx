@@ -5,8 +5,8 @@ import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/a
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { errorMessage, useMe } from "@/lib/auth"
-import { DURATIONS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
+import { errorMessage, type Format, useMe } from "@/lib/auth"
+import { DURATIONS, FORMATS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
 import { byDay, formatTimeRange, isAbroad, localDate, toUtcIso, zoneLabel } from "@/lib/time"
 
 /** FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. */
@@ -37,7 +37,15 @@ function PublishForm() {
   const today = localDate(0)
   const date = chosenDate < today ? today : chosenDate
   const [time, setTime] = useState("14:00")
-  const [minutes, setMinutes] = useState("60")
+  // Session 2: one format per slot, and the format decides the possible lengths.
+  const [format, setFormat] = useState<Format>("case_study")
+  const [minutes, setMinutes] = useState("90")
+  const lengths = DURATIONS[format]
+
+  function chooseFormat(next: Format) {
+    setFormat(next)
+    if (!DURATIONS[next].includes(Number(minutes))) setMinutes(String(DURATIONS[next][0]))
+  }
   const [mode, setMode] = useState<"online" | "in-person">("online")
   const [published, setPublished] = useState(false)
 
@@ -45,7 +53,7 @@ function PublishForm() {
     event.preventDefault()
     setPublished(false)
     publish.mutate(
-      { start: toUtcIso(date, time), duration_minutes: Number(minutes), online: mode === "online" },
+      { start: toUtcIso(date, time), format, duration_minutes: Number(minutes), online: mode === "online" },
       { onSuccess: () => setPublished(true) },
     )
   }
@@ -60,10 +68,18 @@ function PublishForm() {
         <TimeInput label="Start" value={time} onChange={setTime} />
       </div>
       <Choices
+        legend="Format"
+        hint="What you practise in this session. Case study takes 90 minutes, technical 60 or 90."
+        multiple={false}
+        options={FORMATS}
+        value={[format]}
+        onChange={([f]) => chooseFormat(f as Format)}
+      />
+      <Choices
         legend="Length"
         hint="For both of you together: you take turns, so 60 minutes are about 30 minutes each."
         multiple={false}
-        options={DURATIONS.map((d) => ({ value: String(d), label: `${d} min` }))}
+        options={lengths.map((d) => ({ value: String(d), label: `${d} min` }))}
         value={[minutes]}
         onChange={([m]) => setMinutes(m)}
       />
@@ -120,7 +136,7 @@ function MySlotList() {
             {group.items.map((slot) => (
               <li key={slot.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
                 <div className="min-w-0">
-                  <SessionTime start={slot.start} minutes={slot.duration_minutes} online={slot.online} />
+                  <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
                   {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
                 </div>
                 {slot.booked ? (

@@ -16,8 +16,8 @@ from pydantic import (
 
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import programmes
-from domain.firms import count_tiers, normalize_firms
-from domain.types import Format, Gpa, Track
+from domain.firms import count_tiers, normalize_firm, normalize_firms
+from domain.types import DURATIONS, Format, Gpa, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
 _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
@@ -51,14 +51,13 @@ class _ProfileFields(BaseModel):
     programme: Text120  # one of domain.programmes.LABELS
     semester: int = Field(ge=1, le=20)
     tracks: list[Track] = Field(min_length=1)
-    formats: list[Format] = Field(min_length=1)
     languages: list[Language] = Field(min_length=1, max_length=10)
     gpa: Gpa | None = None
     # FR-3b: firms of completed internships; the tiers are derived from them, never typed in.
     internship_firms: list[Firm] = Field(default_factory=list, max_length=20)
     target_firms: list[Firm] = Field(default_factory=list, max_length=10)
 
-    @field_validator("tracks", "formats", "languages")
+    @field_validator("tracks", "languages")
     @classmethod
     def _unique(cls, values: list) -> list:
         return list(dict.fromkeys(values))
@@ -165,24 +164,32 @@ class Accepted(BaseModel):
 
 # --- Slots, bookings, overview (package D) -----------------------------------------------
 
-SLOT_DURATIONS = (30, 45, 60, 90)  # minutes [assumption: what a mock interview needs]
+SLOT_DURATIONS = sorted({m for minutes in DURATIONS.values() for m in minutes})  # all formats
+FORMAT_NAMES = {
+    Format.CASE: "case study",
+    Format.TECHNICAL: "technical",
+    Format.FIT: "personal fit",
+}
 
 
 class SlotIn(BaseModel):
-    """FR-4. `start` must carry a time zone; the frontend sends UTC (Europe/Zurich converted)."""
+    """FR-4. `start` must carry a time zone; the frontend sends UTC (Europe/Zurich converted).
+    Session 2: one format per slot, with a duration that fits it (domain.types.DURATIONS)."""
 
     model_config = ConfigDict(extra="forbid")
 
     start: AwareDatetime
+    format: Format
     duration_minutes: int
     online: bool
 
-    @field_validator("duration_minutes")
-    @classmethod
-    def _known_duration(cls, value: int) -> int:
-        if value not in SLOT_DURATIONS:
-            raise ValueError(f"Choose a duration of {', '.join(map(str, SLOT_DURATIONS))} minutes.")
-        return value
+    @model_validator(mode="after")
+    def _duration_fits_format(self) -> "SlotIn":
+        allowed = DURATIONS[self.format]
+        if self.duration_minutes not in allowed:
+            minutes = " or ".join(map(str, allowed))
+            raise ValueError(f"A {FORMAT_NAMES[self.format]} slot takes {minutes} minutes.")
+        return self
 
 
 class PersonOut(BaseModel):
@@ -192,7 +199,6 @@ class PersonOut(BaseModel):
     name: str
     programme: str
     tracks: list[str]
-    formats: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
 
@@ -200,18 +206,60 @@ class PersonOut(BaseModel):
 class SlotOut(BaseModel):
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
     online: bool
     booked: bool
     booked_by: PersonOut | None = None  # only on one's own slots
 
 
-class OpenSlotOut(BaseModel):
+class SearchIn(BaseModel):
+    """FR-5: what a student searches for. Track, format and language are required; the rest
+    narrows the result. Sent as query parameters, so a search can be bookmarked or shared."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    track: Track
+    format: Format  # of the slots (Session 2)
+    languages: list[Language] = Field(min_length=1, max_length=10)  # at least one in common
+    programmes: list[Text120] = Field(default_factory=list, max_length=10)  # one of them
+    semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
+    gpa: Gpa | None = None  # this category or better
+    tier: int | None = Field(default=None, ge=1, le=3)  # at least one internship in this tier
+    firm: Firm | None = None  # one of the target firms
+
+    @field_validator("programmes")
+    @classmethod
+    def _known_programmes(cls, values: list[str]) -> list[str]:
+        if any(v not in programmes.LABELS for v in values):
+            raise ValueError("Choose programmes from the list.")
+        return values
+
+    @field_validator("firm")
+    @classmethod
+    def _normalise_firm(cls, value: str | None) -> str | None:
+        return normalize_firm(value) if value is not None else None  # "mck" -> "McKinsey"
+
+
+class FreeSlotOut(BaseModel):
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
     online: bool
-    owner: PersonOut
+
+
+class MatchOut(BaseModel):
+    """FR-6: one student who fits the search, with their free future slots, earliest first."""
+
+    person: PersonOut
+    slots: list[FreeSlotOut]
+
+
+class SearchOut(BaseModel):
+    matches: list[MatchOut]
+    # More students fit than are shown (review of PR #8): the page asks to narrow the filters.
+    truncated: bool = False
 
 
 class BookingIn(BaseModel):
@@ -223,10 +271,66 @@ class BookingOut(BaseModel):
 
     id: int
     start: datetime
+    format: Format
     duration_minutes: int
-    online: bool
+    online: bool  # from the setup once there is one, otherwise from the slot
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
     partner: PersonOut
+    # FR-11: "none" (nothing saved yet), "draft" (saved without link or place, nobody agreed),
+    # "you" (waiting for my agreement), "partner" (waiting for the partner's),
+    # "agreed" (both agreed to the current setup)
+    setup: str = "none"
+    # FR-12: both must agree by then, or the session is cancelled. None once both agreed, after
+    # the deadline, and for bookings made less than 24 h before the start (no deadline).
+    agree_by: datetime | None = None
+
+
+Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Text2000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class SetupIn(BaseModel):
+    """FR-11: what the two students agree on for one session."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    focus: Text200 = ""  # e.g. "market sizing case, then fit questions"
+    online: bool
+    location: Text500 = ""  # online: the meeting link; in person: the place
+    preparation: Text2000 = ""  # what each prepares, e.g. a case to bring
+
+    @model_validator(mode="after")
+    def _link_is_a_link(self) -> "SetupIn":
+        # Only https links: the page shows the link as a link, so "javascript:..." must not pass.
+        if self.online and self.location and not re.fullmatch(r"https://\S+", self.location):
+            raise ValueError("Paste the meeting link, starting with https://.")
+        return self
+
+
+class SetupOut(BaseModel):
+    booking_id: int
+    start: datetime
+    format: Format
+    duration_minutes: int
+    role: str
+    partner: PersonOut
+    proposed: bool  # someone saved a setup; before that the fields are only defaults
+    version: (
+        datetime | None
+    )  # send back when agreeing, so nobody agrees to a setup they did not see
+    focus: str
+    online: bool
+    location: str
+    preparation: str
+    agreed_by_me: bool
+    agreed_by_partner: bool
+    agree_by: datetime | None  # FR-12, as in BookingOut
+    editable: bool  # until the session starts
+
+
+class AgreeIn(BaseModel):
+    version: AwareDatetime
 
 
 class OverviewOut(BaseModel):

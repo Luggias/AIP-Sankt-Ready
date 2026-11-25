@@ -28,7 +28,6 @@ class Profile(Base):
     semester: Mapped[int] = mapped_column(SmallInteger)
     # Lists of enum values from domain/types.py, e.g. ["consulting", "law"].
     tracks: Mapped[list[str]] = mapped_column(Json, default=list)
-    formats: Mapped[list[str]] = mapped_column(Json, default=list)
     languages: Mapped[list[str]] = mapped_column(Json, default=list)
     gpa: Mapped[Gpa | None] = mapped_column(str_enum(Gpa, "gpa"), nullable=True)
     internships_tier1: Mapped[int] = mapped_column(SmallInteger, default=0)

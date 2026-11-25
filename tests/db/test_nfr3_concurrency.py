@@ -29,6 +29,7 @@ from app.db import get_db
 from app.main import create_app
 from app.services import rate_limit
 from app.services.security import new_token
+from domain.types import Format
 
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
@@ -78,12 +79,17 @@ def scenario(engine, request) -> Iterator[Scenario]:
                     programme="Master in Banking and Finance (MBF)",
                     semester=1,
                     tracks=["consulting"],
-                    formats=["case_study"],
                     languages=["en"],
                 )
             )
         start = (datetime.now(UTC) + timedelta(days=3)).replace(minute=0, second=0, microsecond=0)
-        slot = m.Slot(owner_id=users[0].id, start=start, duration_minutes=60, online=True)
+        slot = m.Slot(
+            owner_id=users[0].id,
+            start=start,
+            format=Format.TECHNICAL,
+            duration_minutes=60,
+            online=True,
+        )
         db.add(slot)
         clients = []
         for user in users[1:]:
