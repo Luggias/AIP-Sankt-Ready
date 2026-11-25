@@ -254,12 +254,16 @@ Beschlossen in Session 2 (24.11.2026, Protokoll `docs/session-2-decisions.md`):
 - ~~Sperrdauer~~: 120 Tage
 - ~~Bachelor-Abkürzungen~~: bestätigt
 
-Offen (Stand 24.11.2026):
+Offen (Stand 25.11.2026):
 - **Tier-Einteilung der Firmen** (`domain/firms.py`): BWL 1 prüft noch.
 - **Format pro Slot und FR-12-Frist:** in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
-- **Merge-Reihenfolge auf `main`:** erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes #8 (mit Format pro Slot und FR-12), dann #7 (nach der Umstellung auf Bedrock und ohne `formats`), PR #1 (BWL 1) nach seinen Anpassungen.
+- **Merge-Reihenfolge auf `main`** (Stand 25.11.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes:
+  1. #8 (Paket E mit Format pro Slot und FR-12): fertig, braucht die Freigabe einer anderen Person (Ruleset auf `main`).
+  2. #11 (BWL 2, `booking_rules`): von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach ersetzt sie die Ersatzlogik in `app/services/rules.py`.
+  3. #7 (CV-Upload, CS 2): nach der Umstellung auf Bedrock und ohne `formats`.
+  4. #1 (BWL 1, `matching`) und #12 (BWL 3, `ratings_blacklist`, noch Entwurf): beide mit Konflikten zu `main`, nach ihren Anpassungen an `domain/types.py`.
 
 ## 9. Quellen
 
