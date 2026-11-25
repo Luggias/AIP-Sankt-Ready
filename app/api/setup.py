@@ -11,6 +11,8 @@ How it works [CS 1, package E]:
 * Until a setup is saved, the page shows defaults (online or in person from the slot).
 * Setups can be changed until the session starts.
 
+Cancelling a session (FR-10) is in bookings.py.
+
 Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement,
 none for bookings made less than 24 h before). That is BWL 2's `setup_status`, run by the tick
 job (app/services/jobs.py, setup_deadlines). The pages only show it (`agree_by`).
@@ -36,7 +38,7 @@ router = APIRouter(tags=["setup"])
 NOT_FOUND = "Session not found."
 
 
-def _session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
+def active_session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
     """The active booking with its slot, if the user takes part; otherwise 404."""
     query = (
         select(Booking, Slot)
@@ -72,7 +74,14 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         agreed_by_partner=partner_id in agreed,
         agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, utcnow()),
         editable=slot.start > utcnow(),
+        free_cancel_until=_free_cancel_until(slot),
     )
+
+
+def _free_cancel_until(slot: Slot) -> datetime | None:
+    """FR-10: until when cancelling gives no point; None once it does (the page then warns)."""
+    free = rules.free_cancel_until(slot.start)
+    return free if utcnow() < free else None
 
 
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
@@ -88,14 +97,14 @@ def _not_started(slot: Slot) -> None:
 
 @router.get("/bookings/{booking_id}/setup")
 def get_setup(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
-    booking, slot = _session(db, booking_id, user.id)
+    booking, slot = active_session(db, booking_id, user.id)
     return _out(db, booking, slot, user.id)
 
 
 @router.put("/bookings/{booking_id}/setup")
 def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession) -> SetupOut:
     """Propose or change the setup. Saving agrees to it; a change resets the partner's agreement."""
-    booking, slot = _session(db, booking_id, user.id, lock=True)
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
     fields = body.model_dump()
@@ -123,7 +132,7 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
 @router.post("/bookings/{booking_id}/setup/agree")
 def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> SetupOut:
     """Agree to the setup the partner proposed, in the version the student saw."""
-    booking, slot = _session(db, booking_id, user.id, lock=True)
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
     if setup is None:

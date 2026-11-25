@@ -709,3 +709,31 @@ raus», 5. «Finde ich okay».
   Setup-Seite.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
+
+## 2026-11-25: Stornieren (FR-10, Branch `cs1/cancel`)
+
+**Prompt:** «Yes, build FR-10», nach der Frage, was neben dem Warten auf BWL 1–3 noch offen ist.
+
+**Was zurückkam:**
+- `POST /api/bookings/{id}/cancel` in `app/api/bookings.py`: beide können stornieren, nur vor dem Beginn. Weniger
+  als 24 h vorher gibt es einen Punkt über `rules.cancellation_points` (Ersatzlogik, bis BWL 2 gemergt ist).
+- Annahme des Agents: Storniert die Besitzerin, wird ihr Slot mit zurückgezogen; storniert die buchende Person, ist
+  er wieder frei. Die andere Person bekommt eine Mail.
+- Seite der Session: Abschnitt «Cancel the session» in zwei Schritten, mit Frist und Warnung; Hinweis in der
+  Übersicht. `free_cancel_until` im API, `null`, sobald es einen Punkt gibt.
+- 11 Tests in `tests/api/test_cancel.py`, 189 Tests grün, Coverage 93 %.
+
+**Vom Agent geprüft:** Im Browser mit den lokalen Testkonten eine Session drei Tage voraus als Buchende storniert
+(kein Punkt, Slot wieder frei) und eine morgen als Besitzerin (ein Punkt, Slot zurückgezogen); in Postgres und
+Mailpit nachgesehen.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- Selbst-Review: Früh stornieren kostet nichts. Ohne Limit hätte man durch Buchen und Stornieren beliebig viele Mails
+  an den Slot-Besitzer auslösen und das Tagesbudget bei Brevo aufbrauchen können. Die Storno-Mail zählt jetzt zu den
+  Mail-Limits (10 pro Postfach und Tag, 280 insgesamt), mit Test.
+- Prettier hatte die Frontend-Dateien umformatiert, obwohl das Projekt es nicht nutzt; zurückgesetzt und nur die
+  eigenen Änderungen neu eingespielt.
+- oxlint warnte vor `Date.now()` beim Rendern. Lösung wie bei `agree_by`: Das API liefert `free_cancel_until` als
+  `null`, sobald Stornieren einen Punkt kostet.
+
+**Was ich geprüft oder korrigiert habe:** (offen)

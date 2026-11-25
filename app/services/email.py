@@ -194,6 +194,26 @@ def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
     )
 
 
+def booking_cancelled_mail(to: str, partner: str, start: datetime, slot_open: bool) -> Mail:
+    """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
+    slot, which can be booked again."""
+    after = (
+        "Your slot is open again, so someone else can book it.\n"
+        if slot_open
+        else "You can book another slot at any time.\n"
+    )
+    return Mail(
+        to=to,
+        subject="Your mock interview was cancelled",
+        text=(
+            "Hello,\n\n"
+            f"{partner} cancelled your session on {_when(start)} (Zurich time).\n"
+            f"{after}\n"
+            "Sankt Ready"
+        ),
+    )
+
+
 if __name__ == "__main__":
     import sys
 

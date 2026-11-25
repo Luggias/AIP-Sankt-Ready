@@ -12,7 +12,7 @@ export function OverviewPage() {
   const overview = useOverview()
 
   return (
-    <AppShell title="Overview" intro={params.get("booked") ? "Booked. The session is now in your list below." : undefined}>
+    <AppShell title="Overview" intro={notice(params)}>
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && (
@@ -51,6 +51,15 @@ export function OverviewPage() {
       )}
     </AppShell>
   )
+}
+
+/** The line under the title after booking (FR-7) or cancelling (FR-10). */
+function notice(params: URLSearchParams): string | undefined {
+  if (params.get("booked")) return "Booked. The session is now in your list below."
+  const cancelled = params.get("cancelled")
+  if (cancelled === null) return undefined
+  const point = Number(cancelled) > 0 ? " You received one blacklist point for cancelling less than 24 hours before the start." : ""
+  return `Cancelled. The other student was told by e-mail.${point}`
 }
 
 function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upcoming?: boolean }) {

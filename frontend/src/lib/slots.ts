@@ -89,6 +89,7 @@ export interface Setup extends SetupFields {
   agreed_by_partner: boolean
   agree_by: string | null // as in Session
   editable: boolean
+  free_cancel_until: string | null // FR-10: cancelling is free until then; null: it gives a point
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -203,3 +204,14 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/** FR-10: cancel a session; the answer says how many blacklist points it cost (0 or 1). */
+export function useCancelSession(bookingId: number) {
+  const refresh = useRefresh()
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
+    onSuccess: () => client.removeQueries({ queryKey: setupKey(bookingId) }),
+    onSettled: refresh,
+  })
+}

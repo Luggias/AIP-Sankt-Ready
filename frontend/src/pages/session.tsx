@@ -1,21 +1,21 @@
 import { type FormEvent, useEffect, useId, useState } from "react"
-import { Link, useParams } from "react-router"
+import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
-import { type Setup, type SetupFields, useAgreeSetup, useSaveSetup, useSetup } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { type Setup, type SetupFields, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
 
 /**
  * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
  * counts as their agreement once there is a link or a place); the other agrees to exactly the
- * version they see. Any change asks the other to agree again (FR-12). The deadline of FR-12 is
- * not shown yet: it waits for the decision on bookings made shortly before the start.
+ * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
+ * shown. Until the start, either can cancel the session here (FR-10).
  */
 export function SessionPage() {
   const id = useParams().id ?? ""
@@ -72,6 +72,7 @@ export function SessionPage() {
         ) : (
           <Summary setup={data} />
         )}
+        {data.editable && <CancelSession setup={data} />}
         <Link to="/overview" className="justify-self-start text-sm underline underline-offset-4">
           Back to the overview
         </Link>
@@ -299,6 +300,65 @@ function TextArea({
         {hint}
       </p>
     </div>
+  )
+}
+
+/**
+ * FR-10: cancel until the start, in two steps, since it cannot be undone. Less than 24 hours
+ * before the start it gives a blacklist point; the page says so before and in the second step.
+ */
+function CancelSession({ setup }: { setup: Setup }) {
+  const cancel = useCancelSession(setup.booking_id)
+  const navigate = useNavigate()
+  const [asking, setAsking] = useState(false)
+  const partner = firstName(setup.partner.name)
+  const free = setup.free_cancel_until
+  const cost = free
+    ? `Cancelling is free until ${formatMoment(free)}${isAbroad ? ` (${formatMoment(free, HOME_ZONE)} in St. Gallen)` : ""}. After that it gives you one blacklist point.`
+    : "It starts in less than 24 hours, so cancelling now gives you one blacklist point."
+
+  function confirm() {
+    cancel.mutate(undefined, { onSuccess: ({ points }) => navigate(`/overview?cancelled=${points}`) })
+  }
+
+  return (
+    <section aria-labelledby="cancel" className="grid justify-items-start gap-3 border-t pt-8 text-sm">
+      <h2 id="cancel" className="text-base font-medium">
+        Cancel the session
+      </h2>
+      {asking ? (
+        <div role="alertdialog" aria-labelledby="cancel-question" className="grid gap-3 rounded-2xl bg-muted px-5 py-4">
+          <p id="cancel-question" className="font-medium">
+            Cancel your session with {partner} on {formatDay(setup.start)}, {formatTimeRange(setup.start, setup.duration_minutes)}?
+          </p>
+          <p>
+            {partner} gets an e-mail.{" "}
+            {setup.role === "owner"
+              ? "Your slot is withdrawn as well, so nobody else can book it."
+              : "The slot becomes free for others again."}
+          </p>
+          <p className={free ? "text-muted-foreground" : "font-medium text-destructive"}>
+            {free ? "Cancelling now gives you no blacklist point." : cost}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="destructive" size="sm" disabled={cancel.isPending} onClick={confirm}>
+              {cancel.isPending ? "Cancelling…" : "Yes, cancel the session"}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={cancel.isPending} onClick={() => setAsking(false)}>
+              Keep the session
+            </Button>
+          </div>
+          <FormError>{cancel.isError && errorMessage(cancel.error)}</FormError>
+        </div>
+      ) : (
+        <>
+          <p className="text-muted-foreground">Can’t make it? {cost}</p>
+          <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
+            Cancel session
+          </Button>
+        </>
+      )}
+    </section>
   )
 }
 
