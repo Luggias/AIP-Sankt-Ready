@@ -25,6 +25,7 @@ EXPECTED_PUBLIC = {
     ("POST", "/api/auth/logout"),
     ("POST", "/api/auth/password-reset"),
     ("POST", "/api/auth/password-reset/confirm"),
+    ("POST", "/api/cv/suggestions"),  # FR-19: before the account exists
     ("POST", "/internal/tick"),
     ("GET", "/{path:path}"),
     ("HEAD", "/{path:path}"),
