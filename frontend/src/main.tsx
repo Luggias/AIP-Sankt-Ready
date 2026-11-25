@@ -7,6 +7,7 @@ import { RouterProvider } from "react-router/dom"
 import "./index.css"
 import { RequireAuth } from "@/components/require-auth"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
+import { CalendarPage } from "@/pages/calendar"
 import { FindPage } from "@/pages/find"
 import { OverviewPage } from "@/pages/overview"
 import { SessionPage } from "@/pages/session"
@@ -31,6 +32,7 @@ const router = createBrowserRouter([
   { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
   { path: "/find", element: <RequireAuth><FindPage /></RequireAuth> },
   { path: "/sessions/:id", element: <RequireAuth><SessionPage /></RequireAuth> },
+  { path: "/calendar", element: <RequireAuth><CalendarPage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
 

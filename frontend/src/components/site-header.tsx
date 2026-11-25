@@ -9,6 +9,7 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
   { to: "/slots", label: "My slots" },
+  { to: "/calendar", label: "Calendar" },
 ]
 
 export function SiteHeader() {
@@ -26,7 +27,7 @@ export function SiteHeader() {
       </Link>
       {me.data ? (
         <>
-          {/* Phones: the three links get their own row under the logo, so nothing overflows. */}
+          {/* Phones: the links get their own row under the logo, so nothing overflows. */}
           <nav
             aria-label="Main"
             className="order-last -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto"

@@ -138,6 +138,11 @@ function MySlotList() {
                 <div className="min-w-0">
                   <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
                   {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
+                  {slot.calendar_clash && (
+                    <p className="mt-1 text-sm font-medium text-destructive">
+                      Your calendar is busy then. Delete the slot if you cannot make it.
+                    </p>
+                  )}
                 </div>
                 {slot.booked ? (
                   <span className="rounded-full bg-success/12 px-3 py-1 text-sm font-medium text-success">Booked</span>

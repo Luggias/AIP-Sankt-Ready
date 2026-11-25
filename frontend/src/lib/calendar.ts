@@ -1,0 +1,71 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+
+import { api } from "@/lib/api"
+import type { Format } from "@/lib/auth"
+
+/** FR-33: a weekly window in St. Gallen time; times as "HH:MM" or "HH:MM:SS" from the API. */
+export interface Window {
+  weekday: number // 0 = Monday
+  earliest: string
+  latest: string
+}
+
+export interface CalendarState {
+  feed: boolean // an own feed link exists
+  invitations: boolean // FR-36: invitations by e-mail
+  feed_url: string | null // only right after creating it
+  connected: boolean // FR-31
+  synced_at: string | null // FR-32: last time the calendar was read
+  error: string | null
+  windows: Window[]
+  minutes: number | null
+  format: Format | null
+}
+
+export interface Proposal {
+  start: string
+  duration_minutes: number
+  format: Format
+}
+
+const key = ["calendar"]
+
+export const useCalendar = () => useQuery({ queryKey: key, queryFn: () => api<CalendarState>("/calendar") })
+
+function useChange<T>(request: (body: T) => Promise<CalendarState | void>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (state) => {
+      // Keep the feed link shown after creating it; the API sends it only once.
+      if (state) client.setQueryData(key, state)
+      client.invalidateQueries({ queryKey: ["proposals"] })
+      client.invalidateQueries({ queryKey: ["slots"] })
+    },
+    onSettled: (state) => {
+      if (!state) client.invalidateQueries({ queryKey: key })
+    },
+  })
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  body: body === undefined ? undefined : JSON.stringify(body),
+})
+
+export const useCreateFeed = () => useChange(() => api<CalendarState>("/calendar/feed", json("POST")))
+export const useStopFeed = () => useChange(() => api<void>("/calendar/feed", json("DELETE")))
+export const useSetInvitations = () =>
+  useChange((invitations: boolean) => api<CalendarState>("/calendar/invitations", json("PUT", { invitations })))
+export const useConnect = () =>
+  useChange((url: string) => api<CalendarState>("/calendar/source", json("PUT", { url, consent: true })))
+export const useDisconnect = () => useChange(() => api<void>("/calendar/source", json("DELETE")))
+export const useSetAvailability = () =>
+  useChange((body: { windows: Window[]; minutes: number; format: Format }) =>
+    api<CalendarState>("/calendar/availability", json("PUT", body)),
+  )
+
+export const useProposals = (enabled: boolean) =>
+  useQuery({ queryKey: ["proposals"], queryFn: () => api<Proposal[]>("/calendar/proposals"), enabled })
+
+export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
