@@ -18,7 +18,12 @@ export function OverviewPage() {
     cancelled: params.has("cancelled") ? Number(params.get("cancelled")) || 0 : null,
   }))
   useEffect(() => {
-    if (params.has("booked") || params.has("cancelled")) setParams({}, { replace: true })
+    if (!params.has("booked") && !params.has("cancelled")) return
+    // Only these two: other parameters in the address stay (review of PR #13).
+    const rest = new URLSearchParams(params)
+    rest.delete("booked")
+    rest.delete("cancelled")
+    setParams(rest, { replace: true })
   }, [params, setParams])
 
   return (

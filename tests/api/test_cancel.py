@@ -184,3 +184,26 @@ def test_fr10_one_student_cannot_send_more_than_10_cancellation_mails_a_day(
         booking_id = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()["id"]
     cancellations = [m for m in outbox.mails if m.subject == "Your mock interview was cancelled"]
     assert len(cancellations) == 10
+
+
+def test_fr10_the_owner_who_cancels_late_gets_the_point(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    """Review of PR #13: the point goes to whoever cancels, also to the owner of the slot."""
+    _, booking_id, _ = book(client, outbox, timedelta(hours=5))
+    anna = client  # book() leaves the owner signed in on `client`
+    assert anna.post(f"/api/bookings/{booking_id}/cancel").json() == {"points": 1}
+    [point] = points(db)
+    assert point.student_id == db.scalar(select(m.User.id).where(m.User.email == ANNA))
+
+
+def test_fr10_a_real_cancellation_within_48_hours_always_sends_the_mail(
+    client: TestClient, outbox: Outbox
+):
+    """Review of PR #13: the per-inbox limit only holds far ahead; a real cancellation is mailed."""
+    for _ in range(5):  # Anna's inbox has reached the limit for today
+        bookings.rate_limit.cancel_mails_by_recipient.hit(ANNA)
+    ben, booking_id, _ = book(client, outbox, timedelta(hours=30))
+    outbox.mails.clear()
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+    assert [mail.to for mail in outbox.mails] == [ANNA]

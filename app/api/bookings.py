@@ -38,6 +38,8 @@ from domain.types import Reason
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["bookings"])
+# Cancellations this close to the start are real: the mail always goes out (review of PR #13).
+CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
@@ -139,32 +141,36 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     mail = booking_cancelled_mail(
         email, me.name if me else "Your partner", slot.start, slot_open=not by_owner
     )
-    _tell_partner(mailer, mail, booking.id, sender=user.id)
+    soon = slot.start - now < CANCEL_MAIL_ALWAYS
+    _tell_partner(mailer, mail, booking.id, sender=user.id, soon=soon)
     return CancelOut(points=points)
 
 
-def _tell_partner(mailer: EmailSender, mail: Mail, booking_id: int, sender: int) -> None:
+def _tell_partner(
+    mailer: EmailSender, mail: Mail, booking_id: int, sender: int, soon: bool
+) -> None:
     """Cancelling early costs nothing, so booking and cancelling again and again would flood the
-    partner's inbox and use up the daily mail budget (self-review). Cancellation mails have their
-    own limits: at most 5 per inbox and 10 per student who cancels, per day, and they count
-    towards the daily total. They do not touch the limit of the sign-up and reset mails, so nobody
-    can block another student's reset mails this way (review of FR-10). Beyond a limit the mail is
-    skipped; the cancellation stands. A failed mail is only logged."""
-    if (
-        rate_limit.cancel_mails_by_recipient.blocked(mail.to)
-        or rate_limit.cancel_mails_by_sender.blocked(str(sender))
-        or rate_limit.mails_total.blocked("all")
-    ):
+    partner's inbox and use up the daily mail budget (self-review). Cancellation mails far ahead
+    have their own limits: at most 5 per inbox and 10 per student who cancels, per day. They do
+    not touch the limit of the sign-up and reset mails, so nobody can block another student's
+    reset mails this way (review of FR-10).
+
+    A real cancellation always reaches the partner (review of PR #13, decided by CS 1): if the
+    session begins within CANCEL_MAIL_ALWAYS, only the daily total applies, otherwise the partner
+    might turn up for nothing. Limits are checked and counted in one step (try_hit), so
+    cancellations at the same moment cannot all pass. Beyond a limit the mail is skipped; the
+    cancellation stands. A failed mail is only logged."""
+    allowed = soon or (
+        rate_limit.cancel_mails_by_recipient.try_hit(mail.to)
+        and rate_limit.cancel_mails_by_sender.try_hit(str(sender))
+    )
+    if not allowed or not rate_limit.mails_total.try_hit("all"):
         log.warning("Mail limit reached; no cancellation mail for booking %s", booking_id)
         return
     try:
         mailer.send(mail)
     except Exception:
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
-        return
-    rate_limit.cancel_mails_by_recipient.hit(mail.to)
-    rate_limit.cancel_mails_by_sender.hit(str(sender))
-    rate_limit.mails_total.hit("all")
 
 
 @router.get("/overview")
