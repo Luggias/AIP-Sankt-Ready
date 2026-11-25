@@ -725,3 +725,24 @@ raus», 5. «Finde ich okay».
   übernimmt. Protokoll `docs/reviews/2026-11-25-pr11-booking-rules.md`.
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Code von #11 und die fünf wichtigen Stellen selbst gelesen (`setup_status`, `cancellation_points`, `can_book`, Konstanten, Testplan): passt von meiner Seite, bis auf die zwei wichtigen Befunde. Entschieden: Stornieren nach dem Beginn verbietet die API, BWL 2 ändert dafür nichts; genau 24 h vor Beginn gibt 0 Punkte. Beides im Kommentar auf #11 ergänzt.
+
+## 2026-11-25: Review von PR #1 (BWL 1) und PR #12 (BWL 3)
+
+**Prompt:** «Lass uns #1 und #12 automatisch reviewen und ich geb dir noch meine Punkte. Danach Docs, mein KI-Log
+nachführen und Kommentare für die PRs hinterlassen, damit die BWLer wieder weiterarbeiten können.»
+
+**Was zurückkam:**
+- #1: 6 Befunde, 4 wichtig. Format noch über `Profile.formats` statt `Slot.format`; eigenes `Criteria` ohne die
+  Entscheide aus Session 2; eigene `types.py` und naive Zeiten in den Tests; `.gitignore` blendet alle KI-Logs aus.
+  Klein: `pytest.ini`, `_average` bricht bei fehlendem Score-Schlüssel ab.
+- #12: 5 Befunde, 4 wichtig. Sperre 4 Kalendermonate statt 120 Tage; eigene `types.py`; persönliche `CLAUDE.md` im
+  Hauptverzeichnis; `.gitignore` blendet KI-Logs aus. Klein: Punkte während einer Sperre verfallen.
+- Protokolle `docs/reviews/2026-11-25-pr1-matching.md` und `docs/reviews/2026-11-25-pr12-ratings.md`, je ein
+  Kommentar auf #1 und #12, Merge-Reihenfolge im Plan nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:** Den Code beider PRs selbst gelesen. Bei #1 dieselben Punkte gefunden
+(Format und Umbenennungen in `Criteria`, KI-Logs in `.gitignore`, eigene `types.py`). Bei #12 zusätzlich drei
+eigene Punkte, die die automatische Review nicht hatte: Die Hinweise zu Zeitzonen sind veraltet, weil projektweit
+geregelt; bewerten soll man ab dem Beginn der Session, nicht erst nach dem geplanten Ende (Interviews enden oft
+früher); der No-show-Punkt soll zum Slot-Datum zählen, nicht zum Zeitpunkt der Bewertung. Die Nachfrage, ob der
+Punkt erst mit der Bewertung entsteht, hat das bestätigt; deshalb bekommt `point_from_rating` die Buchung.

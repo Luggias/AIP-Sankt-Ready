@@ -260,10 +260,12 @@ Offen (Stand 25.11.2026):
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
 - **Merge-Reihenfolge auf `main`** (Stand 25.11.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes:
-  1. #8 (Paket E mit Format pro Slot und FR-12): fertig, braucht die Freigabe einer anderen Person (Ruleset auf `main`).
+  1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
   2. #11 (BWL 2, `booking_rules`): von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach ersetzt sie die Ersatzlogik in `app/services/rules.py`.
   3. #7 (CV-Upload, CS 2): nach der Umstellung auf Bedrock und ohne `formats`.
   4. #1 (BWL 1, `matching`) und #12 (BWL 3, `ratings_blacklist`, noch Entwurf): beide mit Konflikten zu `main`, nach ihren Anpassungen an `domain/types.py`.
+     - #1: Review 25.11.2026 (`docs/reviews/2026-11-25-pr1-matching.md`), Kommentar an BWL 1. Offen: Format über `Slot.format`, `Criteria` von `main`, eigene `types.py` und `pytest.ini` raus, KI-Logs nicht mehr ignorieren.
+     - #12: Review 25.11.2026 (`docs/reviews/2026-11-25-pr12-ratings.md`), Kommentar an BWL 3. Offen: 120 Tage statt 4 Monate, eigene `types.py`, `.gitignore` und persönliche `CLAUDE.md` raus. Entschieden (CS 1): Bewerten ab Beginn der Session; der No-show-Punkt gilt ab Beginn des Slots, `point_from_rating(rating, booking)`.
 
 ## 9. Quellen
 
