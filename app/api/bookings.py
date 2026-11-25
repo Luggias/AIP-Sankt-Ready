@@ -1,4 +1,4 @@
-"""Booking a slot (FR-7) and the overview of one's sessions (FR-17).
+"""Booking a slot (FR-7), cancelling a session (FR-10) and the overview of one's sessions (FR-17).
 
 NFR-3, no double bookings: the database decides. A partial unique index allows one *active*
 booking per slot (`uq_bookings_active_slot`); of two requests at the same moment, one insert
@@ -6,23 +6,41 @@ succeeds and the other gets an IntegrityError, answered with 409. The check with
 before that only gives clear messages; it is not what prevents the double booking.
 """
 
+import logging
 from datetime import timedelta
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.setup import agree_by
+from app.api.setup import active_session, agree_by
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
+from app.models import (
+    Booking,
+    BookingSetup,
+    BookingStatus,
+    CancelReason,
+    Point,
+    Profile,
+    SetupAgreement,
+    Slot,
+    User,
+)
 from app.repositories import is_booked, to_domain_slot
-from app.schemas import BookingIn, BookingOut, OverviewOut
-from app.services import rules
+from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
+from app.services import rate_limit, rules
+from app.services.email import EmailSender, Mail, booking_cancelled_mail, get_email_sender
+from domain.types import Reason
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["bookings"])
+# Cancellations this close to the start are real: the mail always goes out (review of PR #13).
+CANCEL_MAIL_ALWAYS = timedelta(hours=48)
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
 
@@ -77,6 +95,85 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
         partner=person(owner),
         agree_by=agree_by(booking, slot, both_agreed=False, now=now),
     )
+
+
+@router.post("/bookings/{booking_id}/cancel")
+def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) -> CancelOut:
+    """FR-10: either student cancels an upcoming session.
+
+    - Less than 24 h before the start, the one who cancels gets a point (BWL 2's
+      cancellation_points); exactly 24 h before is still free.
+    - After the start it is refused: otherwise a no-show (2 points) could be turned into a late
+      cancellation (1 point) afterwards (CS 1, review of PR #11).
+    - The booker cancels: the slot is free again for others. The owner cancels: the slot is
+      withdrawn as well, since they cannot make it at that time [CS 1].
+    - The other student is told by mail, within the mail limits (_tell_partner).
+
+    The booking row is locked like when saving a setup, so a cancellation by the tick job (FR-12)
+    or by the partner in the same moment happens only once; the second gets 404.
+    """
+    now = utcnow()
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
+    if now >= slot.start:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This session has already started and can no longer be cancelled.",
+        )
+    points = rules.cancellation_points(now, slot.start)
+    booking.status = BookingStatus.CANCELLED
+    booking.cancelled_at = now
+    booking.cancelled_by = user.id
+    booking.cancel_reason = CancelReason.BY_STUDENT
+    if points:  # FR-10, FR-27: one late cancellation is one point (domain.types.POINTS)
+        db.add(
+            Point(
+                student_id=user.id, reason=Reason.LATE_CANCELLATION, booking_id=booking.id, at=now
+            )
+        )
+    by_owner = user.id == slot.owner_id
+    if by_owner:
+        slot.deleted_at = now
+    db.commit()
+
+    partner_id = booking.booker_id if by_owner else slot.owner_id
+    me = db.get(Profile, user.id)
+    email = db.scalar(select(User.email).where(User.id == partner_id))
+    mail = booking_cancelled_mail(
+        email, me.name if me else "Your partner", slot.start, slot_open=not by_owner
+    )
+    soon = slot.start - now < CANCEL_MAIL_ALWAYS
+    _tell_partner(mailer, mail, booking.id, sender=user.id, soon=soon)
+    return CancelOut(points=points)
+
+
+def _tell_partner(
+    mailer: EmailSender, mail: Mail, booking_id: int, sender: int, soon: bool
+) -> None:
+    """Cancelling early costs nothing, so booking and cancelling again and again would flood the
+    partner's inbox and use up the daily mail budget (self-review). Cancellation mails far ahead
+    have their own limits: at most 5 per inbox and 10 per student who cancels, per day. They do
+    not touch the limit of the sign-up and reset mails, so nobody can block another student's
+    reset mails this way (review of FR-10).
+
+    A real cancellation always reaches the partner (review of PR #13, decided by CS 1): if the
+    session begins within CANCEL_MAIL_ALWAYS, only the daily total applies, otherwise the partner
+    might turn up for nothing. All limits are checked and counted in one step (try_hit_all):
+    cancellations at the same moment cannot all pass, and a refused mail counts towards none of
+    them. Beyond a limit the mail is skipped; the cancellation stands. A failed mail is only
+    logged."""
+    checks = [(rate_limit.mails_total, "all")]
+    if not soon:
+        checks += [
+            (rate_limit.cancel_mails_by_recipient, mail.to),
+            (rate_limit.cancel_mails_by_sender, str(sender)),
+        ]
+    if not rate_limit.try_hit_all(*checks):
+        log.warning("Mail limit reached; no cancellation mail for booking %s", booking_id)
+        return
+    try:
+        mailer.send(mail)
+    except Exception:
+        log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
 
 
 @router.get("/overview")

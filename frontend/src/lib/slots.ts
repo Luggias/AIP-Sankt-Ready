@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
 import type { Format, Gpa, Track } from "@/lib/auth"
@@ -89,6 +90,7 @@ export interface Setup extends SetupFields {
   agreed_by_partner: boolean
   agree_by: string | null // as in Session
   editable: boolean
+  free_cancel_until: string | null // FR-10: cancelling is free until then; null: it gives a point
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -203,3 +205,22 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/**
+ * FR-10: cancel a session, then show the overview with a notice (0 or 1 blacklist point).
+ * Navigating here, not in the page: the page loses its session data once the setup is dropped, and
+ * a callback passed to mutate() does not run for a component that is gone (fix after own test).
+ */
+export function useCancelSession(bookingId: number) {
+  const refresh = useRefresh()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
+    onSuccess: ({ points }) => {
+      navigate(`/overview?cancelled=${points}`)
+      client.removeQueries({ queryKey: setupKey(bookingId) })
+    },
+    onSettled: refresh,
+  })
+}

@@ -49,22 +49,16 @@ async def _read_limited(request: Request) -> bytes:
 
 
 TOO_MANY = "Too many uploads. Fill in your profile yourself or try again later."
-MODEL_LIMITS = ("cv_by_ip", "cv_by_ip_day", "cv_total")
 
 
 def _count_model_call(ip: str) -> None:
-    """Count one model call against all three limits, or against none: if a later limit refuses,
-    the hits already counted are taken back, so a refused upload does not use up the hourly budget
-    of a lecture hall behind one IP (review of PR #7 by CS 1)."""
-    counted: list[tuple[rate_limit.RateLimiter, str]] = []
-    for name in MODEL_LIMITS:
-        limiter = getattr(rate_limit, name)
-        key = "all" if name == "cv_total" else ip
-        if not limiter.try_hit(key):
-            for done, done_key in counted:
-                done.undo(done_key)
-            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
-        counted.append((limiter, key))
+    """Count one model call against all three limits, or against none (review of PR #7 by CS 1):
+    a refused upload must not use up the hourly budget of a lecture hall behind one IP. Checking
+    and counting happen in one step under the limiters' locks (rate_limit.try_hit_all)."""
+    if not rate_limit.try_hit_all(
+        (rate_limit.cv_by_ip, ip), (rate_limit.cv_by_ip_day, ip), (rate_limit.cv_total, "all")
+    ):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
 
 @router.post("/cv/suggestions")

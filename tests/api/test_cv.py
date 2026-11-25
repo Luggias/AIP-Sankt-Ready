@@ -241,15 +241,6 @@ def test_a_refused_model_call_counts_against_no_limit():
     assert len(rate_limit.cv_by_ip_day) == 0
 
 
-def test_undo_takes_back_only_the_latest_hit():
-    limiter = rate_limit.RateLimiter(2, rate_limit.HOUR)
-    assert limiter.try_hit("a") and limiter.try_hit("a")
-    limiter.undo("a")
-    assert limiter.try_hit("a")
-    assert not limiter.try_hit("a")
-    limiter.undo("unknown")  # nothing to take back: no error
-
-
 def test_simultaneous_uploads_cannot_pass_the_rate_limit(client, use_extractor):
     """Regression (automated security review of PR #7): the limit was checked before reading the
     body and counted only afterwards, so uploads sent at the same moment all passed the check.

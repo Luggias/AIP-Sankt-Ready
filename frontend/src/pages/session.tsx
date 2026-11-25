@@ -3,19 +3,27 @@ import { Link, useParams } from "react-router"
 
 import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
-import { type Setup, type SetupFields, useAgreeSetup, useSaveSetup, useSetup } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { type Setup, type SetupFields, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
 
 /**
  * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
  * counts as their agreement once there is a link or a place); the other agrees to exactly the
- * version they see. Any change asks the other to agree again (FR-12). The deadline of FR-12 is
- * not shown yet: it waits for the decision on bookings made shortly before the start.
+ * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
+ * shown. Until the start, either can cancel the session here (FR-10).
  */
 export function SessionPage() {
   const id = useParams().id ?? ""
@@ -72,6 +80,7 @@ export function SessionPage() {
         ) : (
           <Summary setup={data} />
         )}
+        {data.editable && <CancelSession setup={data} />}
         <Link to="/overview" className="justify-self-start text-sm underline underline-offset-4">
           Back to the overview
         </Link>
@@ -299,6 +308,66 @@ function TextArea({
         {hint}
       </p>
     </div>
+  )
+}
+
+/**
+ * FR-10: cancel until the start. A pop-up asks first, since it cannot be undone. Less than 24 hours
+ * before the start it gives a blacklist point; the page says so before and in the pop-up.
+ */
+function CancelSession({ setup }: { setup: Setup }) {
+  const cancel = useCancelSession(setup.booking_id)
+  const [open, setOpen] = useState(false)
+  const partner = firstName(setup.partner.name)
+  const free = setup.free_cancel_until
+  const cost = free
+    ? `Cancelling is free until ${formatMoment(free)}${isAbroad ? ` (${formatMoment(free, HOME_ZONE)} in St. Gallen)` : ""}. After that it gives you one blacklist point.`
+    : "It starts in less than 24 hours, so cancelling now gives you one blacklist point."
+
+  function change(next: boolean) {
+    if (cancel.isPending) return
+    if (next) cancel.reset() // no error from an earlier try (review of FR-10)
+    setOpen(next)
+  }
+
+  return (
+    <section aria-labelledby="cancel" className="grid justify-items-start gap-3 border-t pt-8 text-sm">
+      <h2 id="cancel" className="text-base font-medium">
+        Cancel the session
+      </h2>
+      <p className="text-muted-foreground">Can’t make it? {cost}</p>
+      <AlertDialog open={open} onOpenChange={change}>
+        <AlertDialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            Cancel session
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogTitle>
+            Cancel your session with {partner} on {formatDay(setup.start)}, {formatTimeRange(setup.start, setup.duration_minutes)}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {setup.role === "owner"
+              ? "Your slot is withdrawn as well, so nobody else can book it."
+              : "The slot becomes free for others again."}
+          </AlertDialogDescription>
+          <p className={free ? "text-muted-foreground" : "font-medium text-destructive"}>
+            {free ? "Cancelling now gives you no blacklist point." : cost}
+          </p>
+          <FormError>{cancel.isError && errorMessage(cancel.error)}</FormError>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="ghost" disabled={cancel.isPending}>
+                Keep the session
+              </Button>
+            </AlertDialogCancel>
+            <Button variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              {cancel.isPending ? "Cancelling…" : "Yes, cancel the session"}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   )
 }
 

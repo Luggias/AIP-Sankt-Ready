@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
-from app.services.rate_limit import RateLimiter
+from app.services.rate_limit import RateLimiter, try_hit_all
 from tests.api.conftest import PASSWORD, PROFILE, Outbox, register, sign_up
 
 ANNA = "anna.muster@student.unisg.ch"
@@ -85,3 +85,13 @@ def test_quiet_keys_are_forgotten():
     time.sleep(0.02)
     assert not limiter.blocked("a@student.unisg.ch")
     assert len(limiter) == 0
+
+
+def test_several_limits_count_all_or_nothing():
+    """Review of PR #13: a request that one limit refuses counts towards none of the others."""
+    per_inbox, per_sender = RateLimiter(5, 60), RateLimiter(1, 60)
+    assert try_hit_all((per_inbox, "anna"), (per_sender, "ben"))
+    for _ in range(3):
+        assert not try_hit_all((per_inbox, "anna"), (per_sender, "ben"))
+    assert len(per_inbox._hits["anna"]) == 1  # the three refused requests were not counted
+    assert per_inbox.try_hit("anna")  # the same limiter on its own still works
