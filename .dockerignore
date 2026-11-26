@@ -1,0 +1,15 @@
+# Only what the Dockerfile copies; never secrets (NFR-5).
+.env
+.env.*
+.git
+.github
+.venv
+.claude
+**/__pycache__
+**/node_modules
+frontend/dist
+static
+tests
+docs
+*.md
+.devcontainer

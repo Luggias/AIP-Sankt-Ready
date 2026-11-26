@@ -1,0 +1,20 @@
+# Adds the development container next to db and mailpit from ../docker-compose.yml.
+services:
+  dev:
+    image: mcr.microsoft.com/devcontainers/python:3.13
+    command: sleep infinity
+    volumes:
+      - ..:/workspaces/sankt-ready:cached
+    environment:
+      DATABASE_URL: postgresql+psycopg://sanktready:sanktready@db:5432/sanktready
+      MAIL_BACKEND: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      ENVIRONMENT: development
+      SECRET_KEY: dev-only-not-a-real-secret
+      TICK_SECRET: dev-only-not-a-real-secret
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started

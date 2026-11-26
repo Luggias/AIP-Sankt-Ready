@@ -1,0 +1,775 @@
+# KI-Log: Thierry (CS 1)
+
+Vorlage: `_template.md`. Werkzeug in allen Einträgen bisher: Claude Code (Desktop-App), Modell Claude Opus 5.5.
+
+---
+
+## 2026-11-21/22: Plan für CS 1 bis Session 2
+
+**Prompt (gekürzt):**
+> Aufteilungsentwurf und alle Requirements eingefügt. «Meine Rolle ist CS1 … ich möchte jetzt mit meinen
+> Tasks bis zur Session 2 beginnen. Frontend: von duna.com inspirieren, shadcn und Plugin frontend-design;
+> für den Assistenten libraries.dev. Schreib erstmal einen Plan, umsetzen dann auf separatem Branch.»
+
+**Was zurückkam:** `docs/plan-cs1.md` mit Stack, Repo-Struktur, Datenmodell, Paketen A–E, Design-Analyse
+von duna.com (Schrift, Farben per Browser ausgelesen) und libraries.dev (npm-Pakete, kein shadcn-Registry).
+
+**Was ich korrigiert oder entschieden habe:**
+- Hosting: Der Agent sprach von «Render Free»; ich habe eingewendet, dass es jetzt «Render Hobby» heisst.
+  Nachrecherche: Hobby ist der Workspace-Plan (0 $), Free der Instanztyp; Datenvolumen seit 2026 nur 5 GB/Monat.
+- Entscheid für Azure for Students statt Render; Mail über Brevo statt Azure, um Guthaben zu schonen;
+  eigene Domain `sanktready.tsuhner.com`.
+- Zeitzonen: Vorschlag «alles aware UTC» übernommen (die Beispiele im Aufteilungsentwurf nutzten naive
+  Datetimes, was beim Vergleich mit DB-Zeiten einen `TypeError` geworfen hätte).
+
+**Fehler / Debugging:** Der Agent hatte zuerst geschrieben, CNAME (App) und TXT (Brevo) könnten auf
+demselben Namen liegen. Beim Nachprüfen selbst korrigiert: Ein CNAME duldet keine anderen Einträge,
+darum A-Eintrag für die App.
+
+**Gelernt:** Gratis-Kontingente ändern sich schnell; Blog-Vergleiche widersprechen sich teilweise.
+
+---
+
+## 2026-11-22: Paket A, Grundgerüst (Branch `cs1/skeleton`)
+
+**Prompt:** «ok, starte mit Paket A»
+
+**Was zurückkam (Commits):**
+- `bbf30f8` Domain-Typen, Stubs für BWL 1–3, `domain/testing.py` (`utc()`, `zurich()`)
+- `c019065` FastAPI, alle Tabellen, erste Alembic-Migration
+- `4c5062a` docker-compose (Postgres, Mailpit), Devcontainer, CI
+- `6e6639a` Frontend (Vite, Tailwind v4, shadcn), Design-Tokens, Landing-Page
+- Doku: README, ADR-0001 (Stack), ADR-0002 (Hosting), diese Log-Datei
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- `ModuleNotFoundError: No module named 'domain'` beim ersten `pytest` → `pythonpath = ["."]` in `pyproject.toml`.
+- ruff `B008` (Funktionsaufruf `Depends(get_db)` als Default-Argument) → `DbSession = Annotated[Session, Depends(get_db)]`.
+- `shadcn init` blieb bei einer interaktiven Preset-Frage hängen → mit `-p nova` nicht-interaktiv.
+- Lokal läuft bereits ein Postgres auf 5432 → Docker-Postgres auf Port 5433.
+- Hero-Bild: Die Säntis-Antenne sah wie ein Kirchenkreuz aus, und auf dem Handy lag der Gipfel hinter
+  dem Text. Lösung: Turm statt Querbalken; auf dem Handy deckt das Panorama nur die untere Hälfte ab.
+- Migration gegen Postgres hin und zurück getestet (`upgrade`, `downgrade`, `upgrade`); `alembic check` meldet keine Abweichung.
+
+**Was ich geprüft oder korrigiert habe:** (Details im Review-Protokoll `docs/reviews/2026-11-22-pr2-skeleton.md`)
+- Statt alle 10 787 Zeilen zu lesen, nach Risiko priorisiert: Gelesen habe ich die rund 500 Zeilen,
+  auf denen alles andere aufbaut (`domain/types.py`, die Models, den Schema-Test, CI und Konfiguration).
+  Die Lock-Dateien und das generierte Gerüst habe ich übersprungen, das Frontend im Browser geprüft.
+- Die 10 Befunde der automatischen Review selbst nachvollzogen, bevor etwas geändert wurde. Bei R2
+  (`CASCADE` löscht Punkte und Bewertungen mit) den ganzen Pfad `users` → `slots` → `bookings` →
+  `points`/`ratings` verfolgt. Entscheid: `RESTRICT` statt `SET NULL`, festgehalten in ADR-0003.
+- Drei eigene Befunde, die die automatische Review nicht hatte:
+  - `major` passt nicht zu Master-Programmen; umbenannt in `programme`.
+  - Ein Feld für die Firmen, auf die man sich vorbereitet, fehlte. Von den drei vorgeschlagenen
+    Varianten keine unverändert übernommen: mehrere Firmen, ohne Runde und Datum, normalisiert
+    gespeichert (`target_firms`).
+  - Die Postgres-Passwörter in `ci.yml` und `docker-compose.yml` hinterfragt. Es sind Wegwerf-Werte,
+    aber dabei kam heraus, dass Docker die lokale Datenbank im ganzen WLAN geöffnet hatte; jetzt nur
+    noch auf `127.0.0.1`.
+- Bei R5 (Sperrdauer auf der Landing-Page) die Requirements nachgelesen: FR-28 sagt «one semester
+  (four months)», also kein Widerspruch, nur ungenau. Text auf «four months» geändert.
+- Verlangt, dass auch die kleinen Befunde (R5, R8, R10) noch vor der Review durch CS 2 behoben werden.
+
+---
+
+## 2026-11-22: Oberfläche auf Englisch
+
+**Prompt:** «mach die oberfläche auf englisch (entschieden)»
+
+**Was zurückkam:** Alle Texte der Landing-Page, Kopfzeile, Fusszeile und Platzhalterseiten übersetzt,
+`lang="en"`, Bildbeschreibung (aria-label) übersetzt. Im Browser auf Desktop und Handy geprüft.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Die Oberfläche ist englisch (britische Schreibweise, z. B. «practise», «programme»).
+  Begründung: Der Kurs ist auf Englisch, und alle Studierenden der HSG sollen das Tool nutzen können,
+  auch wer nicht Deutsch spricht. Doku und Commits im Team bleiben wie bisher.
+- Festgelegt, dass das Repo auf einem persönlichen GitHub-Konto liegt. Daraus folgte, dass die
+  gitleaks-Action keine Lizenz braucht.
+- Gefragt, wann ich den Code reviewen soll: vor dem PR selbst, danach im Draft-PR durch CS 2. Daraus
+  entstand der Ablauf, den wir für alle Pakete nutzen (Draft-PR → eigene und automatische Review → Ready).
+
+**Fehler / Debugging:** Das Ersetzungsskript des Agents brach ab, weil `str.replace` beide Vorkommen
+von «Zur Startseite» schon beim ersten Durchgang ersetzt hatte und die zweite Prüfung fehlschlug.
+Restliche Dateien im zweiten Durchgang übersetzt; danach per `grep` geprüft, dass keine deutschen Texte übrig sind.
+
+---
+
+## 2026-11-22: Erster CI-Lauf auf GitHub (PR #2) schlägt fehl
+
+**Prompt:** «die checks sind schon fehlgeschlagen»
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst bemerkt, dass die Checks auf GitHub rot waren, obwohl der Agent lokal alles grün gemeldet hatte.
+- Auto-fix für den PR eingeschaltet, damit spätere CI-Fehler ohne Umweg behoben werden.
+
+**Fehler / Debugging:**
+- `frontend`: `npm ci` brach ab mit «package.json and package-lock.json … are in sync … Missing: @emnapi/core@2.0.0-beta.2».
+  Ursache: Die Lock-Datei war auf dem Mac entstanden; npm hatte die Abhängigkeiten eines nur unter
+  anderen Plattformen genutzten Pakets (`@rolldown/binding-wasm32-wasi`) nicht eingetragen. Lösung:
+  `node_modules` und `package-lock.json` gelöscht, neu installiert; danach `npm ci`, Lint und Build in
+  einem Linux-Container (`node:24`) geprüft, bevor gepusht wurde.
+- `secrets`: gitleaks-Action bekam `403 Resource not accessible by integration` beim Lesen der PR-Commits.
+  Ursache: Der `GITHUB_TOKEN` hat im Repo nur minimale Rechte. Lösung: im Workflow
+  `permissions: contents: read, pull-requests: read` gesetzt.
+
+**Gelernt:** Lokal grün heisst nicht CI grün: Unterschiede bei Plattform (macOS vs. Linux) und Token-Rechten.
+
+---
+
+## 2026-11-22: Review von PR #2 und Fixes
+
+**Prompt (gekürzt):**
+> «was soll ich am besten alles reviewen? kann schlecht knapp 11k zeilen code anschauen»
+> Danach: automatische Review gestartet, Befunde erst selbst angeschaut, dann:
+> «Fix die Punkte 1-4 und implementiere mein zusätzliches feedback: major → programme; neues Feld,
+> worauf man sich vorbereitet (filterbar, optional, im Onboarding); wieso stehen die Postgres-Credentials
+> im Klartext in ci.yml und docker-compose?»
+
+**Was zurückkam:**
+- Priorisierte Leseliste: rund 500 von 10 787 Zeilen sind wirklich zu lesen, der Rest ist generiert.
+- Automatische Review (`/code-review`): 10 Befunde, 4 davon wichtig.
+- Für das neue Feld drei Varianten (Freitext, Firma + Runde, eigene Tabelle).
+- Fixes, zweite Migration, `domain/firms.py`, ADR-0003, Review-Protokoll in `docs/reviews/2026-11-22-pr2-skeleton.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Eigene Befunde zum Datenmodell, die die automatische Review nicht gesehen hat: `major` passt nicht für
+  Master-Programme; es fehlt ein Feld für die Firmen, auf die man sich vorbereitet.
+- Bei den Varianten keine der drei unverändert übernommen: mehrere Firmen ja, aber ohne Runde und
+  Datum, als normalisierte Liste im Profil.
+- Nachgefragt, warum Passwörter im Klartext in CI und Compose stehen. Ergebnis: Wegwerf-Werte, aber die
+  lokalen Ports waren im ganzen WLAN offen; jetzt an `127.0.0.1` gebunden.
+
+**Fehler / Debugging:**
+- Downgrade der Migration schlug fehl (`constraint "ck_users_ck_users_email_lower_case" does not exist`):
+  Die Naming Convention hat das Präfix doppelt gesetzt. Lösung: `op.f(...)`.
+- Der Test «Account mit Verlauf lässt sich nicht löschen» hätte auf SQLite auch ohne Fix bestanden,
+  weil SQLite Fremdschlüssel nur mit `PRAGMA foreign_keys=ON` prüft. Pragma im Test-Fixture eingeschaltet.
+
+**Gelernt:** Die automatische Review findet technische Fallen, die eigene Review die fachlichen.
+Beides zusammen ist deutlich stärker als jedes für sich.
+
+---
+
+## 2026-11-22: Paket B, Login und Onboarding (Branch `cs1/auth`)
+
+**Prompt:** «Danach mach weiter mit Paket B»
+
+**Was zurückkam:**
+- Backend:
+  - Registrierung mit Bestätigungslink (FR-1, FR-2, FR-23), Login und Logout mit serverseitigen
+    Sessions im httpOnly-Cookie, Passwort-Reset mit Einmal-Link für 1 h (FR-24).
+  - Aufräum-Job für unbestätigte Profile nach 24 h (`POST /internal/tick`).
+  - `EmailSender` mit den Backends console, SMTP (Mailpit) und Brevo.
+  - Rate-Limits, Origin-Check, Sicherheits-Header.
+  - Zeitstempel als `UtcDateTime`: liest SQLite und Postgres immer als aware UTC und lehnt naive Zeiten ab.
+- NFR-1: Jede Route verlangt einen Login, ausser sie ist mit `@public` markiert. Ein Test geht
+  alle Routen durch und erwartet ohne Login 401; ein zweiter Test prüft die Liste der öffentlichen Routen.
+- Frontend:
+  - Onboarding in 6 Schritten: CV als Platzhalter für CS 2, Profil, Prüfen (FR-21), Account.
+    Der Fortschritt wird als Grat gezeichnet, der zum Säntis steigt.
+  - Seiten für Login, «Passwort vergessen», Reset und Bestätigung; geschützte Seiten leiten zum Login um.
+- 69 Tests, Coverage 90 %. Ganzer Ablauf im Browser durchgespielt: Registrierung, Mail in Mailpit,
+  Bestätigen, Logout, falsches und richtiges Passwort, Reset, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:**
+- Reihenfolge festgelegt: zuerst die automatische Review über Paket B, danach meine eigenen Punkte,
+  damit ich die Befunde der Maschine nicht mit meinen vermische.
+- Das Onboarding lokal selbst durchgespielt (Registrierung mit eigener Adresse, Bestätigungslink und
+  Passwort-Reset in Mailpit). Daraus kamen meine sechs Punkte zum Onboarding (nächster Eintrag).
+
+**Fehler / Debugging:**
+- Alle öffentlichen Routen gaben plötzlich 401. Ursache: In FastAPI 0.165 kennt eine Route in einem
+  eingebundenen Router nur ihren eigenen Pfad (`/auth/register`), nicht den vollen (`/api/auth/register`).
+  Der Abgleich mit einer Liste von Pfad-Strings schlug darum fehl. Lösung: Öffentliche Routen werden
+  direkt am Code mit dem Decorator `@public` markiert. Der NFR-1-Test geht die Router selbst durch und
+  prüft zusätzlich, dass er überhaupt Routen findet, damit er nach einem Update nicht leer und grundlos grün ist.
+- Nach dem Logout landete man auf der Login-Seite statt auf der Startseite. Ursache: Das Leeren des
+  Caches löste auf der geschützten Seite sofort die Umleitung zum Login aus, bevor die Navigation zur
+  Startseite lief. Lösung: nach dem Logout eine volle Seitenladung auf `/`.
+- Ein Test war nur mit bestimmten Umgebungsvariablen rot: `test_tick_needs_the_secret` hatte das
+  Test-Secret als festen Text drin. Lokal stimmte er zufällig, in der CI (eigenes `TICK_SECRET`)
+  wäre er gescheitert. Gefunden, weil die Suite einmal mit CI-ähnlicher Umgebung lief. Lösung:
+  Secret aus den Settings lesen.
+- Im Browsertest wirkten die Auswahl-Pills zuerst unselektiert. Mit JavaScript nachgeprüft: Zustand
+  und Klassen waren richtig, der Screenshot entstand nur während der Farbüberblendung. Kein Fehler im Code.
+
+**Sicherheitsentscheide (für das Threat Model von CS 2):**
+- Antworten verraten nicht, ob eine Adresse ein Konto hat: Registrierung und Reset antworten immer 202,
+  ein falscher Login sagt nur «E-mail or password is wrong.», und für unbekannte Adressen läuft trotzdem
+  eine argon2-Prüfung, damit die Antwortzeit gleich bleibt.
+- Der Bestätigungslink öffnet eine Seite, die erst per POST bestätigt. Mail-Scanner wie Outlook Safe
+  Links öffnen Links vorab; ein GET-Link würde das Konto ohne Zutun der Person bestätigen.
+- Tokens werden nur gehasht gespeichert (SHA-256), nach dem Lesen aus der Adresszeile entfernt, und
+  `Referrer-Policy: same-origin` verhindert, dass sie an fremde Seiten gehen.
+- Das Rate-Limit liegt im Speicher des Prozesses. Bei mehreren Replicas zählt jede für sich; dann in die DB verschieben.
+
+---
+
+## 2026-11-22: Paket B, automatische Review und meine Punkte zum Onboarding
+
+**Automatische Review (`/code-review`) über Paket B:** 10 Befunde, 2 davon wichtig:
+- Rate-Limits nach IP treffen hinter dem Azure-Proxy alle zusammen.
+- Die Limits pro Adresse erlauben Fremden, ein Konto zu sperren.
+
+Die Befunde sind noch offen (Liste im Draft-PR von Paket B).
+
+**Meine Punkte (Prompt, gekürzt):**
+> «Full Name anstatt nur Name, muss ein Leerzeichen enthalten. Programme auto-fillen gemäss den Programmen
+> an der HSG, mit Abkürzung und ganzem Namen findbar (Dropdown mit Suche). Andere Sprache möglich machen.
+> Prep firms: Dropdown mit Suche, Multi-Select, unbekannte frei eintragen, als Pills im Feld,
+> comma-separated, und beim Vor- und Zurückgehen nicht verlieren. Bei den Tiers die Firmen der
+> Praktika eintragen, Tiers automatisch füllen (unbekannt = Tier 3), nicht selbst hochzählen; hinterlegen,
+> dass das später aus dem CV kommt. In der Übersicht nur Tiers > 0 mit Anzahl in Klammern.»
+
+**Was zurückkam:**
+- `Full name` mit Prüfung auf Vor- und Nachname, im Frontend und im Backend (`ProfileIn`).
+- `domain/programmes.py`: 23 HSG-Programme mit Abkürzung und Aliasen, Quelle unisg.ch. Suchfeld mit
+  Dropdown; der Server nimmt nur Programme aus der Liste an.
+- Sprachen: fünf häufige als Auswahl, alle anderen über ein Suchfeld (ISO-Codes, Namen vom Browser).
+- Eigenes Suchfeld mit Pills im Feld (`TagInput`) für Zielfirmen, Praktika und weitere Sprachen:
+  Komma oder Enter trennt; Text, der noch nicht bestätigt ist, wird beim Verlassen übernommen.
+- Neues Profilfeld `internship_firms` (Migration). Die Tiers rechnet der Server aus der Firmenliste
+  (`domain/firms.py`: `TIER_1`, `TIER_2`, sonst Tier 3). Mitgeschickte Tier-Zahlen lehnt er ab.
+- Prüfseite zeigt «Tier 1 (1), Tier 3 (2)» und die Firmen darunter.
+- `docs/onboarding-cv-autofill.md`: welche Felder der CV-Upload von CS 2 füllt, in welchem Format.
+
+**Was ich geprüft oder korrigiert habe:** (eigene Befunde beim Durchspielen des Onboardings; Tabelle
+im Review-Protokoll `docs/reviews/2026-11-22-pr3-auth.md`)
+- **Datenqualität:** Ein freies Feld «Name» und ein freies Feld «Programme» liefern unbrauchbare
+  Daten für Suche und Filter (Vorname allein, «MA SIM», «Strategy», …). Verlangt: voller Name und
+  Programm nur aus der HSG-Liste, findbar über Abkürzung oder Namen.
+- **Fehlende Option:** Nur sieben feste Sprachen; wer auf Rätoromanisch oder Niederländisch
+  interviewen kann, konnte das nicht angeben.
+- **Bug beim Vor- und Zurückgehen:** Im alten Firmenfeld ging getippter Text verloren, wenn man ihn
+  nicht mit «Add» bestätigt hatte. Verlangt: Pills direkt im Feld, Komma als Trenner, nichts geht verloren.
+- **Manipulierbare Tiers:** Die Tier-Zahlen konnte man frei hochzählen. Damit hätte sich jede Person
+  als Tier 1 ausgeben können, und der Filter nach Tier (FR-5) wäre wertlos. Verlangt: Firmen eintragen,
+  Tiers automatisch daraus ableiten, unbekannte Firmen als Tier 3. Im Backend geprüft: Der Server
+  rechnet selbst und lehnt mitgeschickte Tier-Zahlen ab.
+- **Übersicht:** Nur Tiers mit mindestens einem Praktikum anzeigen, mit Anzahl in Klammern.
+- **Übergabe an CS 2:** Festgehalten, dass all diese Felder später aus dem CV vorausgefüllt werden
+  (`docs/onboarding-cv-autofill.md`).
+
+**Offen:**
+- Bachelor-Abkürzungen (BWL, VWL, BIA, BLaw, BLE, BCS) stehen nicht auf unisg.ch, sie kommen aus den
+  URLs; vor der Präsentation prüfen.
+- Die Einteilung der Firmen in Tiers ist eine Annahme (FR-3b), mit BWL 1 abstimmen.
+- Mehrere Praktika bei derselben Firma zählen nur einmal.
+
+---
+
+## 2026-11-22: Review-Befunde von Paket B behoben
+
+**Prompt (gekürzt):**
+> «Fix alle 10 Review-Befunde von Paket B. Was bringt `rate_limit.login_failures_by_ip.hit(ip)`, wir
+> meinten doch, es ist immer dieselbe IP für die Nutzer? Brevo-Konto ist ready inkl. DNS und API-Key.»
+
+**Was zurückkam:** alle 10 Befunde behoben, 10 neue Tests, Protokoll in `docs/reviews/2026-11-22-pr3-auth.md`.
+Für Brevo eine Antwortadresse (`MAIL_REPLY_TO`), Fehlermeldungen von Brevo im Log, eine Prüfung beim
+Start (`MAIL_BACKEND=brevo` ohne Key bricht ab) und ein Befehl für eine Testmail.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit meiner Frage zum IP-Limit ein Denkfehler im ersten Entwurf aufgedeckt: Hinter dem Azure-Proxy hätten alle
+  dieselbe IP gehabt. Nach dem Fix gibt es die echte IP, aber im HSG-WLAN teilen sich trotzdem viele eine.
+  Darum ist das IP-Limit jetzt hoch und sperrt niemanden allein; wer eine Person aussperren kann,
+  entscheidet ein Limit pro Adresse **und** IP.
+- Brevo selbst eingerichtet: Konto, Domain `sanktready.tsuhner.com` mit Verifizierungs-TXT, DKIM und
+  DMARC, API-Key. Den Key nur lokal in `.env` eingetragen, nicht in den Chat und nicht ins Repo (NFR-5).
+- Testmail mit `uv run python -m app.services.email` an meine HSG-Adresse geschickt: Sie kam im
+  **Posteingang** von HSG-Outlook an, nicht im Junk-Ordner. Damit ist das grösste Risiko beim Mailversand
+  (HSG-Spamfilter, Plan Abschnitt 7) geklärt.
+
+**Gelernt:** Hinter einem Proxy ist «die IP» nicht die des Clients, und ein Limit, das vor Angriffen
+schützen soll, kann selbst zum Angriff taugen (fremde Konten sperren).
+
+---
+
+## 2026-11-22/23: Paket C, Deployment auf Azure (Branch `cs1/deploy`)
+
+**Prompt:** «mach weiter mit paket c. azure-cli ist installiert und angemeldet»
+
+**Was zurückkam:**
+- Dockerfile und Startskript: Migrationen beim Start, abgesichert mit einem Advisory-Lock; das Image läuft ohne root.
+- `infra/azure-setup.sh` mit den Schritten base, app, postgres, tick-job, deploy-id, budget und rotate-db-password.
+- `infra/set-secrets.sh` für die persönlichen Zugangsdaten.
+- Deploy-Workflow mit OIDC über eine Managed Identity.
+- Runbook mit Deployment-Diagramm, ADR-0004.
+- Live auf Azure in Poland Central, geprüft mit Health-Check, Tick-Job und den gesperrten Routen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Drei Entscheide selbst getroffen:
+  - Image in GHCR statt Azure Container Registry, um das Guthaben zu schonen; dafür mit GitHub-Token.
+  - Automatisches Deployment über OIDC.
+  - Budget-Warnungen an meine HSG-Adresse.
+- Als die CLI keinen Postgres-Server anlegen konnte, selbst im Portal einen erstellt. Er scheiterte mit
+  demselben Fehler; damit war klar, dass es am Abo liegt und nicht am Skript.
+- Entschieden, alles nach Poland Central zu verlegen (ADR-0004), statt App und Datenbank auf zwei Regionen zu verteilen.
+- Persönliche Zugangsdaten (GitHub-Token, Brevo-Key) selbst mit `infra/set-secrets.sh` gesetzt; sie
+  waren nie im Chat.
+- DNS bei Cloudflare gesetzt. Den Proxy (orange Wolke) auf «DNS only» umgestellt, nachdem der Agent
+  gemerkt hatte, dass der A-Eintrag auf Cloudflare statt auf Azure zeigte.
+
+**Fehler / Debugging:**
+- `--high-availability` gibt es in der Azure-CLI 2.93 nicht mehr (jetzt `--zonal-resiliency`), und `db create`
+  nimmt den Datenbanknamen mit `-n` statt `-d`.
+- **Postgres in Switzerland North:** `SkuNotAvailable` für B1ms und B2s, mit und ohne Zone, per CLI und im
+  Portal, obwohl die Capability-API B1ms als verfügbar meldete. Getestet: Germany West Central «location is
+  restricted», France Central gescheitert, Poland Central erfolgreich. Testserver jeweils sofort gelöscht,
+  wegen des gemeinsamen Gratis-Kontingents.
+- Die CLI legt Container-Apps-Umgebungen neu standardmässig als «express» an: ohne Jobs und ohne statische
+  IP. Lösung: `--environment-mode WorkloadProfiles`.
+- Der Tick-Job liess sich mit CLI-Flags nicht anlegen (`-c` wird als eigene Option gelesen); jetzt als YAML.
+- Ein Skriptlauf brach nach dem Anlegen des Servers ab; das zufällig erzeugte DB-Passwort war damit
+  verloren. Lösung und neuer Schritt: `rotate-db-password` setzt ein neues Passwort direkt ins Secret.
+- Die Domain zeigte auf Cloudflare-IPs, weil der Cloudflare-Proxy aktiv war.
+
+**Gelernt:** Ein Plan, der auf einer Region aufbaut, hängt an Angeboten, die man erst beim Anlegen
+sieht. Die Annahmen früh mit einem echten Testlauf prüfen, und die Abwägung danach als ADR festhalten.
+
+---
+
+## 2026-11-23: Review von PR #4 und Live-Test
+
+**Prompt (gekürzt):**
+> «Azure-Portal ist geprüft … Der Link fürs Bestätigen ist in den Posteingang gekommen, war dann
+> allerdings ungültig, als ich ihn aufgerufen habe, jetzt kann ich mich aber einloggen? … Bzgl.
+> Review-Befunde möchte ich alle 8 adressieren, ausser die Log-Limits.»
+
+**Was zurückkam:**
+- Analyse in den Container-Logs: Der Link-Scanner von Microsoft hat den Link vor mir geöffnet und das
+  Konto bestätigt.
+- Fix: Bestätigung per Knopf, HEAD für Frontend-Routen.
+- 7 Review-Befunde behoben, darunter Deploy nur für Pushes auf `main` und ein eigener DB-User für die App.
+- Live ausgerollt und geprüft. Protokoll in `docs/reviews/2026-11-23-pr4-deploy.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Azure-Portal kontrolliert:
+  - Region aller Ressourcen.
+  - Postgres-Konfiguration (B1ms, 32 GiB, Autogrow aus, kein HA).
+  - Kosten (noch keine).
+  - Secrets: nur Namen sichtbar.
+- Auf der Live-Seite mit meiner HSG-Adresse getestet: Registrierung, Mail, Bestätigung, Passwort-Reset,
+  Tick-Job. Dabei den **wichtigsten Fehler von Paket C** gefunden: Der Bestätigungslink war bei mir
+  «ungültig», obwohl ich mich danach einloggen konnte. Ohne Test mit einem echten HSG-Postfach wäre das
+  erst in der Demo aufgefallen.
+- Entschieden, das Log-Limit (C8) bewusst so zu lassen.
+
+**Fehler / Debugging:**
+- Logs in Log Analytics (`ContainerAppConsoleLogs_CL`) nach `/api/auth/confirm` gefiltert: zwei Microsoft-IPs
+  vor meiner eigenen Anfrage. Das war die Ursache.
+- Firewall-Befehle der CLI verlangen `-s`/`-n` statt `-n`/`-r`.
+- Postgres verweigert die Übergabe von Sequenzen, die zu einer Tabelle gehören; diese wandern mit der Tabelle mit.
+
+**Gelernt:** Ein Test in der echten Umgebung (echtes Postfach, echte Domain) findet Fehler, die keine lokale
+Prüfung zeigen kann. Mailpit hat keinen Link-Scanner.
+
+---
+
+## 2026-11-23: Eigene Review der Dateien von PR #4
+
+**Prompt (meine Befunde):**
+> «Wieso Postgres Version 16 und wieso backup-retention 7? Wieso diese App-Einstellungen?
+> `--cpu 0.25 --memory 0.5Gi --min-replicas 0 --max-replicas 2`. Es hat noch den ‹Tell Claude to continue
+> with the first deployment›-Kommentar im set-secrets-Skript. Wieso muss die Maschine den Server
+> erreichen in `app_db_user()`?»
+
+**Was zurückkam:** Antworten mit Begründung, jetzt im Runbook (Abschnitt «Warum diese Werte») und im
+Review-Protokoll (T2–T5); die Meldung im Skript korrigiert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Zahlen hinter den Entscheiden hinterfragt, statt sie zu übernehmen. Für den Report sind gerade diese
+  Begründungen wichtig: gleiche Postgres-Version überall, minimale Backup-Dauer wegen Kosten, `minReplicas 0`
+  wegen des Gratis-Kontingents (rund 8 Tage Dauerbetrieb).
+- Einen Rest aus der Arbeit mit dem Agenten gefunden: eine Meldung «Tell Claude …» in einem Skript, das das
+  ganze Team benutzt.
+- Den Grund für die temporäre Firewall-Regel verstanden; die Alternative ohne Firewall ist dokumentiert.
+
+**Gelernt:** Generierter Code enthält auch Spuren der Zusammenarbeit (Hinweise an den Agenten), die im
+Repo nichts verloren haben. Beim Lesen auch auf solche Texte achten, nicht nur auf Logik.
+
+---
+
+## 2026-11-23: Reviews von CS 2 (Lukas) zu PR #2, #3 und #4
+
+**Was kam:** drei Reviews auf GitHub, von Auto-fix gemeldet und direkt umgesetzt.
+- **PR #2:** keine Code-Befunde; Approve nach Bestätigung der Typ-Änderungen in Session 2.
+- **PR #3:**
+  - Wichtig: Fremde konnten ein Konto auf eine fremde Adresse mit ihrem eigenen Passwort vorbereiten.
+  - Ein Test lief gegen die echte Datenbank.
+  - Der Reset-Link hatte keine Zeilensperre.
+  - FR-22: Das Semester war vorausgewählt.
+- **PR #4:** Die Rate-Limits gelten pro Replica, darum `maxReplicas 1`.
+
+**Was umgesetzt wurde:**
+- Auf der Bestätigungsseite ist das Passwort aus der Registrierung nochmals einzugeben (Variante b von Lukas),
+  nach 5 Fehlversuchen ist der Link verbraucht. Die Mail sagt «Not you? Ignore this e-mail, nothing will be created.»
+- Tests: Fixture `make_app`, und die App-Engine zeigt in Tests auf `sqlite://`. Geprüft mit gestopptem Postgres.
+- `with_for_update()` beim Reset-Link; das Semester startet leer.
+- `--max-replicas 1` im Skript und live; Docstring und Runbook mit der bekannten Grenze bei Scale-to-zero.
+- Live ausgerollt (Revision `ca-sanktready--0000008`); im Browser geprüft: falsches Passwort → Meldung,
+  richtiges → «Publish your first slots».
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Befunde von Lukas finde ich gut, vor allem den mit dem Konto auf einer fremden Adresse.
+- Bei den übrigen Punkten hätte ich gleich entschieden.
+- Beim Konto auf fremder Adresse hätte ich spontan Variante a gewählt (Passwort erst auf der
+  Bestätigungsseite setzen), ohne an FR-24 zu denken. Variante b (Passwort aus der Registrierung
+  nochmals eingeben) passt zu FR-24, wonach das Passwort im letzten Onboarding-Schritt gewählt wird;
+  ich stehe hinter diesem Entscheid.
+- Entschieden, dass Lukas als Contributor auf `rg-sanktready` Zugriff bekommt. Umgesetzt als
+  Rollenzuweisung; eine Gast-Einladung brauchte es nicht, weil er schon im HSG-Tenant ist.
+
+**Offen:** in Session 2 die Typ-Änderungen bestätigen lassen; ersten automatischen Deploy nach dem Merge
+gemeinsam mit Lukas prüfen.
+
+**Gelernt:** Die Review einer zweiten Person findet Angriffe, an die man beim eigenen Code nicht denkt.
+Die «vorbereitete Konto»-Lücke hatte weder ich noch die automatische Review gesehen.
+
+---
+
+## 2026-11-23: Paket D, Slots, Buchung, Übersicht (Branch `cs1/slots-booking`)
+
+**Prompt:** «kann D auch schon vor der Session gemacht werden?»
+
+**Was zurückkam:**
+- **Backend:**
+  - `POST/DELETE /api/slots`, `GET /api/slots/mine`, `GET /api/slots/open`, `POST /api/bookings`, `GET /api/overview`.
+  - `app/services/rules.py` ruft die BWL-Module und nutzt bis zu deren Fertigstellung eine Ersatzlogik.
+  - `app/repositories.py` übersetzt Datenbank-Zeilen in Domain-Typen.
+- **NFR-3:** Testaufbau mit 20 gleichzeitigen Buchungen gegen Postgres (genau eine 201, 19-mal 409); läuft in der CI mit.
+- **Frontend:**
+  - «My slots» (veröffentlichen, sehen, wer gebucht hat, freie löschen), «Book a slot» (Zwischenlösung bis zur
+    Suche in E) und die Übersicht.
+  - Zeiten in Zürcher Zeit, inklusive Sommerzeit.
+  - Navigation für eingeloggte Personen.
+- 128 Tests, Coverage 91 %. Ganzer Ablauf im Browser: Dora veröffentlicht, Ben bucht, beide sehen die
+  Session; Überschneidung abgelehnt; Handy-Ansicht geprüft.
+- Dazu eine Übersicht für Session 2 als Webseite (Stand, Entscheide der Gruppe, Demo-Ablauf).
+
+**Was ich geprüft oder korrigiert habe:** (Frontend selbst getestet; fünf Befunde, alle umgesetzt)
+- **Tag:** Die Kalender-Auswahl des Browsers passte nicht zum Stil der App. Jetzt ein eigener Kalender
+  (shadcn `Calendar` mit `Popover`), Montag als erster Tag, vergangene Tage und alles nach 90 Tagen gesperrt.
+- **Zeit:** Man sollte die Zeit eintippen können und auf eine Viertelstunde kommen. Jetzt ein Feld, in das
+  man «14», «1407», «930» oder «21:46» tippt; es rundet auf die nächste Viertelstunde auf (14:15, 09:30, 22:00)
+  und schlägt passende Viertelstunden vor.
+- **Länge:** Es fehlte der Hinweis, dass die Zeit für beide zusammen gilt. Jetzt: «For both of you together:
+  you take turns, so 60 minutes are about 30 minutes each.»
+- **Ort:** «On campus» gestrichen; jetzt «Online» oder «In person». Für «Online» ist im Plan festgehalten,
+  dass wir eine Integration mit Zoom, Teams oder Google Meet prüfen (Paket E, Setup).
+- **Übersicht:** Neben dem Namen steht nicht mehr der Studiengang, sondern wofür sich die Person vorbereitet,
+  falls sie das angegeben hat («preparing for McKinsey, BCG»).
+
+**Fehler / Debugging:**
+- Das neue Zeitfeld liess sich nach einer Auswahl nicht mehr überschreiben: Weiteres Tippen hing an
+  «16:15» an, daraus wurde «16:15907», keine gültige Zeit, und der alte Wert blieb. Lösung: nach jeder
+  Auswahl den Inhalt markieren, damit neues Tippen ihn ersetzt.
+- `shadcn add calendar` wollte unseren angepassten Button überschreiben; abgelehnt, nur der Kalender kam dazu.
+- **CI rot (frontend), zum zweiten Mal derselbe Fehler wie beim ersten Lauf von PR #2:** `npm ci` meldete
+  «Missing: @emnapi/core … from lock file». `shadcn add` hatte auf dem Mac `npm install` ausgeführt, und npm
+  lässt dabei Abhängigkeiten von Paketen weg, die nur unter Linux gebraucht werden. Lösung diesmal: die
+  Lock-Datei in einem `node:24`-Container erzeugen (`npm install --package-lock-only`) und `npm ci`, Lint
+  und Build dort prüfen. Lehre: Nach jedem `npm install`/`shadcn add` auf dem Mac die Lock-Datei so neu erzeugen.
+- Im Kopf stand «Log out» in der Tastatur-Reihenfolge vor den Links; jetzt dahinter.
+- Auf dem Handy war die neue Navigation zu breit, und die Seite liess sich seitlich scrollen (509 statt 375 Pixel).
+  Lösung: Die Links bekommen auf schmalen Bildschirmen eine eigene Zeile unter dem Logo.
+- In den Tests hiessen alle Testpersonen «Anna Muster», weil sie dasselbe Testprofil benutzten. Ein Test
+  prüfte darum versehentlich nichts Sinnvolles («Booked by Anna Muster» bei Annas eigenem Slot). Jetzt
+  bekommt jede Testperson ihren eigenen Namen.
+
+**Annahmen, mit der Gruppe zu klären:** die Regeln für Slots (1 h Vorlauf, 90 Tage, Viertelstunden,
+30/45/60/90 min, höchstens 30 offene). Gehören sie in `domain/booking_rules.py` von BWL 2?
+
+---
+
+## 2026-11-23: Paket D, zweiter Test und automatische Review (PR #5)
+
+**Prompt (gekürzt):**
+> «lass lokal laufen und gib mir die logins fürs testen»
+> Danach meine Punkte: Warum mindestens 1 h im Voraus? Was ist mit Studierenden im Ausland (lokale
+> Zeitzone)? Zielfirmen auch bei «Book a slot», die Anzeige der Person überall gleich. Die Fehlermeldung
+> im Zeitfeld schiebt das Formular hoch, und der Inhalt verschwindet beim Hineinklicken. Bei einer
+> Doppelbuchung sehe ich keine Fehlermeldung. «Setze alle Befunde vom automatischen Code-Review auch um.
+> Das seed_local-Skript bitte nicht committen.»
+
+**Was zurückkam:**
+- Lokale Testkonten (Anna, Ben, Carla) über ein Skript, das nur lokal liegt (über `.git/info/exclude` ausgeschlossen).
+- Alle fünf Punkte und alle acht Befunde der automatischen Review umgesetzt; Protokoll in
+  `docs/reviews/2026-11-23-pr5-slots.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mit drei Testkonten im Browser gearbeitet und fünf eigene Befunde gefunden (T6–T10), darunter zwei
+  Fehler, die die automatische Review nicht hatte: Das Zeitfeld leerte sich beim Hineinklicken, und die
+  Fehlermeldung verschob das Formular.
+- Die Vorlaufzeit von 1 Stunde hinterfragt. Sie war eine Annahme des Agenten, die nicht zum Gebrauch
+  passt (kurz davor in Person treffen). Dabei kam ein Widerspruch zu FR-12 heraus, der jetzt offen in Plan
+  und Review-Protokoll steht.
+- An Studierende im Austauschsemester gedacht; daraus entstand die Anzeige in der eigenen Zeitzone mit St. Galler Zeit daneben.
+- Entschieden, dass das Testskript nicht ins Repo kommt.
+
+**Fehler / Debugging:**
+- Die Zeilensperren (`FOR UPDATE`) für Buchen und Löschen ändern das Verhalten bei 20 gleichzeitigen
+  Buchungen: Sie laufen jetzt nacheinander, und die Prüfung davor meldet «already booked». Der NFR-3-Test
+  bleibt grün; der Unique Index bleibt die letzte Sicherung.
+- Für den Test im Ausland liess sich die Zeitzone des Browsers nicht umstellen; darum ein Schalter in
+  `localStorage`, nur für Tests.
+
+**Gelernt:** Selbst testen mit echten Daten (mehrere Konten, echte Abläufe wie Doppelbuchung) findet
+Bedienfehler, die weder Unit-Tests noch die automatische Review zeigen. Und eine harmlose Annahme
+(1 h Vorlauf) kann an einer ganz anderen Stelle eine Anforderung berühren (FR-12).
+
+---
+
+## 2026-11-23: Paket E, Suche (Branch `cs1/search-setup`)
+
+**Prompt:** «Ja, E starten» (nach der Frage, ob wir bereit sind für E; vorgeschlagen war, mit der Suche zu
+beginnen und das Setup erst nach dem Entscheid zu FR-12 in Session 2 zu bauen)
+
+**Was zurückkam:**
+- **Backend:** `GET /api/search` mit Track, Format und Sprache als Pflicht, dazu optional Studiengang,
+  Semester, GPA, Tier und Zielfirma. Die Suche lädt die freien Slots anderer (ohne gesperrte Personen,
+  FR-29) und ruft `find_partners` von BWL 1 über `app/services/rules.py` auf.
+- **Ersatzlogik**, bis BWL 1 fertig ist: dieselben Regeln, die BWL 1 im Draft (PR #1) festgehalten hat
+  (Semester «oder höher», GPA «oder besser», Tier «mindestens ein Praktikum», sortiert nach dem frühesten
+  freien Slot). Zielfirmen werden wie im Profil normalisiert, «mck» findet also McKinsey.
+- **Frontend:** «Book a slot» mit Filtern links (auf dem Handy oben, «More filters» zugeklappt, ein Knopf
+  springt zu den Ergebnissen). Pflichtfelder sind mit dem eigenen Profil vorbelegt, alle Filter stehen in
+  der URL. Pro Person die gleiche Anzeige wie überall (`PersonSummary`) und die freien Slots zum Buchen.
+- Die Zwischenliste aller offenen Slots aus Paket D ist ersetzt.
+- 141 Tests, auch gegen Postgres, Coverage 93 %. Im Browser als Carla geprüft: Filter, leeres Ergebnis,
+  «boston» findet BCG, Buchung aus der Suche, Handy-Ansicht.
+
+**Was ich geprüft oder korrigiert habe:** (Suche selbst im Browser getestet; sechs Punkte, umgesetzt im
+nächsten Eintrag)
+- Das Semester sollte ein Zahlenfeld sein («mindestens dieses Semester»).
+- «At least one internship in: Any» ergibt keinen Sinn, wenn jemand noch gar kein Praktikum hatte.
+- Track und Sprachen sollen aus dem Profil vorbelegt sein; Sprachen als Mehrfachauswahl, eine Übereinstimmung genügt.
+- Grundsätzlich sollte ein Slot das Format tragen, nicht das Profil.
+- Studiengang als Mehrfachauswahl mit Enter oder Komma.
+- Gefragt, was «Students who did not give their GPA are left out» bedeutet, wenn «Any» gewählt ist.
+
+**Fehler / Debugging:**
+- Ein eigener Test erwartete eine Person, die gar nicht passen durfte (nur Law bei einer Suche nach
+  Consulting). Der Code war richtig, der Test falsch.
+- Der Firmenfilter fand «mck» zuerst nicht: Die Profile speichern normalisierte Namen («McKinsey»), die
+  Suche verglich aber den rohen Suchbegriff. Lösung: den Suchbegriff gleich normalisieren wie das Profil.
+- Auf dem Handy standen die Ergebnisse erst nach allen Filtern (bei 1300 Pixeln). Darum ist «More filters»
+  dort zugeklappt, und ein Knopf springt zu den Ergebnissen.
+
+**Annahmen, mit der Gruppe zu klären:** Die Schnittstelle von `find_partners` (BWL 1 nutzt noch `major`,
+kennt `firm` nicht und will einen Parameter `scores` für FR-15). Der Firmenfilter sucht in den Zielfirmen,
+nicht in den Praktikumsfirmen.
+
+---
+
+## 2026-11-23: Paket E, automatische Review und eigener Test der Suche (PR #8)
+
+**Prompt (gekürzt):** «Ja, Review starten», danach «Ja, alle fixen» mit meinen sechs Punkten aus dem
+Test (siehe Eintrag davor) und «Danach alles dokumentieren inkl. meinem eigenen KI-Log».
+
+**Was zurückkam:**
+- Automatische Review mit sechs Befunden, darunter zwei wichtige: ein kaputter oder alter Link führte in
+  eine Fehlermeldung ohne Ausweg, und die Suche lud alle freien Slots ohne Obergrenze.
+- Alle sechs Befunde und meine Punkte umgesetzt: Sprachen und Studiengänge als Mehrfachauswahl (eine
+  Übereinstimmung genügt), Semester als Zahlenfeld, «No filter» mit Erklärung bei GPA und Tier, freie
+  Firmennamen, Hinweis bei mehr als 50 Treffern, ungültige URL-Werte werden ignoriert.
+- Protokoll in `docs/reviews/2026-11-23-pr8-search.md`; Session-Übersicht ergänzt.
+- 143 Tests, auch gegen Postgres, Coverage 94 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Umbau zwei Fragen des Agenten entschieden: Das Format pro Slot wird nur als Vorschlag für
+  Session 2 dokumentiert, nicht jetzt umgebaut, weil es `domain/types.py` und die Tests von BWL 1 betrifft.
+  Der Track bleibt eine Einfachauswahl.
+- Meine Frage zum GPA-Hinweis hat gezeigt, dass der Text bei «Any» falsch verstanden werden konnte; daraus
+  wurde «No filter» mit einem Hinweis, der je nach Auswahl wechselt (gleich beim Tier).
+
+**Fehler / Debugging:**
+- Zwei eigene Tests erwarteten falsche Personen (eine ohne Deutsch bei einer Suche mit Deutsch). Der Code war
+  richtig; die Tests haben die Sprache als Pflichtfilter übersehen.
+- Nach «Clear these filters» blieb eine halb getippte Semesterzahl im Feld stehen. Lösung: Das Feld wird
+  beim Zurücksetzen neu aufgebaut.
+- Der Hinweis unter dem Semesterfeld brach zu schmal um, weil die Breite für das ganze Feld galt statt nur
+  für die Eingabe.
+
+**Annahmen, mit der Gruppe zu klären:** Änderung an `matching.Criteria` (mehrere Sprachen und
+Studiengänge), Obergrenze von 3000 Kandidaten-Slots für NFR-7, Format pro Slot.
+
+---
+
+## 2026-11-23: Paket E, Setup einer Session (FR-11)
+
+**Prompt:** «Ja, Setup bauen» (nach der Frage, ob heute in Paket E alles fertig ist; der Agent hatte
+korrigiert, dass nur die Frist von FR-12 auf den Entscheid in Session 2 warten muss, nicht die Seite)
+
+**Was zurückkam:**
+- **Backend:** `GET/PUT /api/bookings/{id}/setup` und `POST …/setup/agree`. Nur die beiden Beteiligten sehen
+  das Setup (sonst 404). Wer speichert, schlägt vor und stimmt zu, sobald ein Link oder Ort drinsteht; eine
+  Änderung setzt die Zustimmung der anderen Person zurück. Zugestimmt wird einer bestimmten Version; hat
+  sich das Setup inzwischen geändert, kommt 409. Gespeichert und zugestimmt wird mit Zeilensperre auf der
+  Buchung. Online nur mit `https://`-Link (damit kein `javascript:`-Link als Link erscheint).
+- **Frontend:** Seite `/sessions/:id` mit Stand («Waiting for Anna to agree», «You both agreed»), Formular
+  und klickbarem Link; nach dem Beginn nur noch zum Lesen. In der Übersicht pro kommender Session, wer
+  handeln muss, mit Link zur Seite.
+- Die Frist von FR-12 (Erinnern, Stornieren) ist nicht dabei; sie wartet auf Session 2.
+- 159 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Carla bucht, schlägt vor (Link ohne https
+  abgewiesen), Anna stimmt zu, beide sehen «agreed»; Handy-Ansicht; fremde Session zeigt «Session not found».
+
+**Was ich geprüft oder korrigiert habe:** (Setup selbst im Browser getestet und den Code gelesen)
+- Das Setup passt so, wie es ist.
+- Entschieden: Speichern gilt als eigene Zustimmung.
+- Die Felder (Online oder vor Ort, Link oder Ort, Fokus, Vorbereitung) reichen.
+- Code reviewt (`app/api/setup.py`, die Regeln im Docstring), passt.
+
+**Fehler / Debugging:**
+- Beim Durchdenken der eigenen Regeln fiel eine Lücke auf: Speichern beide dasselbe leere Setup, hätten beide
+  «zugestimmt», ohne Link oder Ort. Jetzt zählt Speichern erst als Zustimmung, wenn ein Link oder Ort da ist.
+- Im Browser-Test hängte das Testwerkzeug neuen Text an den alten an, statt ihn zu ersetzen. Kein Fehler der
+  App; die Prüfung auf `https://` hat den kaputten Link richtig abgewiesen.
+
+**Annahmen, mit der Gruppe zu klären:** Speichern gilt als eigene Zustimmung; Änderungen bis zum Beginn;
+Meeting-Link als Feld statt automatisch erzeugt; die Frist von FR-12 bei kurzfristigen Buchungen.
+
+---
+
+## 2026-11-23: Review von CS 2 (Lukas) zu PR #5
+
+**Prompt:** keiner; Auto-fix für PR #5 hat den Kommentar von Lukas gemeldet, der Agent hat ihn umgesetzt.
+
+**Was zurückkam:**
+- Abfrage von «My slots» lädt keine längst vergangenen Slots mehr (Filter in der Datenbank), mit neuem Test.
+- Kommentar in `book()` an der Stelle, an der CS 2 in Paket H die Bestätigungsmail einhängt (NFR-8).
+- Protokoll im Review von PR #5 ergänzt, Absprache im Plan.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Kommentar in `book()` gelesen: Er gibt die Absprache mit Lukas richtig wieder. «My slots» lokal geöffnet: Vergangene Slots fehlen, kommende sind da.
+
+---
+
+## 2026-11-24: Paket E, automatische Review des Setups (PR #8)
+
+**Prompt:** «Ja, Review starten», danach «Bitte fülle mein Feld im KI-Log, und fixe alle automatischen
+Review-Befunde.»
+
+**Was zurückkam:**
+- Sechs Befunde, alle umgesetzt oder übergeben:
+  - Speichern ohne Änderung erzeugte eine neue Version, und die Zustimmung der anderen Person scheiterte.
+    Jetzt bleibt die Version gleich.
+  - «My slots» zeigte bei geändertem Setup noch die Art des Slots (online oder vor Ort); jetzt die des Setups.
+  - Umschalten zwischen Online und vor Ort löschte Link oder Ort; jetzt bleiben beide erhalten.
+  - `/sessions/abc` zeigte eine technische Meldung; jetzt «Session not found».
+  - Änderungen der anderen Person kamen erst nach Neuladen. Jetzt alle 30 Sekunden und beim Zurückkehren in
+    den Tab; eigene ungespeicherte Eingaben bleiben, ein Hinweis erklärt die Lage, und «Agree» ist gesperrt,
+    solange man ungespeicherte Änderungen hat.
+  - Keine Mail an die andere Person bei einem neuen Vorschlag: gehört zu den Mails von CS 2 (Paket H). Die
+    Stelle im Code ist markiert und im Plan als Absprache festgehalten, nicht selbst gebaut.
+- 162 Tests, auch gegen Postgres, Coverage 94 %. Im Browser: Anna ändert per API, während Carla tippt.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal mit zwei Konten (Carla und Anna) alles durchgespielt: Speichern ohne Änderung lässt die Zustimmung der anderen Person zu, «My slots» zeigt online oder vor Ort aus dem Setup, Link und Ort bleiben beim Umschalten (nach einem Neuladen nicht, das lassen wir so), `/sessions/abc` zeigt «Session not found», Änderungen der anderen Person kommen an, während man im Fenster ist. Dabei gefunden: Der Hinweis sagte «(shown above)», oben standen aber nur Ort oder Link, nicht Fokus und Vorbereitung. Korrigiert: Der Hinweis listet jetzt die Werte der anderen Person, die von den eigenen Eingaben abweichen.
+
+---
+
+## 2026-11-24: Entscheide aus Session 2 umgesetzt (PR #8)
+
+**Prompt (gekürzt):** Entscheide der Gruppe in Stichworten (Änderungen an `types.py` übernehmen, `scores` dazu,
+Bedrock mit 100 $ Budget, Slot-Regeln bleiben, FR-12 ohne Frist bei kurzfristigen Buchungen, Format pro Slot mit
+Dauer je Format, Sperrdauer 120 Tage, Abkürzungen bestätigt). Rückfragen des Agents: Profil verliert `formats`
+ganz; Format bleibt Pflichtfilter der Suche. Dann: «Würde es gerne direkt umbauen, inklusive der Fristen und
+alles was zum Paket dazugehört.»
+
+**Was zurückkam:**
+- Protokoll `docs/session-2-decisions.md`, offene Punkte im Plan nachgeführt.
+- Format pro Slot: `Slot.format` mit Dauer je Format (`domain.types.DURATIONS`), `Profile.formats` entfernt,
+  Migration mit passendem Format für bestehende Slots (auf lokalem Postgres hin und zurück geprüft). Formular
+  «Publish a slot» mit Format, die Längen passen sich an. Suche, Übersicht und Setup zeigen das Format beim Slot.
+- `find_partners` mit `scores` wie im Draft von BWL 1, Ersatzlogik sortiert gleich.
+- FR-12 im Tick-Job: Erinnerung 48 h vorher (einmal), Storno 24 h vorher ohne Punkte, Mails an beide; keine
+  Frist bei Buchungen weniger als 24 h vor Beginn. `Booking.booked_at` in `domain/types.py` dafür neu.
+- Sperrdauer 120 Tage im Docstring von BWL 3.
+- 181 Tests, auch gegen Postgres, Coverage 96 %. Im Browser: Suche nach Format, Slot mit Format veröffentlicht.
+- Nicht gebaut: Mail an die andere Person bei einem neuen Setup (Absprache mit CS 2, Paket H) und der Spike zum
+  Kalender (braucht eine Entra-App und meine Anmeldung).
+
+**Was ich geprüft oder korrigiert habe:** Das Protokoll `docs/session-2-decisions.md` am 25.11.2026 gegengelesen: Es stimmt mit dem überein, was wir in Session 2 beschlossen haben. Das Formular «Publish a slot» lokal mit allen drei Formaten durchgespielt: Die Längen passen sich dem Format an, und die Slots erscheinen mit ihrem Format. Daten in Azure vor der Migration angeschaut (25.11.2026, mit dem Agent, nur lesend, Firewall kurz für meine IP geöffnet und danach wieder geschlossen): 3 Profile, 1 Slot (60 min, wird «technical»), keine aktiven Buchungen in der Zukunft. Die Migration ändert also praktisch nichts. Dabei die liegengebliebene Firewall-Regel vom 23.11. gelöscht und den falschen Befehl im Runbook korrigiert.
+
+---
+
+## 2026-11-24: Review des Umbaus (PR #8)
+
+**Prompt:** «Yes, start review», danach meine Antworten zu den fünf Befunden: 1. «falls es für später auch noch
+relevant sein sollte, dann setz deinen Vorschlag um», 2. «umsetzen», 3. «das sollte möglich sein», 4. «Parameter
+raus», 5. «Finde ich okay».
+
+**Was zurückkam:**
+- Fünf Befunde, zwei wichtig. Umgesetzt:
+  - Storno nur, wenn vorher die Erinnerung rausging. Lief der Tick-Job vor der Frist nicht (Ausfall, Buchungen
+    von vor dem Deploy), bleibt die Session wie eine kurzfristige Buchung.
+  - Übersicht und Setup-Seite zeigen die Frist: «Agree by Wed 25 Nov, 16:00, or the session is cancelled
+    automatically.» Im API als `agree_by`, leer nach beidseitiger Zustimmung, nach der Frist und ohne Frist.
+  - Der unbenutzte Link in der Storno-Mail ist weg.
+- Bewusst so gelassen: Neu buchen nach einem Storno weniger als 24 h vorher ist ohne Frist möglich; die
+  Erinnerung kommt bei Buchungen 24 bis 48 h vorher kurz nach der Buchung.
+- 183 Tests gegen Postgres, Coverage 93 %. Im Browser: Buchung für übermorgen zeigt die Frist in Übersicht und
+  Setup-Seite.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
+
+## 2026-11-25: Stornieren (FR-10, Branch `cs1/cancel`)
+
+**Prompt:** «Yes, build FR-10», nach der Frage, was neben dem Warten auf BWL 1–3 noch offen ist.
+
+**Was zurückkam:**
+- `POST /api/bookings/{id}/cancel` in `app/api/bookings.py`: beide können stornieren, nur vor dem Beginn. Weniger
+  als 24 h vorher gibt es einen Punkt über `rules.cancellation_points` (Ersatzlogik, bis BWL 2 gemergt ist).
+- Annahme des Agents: Storniert die Besitzerin, wird ihr Slot mit zurückgezogen; storniert die buchende Person, ist
+  er wieder frei. Die andere Person bekommt eine Mail.
+- Seite der Session: Abschnitt «Cancel the session» mit Frist und Warnung; Hinweis in der Übersicht. `free_cancel_until` im API, `null`, sobald es einen Punkt gibt.
+- 11 Tests in `tests/api/test_cancel.py`, 189 Tests grün, Coverage 93 %.
+
+**Vom Agent geprüft:** Im Browser mit den lokalen Testkonten eine Session drei Tage voraus als Buchende storniert
+(kein Punkt, Slot wieder frei) und eine morgen als Besitzerin (ein Punkt, Slot zurückgezogen); in Postgres und
+Mailpit nachgesehen.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- Selbst-Review: Früh stornieren kostet nichts. Ohne Limit hätte man durch Buchen und Stornieren beliebig viele Mails
+  an den Slot-Besitzer auslösen und das Tagesbudget bei Brevo aufbrauchen können. Die Storno-Mail zählt jetzt zu den
+  Mail-Limits (10 pro Postfach und Tag, 280 insgesamt), mit Test.
+- Prettier hatte die Frontend-Dateien umformatiert, obwohl das Projekt es nicht nutzt; zurückgesetzt und nur die
+  eigenen Änderungen neu eingespielt.
+- oxlint warnte vor `Date.now()` beim Rendern. Lösung wie bei `agree_by`: Das API liefert `free_cancel_until` als
+  `null`, sobald Stornieren einen Punkt kostet.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 selbst im Browser durchgeklickt.
+- Entscheid zur Verfügbarkeit des Slots nach dem Storno (frei bei Storno durch die buchende Person, zurückgezogen bei
+  Storno durch die Besitzerin) bestätigt; die Storno-Mail passt.
+- Die Bestätigung in der Übersicht erschien nicht. Ursache (vom Agent gefunden): Nach dem Storno wurden die Daten der
+  Session verworfen, bevor zur Übersicht gewechselt wurde; die Seite verlor dabei den Stornoteil, und der Wechsel im
+  Klick-Handler lief je nach Timing nicht mehr. Behoben, indem der Wechsel im Hook `useCancelSession` passiert.
+- Die Bestätigung soll ein Pop-up sein statt eines aufklappenden Abschnitts: umgesetzt mit `AlertDialog` aus
+  `radix-ui` (Fokus bleibt im Dialog, Escape schliesst). Der Satz «… gets an e-mail» war unnötig und ist raus,
+  ebenso in der Übersicht.
+
+## 2026-11-25: Automatische Review von FR-10 und Anpassungen (Branch `cs1/cancel`)
+
+**Prompt:** «Dann zuerst Code-Review laufen lassen», danach «Den Session-cancelled-Hinweis in der Overview bitte
+prominenter in rotem Background hervorheben … Vom Review bitte Punkt 1, 3, 4 und 5 umsetzen. Punkt 2 ist egal.»
+
+**Was zurückkam:**
+- Automatische Review (`/code-review`, Stufe medium): 5 Befunde, 1 wichtig.
+  1. Wichtig: Die Storno-Mails zählten zum Limit pro Postfach, das auch die Mails zum Zurücksetzen des Passworts
+     schützt. Wer zehnmal bucht und gratis storniert, hätte die Reset-Mails der anderen Person für einen Tag
+     blockiert. Den Fehler hatte die eigene Mail-Bremse des Agents kurz davor eingebaut.
+  2. Klein: Bis zu 30 Sekunden nach Ablauf der Frist kann das Pop-up noch «kein Punkt» anzeigen.
+  3. Klein: Eine alte Fehlermeldung bleibt beim erneuten Öffnen des Pop-ups stehen.
+  4. Klein: Der Hinweis in der Übersicht erscheint beim Neuladen wieder (er stand in der URL).
+  5. Klein: Kein Test für gleichzeitiges Stornieren auf Postgres.
+- Umgesetzt: eigene Limits für Storno-Mails (5 pro Postfach, 10 pro stornierender Person und Tag) mit drei Tests;
+  Fehler beim Öffnen zurückgesetzt; Hinweis wird beim Ankommen gelesen und aus der Adresse entfernt (gilt auch für
+  «Booked»); Postgres-Test, in dem Besitzerin und Buchender gleichzeitig stornieren.
+- Hinweis in der Übersicht als roter Kasten statt als Text unter dem Titel.
+- 191 Tests grün, Coverage 93 %.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):** Der neue Postgres-Test lief zuerst auch ohne Zeilensperre
+durch, weil sich die zwei Anfragen in der Praxis nicht überlappten. Gegenprobe mit entfernter Sperre gemacht; danach
+wartet der Test zwischen Lesen und Commit 0,3 s. Ohne Sperre schlägt er jetzt fehl (zweimal 200), mit Sperre ist er
+grün.
+
+**Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
+egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
+Hintergrund verlangt.

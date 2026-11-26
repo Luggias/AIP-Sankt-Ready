@@ -1,0 +1,169 @@
+import { type FormEvent, useId, useState } from "react"
+import { Link, useSearchParams } from "react-router"
+
+import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { DatePicker, TimeInput } from "@/components/date-time"
+import { Choices, FormError } from "@/components/form"
+import { Button } from "@/components/ui/button"
+import { errorMessage, type Format, useMe } from "@/lib/auth"
+import { DURATIONS, FORMATS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
+import { byDay, formatTimeRange, isAbroad, localDate, toUtcIso, zoneLabel } from "@/lib/time"
+
+/** FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. */
+export function SlotsPage() {
+  const [params] = useSearchParams()
+  const me = useMe()
+  const firstName = me.data?.profile?.name.split(" ")[0]
+  const welcome = params.get("welcome") !== null
+
+  return (
+    <AppShell
+      title={welcome ? `Welcome, ${firstName ?? "and thanks"}. Now publish your first slots.` : "My slots"}
+      intro="Others can only book you when you have open slots. Pick times in the coming weeks when you can do a mock interview."
+    >
+      <div className="grid gap-12 lg:grid-cols-[minmax(0,24rem)_1fr] lg:gap-16">
+        <PublishForm />
+        <MySlotList />
+      </div>
+    </AppShell>
+  )
+}
+
+function PublishForm() {
+  const id = useId()
+  const publish = usePublishSlot()
+  const [chosenDate, setDate] = useState(localDate(1))
+  // A page left open overnight: a day that is now in the past becomes today (review of PR #5).
+  const today = localDate(0)
+  const date = chosenDate < today ? today : chosenDate
+  const [time, setTime] = useState("14:00")
+  // Session 2: one format per slot, and the format decides the possible lengths.
+  const [format, setFormat] = useState<Format>("case_study")
+  const [minutes, setMinutes] = useState("90")
+  const lengths = DURATIONS[format]
+
+  function chooseFormat(next: Format) {
+    setFormat(next)
+    if (!DURATIONS[next].includes(Number(minutes))) setMinutes(String(DURATIONS[next][0]))
+  }
+  const [mode, setMode] = useState<"online" | "in-person">("online")
+  const [published, setPublished] = useState(false)
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setPublished(false)
+    publish.mutate(
+      { start: toUtcIso(date, time), format, duration_minutes: Number(minutes), online: mode === "online" },
+      { onSuccess: () => setPublished(true) },
+    )
+  }
+
+  return (
+    <form onSubmit={submit} className="grid content-start gap-5 rounded-[1.5rem] bg-card p-6" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`} className="text-xl font-medium tracking-[-0.02em]">
+        Publish a slot
+      </h2>
+      <div className="grid grid-cols-[1fr_8rem] gap-3">
+        <DatePicker label="Day" value={date} onChange={setDate} min={today} max={localDate(90)} />
+        <TimeInput label="Start" value={time} onChange={setTime} />
+      </div>
+      <Choices
+        legend="Format"
+        hint="What you practise in this session. Case study takes 90 minutes, technical 60 or 90."
+        multiple={false}
+        options={FORMATS}
+        value={[format]}
+        onChange={([f]) => chooseFormat(f as Format)}
+      />
+      <Choices
+        legend="Length"
+        hint="For both of you together: you take turns, so 60 minutes are about 30 minutes each."
+        multiple={false}
+        options={lengths.map((d) => ({ value: String(d), label: `${d} min` }))}
+        value={[minutes]}
+        onChange={([m]) => setMinutes(m)}
+      />
+      <Choices
+        legend="Where"
+        multiple={false}
+        options={[
+          { value: "online", label: "Online" },
+          { value: "in-person", label: "In person" },
+        ]}
+        value={[mode]}
+        onChange={([m]) => setMode(m as "online" | "in-person")}
+      />
+      <p className="text-sm text-muted-foreground">
+        {isAbroad
+          ? `Times are in your time zone (${zoneLabel()}); the St. Gallen time is shown next to each slot.`
+          : "Times are St. Gallen time."}{" "}
+        Where you meet, or which video call you use, you agree on after the booking.
+      </p>
+      <FormError>{publish.isError && errorMessage(publish.error)}</FormError>
+      {published && (
+        <p role="status" className="text-sm text-success">
+          Published. It now appears for others under “Book a slot”.
+        </p>
+      )}
+      <Button type="submit" size="lg" disabled={publish.isPending}>
+        {publish.isPending ? "Publishing…" : "Publish slot"}
+      </Button>
+    </form>
+  )
+}
+
+function MySlotList() {
+  const slots = useMySlots()
+  const remove = useDeleteSlot()
+
+  if (slots.isPending) return <p className="text-muted-foreground">Loading your slots…</p>
+  if (slots.isError) return <p className="text-destructive">{errorMessage(slots.error)}</p>
+  if (!slots.data.length) {
+    return (
+      <EmptyState title="No slots yet">
+        Publish your first slot with the form. Three or four slots spread over the next two weeks make it easy for
+        others to find a time.
+      </EmptyState>
+    )
+  }
+
+  return (
+    <section aria-label="Your upcoming slots" className="grid content-start gap-8">
+      {byDay(slots.data).map((group) => (
+        <div key={group.day} className="grid gap-2">
+          <h3 className="text-sm font-medium text-muted-foreground">{group.day}</h3>
+          <ul className="divide-y border-y">
+            {group.items.map((slot) => (
+              <li key={slot.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
+                <div className="min-w-0">
+                  <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
+                  {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
+                </div>
+                {slot.booked ? (
+                  <span className="rounded-full bg-success/12 px-3 py-1 text-sm font-medium text-success">Booked</span>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <span className="rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">Open</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={remove.isPending}
+                      onClick={() => remove.mutate(slot.id)}
+                      aria-label={`Delete slot ${group.day} ${formatTimeRange(slot.start, slot.duration_minutes)}`}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      <FormError>{remove.isError && errorMessage(remove.error)}</FormError>
+      <p className="text-sm text-muted-foreground">
+        Booked sessions are listed in your <Link to="/overview" className="text-foreground underline underline-offset-4">overview</Link>.
+      </p>
+    </section>
+  )
+}
