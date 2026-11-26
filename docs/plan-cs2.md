@@ -151,7 +151,7 @@ Wartet auf Paket D (CS 1) und auf `ratings_blacklist.py` (BWL 3). Schema steht (
   POST ohne `Origin`, SSRF im Kalender (PR #14)
 - [x] **Angriffsprotokoll:** A1–A9 ausgeführt, als Tests in `tests/api/test_attacks_cs2.py`; jedes Risiko
   behoben oder begründet akzeptiert
-- [ ] A10: echte Prompt Injection gegen Bedrock (kostet einige Rappen)
+- [x] A10: echte Prompt Injection gegen Bedrock (26.11.: Modell ignorierte sie, `clean()` bleibt die Abwehr)
 
 ## 3. Zeitplan
 
