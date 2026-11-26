@@ -13,8 +13,8 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { errorMessage } from "@/lib/auth"
-import { type Setup, type SetupFields, hasTeamsMeeting, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import { errorMessage, useMe } from "@/lib/auth"
+import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
@@ -163,6 +163,7 @@ const same = (a: SetupFields, b: SetupFields) =>
 
 function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean) => void }) {
   const save = useSaveSetup(setup.booking_id)
+  const me = useMe()
   const [fields, setFields] = useState(() => toForm(setup))
   const [base, setBase] = useState(setup) // the version the form started from
   const [error, setError] = useState<string>()
@@ -241,7 +242,7 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
             ) : (
               <>
                 <a
-                  href={teamsMeetingUrl(setup)}
+                  href={teamsMeetingUrl(setup, me.data?.profile?.name)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-medium text-foreground underline underline-offset-4"
@@ -335,7 +336,7 @@ function TextArea({
  * before the start it gives a blacklist point; the page says so before and in the pop-up.
  */
 function CancelSession({ setup }: { setup: Setup }) {
-  const cancel = useCancelSession(setup.booking_id, hasTeamsMeeting(setup))
+  const cancel = useCancelSession(setup.booking_id, setup.teams_meeting)
   const [open, setOpen] = useState(false)
   const partner = firstName(setup.partner.name)
   const free = setup.free_cancel_until

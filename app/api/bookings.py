@@ -9,14 +9,13 @@ before that only gives clear messages; it is not what prevents the double bookin
 import logging
 from datetime import timedelta
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.setup import active_session, agree_by
+from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
@@ -42,7 +41,6 @@ router = APIRouter(tags=["bookings"])
 # Cancellations this close to the start are real: the mail always goes out (review of PR #13).
 CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
-TEAMS_HOSTS = {"teams.microsoft.com", "teams.live.com"}  # work or school, and personal accounts
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
 
@@ -150,16 +148,6 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     soon = slot.start - now < CANCEL_MAIL_ALWAYS
     _tell_partner(mailer, mail, booking.id, sender=user.id, soon=soon)
     return CancelOut(points=points)
-
-
-def has_teams_meeting(setup: BookingSetup | None) -> bool:
-    """The saved setup links a Teams meeting (by host, so "https://x.ch/teams.microsoft.com" is
-    not one). Its meeting stays in the calendars after a cancellation (review of the Teams
-    button)."""
-    if setup is None or not setup.online:
-        return False
-    host = (urlsplit(setup.location.strip()).hostname or "").lower()
-    return host in TEAMS_HOSTS
 
 
 def _tell_partner(

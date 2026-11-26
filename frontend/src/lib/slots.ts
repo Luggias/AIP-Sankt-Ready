@@ -85,6 +85,7 @@ export interface Setup extends SetupFields {
   role: "booker" | "owner"
   partner: Person
   partner_email: string // only the two students of a session see it (Teams invitation)
+  teams_meeting: boolean // the saved link is a Teams meeting; decided by the server only
   proposed: boolean
   version: string | null
   agreed_by_me: boolean
@@ -213,10 +214,12 @@ export const useAgreeSetup = (bookingId: number) =>
  * HSG lets students grant third-party apps only email and sign-in rights (calendar spike, CS 1).
  * Documented format: learn.microsoft.com, "Deep link to a workflow in Teams".
  */
-export function teamsMeetingUrl(setup: Setup): string {
+export function teamsMeetingUrl(setup: Setup, myName?: string): string {
   const end = new Date(Date.parse(setup.start) + setup.duration_minutes * 60_000)
+  // Both names: Teams sends the subject unchanged to the partner (review of PR #16 by CS 2).
+  const names = [myName, setup.partner.name].filter(Boolean).join(" and ")
   const params = {
-    subject: `Sankt Ready: ${label(setup.format)} mock interview with ${setup.partner.name}`,
+    subject: `Sankt Ready: ${label(setup.format)} mock interview, ${names}`,
     startTime: new Date(setup.start).toISOString(),
     endTime: end.toISOString(),
     content: `Booked on Sankt Ready: ${window.location.origin}/sessions/${setup.booking_id}`,
@@ -227,19 +230,6 @@ export function teamsMeetingUrl(setup: Setup): string {
     .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
     .join("&")
   return `https://teams.microsoft.com/l/meeting/new?${query}`
-}
-
-/**
- * The saved setup links a Teams meeting, which stays in the calendars after a cancellation: we cannot
- * remove it (review of the Teams button). By host, like has_teams_meeting in app/api/bookings.py.
- */
-export function hasTeamsMeeting(setup: Setup): boolean {
-  if (!setup.online) return false
-  try {
-    return ["teams.microsoft.com", "teams.live.com"].includes(new URL(setup.location.trim()).hostname.toLowerCase())
-  } catch {
-    return false // not a URL
-  }
 }
 
 /**
