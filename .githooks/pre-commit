@@ -9,9 +9,21 @@
 # never touched (no stash).
 set -e
 
+# A missing uv stops the commit instead of skipping the checks: a skip that only prints a line on
+# stderr goes unnoticed in an IDE or the desktop app (AI log of BWL 2, review of PR #11). Those
+# apps often start git with a short PATH, so look in the usual install folders first.
+for dir in "$HOME/.local/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/uv" ]; then
+    case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+  fi
+done
 if ! command -v uv >/dev/null 2>&1; then
-  echo "pre-commit: uv not found, skipping checks (the CI runs them)." >&2
-  exit 0
+  cat >&2 <<'MSG'
+pre-commit: uv not found, so the checks cannot run and the commit is stopped.
+  Install uv: https://docs.astral.sh/uv/getting-started/installation/
+  Then add its folder (usually ~/.local/bin) to PATH, or commit once with --no-verify.
+MSG
+  exit 1
 fi
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -45,6 +57,8 @@ if git -C "$ROOT" diff --cached --name-only | grep -q '^frontend/'; then
     # working directory; never skip a check because of build info from another run.
     (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b --force)
   else
-    echo "pre-commit: frontend/node_modules missing, skipping frontend checks (the CI runs them)." >&2
+    # Same rule as for uv: a staged frontend change is never committed unchecked.
+    echo "pre-commit: frontend/node_modules missing; run 'npm ci' in frontend/ (or commit with --no-verify)." >&2
+    exit 1
   fi
 fi
