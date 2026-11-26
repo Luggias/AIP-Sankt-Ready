@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from domain.testing import utc, zurich
-from domain.types import POINTS, Reason, Slot
+from domain.types import DURATIONS, POINTS, Format, Reason, Slot
 
 DOMAIN = Path(__file__).resolve().parents[2] / "domain"
 ALLOWED_TOP_LEVEL = {
@@ -33,8 +33,19 @@ def test_points_per_reason():
     assert POINTS == {Reason.LATE_CANCELLATION: 1, Reason.NO_SHOW: 2}
 
 
+def test_durations_per_format():
+    """Session 2: case study exactly 90 min, technical at least 60, personal fit at least 30."""
+    assert DURATIONS == {
+        Format.CASE: (90,),
+        Format.TECHNICAL: (60, 90),
+        Format.FIT: (30, 45, 60, 90),
+    }
+
+
 def test_types_are_immutable():
-    slot = Slot(1, 2, utc(2026, 12, 10, 13), timedelta(hours=1), online=True, booked=False)
+    slot = Slot(
+        1, 2, utc(2026, 12, 10, 13), timedelta(hours=1), Format.TECHNICAL, online=True, booked=False
+    )
     with pytest.raises(dataclasses.FrozenInstanceError):
         slot.booked = True  # type: ignore[misc]
 

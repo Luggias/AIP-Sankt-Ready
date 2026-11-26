@@ -69,6 +69,12 @@ class RateLimiter:
                 hits = self._hits[key] = deque()
             hits.append(now)
 
+    def try_hit(self, key: str) -> bool:
+        """Check and count in one step under the lock: False if the limit is reached, else the
+        hit is counted. For costly calls, where ``blocked`` then ``hit`` would let requests that
+        arrive together all pass the check before any of them is counted."""
+        return try_hit_all((self, key))
+
     def reset(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:
@@ -78,6 +84,32 @@ class RateLimiter:
 
     def __len__(self) -> int:
         return len(self._hits)
+
+
+def try_hit_all(*checks: tuple[RateLimiter, str]) -> bool:
+    """Like ``try_hit`` for several limits at once, all or nothing: if one is reached, none is
+    counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
+    request that a later one refuses. The locks are taken in a fixed order, so two calls with
+    the same limiters cannot wait for each other."""
+    limiters = sorted({id(limiter): limiter for limiter, _ in checks}.values(), key=id)
+    for limiter in limiters:
+        limiter._lock.acquire()
+    try:
+        now = time.monotonic()
+        for limiter, key in checks:
+            hits = limiter._prune(key, now)
+            if hits is not None and len(hits) >= limiter.limit:
+                return False
+        for limiter, key in checks:
+            limiter._sweep(now)
+            hits = limiter._prune(key, now)
+            if hits is None:
+                hits = limiter._hits[key] = deque()
+            hits.append(now)
+        return True
+    finally:
+        for limiter in reversed(limiters):
+            limiter._lock.release()
 
 
 def client_ip(request: Request) -> str:
@@ -108,8 +140,28 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 
+# CV upload: every call costs money at the LLM provider (CS 2, FR-19).
+cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
+# A lecture hall on HSG Wi-Fi shares one IP: room for 30 students who retry once or twice
+# (own /code-review of #7; 10 locked out the demo). The bill is capped by cv_total.
+cv_by_ip = RateLimiter(60, HOUR)
+# One IP must not use up the shared budget (automated security review of #7): a lecture hall
+# gets 80 a day, so at least 3 IPs are needed to exhaust cv_total.
+cv_by_ip_day = RateLimiter(80, DAY)
+cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
+
+# Cancellation mails (FR-10). Cancelling early costs nothing, so booking and cancelling again and
+# again could flood an inbox. Own counters, not mails_by_account: otherwise someone could use up
+# another student's limit and block their reset mails (review of FR-10).
+cancel_mails_by_recipient = RateLimiter(5, DAY)
+cancel_mails_by_sender = RateLimiter(10, DAY)
+
 ALL = [
     confirm_by_link,
+    cv_requests_by_ip,
+    cv_by_ip,
+    cv_by_ip_day,
+    cv_total,
     login_by_account_and_ip,
     login_by_account,
     login_by_ip,
@@ -117,4 +169,6 @@ ALL = [
     mails_by_account,
     mails_by_ip,
     mails_total,
+    cancel_mails_by_recipient,
+    cancel_mails_by_sender,
 ]

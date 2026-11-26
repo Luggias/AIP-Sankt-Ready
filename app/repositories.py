@@ -8,7 +8,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Booking, BookingStatus, Slot
+from app.models import Booking, BookingStatus, Profile, Slot
 from domain import types as d
 
 
@@ -30,6 +30,24 @@ def to_domain_slot(slot: Slot, booked: bool) -> d.Slot:
         owner_id=slot.owner_id,
         start=slot.start,
         duration=timedelta(minutes=slot.duration_minutes),
+        format=slot.format,
         online=slot.online,
         booked=booked,
+    )
+
+
+def to_domain_profile(profile: Profile) -> d.Profile:
+    return d.Profile(
+        student_id=profile.student_id,
+        programme=profile.programme,
+        semester=profile.semester,
+        tracks=frozenset(d.Track(t) for t in profile.tracks),
+        gpa=profile.gpa,
+        internships={
+            1: profile.internships_tier1,
+            2: profile.internships_tier2,
+            3: profile.internships_tier3,
+        },
+        languages=frozenset(profile.languages),
+        target_firms=frozenset(profile.target_firms),
     )

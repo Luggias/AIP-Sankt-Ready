@@ -9,6 +9,7 @@ import { RequireAuth } from "@/components/require-auth"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
 import { FindPage } from "@/pages/find"
 import { OverviewPage } from "@/pages/overview"
+import { SessionPage } from "@/pages/session"
 import { SlotsPage } from "@/pages/slots"
 import { ConfirmPage } from "@/pages/confirm"
 import { LandingPage } from "@/pages/landing"
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
   { path: "/slots", element: <RequireAuth><SlotsPage /></RequireAuth> },
   { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
   { path: "/find", element: <RequireAuth><FindPage /></RequireAuth> },
+  { path: "/sessions/:id", element: <RequireAuth><SessionPage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
 

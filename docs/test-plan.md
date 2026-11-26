@@ -41,12 +41,13 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
-| FR-7, 10, 12, Teil 29 | BWL 2 | B-1 bis B-4 und Grenzfälle, `tests/domain/test_booking_rules.py` (15 Tests) | ✅ |
+| FR-7, 10, 12, Teil 29 | BWL 2 | B-1 bis B-4 und Grenzfälle, `tests/domain/test_booking_rules.py` (18 Tests, inkl. kurzfristige Buchung aus Session 2) | ✅ |
+| FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py`, `tests/test_cv_extractor.py` | ⏳ PR #7 |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (23 Tests), `tests/test_cv_semester.py` (27 Tests: Semester aus dem Studienbeginn), `tests/test_cv_extractor.py` (19 Tests gegen ein nachgebautes Bedrock, ohne Netz); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
@@ -54,7 +55,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | NFR-2 | BWL 3 / CS 2 | – | ⏳ Paket G |
 | NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Requests ⏳ | ✅ / ⏳ |
 | NFR-4 | BWL 3 | `test_rating_scores_must_be_1_to_5`, `test_user_with_history_cannot_be_hard_deleted`; API ⏳ | ✅ / ⏳ |
-| NFR-5 | CS 1 | gitleaks in der CI; `test_app_refuses_to_start_without_secret` | ✅ |
+| NFR-5 | CS 1, CS 2 | gitleaks in der CI; `test_app_refuses_to_start_without_secret`; CV nur über EU-Profil und EU-Region: `test_nfr5_only_eu_profiles_in_eu_regions`, `test_nfr5_the_app_refuses_to_start_outside_the_eu` | ✅ |
 | NFR-7, 8 | CS 1 / BWL 2 | Lasttest, Systemtest | ⏳ |
 
 ## Testfälle (Auszug für den Report, Vorlage Tabelle 5)
@@ -68,7 +69,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | T-5 | FR-22 | API | Datei ist kein PDF (Word-Datei, leer) | 415, das LLM wird nicht gefragt |
 | T-6 | FR-20 | API | LLM schlägt ein Programm vor, das nicht in der HSG-Liste steht | Feld `programme` bleibt leer |
 
-T-4 bis T-6 kommen mit PR #7. T-4: `test_fr19_file_of_more_than_5_mb_is_refused` · T-5: `test_fr22_a_file_that_is_not_a_pdf_is_refused` · T-6: `test_fr22_values_outside_the_lists_stay_empty`.
+T-4: `test_fr19_file_of_more_than_5_mb_is_refused` · T-5: `test_fr22_a_file_that_is_not_a_pdf_is_refused` · T-6: `test_fr22_values_outside_the_lists_stay_empty`.
 
 ## Regressionstests
 
@@ -78,3 +79,11 @@ bug fixed test-first»). Im Docstring steht, woher der Bug kommt, z. B. «review
 | Bug | Gefunden | Test |
 |---|---|---|
 | Test verband sich mit der echten DB statt SQLite | Review PR #3 (CS 2) | `test_development_accepts_localhost_and_127_0_0_1` (Fixture `make_app`; `tests/conftest.py` setzt `DATABASE_URL=sqlite://`, CS 1) |
+| CV-Rate-Limit: gleichzeitige Uploads kamen alle durch (Prüfen und Zählen getrennt) | automatischer Security-Review PR #7 | `test_simultaneous_uploads_cannot_pass_the_rate_limit` |
+| CV: Kosten pro Upload unbegrenzt (5 MB = Hunderte Seiten) | Review PR #7 (CS 1) | `test_a_cv_with_too_many_tokens_is_refused_before_the_paid_call`, `test_fr19_a_cv_that_is_too_long_is_refused_with_a_message` |
+| CV: abgelehnte Uploads (kein PDF, kein Key) zählten nicht | Review PR #7 (CS 1) | `test_rejected_uploads_count_against_a_limit_before_the_body_is_read` |
+| CV: Ablehnung oder abgeschnittene Antwort gab 500 statt «unavailable» (das SDK prüft das Schema vor `stop_reason`) | eigenes `/code-review` PR #7 | `test_fr22_an_answer_the_sdk_cannot_parse_means_unavailable_not_500` (3 Fälle) |
+| CV: Hörsaal hinter einer IP nach 10 Uploads gesperrt | eigenes `/code-review` PR #7 | `test_a_lecture_hall_behind_one_ip_can_all_read_their_cv` |
+| CV: PDF mit Bytes vor `%PDF-` abgelehnt | eigenes `/code-review` PR #7 | `test_fr19_a_pdf_whose_header_follows_a_few_bytes_is_accepted` |
+| CV: bis zu 4 Minuten Warten vor «unavailable» | eigenes `/code-review` PR #7 | `test_counting_tokens_has_a_short_timeout_and_no_retry` |
+| CV: eine IP konnte mit 60/h das ganze Tagesbudget (200) aufbrauchen | automatischer Security-Review PR #7 | `test_one_ip_cannot_use_up_the_daily_budget_of_everyone` |

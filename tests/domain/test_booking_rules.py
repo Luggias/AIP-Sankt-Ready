@@ -11,7 +11,7 @@ import pytest
 
 from domain.booking_rules import SetupStatus, can_book, cancellation_points, setup_status
 from domain.testing import zurich
-from domain.types import Booking, Slot
+from domain.types import Booking, Format, Slot
 
 OWNER = 1
 BOOKER = 2
@@ -26,17 +26,19 @@ def make_slot(*, owner_id: int = OWNER, booked: bool = False, start=START) -> Sl
         owner_id=owner_id,
         start=start,
         duration=timedelta(hours=1),
+        format=Format.TECHNICAL,
         online=True,
         booked=booked,
     )
 
 
-def make_booking(agreed: set[int]) -> Booking:
+def make_booking(agreed: set[int], booked_at=NOW) -> Booking:
     return Booking(
         booking_id=100,
         slot=make_slot(booked=True),
         booker_id=BOOKER,
         agreed=frozenset(agreed),
+        booked_at=booked_at,
     )
 
 
@@ -122,3 +124,23 @@ def test_fr12_agreement_of_a_third_student_does_not_count():
     """Only the two participants (slot owner and booker) can confirm the setup."""
     booking = make_booking({BOOKER, OTHER})
     assert setup_status(booking, NOW) is SetupStatus.PENDING
+
+
+# ── FR-12, Session 2 (24.11.2026): short-notice bookings have no deadline ───────────────
+
+
+def test_fr12_short_notice_booking_has_no_deadline():
+    """Booked 5 h before the start, nobody agreed, 1 h before the start: still PENDING."""
+    booking = make_booking(set(), booked_at=START - timedelta(hours=5))
+    assert setup_status(booking, START - timedelta(hours=1)) is SetupStatus.PENDING
+
+
+def test_fr12_booked_exactly_24h_before_still_has_the_deadline():
+    """Exactly 24 h before is not "less than 24 h": the deadline applies, so CANCEL."""
+    booking = make_booking({BOOKER}, booked_at=START - timedelta(hours=24))
+    assert setup_status(booking, START - timedelta(hours=24)) is SetupStatus.CANCEL
+
+
+def test_fr12_short_notice_booking_can_still_be_confirmed():
+    booking = make_booking({OWNER, BOOKER}, booked_at=START - timedelta(hours=5))
+    assert setup_status(booking, START - timedelta(hours=1)) is SetupStatus.CONFIRMED

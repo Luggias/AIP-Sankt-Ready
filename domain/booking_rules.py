@@ -48,12 +48,18 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     """FR-12: both participants agreed -> CONFIRMED; otherwise CANCEL from
     24 h before the start, REMIND from 48 h before, else PENDING.
 
+    Booked less than 24 h before the start (booking.booked_at): the deadline
+    does not apply, so never REMIND or CANCEL, only PENDING or CONFIRMED
+    (Session 2, 24.11.2026). Booked exactly 24 h before still has the deadline.
+
     The participants are the slot owner and the booker; agreement of anyone else does not
     count. "From 24 h / 48 h before" includes the exact moment.
     """
     participants = {booking.slot.owner_id, booking.booker_id}
     if participants <= booking.agreed:
         return SetupStatus.CONFIRMED
+    if booking.booked_at > booking.slot.start - SETUP_CANCEL:
+        return SetupStatus.PENDING  # short-notice booking: no deadline (Session 2)
     left = booking.slot.start - now
     if left <= SETUP_CANCEL:
         return SetupStatus.CANCEL

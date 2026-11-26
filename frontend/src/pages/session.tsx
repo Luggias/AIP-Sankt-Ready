@@ -1,0 +1,401 @@
+import { type FormEvent, useEffect, useId, useState } from "react"
+import { Link, useParams } from "react-router"
+
+import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
+import { Choices, Field, FormError } from "@/components/form"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { errorMessage } from "@/lib/auth"
+import { type Setup, type SetupFields, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
+
+const firstName = (name: string) => name.split(" ")[0]
+
+/**
+ * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
+ * counts as their agreement once there is a link or a place); the other agrees to exactly the
+ * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
+ * shown. Until the start, either can cancel the session here (FR-10).
+ */
+export function SessionPage() {
+  const id = useParams().id ?? ""
+  const bookingId = /^\d{1,9}$/.test(id) ? Number(id) : null // "/sessions/abc" is not a session
+  const setup = useSetup(bookingId)
+  // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
+  const [dirty, setDirty] = useState(false)
+
+  if (bookingId === null) {
+    return (
+      <AppShell title="Session">
+        <p className="text-destructive">Session not found.</p>
+        <Button asChild variant="outline" className="mt-6">
+          <Link to="/overview">Back to the overview</Link>
+        </Button>
+      </AppShell>
+    )
+  }
+  if (setup.isPending) {
+    return (
+      <AppShell title="Session">
+        <p className="text-muted-foreground">Loading…</p>
+      </AppShell>
+    )
+  }
+  if (setup.isError) {
+    return (
+      <AppShell title="Session">
+        <p className="text-destructive">{errorMessage(setup.error)}</p>
+        <Button asChild variant="outline" className="mt-6">
+          <Link to="/overview">Back to the overview</Link>
+        </Button>
+      </AppShell>
+    )
+  }
+  const data = setup.data
+  return (
+    <AppShell title={`Session with ${firstName(data.partner.name)}`}>
+      <div className="grid max-w-3xl gap-10">
+        <section aria-label="When and with whom" className="grid gap-1">
+          <p className="text-sm text-muted-foreground">{formatDay(data.start)}</p>
+          <SessionTime start={data.start} minutes={data.duration_minutes} format={data.format} online={data.online} />
+          {data.online && data.location.startsWith("https://") && (
+            <p className="text-sm">
+              <MeetingLink href={data.location} />
+            </p>
+          )}
+          {!data.online && data.location && <p className="text-sm">{data.location}</p>}
+          <PersonSummary prefix="With" person={data.partner} />
+        </section>
+        <Status setup={data} dirty={dirty} />
+        {data.editable ? (
+          <SetupForm setup={data} onDirty={setDirty} />
+        ) : (
+          <Summary setup={data} />
+        )}
+        {data.editable && <CancelSession setup={data} />}
+        <Link to="/overview" className="justify-self-start text-sm underline underline-offset-4">
+          Back to the overview
+        </Link>
+      </div>
+    </AppShell>
+  )
+}
+
+function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
+  const agree = useAgreeSetup(setup.booking_id)
+  const partner = firstName(setup.partner.name)
+  const both = setup.agreed_by_me && setup.agreed_by_partner
+
+  let text: string
+  if (both) text = "You both agreed on this setup."
+  else if (setup.agreed_by_partner) text = `${partner} proposed this setup. Check it and agree, or change it.`
+  else if (setup.agreed_by_me) text = `Waiting for ${partner} to agree.`
+  else if (setup.proposed) text = "The setup still needs a meeting link or a place. Then both agree."
+  else text = `Agree on the setup with ${partner}: propose one below.`
+
+  return (
+    <div
+      role="status"
+      className={`grid gap-3 rounded-2xl px-5 py-4 text-sm ${both ? "bg-primary/8" : "bg-muted"}`}
+    >
+      <p>{text}</p>
+      {setup.agree_by && <Deadline iso={setup.agree_by} />}
+      {setup.editable && setup.agreed_by_partner && !setup.agreed_by_me && setup.version && (
+        <div className="grid justify-items-start gap-2">
+          <Button size="sm" disabled={agree.isPending || dirty} onClick={() => agree.mutate(setup.version!)}>
+            {agree.isPending ? "Agreeing…" : "Agree to this setup"}
+          </Button>
+          {dirty && (
+            <p className="text-muted-foreground">You have unsaved changes below: save or discard them first.</p>
+          )}
+          <FormError>{agree.isError && errorMessage(agree.error)}</FormError>
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface FormFields {
+  focus: string
+  online: boolean
+  link: string // kept apart, so switching Online / In person loses neither (review of PR #8)
+  place: string
+  preparation: string
+}
+
+const toForm = (setup: Setup): FormFields => ({
+  focus: setup.focus,
+  online: setup.online,
+  link: setup.online ? setup.location : "",
+  place: setup.online ? "" : setup.location,
+  preparation: setup.preparation,
+})
+
+const toSetup = (f: FormFields): SetupFields => ({
+  focus: f.focus.trim(),
+  online: f.online,
+  location: (f.online ? f.link : f.place).trim(),
+  preparation: f.preparation.trim(),
+})
+
+/** The partner's values where they differ from one's own edits, for the notice (review of PR #8:
+ * "shown above" only showed the place or link, not focus and preparation). */
+function differences(mine: SetupFields, theirs: SetupFields): [string, string][] {
+  const rows: [string, string][] = []
+  if (mine.online !== theirs.online) rows.push(["Where", theirs.online ? "Online" : "In person"])
+  if (mine.location !== theirs.location)
+    rows.push([theirs.online ? "Meeting link" : "Place", theirs.location || "(empty)"])
+  if (mine.focus !== theirs.focus) rows.push(["Focus", theirs.focus || "(empty)"])
+  if (mine.preparation !== theirs.preparation) rows.push(["Preparation", theirs.preparation || "(empty)"])
+  return rows
+}
+
+const same = (a: SetupFields, b: SetupFields) =>
+  a.focus === b.focus && a.online === b.online && a.location === b.location && a.preparation === b.preparation
+
+function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean) => void }) {
+  const save = useSaveSetup(setup.booking_id)
+  const [fields, setFields] = useState(() => toForm(setup))
+  const [base, setBase] = useState(setup) // the version the form started from
+  const [error, setError] = useState<string>()
+  const update = (changes: Partial<FormFields>) => setFields({ ...fields, ...changes })
+  const partner = firstName(setup.partner.name)
+  const edited = !same(toSetup(fields), base)
+
+  // A new version arrived (the partner's change, or our own save). Without own edits, or when it is
+  // exactly what we typed, the form follows it; otherwise the edits stay and a notice explains.
+  if (setup.version !== base.version && (!edited || same(toSetup(fields), setup))) {
+    setBase(setup)
+    if (!same(toSetup(fields), setup)) setFields(toForm(setup))
+  }
+  const overtaken = setup.version !== base.version
+  const changed = !same(toSetup(fields), setup)
+  useEffect(() => onDirty(changed && setup.proposed), [changed, setup.proposed, onDirty])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const body = toSetup(fields)
+    if (body.online && body.location && !/^https:\/\/\S+$/.test(body.location)) {
+      setError("Paste the meeting link, starting with https://.")
+      return
+    }
+    setError(undefined)
+    save.mutate(body)
+  }
+
+  return (
+    <form className="grid gap-6" onSubmit={submit} noValidate>
+      <h2 className="text-xl font-medium tracking-[-0.02em]">Setup</h2>
+      {overtaken && (
+        <div role="alert" className="grid justify-items-start gap-2 rounded-2xl bg-muted px-5 py-4 text-sm">
+          <p>
+            {partner} changed the setup in the meantime. Where {partner}&apos;s version differs from your edits:
+          </p>
+          <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+            {differences(toSetup(fields), setup).map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="whitespace-pre-wrap break-words">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>Your edits below are kept; saving them replaces {partner}&apos;s version.</p>
+          <button
+            type="button"
+            className="underline underline-offset-4"
+            onClick={() => {
+              setFields(toForm(setup))
+              setBase(setup)
+            }}
+          >
+            Discard my edits and show {partner}&apos;s version
+          </button>
+        </div>
+      )}
+      <Choices
+        legend="Where"
+        multiple={false}
+        options={[
+          { value: "online", label: "Online" },
+          { value: "in_person", label: "In person" },
+        ]}
+        value={[fields.online ? "online" : "in_person"]}
+        onChange={([where]) => update({ online: where === "online" })}
+      />
+      {fields.online ? (
+        <Field
+          label="Meeting link"
+          hint="Create a meeting in Zoom, Microsoft Teams or Google Meet and paste the link."
+          placeholder="https://…"
+          inputMode="url"
+          maxLength={500}
+          value={fields.link}
+          error={error}
+          onChange={(e) => update({ link: e.target.value })}
+        />
+      ) : (
+        <Field
+          label="Place"
+          hint="Where on campus or elsewhere, as exact as needed to find each other."
+          placeholder="e.g. Library, group room 3"
+          maxLength={500}
+          value={fields.place}
+          onChange={(e) => update({ place: e.target.value })}
+        />
+      )}
+      <Field
+        label="Focus (optional)"
+        hint="What do you want to practise?"
+        placeholder="e.g. market sizing case, then fit questions"
+        maxLength={200}
+        value={fields.focus}
+        onChange={(e) => update({ focus: e.target.value })}
+      />
+      <TextArea
+        label="Preparation (optional)"
+        hint="What each of you prepares, e.g. a case to bring or a CV to read."
+        value={fields.preparation}
+        onChange={(preparation) => update({ preparation })}
+      />
+      <FormError>{save.isError && errorMessage(save.error)}</FormError>
+      <div className="grid justify-items-start gap-2">
+        <Button type="submit" disabled={save.isPending || (setup.proposed && !changed)}>
+          {save.isPending ? "Saving…" : setup.proposed ? "Save changes" : "Propose this setup"}
+        </Button>
+        <p className="text-sm text-muted-foreground">
+          {setup.proposed && setup.agreed_by_partner
+            ? `Changes ask ${partner} to agree again.`
+            : `${partner} sees the setup in their overview and agrees to it.`}
+        </p>
+      </div>
+    </form>
+  )
+}
+
+function TextArea({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string
+  hint: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={id}>{label}</Label>
+      <textarea
+        id={id}
+        rows={4}
+        maxLength={2000}
+        aria-describedby={`${id}-hint`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+      />
+      <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+        {hint}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * FR-10: cancel until the start. A pop-up asks first, since it cannot be undone. Less than 24 hours
+ * before the start it gives a blacklist point; the page says so before and in the pop-up.
+ */
+function CancelSession({ setup }: { setup: Setup }) {
+  const cancel = useCancelSession(setup.booking_id)
+  const [open, setOpen] = useState(false)
+  const partner = firstName(setup.partner.name)
+  const free = setup.free_cancel_until
+  const cost = free
+    ? `Cancelling is free until ${formatMoment(free)}${isAbroad ? ` (${formatMoment(free, HOME_ZONE)} in St. Gallen)` : ""}. After that it gives you one blacklist point.`
+    : "It starts in less than 24 hours, so cancelling now gives you one blacklist point."
+
+  function change(next: boolean) {
+    if (cancel.isPending) return
+    if (next) cancel.reset() // no error from an earlier try (review of FR-10)
+    setOpen(next)
+  }
+
+  return (
+    <section aria-labelledby="cancel" className="grid justify-items-start gap-3 border-t pt-8 text-sm">
+      <h2 id="cancel" className="text-base font-medium">
+        Cancel the session
+      </h2>
+      <p className="text-muted-foreground">Can’t make it? {cost}</p>
+      <AlertDialog open={open} onOpenChange={change}>
+        <AlertDialogTrigger asChild>
+          <Button variant="outline" size="sm">
+            Cancel session
+          </Button>
+        </AlertDialogTrigger>
+        <AlertDialogContent>
+          <AlertDialogTitle>
+            Cancel your session with {partner} on {formatDay(setup.start)}, {formatTimeRange(setup.start, setup.duration_minutes)}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {setup.role === "owner"
+              ? "Your slot is withdrawn as well, so nobody else can book it."
+              : "The slot becomes free for others again."}
+          </AlertDialogDescription>
+          <p className={free ? "text-muted-foreground" : "font-medium text-destructive"}>
+            {free ? "Cancelling now gives you no blacklist point." : cost}
+          </p>
+          <FormError>{cancel.isError && errorMessage(cancel.error)}</FormError>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="ghost" disabled={cancel.isPending}>
+                Keep the session
+              </Button>
+            </AlertDialogCancel>
+            <Button variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              {cancel.isPending ? "Cancelling…" : "Yes, cancel the session"}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  )
+}
+
+/** After the start: the agreed setup, read only. */
+function Summary({ setup }: { setup: Setup }) {
+  const rows: [string, string][] = [
+    [setup.online ? "Meeting link" : "Place", setup.location || "Not set"],
+    ["Focus", setup.focus || "Not set"],
+    ["Preparation", setup.preparation || "Not set"],
+  ]
+  return (
+    <dl className="grid gap-4">
+      {rows.map(([term, value]) => (
+        <div key={term} className="grid gap-1">
+          <dt className="text-sm text-muted-foreground">{term}</dt>
+          <dd className="whitespace-pre-line">
+            {term === "Meeting link" && value.startsWith("https://") ? <MeetingLink href={value} /> : value}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+function MeetingLink({ href }: { href: string }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="break-all underline underline-offset-4">
+      {href}
+    </a>
+  )
+}
