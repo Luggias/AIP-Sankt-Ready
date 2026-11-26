@@ -13,6 +13,8 @@ Notes for the integration (CS 2):
 - status: pass the points of ONE student only, otherwise ValueError. Exact duplicates
   count once; storing the same rating twice with a different time stamp must be
   prevented by the database (one rating per rater and booking).
+- status: pass mutual_no_shows(ratings of the student's bookings) as
+  `mutual_no_show_bookings`, otherwise mutual no-shows still count.
 """
 
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ from datetime import datetime, timedelta
 from domain.types import POINTS, Booking, Point, Rating, Reason
 
 RATING_WINDOW = timedelta(days=7)  # FR-14: until 7 days after the scheduled end
+NO_SHOW_DELAY = timedelta(minutes=15)  # no-show only from 15 min after the start (PR #12)
 SCORE_FIELDS = ("punctuality", "engagement", "preparation", "performance")
 PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
@@ -61,6 +64,9 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     end = booking.slot.start + booking.slot.duration
     if rating.submitted < booking.slot.start:
         errors.append("The session can only be rated once it has started.")
+    elif rating.no_show and rating.submitted < booking.slot.start + NO_SHOW_DELAY:
+        # Someone who is a few minutes late is not a no-show (review of PR #12)
+        errors.append("A no-show can only be reported 15 minutes after the start.")
     elif rating.submitted > end + RATING_WINDOW:
         errors.append("The rating period of 7 days has expired.")
 
@@ -118,10 +124,26 @@ def point_from_rating(rating: Rating, booking: Booking) -> Point | None:
     )
 
 
-def status(points: list[Point], now: datetime) -> Status:
+def mutual_no_shows(ratings: list[Rating]) -> set[int]:
+    """Bookings in which both participants reported each other as a no-show.
+    One of them is not telling the truth, so neither gets a no-show point
+    (review of PR #12). Pass the result to status()."""
+    reporters: dict[int, set[int]] = {}
+    for r in ratings:
+        if r.no_show:
+            reporters.setdefault(r.booking_id, set()).add(r.rater_id)
+    return {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
+
+
+def status(
+    points: list[Point],
+    now: datetime,
+    mutual_no_show_bookings: set[int] | frozenset[int] = frozenset(),
+) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
     suspended for 120 days from that moment (Session 2); when the
-    suspension ends, the points go back to 0."""
+    suspension ends, the points go back to 0. No-show points of bookings
+    in `mutual_no_show_bookings` (see mutual_no_shows) do not count."""
     # The caller must pass the points of ONE student only; mixing two students
     # would add up their points and suspend someone wrongly.
     if len({p.student_id for p in points}) > 1:
@@ -133,11 +155,16 @@ def status(points: list[Point], now: datetime) -> Status:
     # The same point stored twice (e.g. double submit) counts once; only exact
     # duplicates are removed, two real points always differ. Sorting by booking
     # and reason as well keeps the result deterministic for equal time stamps.
-    # [assumption] points after `now` do not count yet
-    for point in sorted(
-        {p for p in points if p.at <= now},
-        key=lambda p: (p.at, p.booking_id, p.reason.value),
-    ):
+    # [assumption] points after `now` do not count yet. Mutual no-shows are
+    # left out here instead of deleting the stored points (no hard delete,
+    # ADR-0003), so a later second report lifts a suspension on the next call.
+    counted = {
+        p
+        for p in points
+        if p.at <= now
+        and not (p.reason is Reason.NO_SHOW and p.booking_id in mutual_no_show_bookings)
+    }
+    for point in sorted(counted, key=lambda p: (p.at, p.booking_id, p.reason.value)):
         if suspended_until is not None:
             if point.at < suspended_until:
                 # Decided by BWL 3: points during a suspension are ignored;

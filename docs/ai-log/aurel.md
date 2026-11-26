@@ -262,3 +262,33 @@ anlegen; erster Versuch über einen vorausgefüllten Link im Browser, nach Insta
 - `uv` fehlte lokal; mit Homebrew installiert, damit ruff und der pre-commit-Hook wie in der CI laufen.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-26: Missbrauch von No-Shows verhindern (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> bau variante 1 und 2 ein
+
+**Was zurückkam:**
+- **Variante 2:** Ein No-Show lässt sich erst 15 Minuten nach Beginn melden (`NO_SHOW_DELAY`). Normale
+  Bewertungen sind weiter ab Beginn möglich.
+- **Variante 1:** Melden sich beide gegenseitig als No-Show, bekommt niemand Punkte. Neue Funktion
+  `mutual_no_shows(ratings)` liefert die betroffenen Buchungen. `status` hat dafür den optionalen
+  Parameter `mutual_no_show_bookings` und lässt deren No-Show-Punkte weg. Bisherige Aufrufe
+  funktionieren unverändert.
+- Tests first: 10 neue Tests (zuerst rot, weil `mutual_no_shows` fehlte), danach 63 passed, Modul
+  100 %, gesamt 327 passed, 94 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Varianten 1 und 2 aus dem Kommentar von CS 2 umsetzen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Designfrage statt Fehler: Die erste No-Show-Meldung erzeugt sofort einen
+gespeicherten Punkt, die zweite kann Tage später kommen. Punkte dürfen nicht gelöscht werden
+(ADR-0003, NFR-4). Lösung: Die Punkte bleiben als Verlauf gespeichert, `status` rechnet jedes Mal neu
+und lässt gegenseitige No-Shows weg. Kommt die zweite Meldung später, hebt der nächste Aufruf eine
+Sperre von selbst wieder auf.
+
+**Gelernt:** _(selbst ergänzen)_

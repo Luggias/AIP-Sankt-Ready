@@ -10,7 +10,14 @@ from datetime import timedelta
 
 import pytest
 
-from domain.ratings_blacklist import Status, point_from_rating, scores, status, validate_rating
+from domain.ratings_blacklist import (
+    Status,
+    mutual_no_shows,
+    point_from_rating,
+    scores,
+    status,
+    validate_rating,
+)
 from domain.testing import utc
 from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Slot
 
@@ -374,3 +381,72 @@ def test_fr26_a6_no_show_with_feedback_is_invalid():
 def test_fr26_a6_no_show_with_blank_feedback_is_valid():
     blank = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True, feedback="   ")
     assert validate_rating(blank, BOOKING, []) == []
+
+
+# --- Missbrauch von No-Shows (Kommentar CS 2 auf PR #12, Varianten 1 und 2) --
+
+
+def test_fr26_no_show_exactly_15_minutes_after_start_is_valid():
+    """Variante 2: ein No-Show erst ab 15 Minuten nach Beginn."""
+    r = rating(no_show=True, submitted=START + timedelta(minutes=15))
+    assert validate_rating(r, BOOKING, []) == []
+
+
+def test_fr26_no_show_14_minutes_after_start_is_invalid():
+    """Variante 2: wer kurz zu spät ist, ist noch kein No-Show."""
+    r = rating(no_show=True, submitted=START + timedelta(minutes=14))
+    assert len(validate_rating(r, BOOKING, [])) == 1
+
+
+def test_fr26_no_show_before_start_gives_one_error():
+    r = rating(no_show=True, submitted=START - timedelta(minutes=1))
+    assert len(validate_rating(r, BOOKING, [])) == 1
+
+
+def test_fr13_normal_rating_still_allowed_from_start():
+    """Die 15 Minuten gelten nur für No-Shows, nicht für normale Bewertungen."""
+    assert validate_rating(rating(submitted=START + timedelta(minutes=5)), BOOKING, []) == []
+
+
+def test_fr26_mutual_no_shows_found():
+    """Variante 1: beide melden sich gegenseitig als No-Show."""
+    both = [
+        rating(rater=BOOKER, rated=OWNER, no_show=True),
+        rating(rater=OWNER, rated=BOOKER, no_show=True),
+    ]
+    assert mutual_no_shows(both) == {100}
+
+
+def test_fr26_single_no_show_is_not_mutual():
+    one = [rating(rater=BOOKER, rated=OWNER, no_show=True), rating(rater=OWNER, rated=BOOKER)]
+    assert mutual_no_shows(one) == set()
+    assert mutual_no_shows([rating(no_show=True)]) == set()
+
+
+def test_fr26_mutual_no_shows_per_booking():
+    ratings = [
+        rating(rater=BOOKER, rated=OWNER, no_show=True),
+        rating(rater=OWNER, rated=BOOKER, no_show=True),
+        rating(rater=BOOKER, rated=OWNER, no_show=True, booking_id=200),
+    ]
+    assert mutual_no_shows(ratings) == {100}
+
+
+def test_fr28_mutual_no_show_gives_no_points():
+    """Variante 1: wie R-1, aber der No-Show vom 5.11. (Buchung 2) wurde
+    gegenseitig gemeldet -> zählt nicht: 1 + 1 = 2 Punkte, nicht gesperrt."""
+    points = R1_POINTS + [R1_FOURTH]
+    assert status(points, at(10, 11), mutual_no_show_bookings={2}) == Status(2, None)
+
+
+def test_fr28_mutual_report_later_lifts_the_suspension():
+    """Kommt die zweite Meldung erst später, ist die Sperre beim nächsten
+    Aufruf aufgehoben (status rechnet immer neu aus den Daten)."""
+    points = R1_POINTS + [R1_FOURTH]
+    assert status(points, at(11, 11)) == Status(4, SUSPENDED_UNTIL)
+    assert status(points, at(11, 11), mutual_no_show_bookings={2}) == Status(2, None)
+
+
+def test_fr28_mutual_set_does_not_void_late_cancellations():
+    """Nur No-Show-Punkte fallen weg, eine späte Absage zählt weiter."""
+    assert status(R1_POINTS, at(6, 11), mutual_no_show_bookings={1, 2}) == Status(1, None)
