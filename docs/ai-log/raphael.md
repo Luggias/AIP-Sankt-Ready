@@ -116,3 +116,31 @@ Sammeln der Tests: die Testdatei war noch auf der alten Schnittstelle.
 
 **Gelernt:** Ein richtiger Plan garantiert keinen richtigen Code: Der Plan nannte den Import, der
 Diff hatte ihn nicht.
+
+---
+
+## 2026-11-27: CI rot, Scores wie die Ersatzlogik (FR-15)
+
+**Werkzeug:** GitHub Actions (CI), Claude Code (Opus 5.5), Claude (Chat)
+**Prompt (gekürzt):**
+> Der Test `test_fr15_scores_order…` in `tests/api/test_search.py` übergibt Scores mit den Schlüsseln
+> «a» und «b» und erwartet den Durchschnitt über alle Werte wie `rules.py`. `_average` gleich machen,
+> keinen Test ändern.
+
+**Was zurückkam:** `_average` rechnet jetzt `sum(s.values()) / len(s)`, `None` oder leeres Dict =
+keine Scores; `_SCORE_KEYS` entfernt. Commit `6124fbd`.
+
+**Was ich geprüft oder korrigiert habe:**
+- CI-Log gelesen: `assert [2, 3, 4, 5] == [5, 3, 2, 4]`, 1 failed, 293 passed. Ursache: Mein Code
+  zählte nur die drei FR-15-Schlüssel, der Test von CS 1 nutzt andere Namen und erwartet den
+  Durchschnitt über alle Werte.
+- Entschieden, der Vorgabe von CS 1 zu folgen (Verhalten wie `rules.py`). Im Betrieb liefert
+  `ratings_blacklist.scores()` genau die drei Werte, das Ergebnis ist also gleich.
+- Nachgerechnet, dass M-15 bis M-23 mit der neuen Regel unverändert grün bleiben.
+
+**Fehler / Debugging:** Lokal 23 von 23 grün, in der CI rot: Erst seit mein Modul keinen
+`NotImplementedError` mehr wirft, prüfen die API-Tests von CS 1 meinen Code statt der Ersatzlogik.
+
+**Gelernt:** Eigene grüne Tests reichen nicht; erst die ganze Testsuite der Gruppe zeigt, ob zwei
+Module dasselbe unter einer Regel verstehen. Eine Regel, die ich am 21.11. bewusst strenger gemacht
+hatte, widersprach der Vorgabe der Gruppe.
