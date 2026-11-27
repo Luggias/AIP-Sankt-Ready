@@ -1,0 +1,28 @@
+"""Internal routes, called by the Azure Container Apps Job, not by browsers."""
+
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+
+from app.auth import public
+from app.config import get_settings
+from app.db import DbSession, utcnow
+from app.services import jobs
+from app.services.email import EmailSender, get_email_sender
+
+router = APIRouter(tags=["internal"], include_in_schema=False)
+
+
+@router.post("/tick")
+@public
+def tick(
+    db: DbSession,
+    mailer: Annotated[EmailSender, Depends(get_email_sender)],
+    x_tick_secret: Annotated[str, Header()] = "",
+) -> dict[str, int]:
+    # compare_digest takes the same time for every wrong secret (no timing attack).
+    if not secrets.compare_digest(x_tick_secret.encode(), get_settings().tick_secret.encode()):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tick secret.")
+    now = utcnow()
+    return jobs.delete_expired(db, now) | jobs.setup_deadlines(db, now, mailer)

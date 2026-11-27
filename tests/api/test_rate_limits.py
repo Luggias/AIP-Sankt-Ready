@@ -1,0 +1,97 @@
+"""Rate limits after the review of package B: real client IP, no lockout by strangers."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.services.rate_limit import RateLimiter, try_hit_all
+from tests.api.conftest import PASSWORD, PROFILE, Outbox, register, sign_up
+
+ANNA = "anna.muster@student.unisg.ch"
+
+
+@pytest.fixture
+def behind_proxy(monkeypatch: pytest.MonkeyPatch):
+    """Like Azure: one ingress in front of the app that appends the client IP."""
+    monkeypatch.setattr(get_settings(), "trusted_proxy_hops", 1)
+
+
+def from_ip(ip: str, spoofed: str | None = None) -> dict[str, str]:
+    chain = f"{spoofed}, {ip}" if spoofed else ip
+    return {"X-Forwarded-For": chain}
+
+
+def login(client: TestClient, password: str, ip: str, spoofed: str | None = None):
+    body = {"email": ANNA, "password": password}
+    return client.post("/api/auth/login", json=body, headers=from_ip(ip, spoofed))
+
+
+def test_a_stranger_cannot_lock_someone_out(client: TestClient, outbox: Outbox, behind_proxy):
+    sign_up(client, outbox)
+    for _ in range(5):
+        assert login(client, "wrong password", "203.0.113.9").status_code == 401
+    assert login(client, PASSWORD, "203.0.113.9").status_code == 429  # the guessing machine
+    assert login(client, PASSWORD, "198.51.100.7").status_code == 200  # Anna, elsewhere
+
+
+def test_faked_forwarded_entries_do_not_help(client: TestClient, outbox: Outbox, behind_proxy):
+    """Only the entry appended by the ingress counts; what the client writes is ignored."""
+    sign_up(client, outbox)
+    for i in range(5):
+        login(client, "wrong password", "203.0.113.9", spoofed=f"10.0.0.{i}")
+    assert login(client, PASSWORD, "203.0.113.9", spoofed="10.0.0.99").status_code == 429
+
+
+def test_a_lecture_hall_behind_one_ip_can_register(client: TestClient, behind_proxy):
+    """HSG Wi-Fi: many students share one public IP; 50 registrations must go through."""
+    for i in range(50):
+        response = register(client, f"student{i}@student.unisg.ch")
+        assert response.status_code == 202, (i, response.text)
+
+
+def test_a_flooded_inbox_gets_no_more_mails_but_the_same_answer(
+    client: TestClient, outbox: Outbox, behind_proxy
+):
+    for i in range(12):  # from many machines, so no IP limit applies
+        response = client.post(
+            "/api/auth/register",
+            json={"email": ANNA, "password": PASSWORD, "profile": PROFILE},
+            headers=from_ip(f"203.0.113.{i}"),
+        )
+        assert response.status_code == 202
+    assert len(outbox.mails) == 10  # at most 10 per address and day
+
+
+def test_mail_provider_error_gives_a_clear_503_and_can_be_retried(
+    client: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    def broken(mail):
+        raise ConnectionError("provider down")
+
+    monkeypatch.setattr(outbox, "send", broken)
+    response = register(client)
+    assert response.status_code == 503
+    assert "could not send" in response.json()["detail"]
+
+    monkeypatch.undo()
+    assert register(client).status_code == 202  # the failed try was not counted
+
+
+def test_quiet_keys_are_forgotten():
+    limiter = RateLimiter(3, window_seconds=0.01)
+    limiter.hit("a@student.unisg.ch")
+    time.sleep(0.02)
+    assert not limiter.blocked("a@student.unisg.ch")
+    assert len(limiter) == 0
+
+
+def test_several_limits_count_all_or_nothing():
+    """Review of PR #13: a request that one limit refuses counts towards none of the others."""
+    per_inbox, per_sender = RateLimiter(5, 60), RateLimiter(1, 60)
+    assert try_hit_all((per_inbox, "anna"), (per_sender, "ben"))
+    for _ in range(3):
+        assert not try_hit_all((per_inbox, "anna"), (per_sender, "ben"))
+    assert len(per_inbox._hits["anna"]) == 1  # the three refused requests were not counted
+    assert per_inbox.try_hit("anna")  # the same limiter on its own still works

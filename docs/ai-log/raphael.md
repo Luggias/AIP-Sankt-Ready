@@ -1,0 +1,118 @@
+# KI-Log: Raphael (BWL 1)
+
+Vorlage: `_template.md`. Modul `domain/matching.py` (FR-5, FR-6, Teil FR-29), PR #1.
+Werkzeuge: Claude Code in VS Code (Opus 5.5) zum Bauen, im Agent-Modus mit Plan zuerst und
+jeder Änderung einzeln freigegeben; Claude im Chat (Opus 5.5) für Tests, Review der Pläne und Diffs.
+
+---
+
+## 2026-11-21: Tests vor dem Code (FR-5, FR-6, FR-29)
+
+**Werkzeug:** Claude (Chat)
+**Prompt (gekürzt):**
+> Schritt für Schritt die Tests für mein Modul schreiben, vor dem Code.
+
+**Was zurückkam:** `tests/test_matching.py`, zuerst M-1 bis M-3 aus der Arbeitsaufteilung, dann
+M-4 bis M-14 (Grenzfälle, Sortierung, gesperrte Studierende, optionale Filter). Alle rot
+(`NotImplementedError`), wie beim Test-zuerst-Vorgehen erwartet.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jeden erwarteten Wert mit dem FR verglichen, nicht mit dem Code.
+- FR-5/FR-6 lassen vier Fragen offen; selbst entschieden: Slot zählt nur echt nach «jetzt»;
+  Sortierung nach frühestem freiem Slot; Semester «dieses oder höher»; GPA «diese Kategorie
+  oder besser». Die KI hatte zuerst «genau dieses Semester» und «genau diese Kategorie» angenommen.
+
+**Gelernt:** Tests vor dem Code decken Lücken in den Anforderungen auf. Ohne Entscheid hätte der
+Agent «genau» oder «mindestens» stillschweigend selbst gewählt.
+
+---
+
+## 2026-11-21: Vager Prompt als Experiment, dann Bau (FR-5, FR-6)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> «Implement the find_partners function. Do not edit any files yet, only describe your plan.»
+
+**Was zurückkam:** Ein Plan, der alle Entscheide befolgte, weil sie schon im Docstring und in den
+Tests standen. Der Plan zeigte zudem eine Lücke in unseren Tests: Bei gleichem frühestem Slot war
+die Reihenfolge nur zufällig richtig (Eingabereihenfolge).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gleichstand entschieden: zuerst Scores, dann `student_id`. Danach mit präzisem Prompt gebaut
+  (Rolle, Aufgabe, Regeln, Plan zuerst, «19 passed» als Check).
+- Im Plan stand der Sortierschlüssel als `-score or 0`, was ohne Score abstürzen würde; im Diff
+  geprüft: der Code rechnet das Minus nur, wenn ein Score da ist.
+
+**Gelernt:** Der vage Prompt funktionierte nur, weil die Präzision schon im Repo lag. Ein Plan in
+Worten kann mehrdeutig sein, wo der Code es nicht ist: geprüft wird der Diff.
+
+---
+
+## 2026-11-21: Fehler der KI beim «Reliability Score» (FR-5, FR-15)
+
+**Werkzeug:** Claude (Chat), dann Claude Code
+**Prompt (gekürzt):**
+> «Meinst du mit Reliability Score die Blacklist-Punkte oder einen separaten Score?»
+
+**Was zurückkam:** Die KI hatte die Schnittstelle auf den veralteten Wortlaut von FR-5 gebaut (eine
+Zahl pro Person). Seit FR-13/FR-15 gibt es drei Scores, und BWL 3 liefert sie als Dict. Alle Tests
+waren grün, weil sie auf derselben falschen Annahme beruhten.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Die Suche zeigt alle drei Scores; Gleichstand nach ihrem Durchschnitt.
+- Derselbe Prompt an Claude Code ergab drei verschiedene Pläne; einen (Durchschnitt über alle
+  Werte des Dict statt über die drei Scores) habe ich abgelehnt, obwohl er alle Tests bestanden
+  hätte. Neuer Test M-20 fängt diesen Fehler.
+
+**Fehler / Debugging:** Grüne Tests und falscher Code zugleich: Tests prüfen nur, was sie annehmen.
+
+**Gelernt:** KI-Ausgaben sind nicht reproduzierbar; jeder Plan muss neu gelesen werden.
+
+---
+
+## 2026-11-21: Coverage und Mutationstest
+
+**Werkzeug:** pytest-cov, Claude (Chat)
+
+**Was zurückkam:** Branch-Coverage `matching.py` 100 %. Mutationstest: 20 von 20 absichtlich
+eingebauten Fehlern wurden von mindestens einem Test erkannt. Einen Mutanten (`>` zu `>=`) habe ich
+selbst eingebaut: M-4 schlug fehl, `git restore` stellte den Code wieder her.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nach der Änderung der Scores hatte die KI vergessen, Coverage und Mutationstest zu wiederholen;
+  ich habe es bemerkt und neu messen lassen.
+
+**Gelernt:** 100 % Coverage heisst nur «jede Zeile lief», nicht «ein Fehler würde auffallen».
+Messwerte gehören zu einer Codeversion und müssen nach jeder Änderung wiederholt werden.
+
+---
+
+## 2026-11-27: Review von CS 1 eingearbeitet, `main` gemergt (FR-5, FR-6, FR-15)
+
+**Werkzeug:** Claude Code (Opus 5.5), Review der Pläne und Diffs mit Claude (Chat)
+**Prompt (gekürzt):**
+> origin/main in den Branch mergen, bei Konflikten gilt `main`; `find_partners` an `main` anpassen
+> (Format am Slot, mehrere Sprachen und Studiengänge, Firma über `firm_key`, `_average` ohne
+> `KeyError`); `pytest.ini` löschen; Tests nach `tests/domain/` verschieben und anpassen;
+> Plan zuerst, nichts committen.
+
+**Was zurückkam:** Merge mit Schnittstelle von `main`, Implementierung analog zur Ersatzlogik in
+`app/services/rules.py`, Tests angepasst plus M-21 (anderes Format zählt nicht), M-22 (Firma,
+Schreibvarianten), M-23 (unvollständige Scores). 23 Tests grün, Coverage 100 %, Ruff sauber.
+
+**Was ich geprüft oder korrigiert habe:**
+- Diff abgelehnt: `firm_key` wurde benutzt, aber nicht importiert. Ohne Firmenfilter wäre alles
+  gelaufen, mit Firmenfilter wäre die Suche mit `NameError` abgestürzt.
+- Ruff in die `.venv` installieren lassen, weil die CI Stil und Formatierung prüft; SIM103 wurde
+  von Hand umgeschrieben (automatische Korrektur von Ruff als «unsafe» markiert).
+- Geprüft, dass `types.py`, `app/`, `pyproject.toml` und alle anderen Tests identisch mit `main` sind.
+- Agent hörte nach `matching.py` auf, obwohl die Tests noch nicht angepasst waren; nachgefragt.
+
+**Fehler / Debugging:** `TypeError: Criteria.__init__() got an unexpected keyword argument` beim
+Sammeln der Tests: die Testdatei war noch auf der alten Schnittstelle.
+
+**Offene Frage an CS 1:** Laut Review findet «mck» McKinsey. Über `firm_key` allein stimmt das nicht
+(`firm_key("mck")` = `mck`); läuft das über die Aliase in der App?
+
+**Gelernt:** Ein richtiger Plan garantiert keinen richtigen Code: Der Plan nannte den Import, der
+Diff hatte ihn nicht.

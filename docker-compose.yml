@@ -1,0 +1,28 @@
+# Local services: Postgres and Mailpit (catches all e-mails, UI on http://localhost:8025).
+# Postgres listens on 5433 so it does not clash with a locally installed Postgres.
+# Ports are bound to 127.0.0.1: the throwaway password below is only usable from this machine,
+# not from other devices in the same Wi-Fi. Production uses Azure secrets, never these values.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sanktready
+      POSTGRES_PASSWORD: sanktready
+      POSTGRES_DB: sanktready
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sanktready"]
+      interval: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  pgdata:

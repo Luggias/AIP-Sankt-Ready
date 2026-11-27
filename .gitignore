@@ -1,8 +1,25 @@
-# Virtuelle Umgebung und Python-Zwischendateien: gehören nicht ins Repo
+# Python
 .venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
+*.sqlite3
+
+# Node
+node_modules/
+frontend/dist/
+static/
+
+# Secrets (NFR-5): never commit real keys or student data
+.env
+.env.*
+!.env.example
+
+# OS / editors
 .DS_Store
-docs/ai-log/
+.idea/
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,226 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "react-router"
+
+import { api } from "@/lib/api"
+import type { Format, Gpa, Track } from "@/lib/auth"
+
+export interface Person {
+  id: number
+  name: string
+  programme: string
+  tracks: string[]
+  languages: string[]
+  target_firms: string[]
+}
+
+export interface MySlot {
+  id: number
+  start: string
+  format: Format
+  duration_minutes: number
+  online: boolean
+  booked: boolean
+  booked_by: Person | null
+}
+
+/** A free slot in the search result (FR-6). */
+export interface FreeSlot {
+  id: number
+  start: string
+  format: Format
+  duration_minutes: number
+  online: boolean
+}
+
+/** FR-6: a student who fits the search, with their free slots, earliest first. */
+export interface Match {
+  person: Person
+  slots: FreeSlot[]
+}
+
+export interface SearchResult {
+  matches: Match[]
+  truncated: boolean // more students fit than are shown
+}
+
+/** FR-5: track, format (of the slots) and at least one language are required, the rest is optional. */
+export interface Criteria {
+  track: Track
+  format: Format
+  languages: string[] // at least one in common
+  programmes: string[] // empty: any programme
+  semester?: number
+  gpa?: Gpa
+  tier?: 1 | 2 | 3
+  firm?: string
+}
+
+export interface Session {
+  id: number
+  start: string
+  format: Format
+  duration_minutes: number
+  online: boolean
+  role: "booker" | "owner"
+  partner: Person
+  setup: SetupState
+  agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
+}
+
+/** FR-11, who has to act: nothing saved, saved without link or place, me, the partner, done. */
+export type SetupState = "none" | "draft" | "you" | "partner" | "agreed"
+
+export interface SetupFields {
+  focus: string
+  online: boolean
+  location: string // online: meeting link; in person: place
+  preparation: string
+}
+
+export interface Setup extends SetupFields {
+  booking_id: number
+  start: string
+  format: Format
+  duration_minutes: number
+  role: "booker" | "owner"
+  partner: Person
+  proposed: boolean
+  version: string | null
+  agreed_by_me: boolean
+  agreed_by_partner: boolean
+  agree_by: string | null // as in Session
+  editable: boolean
+  free_cancel_until: string | null // FR-10: cancelling is free until then; null: it gives a point
+}
+
+/** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
+export const DURATIONS: Record<Format, number[]> = {
+  case_study: [90],
+  technical: [60, 90],
+  personal_fit: [30, 45, 60, 90],
+}
+
+const keys = { mine: ["slots", "mine"], search: ["slots", "search"], overview: ["overview"] }
+
+export const useMySlots = () => useQuery({ queryKey: keys.mine, queryFn: () => api<MySlot[]>("/slots/mine") })
+/** The search runs again whenever a filter changes; the old result stays until the new one is in. */
+export function useSearch(criteria: Criteria | undefined) {
+  const query = new URLSearchParams(
+    Object.entries(criteria ?? {}).flatMap(([k, v]) =>
+      v === undefined || v === "" ? [] : Array.isArray(v) ? v.map((item) => [k, item]) : [[k, String(v)]],
+    ),
+  ).toString()
+  return useQuery({
+    queryKey: [...keys.search, query],
+    queryFn: () => api<SearchResult>(`/search?${query}`),
+    enabled: criteria !== undefined,
+    placeholderData: keepPreviousData,
+  })
+}
+export const useOverview = () =>
+  useQuery({ queryKey: keys.overview, queryFn: () => api<{ upcoming: Session[]; past: Session[] }>("/overview") })
+
+/** After any change, everything that shows slots or sessions is fetched again. */
+function useRefresh() {
+  const client = useQueryClient()
+  return () => {
+    client.invalidateQueries({ queryKey: ["slots"] })
+    client.invalidateQueries({ queryKey: keys.overview })
+  }
+}
+
+export function usePublishSlot() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: (body: { start: string; format: Format; duration_minutes: number; online: boolean }) =>
+      api<MySlot>("/slots", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: refresh,
+  })
+}
+
+export function useDeleteSlot() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/slots/${id}`, { method: "DELETE" }),
+    onSuccess: refresh,
+  })
+}
+
+export function useBook() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: (slotId: number) => api<Session>("/bookings", { method: "POST", body: JSON.stringify({ slot_id: slotId }) }),
+    onSettled: refresh, // also after "already booked": the list must drop that slot
+  })
+}
+
+export const TRACKS: { value: Track; label: string }[] = [
+  { value: "consulting", label: "Consulting" },
+  { value: "law", label: "Law" },
+  { value: "investment_banking", label: "Investment Banking" },
+  { value: "private_equity", label: "Private Equity" },
+  { value: "other", label: "Other" },
+]
+export const FORMATS: { value: Format; label: string }[] = [
+  { value: "case_study", label: "Case study" },
+  { value: "technical", label: "Technical" },
+  { value: "personal_fit", label: "Personal fit" },
+]
+
+const LABELS: Record<string, string> = Object.fromEntries([...TRACKS, ...FORMATS].map((o) => [o.value, o.label]))
+export const label = (value: string) => LABELS[value] ?? value
+
+const setupKey = (bookingId: number) => ["setup", bookingId]
+
+/**
+ * While the page is open, the partner's changes come in without a reload: on returning to the tab
+ * and every 30 seconds (review of PR #8). `bookingId` null means the address is not a session.
+ */
+export const useSetup = (bookingId: number | null) =>
+  useQuery({
+    queryKey: setupKey(bookingId ?? 0),
+    queryFn: () => api<Setup>(`/bookings/${bookingId}/setup`),
+    enabled: bookingId !== null,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+  })
+
+/** Saving or agreeing updates the setup in place and refreshes the overview. */
+function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
+    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
+  })
+}
+
+export const useSaveSetup = (bookingId: number) =>
+  useSetupChange(bookingId, (fields: SetupFields) =>
+    api<Setup>(`/bookings/${bookingId}/setup`, { method: "PUT", body: JSON.stringify(fields) }),
+  )
+
+export const useAgreeSetup = (bookingId: number) =>
+  useSetupChange(bookingId, (version: string) =>
+    api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
+  )
+
+/**
+ * FR-10: cancel a session, then show the overview with a notice (0 or 1 blacklist point).
+ * Navigating here, not in the page: the page loses its session data once the setup is dropped, and
+ * a callback passed to mutate() does not run for a component that is gone (fix after own test).
+ */
+export function useCancelSession(bookingId: number) {
+  const refresh = useRefresh()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
+    onSuccess: ({ points }) => {
+      navigate(`/overview?cancelled=${points}`)
+      client.removeQueries({ queryKey: setupKey(bookingId) })
+    },
+    onSettled: refresh,
+  })
+}

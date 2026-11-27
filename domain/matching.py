@@ -1,66 +1,57 @@
-"""Modul matching: Partnersuche und Filter (BWL 1).
+"""Partner search and filters (owner: BWL 1). FR-5, FR-6, part of FR-29.
 
-Schnittstelle aus der Arbeitsaufteilung, Abschnitt 5.2.
-Die Funktion find_partners ist noch leer und wird Schritt für Schritt
-mit dem Agent gebaut, jeweils zuerst der Test, dann der Code.
+Signatures as decided in Session 1. The bodies are built by BWL 1 with the agent,
+tests first (tests/domain/test_matching.py).
 """
+
 from dataclasses import dataclass
 from datetime import datetime
 
+from domain.firms import firm_key
 from domain.types import Format, Gpa, Profile, Slot, Track
 
 
 @dataclass(frozen=True)
 class Criteria:  # FR-5
     track: Track
-    format: Format
-    language: str
-    major: str | None = None  # optional filters
-    semester: int | None = None
+    format: Format  # of the slots: only free slots of this format count (Session 2)
+    # Several languages and programmes: a profile fits if it has at least one of them
+    # (CS 1 after testing the search, 23.11.2026; confirmed in Session 2).
+    languages: frozenset[str]
+    programmes: frozenset[str] = frozenset()  # optional filters; empty = any programme
+    semester: int | None = None  # this semester or higher
     gpa: Gpa | None = None
     tier: int | None = None  # >= 1 internship in this tier
+    firm: str | None = None  # one of the profile's target_firms (compare with firms.firm_key)
 
 
 @dataclass(frozen=True)
 class Match:
     profile: Profile
-    free_slots: list[Slot]  # free, future, sorted by start
-    scores: dict[str, float] | None = None  # FR-5, FR-15; None if not visible yet
+    free_slots: list[Slot]  # free, future, of the searched format, sorted by start
+    scores: dict[str, float] | None = None  # FR-15; None while not visible yet
 
 
-def find_partners(searcher_id: int, criteria: Criteria,
-                  profiles: list[Profile], slots: list[Slot],
-                  suspended: set[int], now: datetime,
-                  scores: dict[int, dict[str, float] | None] | None = None
-                  ) -> list[Match]:
+def find_partners(
+    searcher_id: int,
+    criteria: Criteria,
+    profiles: list[Profile],
+    slots: list[Slot],
+    suspended: set[int],
+    now: datetime,
+    scores: dict[int, dict[str, float] | None] | None = None,
+) -> list[Match]:
     """FR-5, FR-6, FR-29: students matching the criteria with at least one
-    free future slot; never the searcher, never suspended students.
+    free future slot of the searched format; never the searcher, never
+    suspended students. Sorted by earliest free slot, then the average of
+    the three FR-15 scores (none last), then student_id.
 
-    Decisions (BWL 1, 21.11.2026, to be confirmed by the group):
-    - A slot is "future" only if it starts strictly after now.
-    - Results are sorted by their earliest free slot; each Match lists only
-      its free future slots, earliest first.
-    - There is no single "reliability score" (FR-5 is outdated since FR-13 and
-      FR-15 changed). The search shows the three scores of FR-15:
-      punctuality, engagement and preparation (averages, 1-5, higher = better).
-    - scores maps student_id -> the result of ratings_blacklist.scores()
-      (BWL 3): a dict with the three averages, or None while fewer than three
-      ratings exist. It is optional: without it, no Match has scores. Each
-      Match carries the student's dict or None.
-      [interface extension, to be agreed with CS 1 and BWL 3]
-    - Ties (same earliest free slot) are broken by the average of the three
-      scores, highest first; students without scores come after those with
-      scores; remaining ties by student_id, ascending.
-    - Track, format and language: one of the profile's values must equal
-      the searched value.
-    - Semester filter means "this semester or higher".
-    - GPA filter means "this category or better" (HIGH > MID > LOW);
-      a profile without a GPA category does not pass a GPA filter.
-    - Tier filter means at least one internship in that tier.
-    """
+    scores (Session 2, from the draft of BWL 1): student_id -> the result of
+    ratings_blacklist.scores(), or None while not visible yet. Each Match
+    carries its student's scores."""
     free_by_owner: dict[int, list[Slot]] = {}
     for s in slots:
-        if not s.booked and s.start > now:
+        if not s.booked and s.start > now and s.format == criteria.format:
             free_by_owner.setdefault(s.owner_id, []).append(s)
 
     matches: list[Match] = []
@@ -84,35 +75,35 @@ _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
 
 
 def _meets_criteria(p: Profile, c: Criteria) -> bool:
-    if c.track not in p.tracks or c.format not in p.formats:
+    """Track, at least one shared language, programme (empty = any), semester or
+    higher, GPA this or better (no GPA fails), >= 1 internship in the tier, and
+    the firm among the target firms (compared with firm_key)."""
+    if c.track not in p.tracks:
         return False
-    if c.language not in p.languages:
+    if c.languages.isdisjoint(p.languages):
         return False
-    if c.major is not None and p.major != c.major:
+    if c.programmes and p.programme not in c.programmes:
         return False
     if c.semester is not None and p.semester < c.semester:
         return False
-    if c.gpa is not None and (
-            p.gpa is None or _GPA_RANK[p.gpa] < _GPA_RANK[c.gpa]):
+    if c.gpa is not None and (p.gpa is None or _GPA_RANK[p.gpa] < _GPA_RANK[c.gpa]):
         return False
     if c.tier is not None and p.internships.get(c.tier, 0) < 1:
         return False
-    return True
+    return c.firm is None or firm_key(c.firm) in {firm_key(f) for f in p.target_firms}
 
 
 _SCORE_KEYS = ("punctuality", "engagement", "preparation")  # FR-15
 
 
-def _average(s: dict[str, float]) -> float:
-    """Average of the three FR-15 scores."""
-    return sum(s[k] for k in _SCORE_KEYS) / len(_SCORE_KEYS)
+def _average(s: dict[str, float] | None) -> float | None:
+    """Average of the FR-15 scores that are present; None if none is present."""
+    values = [s[k] for k in _SCORE_KEYS if k in s] if s else []
+    return sum(values) / len(values) if values else None
 
 
-def _sort_key(m: Match):
-    """Earliest free slot, then average of the three scores (highest first,
+def _sort_key(m: Match) -> tuple:
+    """Earliest free slot, then the average of the scores (highest first,
     no scores last), then student_id ascending."""
-    has_scores = m.scores is not None
-    return (m.free_slots[0].start,
-            0 if has_scores else 1,
-            -_average(m.scores) if has_scores else 0.0,
-            m.profile.student_id)
+    average = _average(m.scores)
+    return (m.free_slots[0].start, average is None, -(average or 0.0), m.profile.student_id)
