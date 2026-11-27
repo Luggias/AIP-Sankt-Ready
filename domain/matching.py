@@ -93,13 +93,10 @@ def _meets_criteria(p: Profile, c: Criteria) -> bool:
     return c.firm is None or firm_key(c.firm) in {firm_key(f) for f in p.target_firms}
 
 
-_SCORE_KEYS = ("punctuality", "engagement", "preparation")  # FR-15
-
-
 def _average(s: dict[str, float] | None) -> float | None:
-    """Average of the FR-15 scores that are present; None if none is present."""
-    values = [s[k] for k in _SCORE_KEYS if k in s] if s else []
-    return sum(values) / len(values) if values else None
+    """Average over all values of the scores dict (same rule as the stand-in in
+    app/services/rules.py); None or an empty dict means no scores."""
+    return sum(s.values()) / len(s) if s else None
 
 
 def _sort_key(m: Match) -> tuple:
