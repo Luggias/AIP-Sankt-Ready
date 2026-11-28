@@ -1,16 +1,16 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
 | | |
 |---|---|
-| Adresse | https://sanktready.tsuhner.com (eigene Domain) |
+| Adresse | https://sanktready.ch (eigene Domain, seit 28.11.2026; `www` leitet weiter) |
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.tsuhner.com` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch` |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
@@ -25,7 +25,7 @@ Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 
 ```mermaid
 flowchart LR
-  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
+  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.ch<br/>A-Eintrag]
   dns --> ingress
   subgraph azure["Azure, polandcentral, rg-sanktready"]
     subgraph cae["Container Apps Environment cae-sanktready-plc"]
@@ -125,7 +125,8 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `MAIL_BACKEND` | Klartext | `brevo` |
 | `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
-| `APP_BASE_URL` | Klartext | `https://sanktready.tsuhner.com`; Links in Mails und Origin-Check |
+| `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
+| `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |
 | `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
 | `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (läuft am 31.12.2026 ab); ohne ihn sagt der CV-Upload «unavailable» |
 | `BEDROCK_REGION` | Klartext | `eu-north-1`; die App startet nur mit einer `eu-`-Region (NFR-5) |
@@ -250,24 +251,45 @@ Budget-Alarm in AWS setzen und den Schlüssel nach der Präsentation löschen.
 
 ## Eigene Domain
 
-Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
+`sanktready.ch`, registriert am 28.11.2026 bei Swizzonic (DNS dort, mit DNSSEC). Die Zertifikate
+erneuert Azure selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adresse ist
+in Azure entfernt.
 
-1. Im DNS von `tsuhner.com` (bei Cloudflare):
-   - **A-Eintrag** `sanktready` auf die statische IP des Environments.
-   - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
-   - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
-   - Cloudflare-Proxy **aus** («DNS only», graue Wolke). Mit Proxy zeigt der A-Eintrag auf
-     Cloudflare-IPs, und Azure kann die Domain nicht bestätigen. Ausserdem wäre Cloudflare ein
-     weiterer Proxy (dann `TRUSTED_PROXY_HOPS=2`) und ein weiterer Dienstleister für NFR-5.
+1. DNS-Einträge bei Swizzonic:
+
+   | Typ | Name | Wert | Zweck |
+   |---|---|---|---|
+   | A | `@` | statische IP des Environments (`74.153.32.133`) | App |
+   | TXT | `asuid` | Verifizierungs-ID des Environments | Azure prüft die Domain |
+   | CNAME | `www` | `ca-sanktready.<…>.polandcentral.azurecontainerapps.io` | `www`, leitet weiter |
+   | TXT | `asuid.www` | dieselbe Verifizierungs-ID | Azure prüft `www` |
+   | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
+   | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
+   | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+
+   - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
+   - **Nur ein** DMARC-Eintrag: Swizzonic legt selbst einen an; bei zweien werten Empfänger keinen aus.
+   - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
+   - SPF und MX sind die Vorgaben von Swizzonic; Brevo braucht sie nicht.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
+   az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
    ```
-2. Hostname hinzufügen und verwaltetes Zertifikat (gratis) binden:
+2. Hostnamen hinzufügen und verwaltete Zertifikate (gratis) binden; `sanktready.ch` über HTTP
+   (A-Eintrag), `www` über den CNAME:
    ```bash
-   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com
-   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready-plc --validation-method HTTP
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.ch
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.ch --environment cae-sanktready-plc --validation-method HTTP
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname www.sanktready.ch
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname www.sanktready.ch --environment cae-sanktready-plc --validation-method CNAME
    ```
-3. `APP_BASE_URL=https://sanktready.tsuhner.com` setzen.
+3. Domain in Brevo bestätigen, danach `APP_BASE_URL=https://sanktready.ch` und
+   `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
+
+**Weiterleitung von `www`:** DNS kann nicht weiterleiten, der CNAME bringt `www` nur zum selben
+Server. Die App antwortet darum auf `www.<Domain aus APP_BASE_URL>` mit 308 auf `APP_BASE_URL`
+(`app/main.py`), weil Origin-Check und Session-Cookie nur für eine Adresse gelten. Andere Namen
+leitet sie nicht weiter: Tick-Job und Smoke-Test rufen die App über `azurecontainerapps.io` auf.
 
 ## Wer hat Zugriff
 

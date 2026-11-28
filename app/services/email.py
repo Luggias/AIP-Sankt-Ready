@@ -17,11 +17,11 @@ from datetime import datetime
 from email.message import EmailMessage
 from functools import lru_cache
 from typing import Protocol
-from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.config import Settings, get_settings
+from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
 
@@ -150,9 +150,6 @@ def password_reset_mail(to: str, link: str) -> Mail:
             "Sankt Ready"
         ),
     )
-
-
-ZURICH = ZoneInfo("Europe/Zurich")
 
 
 def _when(start: datetime) -> str:
