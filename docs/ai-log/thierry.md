@@ -925,3 +925,10 @@ alles umsetzen und dann den PR öffnen?»
 
 **Was ich geprüft oder korrigiert habe:** Bild und Ton ohne Isolation selbst mit zwei Fenstern getestet. Die
 Entwürfe zu NFR-5 und zum Report freigegeben. Entschieden: zuerst alles umsetzen, dann den PR öffnen.
+
+**Nachtrag (29.11.2026):** «Den zufälligen Session-Namen als Titel finde ich nicht so toll, braucht es das?»
+Antwort: Der Name selbst schützt nicht, beitreten kann nur, wer ein Token von uns hat. Zufällig bleibt er, weil
+lokale Datenbanken und die echte dasselbe Zoom-Konto nutzen: Mit der Buchungsnummer als Name kämen Buchung 1
+lokal und Buchung 1 live in denselben Call. Stattdessen ersetzt `src/call.css` den Titel durch «Mock interview
+with <Vorname>»; im Info-Fenster (i) bleibt der echte Name für die Fehlersuche. Von mir geprüft: zwei Personen
+im selben Call, Wiederverbinden nach Verlassen und nach Netzunterbruch; Zoom-Keys in Azure gesetzt.

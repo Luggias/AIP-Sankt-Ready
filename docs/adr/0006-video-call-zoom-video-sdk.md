@@ -139,6 +139,10 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   Session-Seite, `frontend/call.html` mit `src/pages/call.tsx`.
 - Ohne `ZOOM_SDK_KEY` und `ZOOM_SDK_SECRET` bietet das Setup den Call nicht an (lokal und in der CI).
 - Lokal getestet: Setup mit Call speichern, Hinweis, Vorschau, Beitritt, Verlassen zurück zur Session-Seite.
+- Titel im Call: Das Toolkit zeigt den Namen der Zoom-Session. Der bleibt zufällig, weil lokale Datenbanken
+  und die echte dasselbe Zoom-Konto nutzen und Buchungsnummern sich wiederholen; mit einer Nummer als Name
+  landeten Buchung 1 lokal und Buchung 1 live im selben Call. Statt des Namens zeigt `src/call.css` «Mock
+  interview with <Vorname>».
 
 ## Stand der offenen Punkte (28.11.2026)
 
@@ -149,9 +153,10 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 4. **Browser und Sicherheits-Header:** erledigt, siehe Test vom 28.11.2026. Es geht ohne Isolation und ohne
    Änderung an unseren Headern. Bild und Ton ohne Isolation hat CS 1 mit zwei Fenstern geprüft.
 5. **Report:** von CS 1 freigegeben; der Text unten kommt in den Report.
-6. **Noch von Hand zu prüfen:** ein Call länger als 30 Minuten (das Token läuft dann ab; Zoom prüft es laut
-   Doku nur beim Beitritt), Wiederverbinden nach einem kurzen Netzunterbruch, und ein Test mit zwei Geräten
-   auf der echten Domain.
+6. **Von Hand geprüft (CS 1, 28.11.2026):** zwei Personen im selben Call, Wiederverbinden nach Verlassen und
+   nach einem Netzunterbruch. **Noch offen:** ein Call länger als 30 Minuten (das Token läuft dann ab; Zoom
+   prüft es laut Doku nur beim Beitritt) und ein Test auf der echten Domain nach dem Deploy. Die Zoom-Keys sind
+   in Azure gesetzt.
 
 ### Punkt 1: NFR-5
 

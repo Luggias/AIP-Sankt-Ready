@@ -1,0 +1,12 @@
+/* Video call page (ADR-0006). The UI Toolkit titles the call with the Zoom session name, which is
+   random so that no two bookings (or a local and the live database) share a session. Shown instead:
+   "Mock interview with <first name>", set as --call-title by pages/call.tsx. The id belongs to the
+   pinned toolkit version (2.6.0-1); after an update, check that the title still shows. The info
+   popup (i) keeps the real name for troubleshooting. */
+#uikit-header-session-info > span {
+  display: none;
+}
+
+#uikit-header-session-info::after {
+  content: var(--call-title, "");
+}

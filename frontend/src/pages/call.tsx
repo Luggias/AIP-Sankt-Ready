@@ -64,8 +64,12 @@ export function CallPage() {
     )
   }, [])
 
-  async function join(acceptNotice: boolean) {
+  async function join(setup: Setup, acceptNotice: boolean) {
     setState({ step: "joining" })
+    // The toolkit shows the Zoom session name (random, see app/services/video_call.py) as its title;
+    // call.css puts this one in its place.
+    const partner = setup.partner.name.split(" ")[0]
+    container.current!.style.setProperty("--call-title", JSON.stringify(`Mock interview with ${partner}`))
     try {
       const call = await api<CallToken>(`/bookings/${bookingId}/call-token`, {
         method: "POST",
@@ -128,14 +132,14 @@ export function CallPage() {
             </Button>
           </div>
         )}
-        {state.step === "notice" && <Notice onAccept={() => join(true)} />}
+        {state.step === "notice" && <Notice onAccept={() => join(state.setup, true)} />}
         {state.step === "ready" && (
           <div className="mt-10 grid max-w-2xl justify-items-start gap-4">
             <h1 className="text-title font-normal">Video call</h1>
             <p className="text-muted-foreground">
               Check your camera and microphone on the next screen, then join.
             </p>
-            <Button onClick={() => join(false)}>Join the call</Button>
+            <Button onClick={() => join(state.setup, false)}>Join the call</Button>
           </div>
         )}
         <div ref={container} className={state.step === "in-call" ? "mt-2 h-[min(80svh,760px)]" : "hidden"} />
