@@ -266,6 +266,7 @@ Offen (Stand 25.11.2026):
 - **Format pro Slot und FR-12-Frist:** in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
+- **Videocall (ADR-0006):** Zooms DPA ablegen und die Zertifizierung unter dem Data Privacy Framework prüfen; Zählung der Minuten im Zoom-Dashboard nachsehen; nach dem Deploy ein Call länger als 30 Minuten auf `sanktready.ch`.
 - **Merge-Reihenfolge auf `main`** (Stand 25.11.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes:
   1. #8 (Paket E mit Format pro Slot und FR-12): fertig, braucht die Freigabe einer anderen Person (Ruleset auf `main`).
   2. #11 (BWL 2, `booking_rules`): von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach ersetzt sie die Ersatzlogik in `app/services/rules.py`.

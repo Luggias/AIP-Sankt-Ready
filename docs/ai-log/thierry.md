@@ -932,3 +932,18 @@ lokale Datenbanken und die echte dasselbe Zoom-Konto nutzen: Mit der Buchungsnum
 lokal und Buchung 1 live in denselben Call. Stattdessen ersetzt `src/call.css` den Titel durch «Mock interview
 with <Vorname>»; im Info-Fenster (i) bleibt der echte Name für die Fehlersuche. Von mir geprüft: zwei Personen
 im selben Call, Wiederverbinden nach Verlassen und nach Netzunterbruch; Zoom-Keys in Azure gesetzt.
+
+## 2026-11-29: Docs nachgeführt, PR für den Videocall (Branch `cs1/zoom-plan`)
+
+**Prompt:** «Bitte alle Docs und auch meinen KI-Log nachführen, lokalen Server beenden, pushen, PR eröffnen und
+Luggias als Reviewer hinterlegen.»
+
+**Was zurückkam:**
+- README: Videocall lokal aus, wie man ihn mit eigenen Keys testet. Testplan: Zeile für die Erweiterung von FR-11
+  und der Token-Test bei NFR-5. Runbook: Keys gesetzt, offene Punkte (DPA, Data Privacy Framework, Minuten).
+  Plan: offene Punkte zum Videocall.
+- Lokale Server gestoppt, die Test-Datenbank `sanktready_zoomtest` gelöscht.
+- Branch gepusht und PR geöffnet, Reviewer Luggias (CS 2).
+
+**Was ich geprüft oder korrigiert habe:** Zwei Personen im selben Call, Bild, Ton und Wiederverbinden selbst
+getestet; die Zoom-Keys selbst in Azure gesetzt. Entschieden, den PR erst nach der fertigen Umsetzung zu öffnen.

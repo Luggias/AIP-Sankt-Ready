@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -271,6 +271,10 @@ für Regionen, die im Konto aktiviert sind. Ohne diese Einstellung lief der Test
 
 **Einrichten:** Key und Secret aus dem Zoom-Konto in die eigene `.env` schreiben (`ZOOM_SDK_KEY`,
 `ZOOM_SDK_SECRET`), dann `infra/set-secrets.sh zoom`. Danach bietet das Setup «Video call in Sankt Ready» an.
+Gesetzt von CS 1 am 28.11.2026; wirksam ab dem Deploy dieses Branches.
+
+**Offen:** Zooms Auftragsverarbeitungsvertrag (DPA) ablegen und prüfen, ob Zoom unter dem EU-US Data Privacy
+Framework zertifiziert ist (wie beim Brevo-DPA); nachsehen, ob Zoom die Minuten pro Person zählt.
 
 **Wie es läuft:**
 - Ab 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
