@@ -152,6 +152,7 @@ Wartet auf Paket D (CS 1) und auf `ratings_blacklist.py` (BWL 3). Schema steht (
 - [x] **Angriffsprotokoll:** A1–A9 ausgeführt, als Tests in `tests/api/test_attacks_cs2.py`; jedes Risiko
   behoben oder begründet akzeptiert
 - [x] A10: echte Prompt Injection gegen Bedrock (26.11.: Modell ignorierte sie, `clean()` bleibt die Abwehr)
+- [x] A11: gegenseitige No-Show-Meldung (Review PR #12), Option D entschieden 28.11.2026 und als Restrisiko akzeptiert
 
 ## 3. Zeitplan
 
