@@ -191,14 +191,26 @@ def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
     )
 
 
-def booking_cancelled_mail(to: str, partner: str, start: datetime, slot_open: bool) -> Mail:
+# Sankt Ready cannot remove a Teams meeting from a calendar (no Graph rights, calendar spike).
+TEAMS_MEETING_STAYS = (
+    "The Teams meeting for this session stays in your calendar. If you created it, cancel it in "
+    "Teams, so it disappears for both of you; otherwise remove it from your calendar.\n"
+)
+
+
+def booking_cancelled_mail(
+    to: str, partner: str, start: datetime, slot_open: bool, teams: bool = False
+) -> Mail:
     """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
-    slot, which can be booked again."""
+    slot, which can be booked again. ``teams``: the setup has a Teams link, whose meeting stays in
+    the calendar (review of the Teams button, CS 1)."""
     after = (
         "Your slot is open again, so someone else can book it.\n"
         if slot_open
         else "You can book another slot at any time.\n"
     )
+    if teams:
+        after += TEAMS_MEETING_STAYS
     return Mail(
         to=to,
         subject="Your mock interview was cancelled",

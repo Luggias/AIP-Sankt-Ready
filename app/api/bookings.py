@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.setup import active_session, agree_by
+from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
@@ -139,7 +139,11 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     me = db.get(Profile, user.id)
     email = db.scalar(select(User.email).where(User.id == partner_id))
     mail = booking_cancelled_mail(
-        email, me.name if me else "Your partner", slot.start, slot_open=not by_owner
+        email,
+        me.name if me else "Your partner",
+        slot.start,
+        slot_open=not by_owner,
+        teams=has_teams_meeting(db.get(BookingSetup, booking.id)),
     )
     soon = slot.start - now < CANCEL_MAIL_ALWAYS
     _tell_partner(mailer, mail, booking.id, sender=user.id, soon=soon)

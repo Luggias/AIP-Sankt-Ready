@@ -84,6 +84,8 @@ export interface Setup extends SetupFields {
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
+  partner_email: string // only the two students of a session see it (Teams invitation)
+  teams_meeting: boolean // the saved link is a Teams meeting; decided by the server only
   proposed: boolean
   version: string | null
   agreed_by_me: boolean
@@ -207,18 +209,42 @@ export const useAgreeSetup = (bookingId: number) =>
   )
 
 /**
+ * Microsoft Teams opens its form for a new meeting, filled in with the time, a title and the
+ * partner's address; saving it there invites the partner. No sign-in to Microsoft from our side:
+ * HSG lets students grant third-party apps only email and sign-in rights (calendar spike, CS 1).
+ * Documented format: learn.microsoft.com, "Deep link to a workflow in Teams".
+ */
+export function teamsMeetingUrl(setup: Setup, myName?: string): string {
+  const end = new Date(Date.parse(setup.start) + setup.duration_minutes * 60_000)
+  // Both names: Teams sends the subject unchanged to the partner (review of PR #16 by CS 2).
+  const names = [myName, setup.partner.name].filter(Boolean).join(" and ")
+  const params = {
+    subject: `Sankt Ready: ${label(setup.format)} mock interview, ${names}`,
+    startTime: new Date(setup.start).toISOString(),
+    endTime: end.toISOString(),
+    content: `Booked on Sankt Ready: ${window.location.origin}/sessions/${setup.booking_id}`,
+    attendees: setup.partner_email,
+  }
+  // encodeURIComponent, not URLSearchParams: Teams does not read "+" as a space.
+  const query = Object.entries(params)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+    .join("&")
+  return `https://teams.microsoft.com/l/meeting/new?${query}`
+}
+
+/**
  * FR-10: cancel a session, then show the overview with a notice (0 or 1 blacklist point).
  * Navigating here, not in the page: the page loses its session data once the setup is dropped, and
  * a callback passed to mutate() does not run for a component that is gone (fix after own test).
  */
-export function useCancelSession(bookingId: number) {
+export function useCancelSession(bookingId: number, teams = false) {
   const refresh = useRefresh()
   const client = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
     mutationFn: () => api<{ points: number }>(`/bookings/${bookingId}/cancel`, { method: "POST" }),
     onSuccess: ({ points }) => {
-      navigate(`/overview?cancelled=${points}`)
+      navigate(`/overview?cancelled=${points}${teams ? "&teams=1" : ""}`)
       client.removeQueries({ queryKey: setupKey(bookingId) })
     },
     onSettled: refresh,

@@ -207,3 +207,31 @@ def test_fr10_a_real_cancellation_within_48_hours_always_sends_the_mail(
     outbox.mails.clear()
     assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
     assert [mail.to for mail in outbox.mails] == [ANNA]
+
+
+@pytest.mark.parametrize(
+    ("link", "teams"),
+    [
+        ("https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0", True),
+        ("https://teams.live.com/meet/9876", True),
+        ("https://teams.cloud.microsoft/meet/123?p=abc", True),  # newer address (review PR #16)
+        ("https://gov.teams.microsoft.com/l/meetup-join/1", True),  # subdomain
+        ("https://evilteams.microsoft.com.example/x", False),
+        ("https://unisg.zoom.us/j/123", False),
+        ("https://example.ch/teams.microsoft.com", False),  # by host, not anywhere in the link
+    ],
+)
+def test_fr10_the_cancellation_mail_says_the_teams_meeting_stays(
+    session, outbox: Outbox, link, teams
+):
+    """Review of the Teams button (CS 1): we cannot remove a Teams meeting, so the mail says so."""
+    anna, ben, booking_id, _ = session
+    setup = {"focus": "", "online": True, "location": link, "preparation": ""}
+    saved = ben.put(f"/api/bookings/{booking_id}/setup", json=setup)
+    assert saved.status_code == 200
+    assert saved.json()["teams_meeting"] is teams  # the frontend reads only this (review PR #16)
+    outbox.mails.clear()
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+    assert ben.get(f"/api/bookings/{booking_id}/setup").status_code == 404  # cancelled
+    [mail] = outbox.mails
+    assert ("Teams meeting for this session stays" in mail.text) is teams
