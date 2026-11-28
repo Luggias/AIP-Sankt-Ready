@@ -479,3 +479,52 @@ sie einen No-Show-Punkt hat. Die Meldende (A) behält ihren Freifall.
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: #2 zurückgenommen, als Restrisiko behandelt (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> oder wäre es smart, die vorherige Änderung rückgängig zu machen und es als Restrisiko zu behandeln? …
+> Im Fall von einem gegensätzlichen No-Show kann allerdings der Fall sein, dass sich die Personen bei
+> einem persönlichen Treffen in der realen Welt nicht finden, da sie keinen genauen Treffpunkt
+> vereinbart haben.
+
+**Was zurückkam:** Das zweite Code-Review hat in meiner Umsetzung von #2 eine neue Hintertür gefunden:
+Wer wirklich nicht erschienen ist, wird korrekt als No-Show gemeldet und schickt *danach* eine normale
+Bewertung mit erfundenen Scores. Damit galt die Buchung als widersprüchlich, die Person bekam den
+Freifall, und die meldende Person erhielt gefälschte Scores. Die KI schlug vor, die Regel zu schärfen
+(nur wenn die normale Bewertung vor der Meldung kam). Ich habe stattdessen entschieden, #2 ganz
+zurückzunehmen.
+- `mutual_no_shows` erkennt wieder nur echte gegenseitige No-Show-Meldungen. Der Fall «No-Show gegen
+  eine normale Bewertung» ist als Restrisiko mit einem eigenen Test dokumentiert: Die gemeldete Person
+  bekommt 2 Punkte.
+- Weiter drin: #3, #4, #6 sowie zwei Hinweise für den Einbau aus dem zweiten Review.
+  `mutual_no_shows` braucht die Bewertungen beider Beteiligten; die Datenbank sollte nur einen Punkt
+  pro Person, Grund und Buchung erlauben.
+- Ergebnis: 77 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 341 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid:** #2 nicht umsetzen, sondern als Restrisiko behandeln. Es geht an CS 2 fürs Threat
+  Model und ist ein Punkt für die Gruppe.
+- **Neue Frage an die Gruppe:** Sollen die gesammelten Punkte jedes Semester zurückgesetzt werden?
+  Heute gehen sie nur nach einer Sperre auf 0 (FR-30); sonst bleiben sie stehen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Meine erste Umsetzung von #2 hat ein Problem gelöst und dabei ein neues
+geschaffen. Gefunden hat es das zweite Code-Review vor dem Push, nicht die Tests: Die Tests prüften nur
+den beabsichtigten Fall, nicht den Missbrauch.
+
+**Gelernt:** Ich wollte #2 zuerst einbauen, weil eine normale Bewertung und eine No-Show-Meldung gegen
+dieselbe Person keinen Sinn ergeben und B sich nicht wehren konnte. Nach dem zweiten Code-Review habe
+ich es doch nicht gemacht:
+1. Der Freifall hätte eine neue Hintertür geöffnet (hinterher normal bewerten).
+2. Anders als bei gegenseitigen No-Shows gibt es hier keinen ehrlichen Fall. Zwei Personen, die sich
+   ohne genauen Treffpunkt verpassen, melden sich *beide* als No-Show; «normal bewertet» und «nicht da»
+   schliessen sich dagegen aus, einer lügt sicher.
+3. Eine einzelne falsche Meldung gibt 2 Punkte und sperrt allein niemanden (Sperre erst ab mehr als 3).
+
+Ein Freifall ist nur dort sinnvoll, wo es auch ein ehrliches Missverständnis geben kann. Jede neue
+Ausnahme sollte ich darauf prüfen, ob sie sich missbrauchen lässt, nicht nur darauf, ob sie das
+ursprüngliche Problem löst.

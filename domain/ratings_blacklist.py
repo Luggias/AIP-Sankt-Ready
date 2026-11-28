@@ -20,7 +20,11 @@ Notes for the integration (CS 2):
   count once; storing the same rating twice with a different time stamp must be
   prevented by the database (one rating per rater and booking).
 - status: `mutual_no_show_bookings` is required (keyword); pass
-  mutual_no_shows(ratings of the student's bookings), or an empty set.
+  mutual_no_shows(ratings of the student's bookings), or an empty set. That list needs
+  the ratings of BOTH participants (given and received), unlike scores(); with only
+  the received ones mutual reports are missed.
+- Points are de-duplicated as exact copies only; the database should allow one point
+  per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
 
 from dataclasses import dataclass
@@ -137,30 +141,20 @@ def point_from_rating(rating: Rating, booking: Booking) -> Point | None:
 
 
 def mutual_no_shows(ratings: list[Rating]) -> set[int]:
-    """Bookings with contradictory reports: both participants reported each
-    other as a no-show, or one reported the other as a no-show although the
-    other one left a normal rating with scores for the same booking (they
-    cannot both be true; decided by BWL 3, PR #12). One of them is not telling
-    the truth, and the system cannot tell who. Pass the result to status(),
-    which applies option D. In the second case only the reported student has
-    a no-show point, so only they use up their free case."""
-    reporters: dict[int, set[int]] = {}  # booking -> raters who reported a no-show
-    reported: dict[int, set[int]] = {}  # booking -> students reported as a no-show
-    normal_raters: dict[int, set[int]] = {}  # booking -> raters with a normal rating
+    """Bookings in which both participants reported each other as a no-show.
+    This can happen honestly (e.g. they missed each other at an in-person
+    meeting without an exact meeting point), or one of them is lying; the
+    system cannot tell. Pass the result to status(), which applies option D
+    (PR #12). Needs the ratings of BOTH participants of each booking.
+    A no-show report against a student who rated the session normally is not
+    treated as mutual: the reported student gets the 2 points (residual risk,
+    decided by BWL 3; a free case there would let a real no-show escape by
+    rating normally afterwards)."""
+    reporters: dict[int, set[int]] = {}
     for r in ratings:
         if r.no_show:
             reporters.setdefault(r.booking_id, set()).add(r.rater_id)
-            reported.setdefault(r.booking_id, set()).add(r.rated_id)
-        else:
-            normal_raters.setdefault(r.booking_id, set()).add(r.rater_id)
-    mutual = {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
-    # A no-show report against someone who rated the session normally
-    contradicted = {
-        booking_id
-        for booking_id, students in reported.items()
-        if students & normal_raters.get(booking_id, set())
-    }
-    return mutual | contradicted
+    return {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
 
 
 def status(

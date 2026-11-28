@@ -441,12 +441,21 @@ def test_fr26_mutual_no_shows_found():
 
 
 def test_fr26_single_no_show_is_not_mutual():
-    """Eine No-Show-Meldung allein ist nicht widersprüchlich. (Früher stand hier
-    auch «No-Show plus normale Bewertung der gemeldeten Person»; das ist seit
-    dem Entscheid zu #2 widersprüchlich, siehe Test weiter unten.)"""
+    """Eine No-Show-Meldung allein ist nicht widersprüchlich."""
     assert mutual_no_shows([rating(no_show=True)]) == set()
-    # Die gemeldete Person hat noch nicht bewertet: nicht widersprüchlich
-    assert mutual_no_shows([rating(rater=BOOKER, rated=OWNER, no_show=True)]) == set()
+
+
+def test_fr26_no_show_against_a_normal_rating_is_not_mutual():
+    """Restrisiko, Entscheid BWL 3 (#2 zurückgenommen): B hat die Session
+    normal bewertet, A meldet B als No-Show. Das ist kein Freifall, B bekommt
+    die 2 Punkte. Ein Freifall hier liesse eine Person, die wirklich fehlte,
+    entkommen, indem sie hinterher normal bewertet; eine falsche Meldung allein
+    (2 Punkte) sperrt niemanden."""
+    ratings = [
+        rating(rater=BOOKER, rated=OWNER, submitted=START + timedelta(minutes=10)),
+        rating(rater=OWNER, rated=BOOKER, no_show=True, submitted=START + timedelta(minutes=15)),
+    ]
+    assert mutual_no_shows(ratings) == set()
 
 
 def test_fr26_mutual_no_shows_per_booking():
@@ -586,37 +595,12 @@ def test_fr28_d_mutual_no_show_during_suspension_does_not_use_free_case():
     assert status(points, at(3, 6, 2027), mutual_no_show_bookings=mutuals) == Status(0, None)
 
 
-# --- Code-Review vom 28.11. (#2, #3, #6) ------------------------------------
+# --- Code-Review vom 28.11. (#3, #6) ------------------------------------
 
 
-def test_fr26_no_show_against_a_normal_rating_is_contradictory():
-    """#2: Die Session findet statt und endet früh. B bewertet A 10 Minuten
-    nach Beginn normal, A meldet B 15 Minuten nach Beginn als No-Show. B hat
-    seine eine Bewertung schon verbraucht und kann nicht zurückmelden. Eine
-    normale Bewertung und eine No-Show-Meldung gegen dieselbe Person schliessen
-    sich aus -> widersprüchlich, wie eine gegenseitige Meldung (Entscheid BWL 3)."""
-    ratings = [
-        rating(rater=BOOKER, rated=OWNER, submitted=START + timedelta(minutes=10)),
-        rating(rater=OWNER, rated=BOOKER, no_show=True, submitted=START + timedelta(minutes=15)),
-    ]
-    assert mutual_no_shows(ratings) == {100}
-
-
-def test_fr26_normal_rating_without_no_show_is_not_contradictory():
+def test_fr26_two_normal_ratings_are_not_mutual():
     ratings = [rating(rater=BOOKER, rated=OWNER), rating(rater=OWNER, rated=BOOKER)]
     assert mutual_no_shows(ratings) == set()
-
-
-def test_fr28_contradictory_no_show_uses_free_case_of_reported_person_only():
-    """#2: Nur B (normal bewertet, als No-Show gemeldet) hat einen Punkt und
-    verbraucht damit den Freifall: erst 0, beim zweiten Mal in 120 Tagen 2
-    Punkte. A (Meldende) hat keinen Punkt und behält den Freifall: Eine echte
-    gegenseitige Meldung von A 30 Tage später ist für A noch frei."""
-    b_points = [mutual(at(1, 11), 100, BOOKER), mutual(at(1, 12), 101, BOOKER)]
-    assert status(b_points[:1], at(2, 11), mutual_no_show_bookings={100}) == Status(0, None)
-    assert status(b_points, at(2, 12), mutual_no_show_bookings={100, 101}) == Status(2, None)
-    a_points = [mutual(at(1, 12), 102, OWNER)]
-    assert status(a_points, at(2, 12), mutual_no_show_bookings={100, 102}) == Status(0, None)
 
 
 def test_fr26_point_from_rating_rejects_a_rating_of_another_booking():
