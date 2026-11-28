@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     mail_backend: str = "console"  # console | smtp | brevo
     smtp_host: str = "localhost"
     smtp_port: int = 1025
-    mail_from: str = "noreply@sanktready.tsuhner.com"
+    mail_from: str = "noreply@sanktready.ch"
     mail_reply_to: str = ""  # a mailbox someone reads; replies to noreply would get lost
     brevo_api_key: str = ""
 
