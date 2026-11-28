@@ -7,6 +7,10 @@ review of PR #12 (CS 1, 25.11.2026). Built by BWL 3 with the agent, tests first
 marked [assumption].
 
 Notes for the integration (CS 2):
+- Only bookings that were NOT cancelled may be rated (cancelled under FR-10, FR-12 or
+  FR-29). Booking has no status, so validate_rating cannot see a cancellation; without
+  this check a no-show could give 2 points for a session that never took place. Load
+  active bookings only (review of PR #12, CS 1).
 - validate_rating: `existing` holds only the ratings stored so far, not the one being
   checked, otherwise it is reported as a duplicate.
 - Call point_from_rating only after validate_rating has accepted the rating ([]).

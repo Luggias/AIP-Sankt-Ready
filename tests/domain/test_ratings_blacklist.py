@@ -313,6 +313,16 @@ def test_fr30_suspension_ends_exactly_at_end_date():
     )
 
 
+def test_fr30_point_exactly_at_the_end_of_a_suspension_counts_again():
+    """Review CS 1, zweite Runde: Wie am Ende von status ist die Sperre genau
+    am Enddatum vorbei; ein Punkt in diesem Moment zählt schon nach dem Reset
+    (fängt `<=` statt `<` bei der Prüfung der Sperre)."""
+    points = R1_POINTS + [R1_FOURTH, late(SUSPENDED_UNTIL, booking_id=5)]
+    assert status(
+        points, SUSPENDED_UNTIL + timedelta(days=1), mutual_no_show_bookings=NONE
+    ) == Status(1, None)
+
+
 def test_fr28_point_during_suspension_is_ignored():
     """Entscheid BWL 3: massgeblich ist der Moment, in dem 3 Punkte
     überschritten werden; ab dort 120 Tage Sperre, danach 0. Punkte, die
@@ -512,19 +522,26 @@ def test_fr28_d_free_case_applies_to_both_participants():
 
 def test_fr28_d_window_measured_from_slot_start():
     """Gemessen wird ab Beginn des Slots, wie bei point_from_rating: Die
-    Slots liegen 121 Tage auseinander, die zweite Meldung kommt erst 6 Tage
-    nach ihrer Session. Zählt der Beginn, ist auch die zweite frei."""
+    Slots liegen 121 Tage auseinander, die Meldungen (7.11. und 2.3.2027,
+    15 Minuten nach Beginn) nur 115 Tage. Nur wenn ab dem Beginn des Slots
+    gemessen wird, ist auch die zweite frei (Review CS 2, dritte Runde)."""
     first_slot = Slot(20, OWNER, at(1, 11), timedelta(hours=1), Format.TECHNICAL, True, True)
     second_slot = Slot(21, OWNER, at(2, 3, 2027), timedelta(hours=1), Format.TECHNICAL, True, True)
     first = Booking(200, first_slot, BOOKER, frozenset(), at(20, 10))
     second = Booking(201, second_slot, BOOKER, frozenset(), at(20, 2, 2027))
     reports = [
         rating(rater=BOOKER, rated=OWNER, no_show=True, booking_id=200, submitted=at(7, 11)),
-        rating(rater=BOOKER, rated=OWNER, no_show=True, booking_id=201, submitted=at(8, 3, 2027)),
+        rating(
+            rater=BOOKER,
+            rated=OWNER,
+            no_show=True,
+            booking_id=201,
+            submitted=at(2, 3, 2027) + timedelta(minutes=15),
+        ),
     ]
     points = [point_from_rating(reports[0], first), point_from_rating(reports[1], second)]
     assert [p.at for p in points] == [at(1, 11), at(2, 3, 2027)]
-    assert status(points, at(9, 3, 2027), mutual_no_show_bookings={200, 201}) == Status(0, None)
+    assert status(points, at(3, 3, 2027), mutual_no_show_bookings={200, 201}) == Status(0, None)
 
 
 def test_fr28_d_third_trick_suspends():
@@ -540,3 +557,27 @@ def test_fr28_d_mutual_argument_is_required():
     sofort einen Fehler, statt dass gegenseitige No-Shows still voll zählen."""
     with pytest.raises(TypeError):
         status(R1_POINTS, at(6, 11))
+
+
+def test_fr28_d_mutual_no_show_during_suspension_does_not_use_free_case():
+    """Review CS 2 und CS 1: Ein gegenseitiger No-Show während einer Sperre
+    wird übersprungen und verbraucht den Freifall nicht.
+    Freifall 1.11.2026; Sperre ab 1.2.2027 (4 Punkte) bis 1.6.2027;
+    gegenseitiger No-Show am 15.3.2027 in der Sperre (134 Tage nach dem
+    Freifall, wäre also frei, wenn er geprüft würde); gegenseitiger No-Show am
+    2.6.2027 nach der Sperre -> frei, weil der letzte Freifall der vom 1.11.
+    ist. Würde die Prüfung für Option D vor der Prüfung der Sperre stehen,
+    verbrauchte der 15.3. den Freifall und der 2.6. gäbe 2 Punkte."""
+    points = [
+        mutual(at(1, 11), 2),
+        no_show(at(20, 1, 2027), booking_id=3),
+        late(at(25, 1, 2027), booking_id=4),
+        late(at(1, 2, 2027), booking_id=5),
+        mutual(at(15, 3, 2027), 6),
+        mutual(at(2, 6, 2027), 7),
+    ]
+    mutuals = {2, 6, 7}
+    assert status(points[:4], at(1, 2, 2027), mutual_no_show_bookings=mutuals) == Status(
+        4, at(1, 6, 2027)
+    )
+    assert status(points, at(3, 6, 2027), mutual_no_show_bookings=mutuals) == Status(0, None)

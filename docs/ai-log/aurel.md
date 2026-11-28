@@ -379,3 +379,43 @@ meiner Freigabe (https://github.com/Luggias/AIP-Sankt-Ready/pull/12#issuecomment
   noch («mehr als 120 Tage»), und das Fenster läuft unabhängig vom Reset nach einer Sperre weiter.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Review-Runde 3 (CS 2) und 2 (CS 1) eingebaut (FR-26, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> ja gehe so bei 1, 2 und 3 vor – bevor du aber pushst, lass mich die Antwort, die du im PR posten
+> würdest, noch durchlesen
+
+**Ausgangslage:** CS 2 hat freigegeben, mit zwei Testvorschlägen. CS 1 hat einen Mutationstest gemacht:
+32 eingebaute Fehler, 29 von den Tests gefunden. Er nennt vier Punkte, Punkt 1 vor dem Merge.
+
+**Was zurückkam:**
+- **Stornierte Buchungen (CS 1, Punkt 1):** `Booking` hat keinen Status, darum sieht `validate_rating`
+  keine Stornierung. Ohne Prüfung gäbe ein No-Show für eine nie stattgefundene Session 2 Punkte. Neuer
+  Hinweis im Modulkopf: Nur nicht stornierte Buchungen dürfen bewertet werden; Paket G lädt nur aktive
+  Buchungen.
+- **Punkt genau am Sperrende (CS 1, Punkt 2):** Test von CS 1 übernommen.
+- **Gemessen ab Slot-Beginn (CS 2, Punkt 1):** Der bisherige Test unterschied Slot-Beginn und
+  Meldezeit nicht, beide lagen 121 Tage auseinander. Jetzt kommt die zweite Meldung 15 Minuten nach
+  ihrem Slot, die Meldungen liegen nur 115 Tage auseinander.
+- **Gegenseitiger No-Show während der Sperre (CS 2, Punkt 2):** neuer Test.
+- **Gegenprobe mit Mutationen:** Jeder der drei Fehler kurz eingebaut, und jeder wird jetzt von einem
+  Test gefunden: `<=` statt `<` bei der Sperre; Option D vor der Sperre geprüft; Punkt mit
+  `submitted` statt Slot-Beginn. Danach das Original wiederhergestellt.
+- Ergebnis: 73 Tests im Modul, 100 %; gesamt 337 passed, 94 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden, Punkt 1 als Hinweis für den Einbau zu lösen statt `types.py` zu ändern; verlangt, die PR-Antwort
+  vor dem Push und dem Posten zu lesen und selbst freizugeben.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Der naheliegende Test für «No-Show während der Sperre» (der gegenseitige No-Show
+in der Sperre liegt weniger als 120 Tage nach dem Freifall) wäre auch bei vertauschter Prüfung grün
+geblieben, weil er dann ohnehin nicht frei ist. Lösung: Der No-Show in der Sperre liegt mehr als
+120 Tage nach dem Freifall (134 Tage). So würde er den Freifall nur bei der falschen Reihenfolge
+verbrauchen. Mit der Mutation nachgeprüft.
+
+**Gelernt:** _(selbst ergänzen)_
