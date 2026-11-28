@@ -900,3 +900,28 @@ deshalb noch nicht getestet.
 noch keine Nutzung, es braucht keine Kreditkarte, das Konto zeigt 20 Credits Gratisnutzung. Konto und Budget
 verwalte ich. Entschieden: als Erweiterung posten, nicht als Entscheid; HSG-Zoom-Lizenz fällt weg, der Teams-Link
 bleibt.
+
+## 2026-11-28: Videocall in der App umgesetzt (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Bild und Ton auf http://localhost:5180/?mode=app geht. Punkt 1 + 5 passt. Wollen wir nicht schon
+alles umsetzen und dann den PR öffnen?»
+
+**Was zurückkam:**
+- `cs1/teams-link` (PR #16) in den Branch gemergt, weil der Call auf derselben Setup-Seite aufbaut.
+- Backend: Feld `video_call` im Setup (zählt als vollständiges Setup, ohne Link), Route
+  `POST /api/bookings/{id}/call-token` mit den Prüfungen aus dem ADR, signiertes Token (HS256, `DE,NL`, 30 Minuten,
+  zufälliger `user_key`), zufälliger Session-Name pro Buchung, Hinweis zu Zoom einmal pro Person; Migration und
+  15 Tests.
+- Frontend: Wahl «Video call in Sankt Ready» oder «Meeting link» unter «Online», «Join the call» ab 10 Minuten vor
+  Beginn, eigene Seite `call.html` mit Hinweis und UI Toolkit, das nur dort geladen wird.
+- Runbook (NFR-5, Secrets, Abschnitt «Videocall»), `.env.example`, `infra/set-secrets.sh zoom`, ADR und Plan.
+
+**Fehler / Debugging:**
+- Das UI Toolkit verlangt React 18, wir haben React 19. Im Bundle steckt aber sein eigenes React 18; mit einem
+  `overrides`-Eintrag installiert npm es ohne Konflikt.
+- Das Toolkit bringt globale Styles (Reset von Tailwind 3) mit. Darum eine eigene HTML-Seite statt einer Route.
+- Erster Beitritt scheiterte mit «UIToolkit config is required»: `onSessionClosed` darf erst nach `joinSession`
+  registriert werden.
+
+**Was ich geprüft oder korrigiert habe:** Bild und Ton ohne Isolation selbst mit zwei Fenstern getestet. Die
+Entwürfe zu NFR-5 und zum Report freigegeben. Entschieden: zuerst alles umsetzen, dann den PR öffnen.

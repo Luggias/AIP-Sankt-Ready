@@ -8,6 +8,15 @@ export default defineConfig({
   resolve: {
     alias: { '@': path.resolve(import.meta.dirname, './src') },
   },
+  build: {
+    // Two pages: the app, and the video call (ADR-0006), whose Zoom code and styles stay apart.
+    rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, 'index.html'),
+        call: path.resolve(import.meta.dirname, 'call.html'),
+      },
+    },
+  },
   server: {
     // FastAPI runs on :8000 (uvicorn app.main:app --reload); same-origin cookies via proxy.
     proxy: { '/api': 'http://localhost:8000' },

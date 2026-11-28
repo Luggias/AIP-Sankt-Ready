@@ -19,6 +19,12 @@ Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
+- Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
+  Ton, Bild, Bildschirm und Chat gehen über Zoom-Server in Deutschland und den Niederlanden und werden nicht
+  aufgezeichnet. Zoom (USA) erhält zusätzlich Verbindungs- und Gerätedaten (IP-Adresse, Browser) und
+  Nutzungsdaten des SDK, verarbeitet in den USA. Bei uns gespeichert wird nur der zufällige Name der
+  Zoom-Session pro Buchung und, wann jemand den Hinweis dazu bestätigt hat. Vor dem ersten Call zeigt die
+  App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 
 ## Aufbau
@@ -36,6 +42,7 @@ flowchart LR
     cae -. Logs .-> logs[(Log Analytics<br/>log-sanktready, max. 0.1 GB/Tag)]
   end
   app -- "HTTPS API" --> brevo[Brevo<br/>EU]
+  user -. "Videocall mit Token der App<br/>(ADR-0006)" .-> zoom[Zoom Video SDK<br/>Medien DE/NL]
   brevo --> inbox([HSG-Postfach])
   gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
   ghcr -- "Pull mit Token" --> app
@@ -63,6 +70,7 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
 - **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
 - **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).
 - **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
+- **Zoom Video SDK:** ohne Kreditkarte, also ohne Kosten; CS 1 behält das Gratiskontingent im Blick (Abschnitt «Videocall»).
 - **Kosten prüfen:** Portal → Cost Management → Cost analysis, Bereich `rg-sanktready`.
 
 ## Warum diese Werte
@@ -131,6 +139,8 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (läuft am 31.12.2026 ab); ohne ihn sagt der CV-Upload «unavailable» |
 | `BEDROCK_REGION` | Klartext | `eu-north-1`; die App startet nur mit einer `eu-`-Region (NFR-5) |
 | `CV_MODEL` | Klartext | `eu.anthropic.claude-sonnet-4-6`; die App startet nur mit einem `eu.`-Profil (NFR-5) |
+| `ZOOM_SDK_KEY` | Secret `zoom-sdk-key` | Video SDK von CS 1, mit `infra/set-secrets.sh zoom`; ohne ihn bietet das Setup den Videocall nicht an |
+| `ZOOM_SDK_SECRET` | Secret `zoom-sdk-secret` | gehört zum Key; nur beide zusammen, sonst startet die App nicht |
 | Registry `ghcr.io` | Secret | GitHub-Token (classic, `read:packages`) von CS 1 |
 
 Die Secrets stehen nur in Azure und werden nirgends ausgegeben. Einsehen kann sie, wer Rechte auf der
@@ -248,6 +258,30 @@ heraus) kostet rund 2 Rappen. Schlimmster Fall mit den Grenzen im Code (`cv_tota
 `MAX_CV_TOKENS` 25 000, `MAX_ANSWER_TOKENS` 1500): 200 × (25 000 × 3.30 + 1500 × 16.50) / 10⁶ = **21.45 $ pro
 Tag**, etwas mehr, weil das Zählen das JSON-Schema der Antwort nicht mitzählt. Das Budget von 100 $ wäre damit nach fünf Tagen Missbrauch aufgebraucht; deshalb den
 Budget-Alarm in AWS setzen und den Schlüssel nach der Präsentation löschen.
+
+## Videocall (ADR-0006)
+
+Konto: Zoom Video SDK, Pay as you go, angelegt und verwaltet von CS 1, ohne Kreditkarte. Laut Preisliste
+10 000 Minuten pro Monat gratis; ohne Kreditkarte kann Zoom nichts belasten.
+
+**Datenstandort (NFR-5), Pflicht:** Im Zoom-Konto unter den Einstellungen der Datenregionen nur
+**Deutschland** und **Niederlande** aktivieren. Das Token verlangt zwar `geo_regions=DE,NL`, wirkt aber nur
+für Regionen, die im Konto aktiviert sind. Ohne diese Einstellung lief der Test über Ashburn (USA), mit ihr
+über Frankfurt (ADR-0006, Test vom 25.11.2026).
+
+**Einrichten:** Key und Secret aus dem Zoom-Konto in die eigene `.env` schreiben (`ZOOM_SDK_KEY`,
+`ZOOM_SDK_SECRET`), dann `infra/set-secrets.sh zoom`. Danach bietet das Setup «Video call in Sankt Ready» an.
+
+**Wie es läuft:**
+- Ab 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
+  ein Token bei `POST /api/bookings/<id>/call-token` (`app/api/call.py`). Nur die zwei Teilnehmenden einer
+  aktiven Buchung, nicht gesperrt (FR-28), Besitzerin des Slots als Host.
+- Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen.
+- Die Call-Seite ist eine eigene HTML-Seite: Das UI Toolkit von Zoom bringt sein eigenes React 18 und
+  globale Styles mit. Seine Programmdateien lädt es vom CDN von Zoom (`source.zoom.us`).
+
+**Abschalten:** die beiden Secrets entfernen oder leeren. Das Setup bietet den Call dann nicht mehr an;
+bestehende Setups mit Call bekommen beim Beitritt «not available» und einigen sich auf einen Link.
 
 ## Eigene Domain
 

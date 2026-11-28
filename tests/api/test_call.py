@@ -1,0 +1,202 @@
+"""Video call in the app (ADR-0006, an extension of FR-11): setup option and Zoom token."""
+
+import base64
+import hashlib
+import hmac
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.config import get_settings
+from app.main import app
+from app.services import rules, video_call
+from tests.api.conftest import Outbox, sign_up
+
+KEY, SECRET = "test-sdk-key", "test-sdk-secret-0123456789"
+CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
+
+
+@pytest.fixture(autouse=True)
+def zoom_keys(monkeypatch):
+    """Fake keys, never the ones from a developer's .env."""
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", KEY)
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", SECRET)
+
+
+@pytest.fixture
+def session(client: TestClient, outbox: Outbox) -> tuple[TestClient, TestClient, int]:
+    """Anna's online slot in three days, booked by Ben. Returns (anna, ben, booking id)."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(minute=0, second=0, microsecond=0)
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    return client, ben, booking["id"]
+
+
+def setup_url(booking_id: int) -> str:
+    return f"/api/bookings/{booking_id}/setup"
+
+
+def token_url(booking_id: int) -> str:
+    return f"/api/bookings/{booking_id}/call-token"
+
+
+def starts_in(db: Session, booking_id: int, minutes: int, seconds: int = 0) -> None:
+    slot_id = db.get(m.Booking, booking_id).slot_id
+    start = datetime.now(UTC) + timedelta(minutes=minutes, seconds=seconds)
+    db.execute(update(m.Slot).values(start=start).where(m.Slot.id == slot_id))
+    db.commit()
+
+
+def payload(token: str, secret: str = SECRET) -> dict:
+    """Checks the HS256 signature, then returns the claims."""
+    unsigned, _, signature = token.rpartition(".")
+    expected = hmac.new(secret.encode(), unsigned.encode(), hashlib.sha256).digest()
+    assert base64.urlsafe_b64decode(signature + "==") == expected
+    header, claims = (json.loads(base64.urlsafe_b64decode(p + "==")) for p in unsigned.split("."))
+    assert header == {"alg": "HS256", "typ": "JWT"}
+    return claims
+
+
+def test_token_follows_zoom_rules():
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)
+    claims = payload(video_call.sign_token(KEY, SECRET, "topic-1", video_call.HOST, now))
+    assert claims["app_key"] == KEY
+    assert (claims["tpc"], claims["role_type"], claims["version"]) == ("topic-1", 1, 1)
+    assert claims["geo_regions"] == "DE,NL"  # NFR-5
+    assert claims["exp"] - claims["iat"] == 1800  # the shortest Zoom accepts
+    assert len(claims["user_key"]) <= 36
+    other = payload(video_call.sign_token(KEY, SECRET, "topic-1", video_call.PARTICIPANT, now))
+    assert other["role_type"] == 0
+    assert other["user_key"] != claims["user_key"]  # random, not the student
+
+
+def test_the_video_call_is_a_complete_setup(session):
+    anna, ben, booking = session
+    offered = ben.get(setup_url(booking)).json()
+    assert (offered["video_call"], offered["video_call_available"]) == (False, True)
+    proposed = anna.put(setup_url(booking), json=CALL).json()
+    assert (proposed["video_call"], proposed["agreed_by_me"]) == (True, True)
+    agreed = ben.post(f"{setup_url(booking)}/agree", json={"version": proposed["version"]})
+    assert agreed.status_code == 200
+    assert agreed.json()["agreed_by_partner"] is True
+    assert ben.get("/api/overview").json()["upcoming"][0]["setup"] == "agreed"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"online": False}, {"location": "https://teams.microsoft.com/l/meetup-join/x"}],
+    ids=["in person", "with a link"],
+)
+def test_the_video_call_is_online_and_without_a_link(session, changes):
+    anna, _, booking = session
+    assert anna.put(setup_url(booking), json=CALL | changes).status_code == 422
+
+
+def test_without_zoom_keys_the_call_is_not_offered(session, monkeypatch):
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
+    assert ben.get(setup_url(booking)).json()["video_call_available"] is False
+    # A setup that already has it can still be saved, e.g. with a new focus ...
+    assert anna.put(setup_url(booking), json=CALL | {"focus": "Brain teasers"}).status_code == 200
+    # ... but nobody chooses it anew.
+    anna.put(setup_url(booking), json=CALL | {"video_call": False, "location": "https://x.ch/m"})
+    assert anna.put(setup_url(booking), json=CALL).status_code == 409
+
+
+def test_both_join_the_same_session_and_the_slot_owner_is_host(session, db: Session):
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 5)
+    host = anna.post(token_url(booking), json={"accept_notice": True})
+    guest = ben.post(token_url(booking), json={"accept_notice": True})
+    assert host.status_code == guest.status_code == 200
+    assert host.json()["topic"] == guest.json()["topic"]
+    assert len(host.json()["topic"]) >= 32  # cannot be guessed
+    assert payload(host.json()["token"])["role_type"] == 1
+    assert payload(guest.json()["token"])["role_type"] == 0
+    assert payload(guest.json()["token"])["tpc"] == guest.json()["topic"]
+    assert (host.json()["name"], guest.json()["name"]) == ("Anna", "Ben")  # first name only
+    for client in (anna, ben):
+        assert "beispiel" not in client.post(token_url(booking), json={}).text.lower()
+
+
+def test_the_notice_on_zoom_is_accepted_once(session, db: Session):
+    anna, _, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 5)
+    assert anna.get(setup_url(booking)).json()["call_notice_accepted"] is False
+    refused = anna.post(token_url(booking), json={})
+    assert refused.status_code == 409
+    assert "notice" in refused.json()["detail"]
+    assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 200
+    assert anna.get(setup_url(booking)).json()["call_notice_accepted"] is True
+    assert anna.post(token_url(booking), json={}).status_code == 200  # not asked again
+
+
+@pytest.mark.parametrize(
+    ("minutes", "expected"),
+    [(11, 409), (10, 200), (-60 - 29, 200), (-60 - 31, 409)],
+    ids=["too early", "10 min before", "29 min after the end", "31 min after the end"],
+)
+def test_tokens_only_around_the_session(session, db: Session, minutes, expected):
+    anna, _, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    # 20 seconds inside the window, so the request itself does not cross the border.
+    nudge = 0 if expected == 409 else -20 if minutes > 0 else 20
+    starts_in(db, booking, minutes, nudge)
+    response = anna.post(token_url(booking), json={"accept_notice": True})
+    assert response.status_code == expected, response.text
+    setup = anna.get(setup_url(booking)).json()
+    opens = datetime.fromisoformat(setup["call_opens_at"])
+    assert datetime.fromisoformat(setup["start"]) - opens == timedelta(minutes=10)
+
+
+def test_no_token_for_other_students_cancelled_sessions_or_links(
+    session, db: Session, client: TestClient, outbox: Outbox
+):
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL | {"video_call": False, "location": "https://x.ch/m"})
+    starts_in(db, booking, 5)
+    assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 409
+    anna.put(setup_url(booking), json=CALL)
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.test@student.unisg.ch", name="Carla Test")
+    assert carla.post(token_url(booking), json={"accept_notice": True}).status_code == 404
+    db.execute(
+        update(m.Booking).values(status=m.BookingStatus.CANCELLED).where(m.Booking.id == booking)
+    )
+    db.commit()
+    assert ben.post(token_url(booking), json={"accept_notice": True}).status_code == 404
+
+
+def test_fr28_suspended_students_get_no_token(session, db: Session, monkeypatch):
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 5)
+    ben_id = db.get(m.Booking, booking).booker_id
+    monkeypatch.setattr(rules, "suspended_students", lambda now: {ben_id})
+    assert ben.post(token_url(booking), json={"accept_notice": True}).status_code == 403
+    assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 200
+
+
+def test_without_zoom_keys_there_is_no_token(session, db: Session, monkeypatch):
+    anna, _, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 5)
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
+    assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 503
+
+
+def test_the_call_needs_a_login(client: TestClient):
+    assert client.post(token_url(1), json={}).status_code == 401

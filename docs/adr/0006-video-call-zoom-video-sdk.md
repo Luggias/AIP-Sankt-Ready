@@ -1,6 +1,6 @@
 # ADR-0006: Erweiterung von FR-11: Videocall in der App mit dem Zoom Video SDK
 
-- **Status:** vorgeschlagen als **Erweiterung**. Sie ersetzt nichts: Ort, eigener Meeting-Link und der
+- **Status:** umgesetzt als **Erweiterung** im Branch `cs1/zoom-plan` (28.11.2026). Sie ersetzt nichts: Ort, eigener Meeting-Link und der
   Teams-Knopf aus PR #16 bleiben, und der Teams-Link ist die Ausweichmöglichkeit, wenn Zoom ausfällt oder das
   Budget aufgebraucht ist.
 - **Datum:** 2026-11-25, nachgeführt am 2026-11-28
@@ -78,7 +78,9 @@ Dieselbe Testseite, diesmal mit genau den Headern, die `app/main.py` setzt (`X-C
 
 ## Die Erweiterung
 
-Pro Session ein Videocall in der App, auf einer eigenen Seite `/sessions/:id/call`.
+Pro Session ein Videocall in der App, auf einer eigenen HTML-Seite `/call.html?session=<id>`. Eigene Seite,
+weil das UI Toolkit sein eigenes React 18 und globale Styles mitbringt; so bleiben sie von allen anderen Seiten
+fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
 
 **Ablauf**
 1. Ab 10 Minuten vor Beginn zeigt die Session-Seite den Knopf «Join the call», wenn im Setup «Online» und
@@ -109,7 +111,7 @@ beendet das Storno nicht. Danach stellt das Backend keine Tokens mehr aus. Das n
 nur den beiden bekannt, und ein Token gibt es frühestens 10 Minuten vor Beginn.
 
 **Was wir bewusst weglassen:** keine Aufzeichnung, keine Transkription, kein Speichern von Chat oder Inhalten
-bei uns. Gespeichert wird bei uns nur der Name der Session.
+bei uns. Gespeichert wird bei uns nur der Name der Session und, wann jemand den Hinweis zu Zoom bestätigt hat.
 
 **Was Zoom bekommt** (als Auftragsverarbeiter): Ton, Bild, geteilte Bildschirme und Chat während des Calls,
 den angezeigten Vornamen, die IP-Adressen und Gerätedaten der beiden Personen sowie die Dauer. Dazu schickt das
@@ -130,22 +132,28 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 - Keine Kreditkarte hinterlegt, also kann Zoom nichts belasten. Was passiert, wenn das Gratiskontingent
   aufgebraucht ist, sieht CS 1 im Konto nach; für diesen Fall bleibt der Teams-Link.
 
-**Aufwand:** etwa zwei Tage für CS 1:
-- Backend: Token-Route mit Tests;
-- Frontend: Seite mit dem UI Toolkit;
-- Setup: dritte Option neben Link und Ort;
-- Test mit zwei Geräten.
+**Umsetzung (28.11.2026):**
+- Backend: `app/api/call.py` (Token-Route), `app/services/video_call.py` (Zeitfenster, Token), Feld `video_call`
+  im Setup, Migration `c3e8a1f05b92`; Tests in `tests/api/test_call.py`.
+- Frontend: Wahl «Video call in Sankt Ready» oder «Meeting link» unter «Online», «Join the call» auf der
+  Session-Seite, `frontend/call.html` mit `src/pages/call.tsx`.
+- Ohne `ZOOM_SDK_KEY` und `ZOOM_SDK_SECRET` bietet das Setup den Call nicht an (lokal und in der CI).
+- Lokal getestet: Setup mit Call speichern, Hinweis, Vorschau, Beitritt, Verlassen zurück zur Session-Seite.
 
 ## Stand der offenen Punkte (28.11.2026)
 
-1. **NFR-5:** Entwurf unten, zur Freigabe durch die Gruppe.
+1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Offen: Zooms DPA ablegen und
+   die Zertifizierung unter dem Data Privacy Framework prüfen.
 2. **Zählung der Minuten:** noch offen, siehe Kosten.
 3. **Konto:** erledigt. Keine Kreditkarte nötig, CS 1 verwaltet Konto und Budget.
 4. **Browser und Sicherheits-Header:** erledigt, siehe Test vom 28.11.2026. Es geht ohne Isolation und ohne
-   Änderung an unseren Headern. Offen ist nur der Test von Bild und Ton mit zwei Fenstern in diesem Modus.
-5. **Report:** Entwurf unten, zur Freigabe durch die Gruppe.
+   Änderung an unseren Headern. Bild und Ton ohne Isolation hat CS 1 mit zwei Fenstern geprüft.
+5. **Report:** von CS 1 freigegeben; der Text unten kommt in den Report.
+6. **Noch von Hand zu prüfen:** ein Call länger als 30 Minuten (das Token läuft dann ab; Zoom prüft es laut
+   Doku nur beim Beitritt), Wiederverbinden nach einem kurzen Netzunterbruch, und ein Test mit zwei Geräten
+   auf der echten Domain.
 
-### Entwurf zu Punkt 1: NFR-5
+### Punkt 1: NFR-5
 
 NFR-5 verlangt, dass die Daten in der Schweiz oder der EU liegen. Alles, was Sankt Ready speichert, erfüllt das
 weiterhin (Runbook, Abschnitt NFR-5). Der Videocall ist die einzige Stelle, an der Daten die EU verlassen
@@ -159,11 +167,12 @@ können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, 
 - **Grundlage:** Zoom ist Auftragsverarbeiter. Wie beim Brevo-DPA legt CS 1 Zooms Auftragsverarbeitungsvertrag
   (DPA) ab und prüft, ob Zoom unter dem EU-US Data Privacy Framework zertifiziert ist. Beides kommt ins Runbook.
 - **Freiwillig:** Niemand muss den Call nutzen. Vor dem ersten Beitritt zeigt die App einmal pro Person diesen
-  Hinweis; erst mit «Join» geht es weiter:
+  Hinweis; erst mit «Accept and join» geht es weiter:
 
   > The video call runs on Zoom. Audio and video go through Zoom servers in Germany and the Netherlands and are
   > not recorded. Zoom, a US company, also receives connection and device data (such as your IP address) and
-  > processes it in the US. If you prefer not to use Zoom, paste a Teams link in the setup instead.
+  > processes it in the US. If you prefer not to use Zoom, agree on a Teams link with your partner in the setup
+  > instead.
 
 - **Wortlaut für den Report:**
 
@@ -172,7 +181,7 @@ können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, 
   > Audio and video are routed through Zoom's data centres in Germany and the Netherlands; connection and usage
   > data go to Zoom in the US. Students are told this before they join and can use a Teams link instead.
 
-### Entwurf zu Punkt 5: Report
+### Punkt 5: Report
 
 Der Call ist kein neues FR, sondern eine **Erweiterung von FR-11**. Im Report kommt er zu FR-11 und in den
 Abschnitt mit den Entscheiden und Erweiterungen der Gruppe, nicht als Änderung einer bestehenden Anforderung.
