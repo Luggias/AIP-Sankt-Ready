@@ -9,7 +9,7 @@ Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
 
 | Was | Befehl | Wann |
 |---|---|---|
-| Regression vor jedem Commit und Merge | `.githooks/pre-commit` (und `pre-merge-commit`): ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b`; ohne `uv` oder `node_modules` bricht er ab, statt zu überspringen (Review PR #11) | automatisch nach `git config core.hooksPath .githooks` |
+| Regression vor jedem Commit und Merge | `.githooks/pre-commit` (und `pre-merge-commit`): ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b`; ohne `uv`, `node` oder `node_modules` bricht er ab, statt zu überspringen (Review PR #11); bei einem Merge zählen nur die eigenen Frontend-Dateien (Vergleich mit `MERGE_HEAD`, Review PR #20) | automatisch nach `git config core.hooksPath .githooks` |
 | Alles mit Coverage | `uv run pytest --cov` | lokal vor dem PR; in der CI bei jedem PR |
 | Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest` | lokal mit `docker compose up -d`; in der CI immer |
 | Nur ein Modul | `uv run pytest tests/domain/test_firms.py -v` | beim Bauen eines Moduls |
