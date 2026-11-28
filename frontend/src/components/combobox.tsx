@@ -101,7 +101,7 @@ function Listbox({
             onPick(option)
           }}
           className={cn(
-            "flex cursor-pointer items-baseline justify-between gap-4 rounded-xl px-3 py-2 text-sm",
+            "flex items-baseline justify-between gap-4 rounded-xl px-3 py-2 text-sm",
             i === active ? "bg-accent text-accent-foreground" : "hover:bg-muted",
           )}
         >
