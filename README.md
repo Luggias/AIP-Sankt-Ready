@@ -3,7 +3,7 @@
 Mock-Interviews unter HSG-Studierenden: Partner finden, Termin buchen, gegenseitig Feedback geben.
 Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 
-**Live:** https://sanktready.tsuhner.com (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
+**Live:** https://sanktready.ch (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
 
 | Teil | Technik | Ordner |
 |---|---|---|
