@@ -15,6 +15,7 @@ import base64
 import json
 import logging
 import re
+from datetime import date, datetime
 from functools import lru_cache
 from typing import Protocol
 from urllib.parse import quote
@@ -27,6 +28,7 @@ from app.config import get_settings
 from domain import programmes
 from domain.firms import normalize_firms
 from domain.types import Gpa, Track
+from domain.zones import ZURICH  # "today" for the semester is the date in St. Gallen
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +66,10 @@ class CvSuggestions(BaseModel):
 
     name: str | None = Field(None, description="First and last name of the CV's owner")
     programme: str | None = Field(None, description="Current HSG degree programme, if any")
-    semester: int | None = Field(None, description="Current semester of that programme")
+    programme_start: str | None = Field(
+        None, description="Month the current programme started, 'YYYY-MM' (e.g. '2025-09')"
+    )
+    semester: int | None = Field(None, description="Current semester, only if the CV states it")
     tracks: list[str] = Field(default_factory=list, description="Career tracks, see prompt")
     languages: list[str] = Field(default_factory=list, description="ISO 639-1 codes")
     gpa: str | None = Field(None, description="'5.5+', '5.0-5.49' or '<5.0', HSG scale only")
@@ -87,7 +92,14 @@ Rules for each field (leave a field empty or null if the CV does not say it clea
 - name: first and last name of the person.
 - programme: their current HSG programme. Use exactly one label from this list, or null:
 {chr(10).join("  - " + label for label in sorted(programmes.LABELS))}
-- semester: the semester they are in now, counted from the start of that programme.
+- programme_start: the month their current HSG programme started, as "YYYY-MM", also if you
+  leave programme null; never the start of an earlier degree (a Master student's Bachelor does
+  not count). HSG programmes
+  start in September (autumn semester) or, for some Master programmes, in February (spring
+  semester). If the CV gives only a year or "since autumn 2025", use September of that year;
+  "since spring 2026" is "2026-02". For a Bachelor, the start of the Assessment year is the start.
+- semester: only if the CV states the current semester as a number (e.g. "3rd semester");
+  otherwise null. Do not calculate it: the app calculates it from programme_start.
 - tracks: any of {", ".join(t.value for t in Track)}, from their internships and studies.
 - languages: ISO 639-1 codes (e.g. "de", "en") of languages they speak fluently or natively.
 - gpa: only if a grade average on the Swiss 1-6 scale is stated: "5.5+", "5.0-5.49" or "<5.0".
@@ -269,13 +281,55 @@ def _unique(values: list[str]) -> list[str]:
     return list(dict.fromkeys(values))
 
 
-def clean(raw: CvSuggestions) -> ProfileSuggestions:
-    """FR-20, FR-22: keep a value only if the onboarding would accept it, else leave it empty."""
+# "YYYY-MM", also "YYYY-M", "YYYY/MM" or a full date: the model does not always keep to the
+# format (review of PR #15 by CS 1).
+_MONTH = re.compile(r"^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$")
+
+
+def _hsg_term(year: int, month: int) -> int:
+    """A number for the HSG semester a month belongs to, +1 per semester. HSG semesters
+    (unisg.ch, semester dates): the autumn semester has lectures from mid-September and exams
+    until February, the spring semester lectures from late February and exams until July. So
+    February to July is spring, August to January autumn (August: the coming autumn semester;
+    January: still the autumn semester of the year before)."""
+    if month == 1:
+        return 2 * (year - 1) + 1  # autumn of the year before
+    return 2 * year + (1 if month >= 8 else 0)
+
+
+def semester_from_start(start: str | None, today: date) -> int | None:
+    """The current semester from the month the programme started (Bachelor: with the Assessment
+    year), counted by HSG semesters. Leave and exchange are not known here; the student
+    corrects the suggestion (FR-21)."""
+    found = _MONTH.match((start or "").strip())
+    if not found:
+        return None
+    year, month = int(found[1]), int(found[2])
+    if not 1 <= month <= 12 or (year, month) > (today.year, today.month):
+        return None  # a start after today (e.g. January next year) is not a semester yet
+    # No programme starts during the autumn exams: a start in January means the spring semester,
+    # like February (review of PR #15 by CS 1). For "today", January stays autumn (_hsg_term).
+    start_month = 2 if month == 1 else month
+    semester = _hsg_term(today.year, today.month) - _hsg_term(year, start_month) + 1
+    return semester if 1 <= semester <= 20 else None
+
+
+def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
+    """FR-20, FR-22: keep a value only if the onboarding would accept it, else leave it empty.
+    The semester is calculated from the start of the programme; the model is bad at that
+    (own test with a real key, 25.11.2026). Its own number only counts if there is no start. A
+    number stated in an older CV is out of date, so the start wins; after a leave or exchange
+    the student corrects it (FR-21). The semester does not depend on recognising the programme:
+    if the programme stays empty, the student only fills in that (review of PR #15 by CS 1)."""
+    today = today or datetime.now(ZURICH).date()
     languages = [code.strip().lower() for code in raw.languages]
-    semester = raw.semester if raw.semester is not None and 1 <= raw.semester <= 20 else None
+    programme = _programme(raw.programme)
+    semester = semester_from_start(raw.programme_start, today)
+    if semester is None and raw.semester is not None and 1 <= raw.semester <= 20:
+        semester = raw.semester
     return ProfileSuggestions(
         name=_name(raw.name),
-        programme=_programme(raw.programme),
+        programme=programme,
         semester=semester,
         tracks=_unique([t for t in raw.tracks if t in _TRACKS]),
         languages=_unique([code for code in languages if _LANGUAGE.match(code)])[:10],

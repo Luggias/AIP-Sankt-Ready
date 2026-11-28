@@ -47,7 +47,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
-| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (22 Tests), `tests/test_cv_extractor.py` (19 Tests gegen ein nachgebautes Bedrock, ohne Netz); Überspringen während des Lesens im Browser geprüft | ✅ |
+| FR-19, 20 | CS 2 | `tests/api/test_cv.py` (23 Tests), `tests/test_cv_semester.py` (27 Tests: Semester aus dem Studienbeginn), `tests/test_cv_extractor.py` (19 Tests gegen ein nachgebautes Bedrock, ohne Netz); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |
 | FR-24 | CS 1 | `test_fr24_*` (6 Tests) | ✅ |
 | FR-27 | CS 2 | – | ⏳ Paket G |
