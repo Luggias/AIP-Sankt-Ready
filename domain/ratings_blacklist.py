@@ -13,6 +13,8 @@ Notes for the integration (CS 2):
   active bookings only (review of PR #12, CS 1).
 - validate_rating: `existing` holds only the ratings stored so far, not the one being
   checked, otherwise it is reported as a duplicate.
+- scores: pass only the ratings the student RECEIVED (rated_id = the student), each
+  once; ratings the student gave would distort the public averages.
 - Call point_from_rating only after validate_rating has accepted the rating ([]).
 - status: pass the points of ONE student only, otherwise ValueError. Exact duplicates
   count once; storing the same rating twice with a different time stamp must be
@@ -83,7 +85,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     # whitespace only counts as empty); FR-13: otherwise all four scores 1-5
     values = [getattr(rating, f) for f in SCORE_FIELDS]
     if rating.no_show:
-        if any(v is not None for v in values) or rating.feedback.strip():
+        # feedback may be None when mapped from a NULL column; counts as empty
+        if any(v is not None for v in values) or (rating.feedback or "").strip():
             errors.append("A no-show rating must not contain scores or written feedback.")
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
@@ -118,6 +121,10 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
 def point_from_rating(rating: Rating, booking: Booking) -> Point | None:
     """FR-26: no_show -> a NO_SHOW point for the rated student, dated at the
     start of the slot (CS 1, 25.11.2026), not at the time of the rating."""
+    if rating.booking_id != booking.booking_id:
+        # Otherwise the point would get the booking of one session and the
+        # date of another one (code review, 28.11.2026).
+        raise ValueError("point_from_rating() expects the booking of the rating.")
     if not rating.no_show:
         return None
     # A late rating must not shift the point and with it a suspension.
@@ -130,14 +137,30 @@ def point_from_rating(rating: Rating, booking: Booking) -> Point | None:
 
 
 def mutual_no_shows(ratings: list[Rating]) -> set[int]:
-    """Bookings in which both participants reported each other as a no-show.
-    One of them is not telling the truth, and the system cannot tell who.
-    Pass the result to status(), which applies option D (PR #12)."""
-    reporters: dict[int, set[int]] = {}
+    """Bookings with contradictory reports: both participants reported each
+    other as a no-show, or one reported the other as a no-show although the
+    other one left a normal rating with scores for the same booking (they
+    cannot both be true; decided by BWL 3, PR #12). One of them is not telling
+    the truth, and the system cannot tell who. Pass the result to status(),
+    which applies option D. In the second case only the reported student has
+    a no-show point, so only they use up their free case."""
+    reporters: dict[int, set[int]] = {}  # booking -> raters who reported a no-show
+    reported: dict[int, set[int]] = {}  # booking -> students reported as a no-show
+    normal_raters: dict[int, set[int]] = {}  # booking -> raters with a normal rating
     for r in ratings:
         if r.no_show:
             reporters.setdefault(r.booking_id, set()).add(r.rater_id)
-    return {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
+            reported.setdefault(r.booking_id, set()).add(r.rated_id)
+        else:
+            normal_raters.setdefault(r.booking_id, set()).add(r.rater_id)
+    mutual = {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
+    # A no-show report against someone who rated the session normally
+    contradicted = {
+        booking_id
+        for booking_id, students in reported.items()
+        if students & normal_raters.get(booking_id, set())
+    }
+    return mutual | contradicted
 
 
 def status(

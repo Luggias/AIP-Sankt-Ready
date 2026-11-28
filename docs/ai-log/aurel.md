@@ -419,3 +419,63 @@ geblieben, weil er dann ohnehin nicht frei ist. Lösung: Der No-Show in der Sper
 verbrauchen. Mit der Mutation nachgeprüft.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Code-Review vor dem Push: Befunde #2, #3, #4, #6 (FR-15, FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), uv, ruff
+**Prompt (gekürzt):**
+> kontrolliere den Code nochmal /code-review, sobald Code-Review alles freigibt, fahre fort …
+> baue 3, 4, 6 und 2 so ein; notiere in meinem PR und AI-Log nochmal genau, was das Problem von 2 ist
+
+**Was zurückkam:** Das Code-Review hat nicht alles freigegeben, sondern 7 Befunde gemeldet. Darum zuerst
+nicht gepusht. Bewertet:
+- **#2 (inhaltlich, siehe unten):** eingebaut.
+- **#3:** `point_from_rating` prüfte nicht, ob Bewertung und Buchung zusammengehören. Bei falscher
+  Buchung bekäme der Punkt Buchungsnummer und Datum zweier verschiedener Sessions. Jetzt
+  `ValueError`.
+- **#4:** `scores` mittelt alles, was es bekommt. Neuer Hinweis für den Einbau: nur die *erhaltenen*
+  Bewertungen übergeben.
+- **#6:** `feedback = None` (NULL aus der Datenbank) liess `validate_rating` abstürzen. Jetzt gilt
+  None als leer.
+- **Nicht geändert:** #1 (Fenster ab dem letzten Freifall statt rollierend; so von CS 2 in der
+  Freigabe bestätigt), #5 (rückwirkend aufgehobene Sperre; bewusste Folge von Option D, Threat Model
+  A11, Mail in Paket G), #7 (Doku-/Setup-Commits ohne FR-Nummer; so auch auf `main` üblich, schon
+  gepusht, kein Force-Push).
+
+**Problem von #2:** Eine Bewertung ist ab Beginn der Session möglich, ein No-Show erst ab 15 Minuten,
+und jede Person bewertet eine Buchung nur einmal. Beispiel: Die Session findet statt und endet früh.
+B bewertet A nach 10 Minuten normal mit Scores, A meldet B nach 15 Minuten als No-Show. B hat seine
+eine Bewertung schon verbraucht und kann nicht zurückmelden. Bisher erkannte `mutual_no_shows` nur
+gegenseitige No-Show-Meldungen als Widerspruch, darum bekam B die vollen 2 Punkte, ohne sich wehren
+zu können.
+
+**Warum ein Freifall hier Sinn ergibt:** Eine normale Bewertung mit Scores sagt «die Session hat
+stattgefunden», eine No-Show-Meldung gegen dieselbe Person sagt «sie war nicht da». Beides kann nicht
+stimmen, die Kombination ergibt keinen Sinn. Das ist derselbe Widerspruch wie bei einer gegenseitigen
+Meldung: Einer von beiden lügt, und das System weiss nicht, wer. Darum muss es ein Freifall nach
+Option D sein und nicht automatisch 2 Punkte.
+
+**Umsetzung:** `mutual_no_shows` liefert zusätzlich Buchungen, in denen eine Person als No-Show
+gemeldet wurde, die selbst eine normale Bewertung abgegeben hat. In `status` gilt für diese
+Buchungen die Regel von Option D. Den Freifall verbraucht **nur die gemeldete Person (B)**, weil nur
+sie einen No-Show-Punkt hat. Die Meldende (A) behält ihren Freifall.
+- Ein alter Test («No-Show plus normale Bewertung = nicht widersprüchlich») widersprach dem neuen
+  Entscheid und wurde angepasst. Der Fall ist jetzt im neuen Test abgedeckt.
+- Tests zuerst: 5 neue (3 zuerst rot). Danach 78 Tests im Modul, 100 % (Zeilen und Zweige), gesamt
+  342 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Mein Entscheid zu #2:** Eine No-Show-Meldung gegen jemanden, der die Session normal bewertet hat,
+  ist widersprüchlich und fällt unter den Freifall von Option D. Den Freifall verbraucht nur die
+  gemeldete Person. Die Alternative («beide verbrauchen ihn») hätte einen zusätzlichen Parameter in
+  `status` gebraucht; ich habe mich für die einfache Variante entschieden.
+- **Zur Besprechung in der Gruppe:** Das erweitert die beschlossene Option D. Offen ist auch die
+  Asymmetrie: Wer andere wiederholt fälschlich meldet, verbraucht dabei keinen Freifall.
+- Gefragt, wem der Freifall abgezogen wird; #3, #4 und #6 zum Einbau freigegeben.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
