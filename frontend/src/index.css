@@ -154,6 +154,8 @@
   /*
    * Hand cursor on everything clickable. Tailwind v4 no longer sets it on buttons (v3 did), so it
    * only showed where `cursor-pointer` was written by hand. Disabled controls keep the arrow.
+   * Both parts sit in :where(), so the rule has zero specificity: any other cursor rule wins,
+   * even a plain `summary { … }` in this layer (review of PR #17 by CS 1).
    */
   :where(
       button,
@@ -167,15 +169,8 @@
       [role="radio"],
       [role="switch"],
       input:is([type="checkbox"], [type="radio"], [type="file"], [type="submit"], [type="button"])
-    ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    ):where(:not(:disabled, [aria-disabled="true"], [data-disabled])) {
     cursor: pointer;
-  }
-  :where(button, select, input, [role="button"], [role="option"], [role="menuitem"]):is(
-      :disabled,
-      [aria-disabled="true"],
-      [data-disabled]
-    ) {
-    cursor: not-allowed;
   }
 }
 
