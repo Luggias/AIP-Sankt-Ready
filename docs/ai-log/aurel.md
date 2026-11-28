@@ -292,3 +292,90 @@ und lässt gegenseitige No-Shows weg. Kommt die zweite Meldung später, hebt der
 Sperre von selbst wieder auf.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-26: Lücke in Variante 1, Optionen an die Gruppe (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), GitHub CLI
+**Prompt (gekürzt):**
+> Ich habe nun folgendes Review bekommen, ich denke es wäre am besten, wenn man Variante 1 anders löst,
+> was denkst du? … formuliere schön die Optionen, die es gibt, und schreibe in den PR, dass es eine
+> Entscheidung für die Gruppe ist
+
+**Ausgangslage (zweite Review-Runde CS 2):** Variante 1 («gegenseitige No-Shows geben keine Punkte»)
+hat eine Lücke: Wer wirklich nicht erscheint, meldet innerhalb der 7 Tage die andere Person ebenfalls als
+No-Show, und beide Punkte fallen weg. Beispiel: B verpasst die Session am 10.12. um 14:00, A meldet B um
+14:20, B meldet A am 12.12., `status()` zählt keinen Punkt.
+
+**Warum das wichtig ist (Risiken):**
+- **FR-26 wird wirkungslos:** Die Blacklist trifft nur, wer den Trick nicht kennt. Er spricht sich
+  in einer kleinen Gruppe schnell herum.
+- **Fairness:** Wer zuverlässig erscheint, trägt das Risiko. Unzuverlässige verursachen weiter
+  ausgefallene Sessions, ohne Folgen.
+- **Vertrauen in die Plattform:** Ein Kernversprechen von Sankt Ready ist, dass Unzuverlässige
+  gesperrt werden. Ist der Trick bekannt, fehlt dieser Anreiz.
+- **Gegenrisiko jeder strengeren Regel:** Wer zu Unrecht als No-Show gemeldet wird, darf nicht
+  automatisch bestraft werden. Darum gibt es Variante 1 überhaupt.
+- Kleinere Punkte aus der Review: Ohne Default für `mutual_no_show_bookings` fällt ein vergessenes
+  Argument sofort auf, statt still falsch zu rechnen. Eine rückwirkend aufgehobene Sperre braucht eine
+  Mail «Sperre aufgehoben» (Paket G, CS 2).
+
+**Was zurückkam:** Eine Einschätzung der KI und ein Kommentar auf PR #12 mit vier Optionen, gepostet nach
+meiner Freigabe (https://github.com/Luggias/AIP-Sankt-Ready/pull/12#issuecomment-7204061329):
+- **A: so lassen.** Die Lücke kommt ins Threat Model; der Trick bleibt beliebig oft möglich.
+- **B: Variante 1 entfernen.** Jede Meldung zählt 2 Punkte; wer zu Unrecht gemeldet wird und
+  zurückmeldet, wird ebenfalls bestraft.
+- **C: zählen pro Person** (Vorschlag CS 2). Ab der zweiten gegenseitigen Meldung im Semester 1 Punkt;
+  mild, Sperre erst nach fünf Tricks, «Semester» im Modul nicht definiert.
+- **D: einmal frei pro 120 Tage** (Empfehlung BWL 3). Die erste gegenseitige Meldung einer Person in
+  120 Tagen gibt keine Punkte, jede weitere zählt normal; nach drei Tricks gesperrt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst eingeschätzt, dass Variante 1 anders gelöst werden sollte; vor dem Posten nachgefragt, ob ein
+  Kommentar eine Freigabe zurücksetzt (nein, nur neue Commits könnten das, und es gab noch keine
+  formale Freigabe); den Entwurf freigegeben.
+- **Entscheid der Gruppe:** Option D, nach Rücksprache in der Gruppe (28.11.2026). CS 2 hat am
+  27.11. im PR für D gestimmt; ich hatte D als Owner des Moduls empfohlen. Umsetzung siehe nächster
+  Eintrag.
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Option D umgesetzt, einmal frei pro 120 Tage (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, GitHub CLI
+**Prompt (gekürzt):**
+> Ich habe von Lukas folgenden Kommentar bekommen … Ich würde das in dem Fall so umsetzen, aber schreib
+> in den PR oder in ein anderes Dokument, auf das die anderen auch Zugriff haben, dass es nach
+> Rücksprache so entschieden worden ist.
+
+**Was zurückkam:**
+- **Regel:** Die erste gegenseitige No-Show-Meldung einer Person innerhalb von 120 Tagen gibt keine
+  Punkte, jede weitere in diesen 120 Tagen zählt normal (2 Punkte). Gemessen ab Beginn des Slots
+  (`Point.at`), wie bei `point_from_rating`. Liegt der letzte Freifall mehr als 120 Tage zurück, ist die
+  nächste Meldung wieder frei.
+- **Klarstellung CS 2 umgesetzt:** Der Freifall gilt für beide Beteiligten, auch die ehrliche Person
+  verbraucht ihn, weil das System nicht weiss, wer lügt. Steht im Docstring von `status`.
+- **Review-Punkt 2 (CS 2):** `mutual_no_show_bookings` ist jetzt ein Pflichtparameter (nur mit Namen,
+  ohne Default). Ein vergessenes Argument gibt sofort einen `TypeError`.
+- Tests zuerst: 8 neue Tests, 5 davon zuerst rot (zweite Meldung in 120 Tagen, genau 120 Tage, beide
+  Beteiligten, drei Tricks, Pflichtparameter). Danach 71 passed, Modul 100 % (Zeilen und Zweige),
+  gesamt 335 passed, 94 %.
+- Entscheid im PR dokumentiert (Kommentar auf PR #12, Abschnitt in der PR-Beschreibung).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden, Option D wie von CS 2 präzisiert umzusetzen, und verlangt, dass der Entscheid für die
+  Gruppe sichtbar festgehalten wird.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:**
+- ruff meldete SIM102 (zwei verschachtelte `if`) und zu lange Zeilen in den Tests. Lösung: Bedingungen
+  zusammengefasst, `ruff format` bricht die Zeilen um.
+- Zwei Annahmen der KI, markiert mit `[assumption]`: Genau 120 Tage nach dem Freifall zählt die Meldung
+  noch («mehr als 120 Tage»), und das Fenster läuft unabhängig vom Reset nach einer Sperre weiter.
+
+**Gelernt:** _(selbst ergänzen)_

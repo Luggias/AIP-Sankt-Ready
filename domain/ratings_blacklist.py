@@ -13,8 +13,8 @@ Notes for the integration (CS 2):
 - status: pass the points of ONE student only, otherwise ValueError. Exact duplicates
   count once; storing the same rating twice with a different time stamp must be
   prevented by the database (one rating per rater and booking).
-- status: pass mutual_no_shows(ratings of the student's bookings) as
-  `mutual_no_show_bookings`, otherwise mutual no-shows still count.
+- status: `mutual_no_show_bookings` is required (keyword); pass
+  mutual_no_shows(ratings of the student's bookings), or an empty set.
 """
 
 from dataclasses import dataclass
@@ -29,6 +29,7 @@ PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
 MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
+MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 
 
 @dataclass(frozen=True)
@@ -126,8 +127,8 @@ def point_from_rating(rating: Rating, booking: Booking) -> Point | None:
 
 def mutual_no_shows(ratings: list[Rating]) -> set[int]:
     """Bookings in which both participants reported each other as a no-show.
-    One of them is not telling the truth, so neither gets a no-show point
-    (review of PR #12). Pass the result to status()."""
+    One of them is not telling the truth, and the system cannot tell who.
+    Pass the result to status(), which applies option D (PR #12)."""
     reporters: dict[int, set[int]] = {}
     for r in ratings:
         if r.no_show:
@@ -138,12 +139,22 @@ def mutual_no_shows(ratings: list[Rating]) -> set[int]:
 def status(
     points: list[Point],
     now: datetime,
-    mutual_no_show_bookings: set[int] | frozenset[int] = frozenset(),
+    *,
+    mutual_no_show_bookings: set[int] | frozenset[int],
 ) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
     suspended for 120 days from that moment (Session 2); when the
-    suspension ends, the points go back to 0. No-show points of bookings
-    in `mutual_no_show_bookings` (see mutual_no_shows) do not count."""
+    suspension ends, the points go back to 0.
+
+    Mutual no-shows (option D, decided after consultation in the group,
+    PR #12): a no-show point of a booking in `mutual_no_show_bookings`
+    (see mutual_no_shows) is free if it is the student's first mutual
+    no-show within 120 days; every further one within these 120 days counts
+    normally (2 points). Both participants use up their free case, also the
+    honest one, because the system cannot tell who is lying. The 120 days are
+    measured from the start of the slot (Point.at) and start again more
+    than 120 days after the last free case. `mutual_no_show_bookings` is
+    required, so a forgotten argument fails instead of counting wrongly."""
     # The caller must pass the points of ONE student only; mixing two students
     # would add up their points and suspend someone wrongly.
     if len({p.student_id for p in points}) > 1:
@@ -151,19 +162,15 @@ def status(
 
     total = 0
     suspended_until = None
+    last_free = None  # start of the slot of the last free mutual no-show
 
     # The same point stored twice (e.g. double submit) counts once; only exact
     # duplicates are removed, two real points always differ. Sorting by booking
     # and reason as well keeps the result deterministic for equal time stamps.
-    # [assumption] points after `now` do not count yet. Mutual no-shows are
-    # left out here instead of deleting the stored points (no hard delete,
+    # [assumption] points after `now` do not count yet. Free mutual no-shows
+    # are skipped here instead of deleting the stored points (no hard delete,
     # ADR-0003), so a later second report lifts a suspension on the next call.
-    counted = {
-        p
-        for p in points
-        if p.at <= now
-        and not (p.reason is Reason.NO_SHOW and p.booking_id in mutual_no_show_bookings)
-    }
+    counted = {p for p in points if p.at <= now}
     for point in sorted(counted, key=lambda p: (p.at, p.booking_id, p.reason.value)):
         if suspended_until is not None:
             if point.at < suspended_until:
@@ -172,6 +179,17 @@ def status(
                 continue
             # FR-30: the suspension ended before this point -> start at 0
             total, suspended_until = 0, None
+
+        # Option D: a mutual no-show is free if there was no free case within
+        # the last 120 days ([assumption] exactly 120 days later still counts;
+        # the window runs on independently of the reset after a suspension).
+        if (
+            point.reason is Reason.NO_SHOW
+            and point.booking_id in mutual_no_show_bookings
+            and (last_free is None or point.at - last_free > MUTUAL_FREE_WINDOW)
+        ):
+            last_free = point.at
+            continue
 
         total += POINTS[point.reason]
         if total > MAX_POINTS:

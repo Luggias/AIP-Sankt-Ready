@@ -259,47 +259,58 @@ def no_show(when, booking_id=2):
 R1_POINTS = [late(at(1, 11)), no_show(at(5, 11))]
 R1_FOURTH = late(at(10, 11), booking_id=3)
 SUSPENDED_UNTIL = at(10, 3, 2027)  # 10.11.2026 + 120 Tage
+NONE = frozenset()  # keine gegenseitigen No-Shows
 
 
 def test_fr28_no_points():
-    assert status([], at(1, 11)) == Status(0, None)
+    assert status([], at(1, 11), mutual_no_show_bookings=NONE) == Status(0, None)
 
 
 def test_r1_fr28_three_points_not_suspended():
     """R-1: späte Absage 1.11. (1), No-Show 5.11. (2), now 6.11.
     -> 3 Punkte, nicht gesperrt."""
-    assert status(R1_POINTS, at(6, 11)) == Status(3, None)
+    assert status(R1_POINTS, at(6, 11), mutual_no_show_bookings=NONE) == Status(3, None)
 
 
 def test_r1_fr28_fourth_point_suspends_120_days():
     """R-1: zusätzlich späte Absage 10.11., now 10.11.
     -> 4 Punkte, gesperrt bis 10.3.2027 (120 Tage, Session 2)."""
-    assert status(R1_POINTS + [R1_FOURTH], at(10, 11)) == Status(4, SUSPENDED_UNTIL)
+    assert status(R1_POINTS + [R1_FOURTH], at(10, 11), mutual_no_show_bookings=NONE) == Status(
+        4, SUSPENDED_UNTIL
+    )
 
 
 def test_r2_fr30_points_reset_after_suspension():
     """R-2: Punkte wie R-1, now 11.3.2027 -> 0 Punkte, nicht gesperrt."""
-    assert status(R1_POINTS + [R1_FOURTH], at(11, 3, 2027)) == Status(0, None)
+    assert status(R1_POINTS + [R1_FOURTH], at(11, 3, 2027), mutual_no_show_bookings=NONE) == Status(
+        0, None
+    )
 
 
 def test_fr28_order_of_input_does_not_matter():
     shuffled = [R1_FOURTH, R1_POINTS[1], R1_POINTS[0]]
-    assert status(shuffled, at(10, 11)) == Status(4, SUSPENDED_UNTIL)
+    assert status(shuffled, at(10, 11), mutual_no_show_bookings=NONE) == Status(4, SUSPENDED_UNTIL)
 
 
 def test_fr28_future_points_are_ignored():
     """[assumption] Punkte nach `now` zählen noch nicht."""
-    assert status(R1_POINTS + [R1_FOURTH], at(9, 11)) == Status(3, None)
+    assert status(R1_POINTS + [R1_FOURTH], at(9, 11), mutual_no_show_bookings=NONE) == Status(
+        3, None
+    )
 
 
 def test_fr28_still_suspended_one_minute_before_end():
     now = SUSPENDED_UNTIL - timedelta(minutes=1)
-    assert status(R1_POINTS + [R1_FOURTH], now) == Status(4, SUSPENDED_UNTIL)
+    assert status(R1_POINTS + [R1_FOURTH], now, mutual_no_show_bookings=NONE) == Status(
+        4, SUSPENDED_UNTIL
+    )
 
 
 def test_fr30_suspension_ends_exactly_at_end_date():
     """[assumption] Genau am Enddatum ist die Sperre vorbei."""
-    assert status(R1_POINTS + [R1_FOURTH], SUSPENDED_UNTIL) == Status(0, None)
+    assert status(R1_POINTS + [R1_FOURTH], SUSPENDED_UNTIL, mutual_no_show_bookings=NONE) == Status(
+        0, None
+    )
 
 
 def test_fr28_point_during_suspension_is_ignored():
@@ -307,13 +318,13 @@ def test_fr28_point_during_suspension_is_ignored():
     überschritten werden; ab dort 120 Tage Sperre, danach 0. Punkte, die
     während der Sperre dazukommen, zählen nicht und verlängern nichts."""
     points = R1_POINTS + [R1_FOURTH, no_show(at(1, 12), booking_id=4)]
-    assert status(points, at(2, 12)) == Status(4, SUSPENDED_UNTIL)
-    assert status(points, at(11, 3, 2027)) == Status(0, None)
+    assert status(points, at(2, 12), mutual_no_show_bookings=NONE) == Status(4, SUSPENDED_UNTIL)
+    assert status(points, at(11, 3, 2027), mutual_no_show_bookings=NONE) == Status(0, None)
 
 
 def test_fr30_points_count_again_after_reset():
     points = R1_POINTS + [R1_FOURTH, no_show(at(1, 4, 2027), booking_id=4)]
-    assert status(points, at(2, 4, 2027)) == Status(2, None)
+    assert status(points, at(2, 4, 2027), mutual_no_show_bookings=NONE) == Status(2, None)
 
 
 def test_fr28_second_suspension_after_reset():
@@ -322,14 +333,14 @@ def test_fr28_second_suspension_after_reset():
         no_show(at(1, 4, 2027), booking_id=4),
         no_show(at(5, 4, 2027), booking_id=5),
     ]
-    assert status(points, at(5, 4, 2027)) == Status(4, at(3, 8, 2027))
+    assert status(points, at(5, 4, 2027), mutual_no_show_bookings=NONE) == Status(4, at(3, 8, 2027))
 
 
 def test_fr28_suspension_is_120_days_not_4_months():
     """Session 2: 120 Tage. Ab 1.12.2026 endet die Sperre am 31.3.2027;
     mit 4 Kalendermonaten wäre es der 1.4.2027."""
     points = [no_show(at(30, 11)), no_show(at(1, 12), booking_id=3)]
-    assert status(points, at(1, 12)) == Status(4, at(31, 3, 2027))
+    assert status(points, at(1, 12), mutual_no_show_bookings=NONE) == Status(4, at(31, 3, 2027))
 
 
 # --- Sonderfälle aus der eigenen Prüfung (D1, D2, B1, A3, A6) --------------
@@ -339,7 +350,9 @@ def test_fr28_d1_duplicate_point_counts_once():
     """D1: derselbe No-Show doppelt gespeichert (z.B. Doppelklick) ->
     nur einmal zählen: 1 + 2 = 3 Punkte, nicht gesperrt."""
     dup = no_show(at(5, 11))
-    assert status([late(at(1, 11)), dup, dup], at(6, 11)) == Status(3, None)
+    assert status([late(at(1, 11)), dup, dup], at(6, 11), mutual_no_show_bookings=NONE) == Status(
+        3, None
+    )
 
 
 def test_fr28_d2_points_of_two_students_raise():
@@ -347,7 +360,7 @@ def test_fr28_d2_points_of_two_students_raise():
     statt einer falschen Sperre."""
     mixed = [no_show(at(1, 11)), Point(9, Reason.NO_SHOW, 7, at(2, 11))]
     with pytest.raises(ValueError):
-        status(mixed, at(3, 11))
+        status(mixed, at(3, 11), mutual_no_show_bookings=NONE)
 
 
 def test_fr15_b1_rating_without_scores_is_not_counted():
@@ -433,8 +446,9 @@ def test_fr26_mutual_no_shows_per_booking():
 
 
 def test_fr28_mutual_no_show_gives_no_points():
-    """Variante 1: wie R-1, aber der No-Show vom 5.11. (Buchung 2) wurde
-    gegenseitig gemeldet -> zählt nicht: 1 + 1 = 2 Punkte, nicht gesperrt."""
+    """Option D: wie R-1, aber der No-Show vom 5.11. (Buchung 2) wurde
+    gegenseitig gemeldet und ist der erste in 120 Tagen -> frei:
+    1 + 1 = 2 Punkte, nicht gesperrt."""
     points = R1_POINTS + [R1_FOURTH]
     assert status(points, at(10, 11), mutual_no_show_bookings={2}) == Status(2, None)
 
@@ -443,10 +457,86 @@ def test_fr28_mutual_report_later_lifts_the_suspension():
     """Kommt die zweite Meldung erst später, ist die Sperre beim nächsten
     Aufruf aufgehoben (status rechnet immer neu aus den Daten)."""
     points = R1_POINTS + [R1_FOURTH]
-    assert status(points, at(11, 11)) == Status(4, SUSPENDED_UNTIL)
+    assert status(points, at(11, 11), mutual_no_show_bookings=NONE) == Status(4, SUSPENDED_UNTIL)
     assert status(points, at(11, 11), mutual_no_show_bookings={2}) == Status(2, None)
 
 
 def test_fr28_mutual_set_does_not_void_late_cancellations():
     """Nur No-Show-Punkte fallen weg, eine späte Absage zählt weiter."""
     assert status(R1_POINTS, at(6, 11), mutual_no_show_bookings={1, 2}) == Status(1, None)
+
+
+# --- Option D: einmal frei pro 120 Tage (Entscheid nach Rücksprache, PR #12) --
+
+
+def mutual(when, booking_id, student=OWNER):
+    """No-Show-Punkt einer gegenseitig gemeldeten Buchung."""
+    return Point(student, Reason.NO_SHOW, booking_id, when)
+
+
+def test_fr28_d_first_mutual_no_show_is_free():
+    assert status([mutual(at(1, 11), 2)], at(2, 11), mutual_no_show_bookings={2}) == Status(0, None)
+
+
+def test_fr28_d_second_mutual_within_120_days_gives_2_points():
+    """Dieselbe Person hat innerhalb von 120 Tagen eine zweite gegenseitige
+    Meldung: 2 Punkte."""
+    points = [mutual(at(1, 11), 2), mutual(at(1, 12), 4)]
+    assert status(points, at(2, 12), mutual_no_show_bookings={2, 4}) == Status(2, None)
+
+
+def test_fr28_d_free_again_after_more_than_120_days():
+    """Liegt die freie Meldung mehr als 120 Tage zurück, ist die nächste
+    wieder frei: 1.11.2026 -> 2.3.2027 (121 Tage)."""
+    points = [mutual(at(1, 11), 2), mutual(at(2, 3, 2027), 4)]
+    assert status(points, at(3, 3, 2027), mutual_no_show_bookings={2, 4}) == Status(0, None)
+
+
+def test_fr28_d_exactly_120_days_still_counts():
+    """[assumption] «mehr als 120 Tage»: genau 120 Tage danach (1.3.2027)
+    zählt die Meldung noch."""
+    points = [mutual(at(1, 11), 2), mutual(at(1, 3, 2027), 4)]
+    assert status(points, at(2, 3, 2027), mutual_no_show_bookings={2, 4}) == Status(2, None)
+
+
+def test_fr28_d_free_case_applies_to_both_participants():
+    """Das System weiss nicht, wer lügt: Der Freifall gilt für beide, auch
+    die ehrliche Person verbraucht ihn. Student 1 und 2 melden sich bei
+    Buchung 2 gegenseitig; danach hat jeder eine weitere gegenseitige Meldung."""
+    for student in (OWNER, BOOKER):
+        points = [mutual(at(1, 11), 2, student), mutual(at(1, 12), 4 + student, student)]
+        mutuals = {2, 4 + student}
+        assert status(points[:1], at(2, 11), mutual_no_show_bookings=mutuals) == Status(0, None)
+        assert status(points, at(2, 12), mutual_no_show_bookings=mutuals) == Status(2, None)
+
+
+def test_fr28_d_window_measured_from_slot_start():
+    """Gemessen wird ab Beginn des Slots, wie bei point_from_rating: Die
+    Slots liegen 121 Tage auseinander, die zweite Meldung kommt erst 6 Tage
+    nach ihrer Session. Zählt der Beginn, ist auch die zweite frei."""
+    first_slot = Slot(20, OWNER, at(1, 11), timedelta(hours=1), Format.TECHNICAL, True, True)
+    second_slot = Slot(21, OWNER, at(2, 3, 2027), timedelta(hours=1), Format.TECHNICAL, True, True)
+    first = Booking(200, first_slot, BOOKER, frozenset(), at(20, 10))
+    second = Booking(201, second_slot, BOOKER, frozenset(), at(20, 2, 2027))
+    reports = [
+        rating(rater=BOOKER, rated=OWNER, no_show=True, booking_id=200, submitted=at(7, 11)),
+        rating(rater=BOOKER, rated=OWNER, no_show=True, booking_id=201, submitted=at(8, 3, 2027)),
+    ]
+    points = [point_from_rating(reports[0], first), point_from_rating(reports[1], second)]
+    assert [p.at for p in points] == [at(1, 11), at(2, 3, 2027)]
+    assert status(points, at(9, 3, 2027), mutual_no_show_bookings={200, 201}) == Status(0, None)
+
+
+def test_fr28_d_third_trick_suspends():
+    """Wiederholter Trick: frei, 2 Punkte, 4 Punkte -> gesperrt (bis 15.12. + 120 Tage)."""
+    points = [mutual(at(1, 11), 2), mutual(at(1, 12), 4), mutual(at(15, 12), 5)]
+    assert status(points, at(15, 12), mutual_no_show_bookings={2, 4, 5}) == Status(
+        4, at(14, 4, 2027)
+    )
+
+
+def test_fr28_d_mutual_argument_is_required():
+    """Review CS 2, Punkt 2: kein Default. Wer das Argument vergisst, bekommt
+    sofort einen Fehler, statt dass gegenseitige No-Shows still voll zählen."""
+    with pytest.raises(TypeError):
+        status(R1_POINTS, at(6, 11))
