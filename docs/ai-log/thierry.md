@@ -790,6 +790,9 @@ danach «Mach Weiterleitung in der App, aber die alte Adresse nicht, die stellen
   Tick-Job und Smoke-Test die App über `azurecontainerapps.io` aufrufen; eine Weiterleitung liesse sie
   «erfolgreich» nichts tun.
 - Default-Absender, `.env.example`, README, Runbook (Abschnitt «Eigene Domain» neu) und ein Nachtrag in ADR-0002.
+- Review von CS 2 umgesetzt: 308 statt 301 (ein POST bleibt ein POST), `www.sanktready.ch.` mit Punkt am
+  Ende wird auch weitergeleitet, Datum im Runbook. Seine Frage zu alten Links in Mails: bewusst nichts
+  geändert, es gibt nur Testkonten.
 
 **Fehler / Debugging:** Unter `_dmarc` standen zwei Einträge (einer von Swizzonic, einer von Brevo); bei zweien
 werten Empfänger keinen aus. Den von Swizzonic gelöscht. Meine Annahme, der `www`-CNAME von Swizzonic sei schon

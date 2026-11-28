@@ -61,9 +61,11 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def origin_check_and_headers(request: Request, call_next):
-        if request.url.hostname == www_host:
+        # "www.sanktready.ch." with the final dot is the same name (review of PR #21 by CS 2).
+        if (request.url.hostname or "").rstrip(".") == www_host:
             target = request.url.replace(scheme=base.scheme, netloc=base.netloc)
-            return RedirectResponse(str(target), status_code=301)
+            # 308, not 301: permanent as well, but a POST stays a POST with its body.
+            return RedirectResponse(str(target), status_code=308)
         # CSRF: a browser always sends Origin with a cross-site POST. SameSite=Lax already keeps
         # the cookie away from such requests; this check is the second line of defence.
         origin = request.headers.get("origin")

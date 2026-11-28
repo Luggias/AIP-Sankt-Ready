@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -287,7 +287,7 @@ in Azure entfernt.
    `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
 
 **Weiterleitung von `www`:** DNS kann nicht weiterleiten, der CNAME bringt `www` nur zum selben
-Server. Die App antwortet darum auf `www.<Domain aus APP_BASE_URL>` mit 301 auf `APP_BASE_URL`
+Server. Die App antwortet darum auf `www.<Domain aus APP_BASE_URL>` mit 308 auf `APP_BASE_URL`
 (`app/main.py`), weil Origin-Check und Session-Cookie nur für eine Adresse gelten. Andere Namen
 leitet sie nicht weiter: Tick-Job und Smoke-Test rufen die App über `azurecontainerapps.io` auf.
 

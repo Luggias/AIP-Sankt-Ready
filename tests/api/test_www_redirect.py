@@ -12,12 +12,22 @@ def test_www_forwards_to_app_base_url(monkeypatch, make_app):
     www = TestClient(make_app(), base_url="https://www.sanktready.ch", follow_redirects=False)
 
     response = www.get("/confirm?token=abc")
-    assert response.status_code == 301
+    assert response.status_code == 308
     assert response.headers["location"] == f"{BASE}/confirm?token=abc"
     assert www.head("/").headers["location"] == f"{BASE}/"
-    # Forwarded before the origin check, which would answer 403 for this origin.
+    # Forwarded before the origin check, which would answer 403 for this origin. 308 keeps
+    # the method: a browser follows it with a POST, not a GET.
     login = www.post("/api/auth/login", headers={"Origin": "https://www.sanktready.ch"})
-    assert login.status_code == 301
+    assert login.status_code == 308
+
+
+def test_www_with_final_dot_forwards_too(monkeypatch, make_app):
+    """Review of PR #21 by CS 2: "www.sanktready.ch." is the same name."""
+    monkeypatch.setattr(get_settings(), "app_base_url", BASE)
+    www = TestClient(make_app(), base_url="https://www.sanktready.ch.", follow_redirects=False)
+    response = www.get("/overview")
+    assert response.status_code == 308
+    assert response.headers["location"] == f"{BASE}/overview"
 
 
 def test_other_hosts_are_not_forwarded(monkeypatch, make_app):
