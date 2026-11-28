@@ -773,3 +773,28 @@ grün.
 **Was ich geprüft oder korrigiert habe:** Die Review-Befunde gelesen und entschieden: 1, 3, 4 und 5 umsetzen, 2 ist
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
+
+## 2026-11-28: Umzug auf die Domain `sanktready.ch` (Branch `cs1/domain-sanktready-ch`)
+
+**Prompt:** «Ich habe jetzt neu die Domain sanktready.ch. Was muss ich umstellen und auf der Domain hinterlegen?»,
+danach «Mach Weiterleitung in der App, aber die alte Adresse nicht, die stellen wir ab. Dann stell alles um».
+
+**Was zurückkam:**
+- Liste der DNS-Einträge mit den echten Werten aus Azure (A, `asuid`, später `www` und `asuid.www`) und die
+  Reihenfolge: zuerst Brevo und Zertifikat, erst dann `APP_BASE_URL` und `MAIL_FROM`.
+- Die Einträge nach jedem Schritt bei den Swizzonic-Nameservern und öffentlichen Resolvern geprüft.
+- Auf Azure: `sanktready.ch` und `www.sanktready.ch` mit Gratis-Zertifikat, `APP_BASE_URL` und `MAIL_FROM`
+  umgestellt (`MAIL_FROM` war vorher gar nicht gesetzt, es galt der Default im Code), alte Adresse samt
+  Zertifikat entfernt.
+- In der App: `www.<Domain>` antwortet mit 301 auf `APP_BASE_URL`, mit zwei Tests. Andere Namen nicht, weil
+  Tick-Job und Smoke-Test die App über `azurecontainerapps.io` aufrufen; eine Weiterleitung liesse sie
+  «erfolgreich» nichts tun.
+- Default-Absender, `.env.example`, README, Runbook (Abschnitt «Eigene Domain» neu) und ein Nachtrag in ADR-0002.
+
+**Fehler / Debugging:** Unter `_dmarc` standen zwei Einträge (einer von Swizzonic, einer von Brevo); bei zweien
+werten Empfänger keinen aus. Den von Swizzonic gelöscht. Meine Annahme, der `www`-CNAME von Swizzonic sei schon
+eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung muss ein Server schicken.
+
+**Was ich geprüft oder korrigiert habe:** Die Einträge bei Swizzonic selbst gesetzt, den doppelten DMARC-Eintrag
+gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
+abgeschaltet statt weitergeleitet.
