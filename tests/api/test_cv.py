@@ -4,6 +4,8 @@ The language model is replaced by a fake: these tests check what the app does wi
 not the model itself. Expected values come from the FRs and docs/onboarding-cv-autofill.md.
 """
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,8 +17,11 @@ from app.services.cv import (
     CvTooLong,
     CvUnavailable,
     get_cv_extractor,
+    semester_from_start,
 )
+from domain.zones import ZURICH
 
+START = f"{datetime.now(ZURICH).year - 4}-09"  # four years ago in September
 PDF = b"%PDF-1.7\n" + b"x" * 1000  # starts like a PDF; the fake never reads the rest
 URL = "/api/cv/suggestions"
 HEADERS = {"Content-Type": "application/pdf"}
@@ -83,6 +88,15 @@ def test_fr20_valid_values_come_back_as_suggestions(client, use_extractor):
     assert s["internship_firms"] == ["McKinsey", "Migros"]  # normalised like the onboarding
     assert s["target_firms"] == ["UBS"]
     assert fake.calls == [PDF]
+
+
+def test_fr20_the_semester_is_counted_from_the_start_through_the_route(client, use_extractor):
+    """Review of PR #15 by CS 1: the way from the extractor to clean, with today's real date. A
+    start four years ago always gives a semester between 7 and 9, whatever the date."""
+    use_extractor(FakeExtractor(CvSuggestions(programme="MBF", programme_start=START)))
+    semester = upload(client).json()["suggestions"]["semester"]
+    assert semester == semester_from_start(START, datetime.now(ZURICH).date())
+    assert 7 <= semester <= 9
 
 
 def test_fr20_programme_is_mapped_by_abbreviation(client, use_extractor):

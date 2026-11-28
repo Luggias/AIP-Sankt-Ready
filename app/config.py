@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     smtp_user: str = ""
     smtp_password: str = ""
     smtp_starttls: bool = False
-    mail_from: str = "noreply@sanktready.tsuhner.com"
+    mail_from: str = "noreply@sanktready.ch"
     mail_reply_to: str = ""  # a mailbox someone reads; replies to noreply would get lost
     brevo_api_key: str = ""
 
