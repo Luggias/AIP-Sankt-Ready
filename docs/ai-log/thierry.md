@@ -826,3 +826,27 @@ eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung m
 **Was ich geprüft oder korrigiert habe:** Die Einträge bei Swizzonic selbst gesetzt, den doppelten DMARC-Eintrag
 gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
 abgeschaltet statt weitergeleitet.
+
+## 2026-11-28: Zoom-Erweiterung, Sicherheits-Header und Entwürfe für NFR-5 und Report (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Übernimm Punkt 4 gerne. Propose mal Punkt 1 und 5. Ich möchte danach das nicht als "Entscheidung"
+posten, sondern bewusst als klare Erweiterung. HSG-Zoom-Lizenz ist nicht wirklich eine tolle Option, der
+Teams-Link sollte aber als Rückfall / Ausweichmöglichkeit bestehen bleiben.»
+
+**Was zurückkam:**
+- `main` in den Branch gemergt (Konflikt nur im AI-Log, beide Einträge behalten).
+- Testseite mit genau unseren Headern aus `app/main.py`, ohne Isolation: Beitritt geht ohne Fehler; für zwei
+  Personen braucht es kein `SharedArrayBuffer`. An unseren Headern ändert sich nichts.
+- Neu gefunden: Das SDK schickt aus dem Browser laufend Nutzungsdaten und Logs an `us.telemetry.zoom.us` und
+  `log-external-gateway.zoom.us` (USA), ohne Option zum Abschalten in den Typen von SDK 2.6.0.
+- ADR als Erweiterung von FR-11 umformuliert; Entwürfe für NFR-5 (freiwillig, Hinweis vor dem ersten Beitritt,
+  DPA und Data Privacy Framework prüfen) und für den Report-Text; HSG-Zoom-Lizenz nicht weiter verfolgt; der
+  Teams-Link bleibt die Ausweichmöglichkeit.
+
+**Fehler / Debugging:** Im Test-Browser sind Kamera und Mikrofon gesperrt; Bild und Ton ohne Isolation sind
+deshalb noch nicht getestet.
+
+**Was ich geprüft oder korrigiert habe:** Im Zoom-Konto nachgesehen: Für die paar Test-Minuten zeigt das Dashboard
+noch keine Nutzung, es braucht keine Kreditkarte, das Konto zeigt 20 Credits Gratisnutzung. Konto und Budget
+verwalte ich. Entschieden: als Erweiterung posten, nicht als Entscheid; HSG-Zoom-Lizenz fällt weg, der Teams-Link
+bleibt.

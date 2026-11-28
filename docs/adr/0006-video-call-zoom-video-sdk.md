@@ -1,8 +1,9 @@
-# ADR-0006: Videocall in der App mit dem Zoom Video SDK
+# ADR-0006: Erweiterung von FR-11: Videocall in der App mit dem Zoom Video SDK
 
-- **Status:** vorgeschlagen, zur Diskussion und Freigabe durch die Gruppe. Nach dem Entscheid heissen die
-  Abschnitte wieder «Entscheid» und «Folgen» wie in `0000-template.md`.
-- **Datum:** 2026-11-25
+- **Status:** vorgeschlagen als **Erweiterung**. Sie ersetzt nichts: Ort, eigener Meeting-Link und der
+  Teams-Knopf aus PR #16 bleiben, und der Teams-Link ist die Ausweichmöglichkeit, wenn Zoom ausfällt oder das
+  Budget aufgebraucht ist.
+- **Datum:** 2026-11-25, nachgeführt am 2026-11-28
 - **Verantwortlich:** CS 1 (Thierry)
 - **Betrifft:** FR-11 (Meeting-Link), FR-28 (Sperre), NFR-5 (Daten in der Schweiz oder EU), Demo am 15.12.2026
 
@@ -24,7 +25,8 @@ Was wir geprüft haben (25.11.2026):
 - **Zoom-Lizenz der HSG:** Alle Studierenden haben über die HSG ein lizenziertes Zoom-Konto (Meetings bis
   30 Stunden, 300 Teilnehmende; geprüft von CS 1 im eigenen Konto). Jede Person kann also schon heute ein
   Zoom-Meeting anlegen und den Link ins Setup kopieren. Einen Link, der das Formular mit Zeit und
-  Teilnehmenden vorausfüllt wie bei Teams, bietet Zoom nicht.
+  Teilnehmenden vorausfüllt wie bei Teams, bietet Zoom nicht. Gegenüber dem Teams-Knopf bringt das nichts;
+  wir bauen dafür nichts.
 - **Google Meet über ein zentrales Google-Konto** wäre möglich (Meet-API, Räume ohne Anklopfen), aber
   unsicher: Ob ein Raum ohne seinen Besitzer läuft, ist ungeklärt, und Google verlangt für die Anmeldung über
   die API eine Prüfung der App.
@@ -43,13 +45,47 @@ und geprüft über die Zeit für einen Verbindungsaufbau:
 **Ergebnis:** Die Region im Token wirkt nur, wenn sie im Konto freigeschaltet ist; sonst lief der Call über
 die USA, obwohl Zoom laut Doku das nächste Rechenzentrum nimmt. Mit beidem bleiben Ton und Bild in der EU.
 
-## Vorschlag
+## Test mit unseren Sicherheits-Headern (28.11.2026, CS 1)
+
+Dieselbe Testseite, diesmal mit genau den Headern, die `app/main.py` setzt (`X-Content-Type-Options: nosniff`,
+`X-Frame-Options: DENY`, `Referrer-Policy: same-origin`), also **ohne** Isolation der Seite
+(`Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy`). Beitritt als Host mit `DE,NL`.
+
+- **Beitritt geht ohne Isolation**, ohne Fehler in der Konsole. `crossOriginIsolated` ist `false`, es gibt kein
+  `SharedArrayBuffer`. Ohne Isolation zeigt das SDK höchstens drei andere Videos und das eigene; für zwei
+  Personen reicht das. Wir setzen COOP und COEP also nicht und ändern an unseren Headern nichts.
+- **Nicht getestet:** Bild und Ton in diesem Modus, weil der Test-Browser keine Kamera freigibt. Das prüft
+  CS 1 mit zwei Fenstern auf `http://localhost:5180/?mode=app`.
+- **Wohin der Browser Verbindungen aufbaut:**
+
+| Adresse | Wofür | Ort |
+|---|---|---|
+| `source.zoom.us/videosdk/2.6.0/lib/` | Programmdateien (Worker, WebAssembly) | CDN von Zoom |
+| `zoom.us`, `us06das.zoom.us` | Anmeldung der Session mit dem Token | USA |
+| `rwcfra.fra.zoom.us`, `rwcams.ams.zoom.us` | Zugang zum Medienserver | Frankfurt, Amsterdam |
+| `us.telemetry.zoom.us`, `log-external-gateway.zoom.us` | Nutzungsdaten und Logs des SDK (rund 35 Anfragen in zwei Minuten) | USA |
+
+- **Nutzungsdaten:** Das SDK schickt laufend Telemetrie an Zoom in den USA. In den Typen des SDK 2.6.0 gibt es
+  keine Option, die das abschaltet. Das geht in Punkt 1 unten ein.
+- **Content-Security-Policy:** Wir setzen heute keine. Kommt eine dazu, muss sie `source.zoom.us` (Skripte,
+  Worker, WebAssembly) und `*.zoom.us` (Verbindungen, auch WebSocket) erlauben, aber nur auf der Call-Seite.
+  Die Programmdateien liessen sich selbst ausliefern (`dependentAssets`), sie sind aber 68 MB pro Version. Wir
+  bleiben beim CDN von Zoom.
+- **Cookies und Herkunftsprüfung:** Das Token holt das Frontend mit einem gewöhnlichen POST an unsere eigene
+  Adresse; Cookie (`SameSite=Lax`, nur unser Host) und Origin-Prüfung passen. Mit Zoom spricht der Browser nur
+  mit dem Token, unser Cookie geht nicht an Zoom. `X-Frame-Options: DENY` stört nicht, das Toolkit braucht
+  kein iframe.
+
+## Die Erweiterung
 
 Pro Session ein Videocall in der App, auf einer eigenen Seite `/sessions/:id/call`.
 
 **Ablauf**
 1. Ab 10 Minuten vor Beginn zeigt die Session-Seite den Knopf «Join the call», wenn im Setup «Online» und
-   «Video call in Sankt Ready» gewählt ist. Ein eingefügter Teams-, Zoom- oder Meet-Link bleibt als Alternative.
+   «Video call in Sankt Ready» gewählt ist. Daneben bleibt alles wie heute: ein eingefügter Teams-, Zoom- oder
+   Meet-Link, der Teams-Knopf aus PR #16 oder ein Ort.
+   Vor dem ersten Beitritt zeigt die Seite einmal einen Hinweis, was an Zoom geht, mit dem Teams-Link als
+   Alternative (siehe Punkt 1 unten).
 2. Das Frontend holt beim Backend ein Token: `POST /api/bookings/{id}/call-token`.
 3. Das Backend prüft:
    - Nur die zwei Teilnehmenden einer aktiven Buchung bekommen ein Token.
@@ -76,18 +112,23 @@ nur den beiden bekannt, und ein Token gibt es frühestens 10 Minuten vor Beginn.
 bei uns. Gespeichert wird bei uns nur der Name der Session.
 
 **Was Zoom bekommt** (als Auftragsverarbeiter): Ton, Bild, geteilte Bildschirme und Chat während des Calls,
-den angezeigten Vornamen, die IP-Adressen und Gerätedaten der beiden Personen sowie die Dauer. Das gehört in
-den Datenschutzhinweis.
+den angezeigten Vornamen, die IP-Adressen und Gerätedaten der beiden Personen sowie die Dauer. Dazu schickt das
+SDK aus dem Browser Nutzungsdaten und Logs an Server in den USA (Test vom 28.11.2026). Das gehört in den
+Datenschutzhinweis.
 
-**Konto und Schlüssel:** Ein Gruppenmitglied legt ein Zoom-Konto für das Video SDK an (Pay as you go, ohne
-Grundgebühr) und aktiviert darin nur die Regionen Deutschland und Niederlande. SDK-Key und SDK-Secret setzt
-CS 1 als Secret in Azure; sie kommen nie ins Repo.
+**Konto und Schlüssel:** CS 1 hat das Zoom-Konto für das Video SDK angelegt (Pay as you go, ohne Grundgebühr,
+ohne Kreditkarte) und behält das Budget im Blick. Im Konto sind nur Deutschland und Niederlande aktiviert.
+SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 
 **Kosten:**
-- 10 000 Minuten pro Monat gratis, danach 0,0035 $ pro Minute.
+- Laut Preisliste 10 000 Minuten pro Monat gratis, danach 0,0035 $ pro Minute. Das Konto zeigt 20 Credits
+  Gratisnutzung.
 - Zählt Zoom pro teilnehmende Person, reicht das bei 60 Minuten für etwa 80 Sessions im Monat; für Kurs
   und Demo genug.
-- Ein Budget-Alarm im Zoom-Konto, wie bei Bedrock.
+- Nach den ersten Test-Minuten zeigt das Dashboard noch keine Nutzung. Ob pro Person gezählt wird und wie die
+  Credits mit den Minuten zusammenhängen, sieht CS 1 nach einem längeren Test nach.
+- Keine Kreditkarte hinterlegt, also kann Zoom nichts belasten. Was passiert, wenn das Gratiskontingent
+  aufgebraucht ist, sieht CS 1 im Konto nach; für diesen Fall bleibt der Teams-Link.
 
 **Aufwand:** etwa zwei Tage für CS 1:
 - Backend: Token-Route mit Tests;
@@ -95,28 +136,60 @@ CS 1 als Secret in Azure; sie kommen nie ins Repo.
 - Setup: dritte Option neben Link und Ort;
 - Test mit zwei Geräten.
 
-## Offen vor dem Entscheid
+## Stand der offenen Punkte (28.11.2026)
 
-1. **NFR-5, Kontodaten:** Ton und Bild laufen nach dem Test über Frankfurt. Konto, Abrechnung und Logs liegen
-   bei Zoom, einer US-Firma, vermutlich nicht in der EU. Für den Report mit Zooms DSGVO-Unterlagen
-   begründen oder den Call als Ausnahme mit Zustimmung der Nutzenden kennzeichnen.
-2. **Zählung der Minuten:** im Dashboard des Testkontos nachsehen, ob Zoom pro Person zählt.
-3. **Konto:** Will Zoom für Pay as you go eine Kreditkarte, und wer legt das Konto an und verwaltet das Budget?
-4. **Browser und Sicherheits-Header:** Das Web-SDK braucht für HD-Video und mehrere Videos eine Isolation der
-   Seite (`Cross-Origin-Opener-Policy` und `Cross-Origin-Embedder-Policy`). Ausserdem lädt es Programmdateien
-   (WebAssembly) vom CDN von Zoom, solange wir sie nicht selbst ausliefern. Zu prüfen, ob das mit unserem
-   Frontend, den Cookies und unseren Sicherheits-Headern zusammenpasst; im einfachsten Modus geht es ohne
-   Isolation.
-5. **Report:** Der Call ist kein eigenes FR. Er wäre ein Zusatz zu FR-11, und Abschnitt 4 des Reports müsste
-   ihn als Entscheid der Gruppe erwähnen.
+1. **NFR-5:** Entwurf unten, zur Freigabe durch die Gruppe.
+2. **Zählung der Minuten:** noch offen, siehe Kosten.
+3. **Konto:** erledigt. Keine Kreditkarte nötig, CS 1 verwaltet Konto und Budget.
+4. **Browser und Sicherheits-Header:** erledigt, siehe Test vom 28.11.2026. Es geht ohne Isolation und ohne
+   Änderung an unseren Headern. Offen ist nur der Test von Bild und Ton mit zwei Fenstern in diesem Modus.
+5. **Report:** Entwurf unten, zur Freigabe durch die Gruppe.
+
+### Entwurf zu Punkt 1: NFR-5
+
+NFR-5 verlangt, dass die Daten in der Schweiz oder der EU liegen. Alles, was Sankt Ready speichert, erfüllt das
+weiterhin (Runbook, Abschnitt NFR-5). Der Videocall ist die einzige Stelle, an der Daten die EU verlassen
+können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, nicht als Teil des Kerns:
+
+- **Ton, Bild, Bildschirm und Chat** laufen über Zoom-Server in Frankfurt und Amsterdam (getestet). Bei uns wird
+  nichts davon gespeichert, und es gibt keine Aufzeichnung.
+- **Was in die USA geht:** Konto und Abrechnung des Zoom-Kontos (Daten von CS 1, nicht von Studierenden) sowie
+  die Nutzungsdaten und Logs des SDK aus dem Browser: IP-Adresse, Gerät, Browser, Verbindungsqualität, Name der
+  Session und der angezeigte Vorname. Abschalten lässt sich das im SDK nicht.
+- **Grundlage:** Zoom ist Auftragsverarbeiter. Wie beim Brevo-DPA legt CS 1 Zooms Auftragsverarbeitungsvertrag
+  (DPA) ab und prüft, ob Zoom unter dem EU-US Data Privacy Framework zertifiziert ist. Beides kommt ins Runbook.
+- **Freiwillig:** Niemand muss den Call nutzen. Vor dem ersten Beitritt zeigt die App einmal pro Person diesen
+  Hinweis; erst mit «Join» geht es weiter:
+
+  > The video call runs on Zoom. Audio and video go through Zoom servers in Germany and the Netherlands and are
+  > not recorded. Zoom, a US company, also receives connection and device data (such as your IP address) and
+  > processes it in the US. If you prefer not to use Zoom, paste a Teams link in the setup instead.
+
+- **Wortlaut für den Report:**
+
+  > NFR-5 applies to all data that Sankt Ready stores and processes: the database, the logs and the mail
+  > delivery stay in the EU. The optional in-app video call (an extension of FR-11) uses the Zoom Video SDK.
+  > Audio and video are routed through Zoom's data centres in Germany and the Netherlands; connection and usage
+  > data go to Zoom in the US. Students are told this before they join and can use a Teams link instead.
+
+### Entwurf zu Punkt 5: Report
+
+Der Call ist kein neues FR, sondern eine **Erweiterung von FR-11**. Im Report kommt er zu FR-11 und in den
+Abschnitt mit den Entscheiden und Erweiterungen der Gruppe, nicht als Änderung einer bestehenden Anforderung.
+
+> **FR-11, extension (in-app video call):** For online sessions, students can also choose "Video call in
+> Sankt Ready". From 10 minutes before the start, both participants can join the call directly on the session
+> page, without creating a meeting elsewhere. The call uses the Zoom Video SDK; nothing is recorded or stored by
+> Sankt Ready. The existing options remain: a location, any meeting link, or the button that pre-fills a new
+> Teams meeting. The Teams link is also the fallback if the video call is unavailable.
 
 ## Betrachtete Alternativen
 
 | Option | Vorteile | Nachteile |
 |---|---|---|
-| **Nur Teams-Link (PR #16)** | gratis, alle HSG-Studierenden haben Teams, Vertrag der HSG mit Microsoft, Formular vorausgefüllt | Umweg über Teams, Link von Hand ins Setup kopieren |
-| **Zoom-Meeting mit der HSG-Lizenz** | gratis, keine Zeitgrenze, Vertrag der HSG mit Zoom (Datenstandort ist Sache der HSG), geht schon heute | Zeit und Partner von Hand eintragen, Link von Hand kopieren |
-| **Zoom Video SDK (Vorschlag)** | Call direkt in der App wie bei CaseCoach, gratis bis 10 000 Minuten, fertige Oberfläche, Medien über Frankfurt (getestet) | neuer Anbieter mit eigenem Konto, Kontodaten bei einer US-Firma, ein Secret mehr, etwa zwei Tage Arbeit |
+| **Nur Teams-Link (PR #16), bleibt als Ausweichmöglichkeit** | gratis, alle HSG-Studierenden haben Teams, Vertrag der HSG mit Microsoft, Formular vorausgefüllt | Umweg über Teams, Link von Hand ins Setup kopieren |
+| **Zoom-Meeting mit der HSG-Lizenz** | gratis, keine Zeitgrenze, Vertrag der HSG mit Zoom (Datenstandort ist Sache der HSG), geht schon heute | Zeit und Partner von Hand eintragen, Link von Hand kopieren; gegenüber dem Teams-Knopf kein Gewinn, daher nicht weiter verfolgt (ein eingefügter Zoom-Link geht trotzdem) |
+| **Zoom Video SDK (diese Erweiterung)** | Call direkt in der App wie bei CaseCoach, gratis bis 10 000 Minuten, fertige Oberfläche, Medien über Frankfurt (getestet) | neuer Anbieter mit eigenem Konto, Kontodaten bei einer US-Firma, ein Secret mehr, etwa zwei Tage Arbeit |
 | **Whereby Embedded** | Firma in Norwegen, laut Anbieter Daten in der EU, einfaches Einbetten | nicht getestet; Kosten und Gratiskontingent zu prüfen |
 | **Daily (Video-API)** | ähnlich wie Zoom, 10 000 Gratisminuten, einfaches Einbetten | nicht geprüft, ob eine EU-Region im Gratisplan wählbar ist; US-Firma |
 | **Eigener Server (Jitsi oder LiveKit) in Azure, Poland Central** | alles in unserer EU-Region, kein neuer Anbieter | braucht eine VM mit UDP-Ports (Container Apps reichen nicht), Betrieb und Updates bei uns, deutlich mehr als zwei Tage |
@@ -124,13 +197,16 @@ CS 1 als Secret in Azure; sie kommen nie ins Repo.
 | **Google Meet über ein zentrales Konto** | echte Meet-Links | Besitzer muss eventuell im Raum sein, Prüfung der App durch Google |
 | **Jitsi (meet.jit.si)** | kein Konto für Gäste | Moderator muss sich seit 2023 mit Google, GitHub oder Facebook anmelden |
 
-## Folgen, falls beschlossen
+## Folgen der Erweiterung
 
-- Neuer Auftragsverarbeiter (Zoom): im Runbook unter NFR-5 eintragen, Datenschutzhinweis ergänzen.
+- Neuer Auftragsverarbeiter (Zoom): im Runbook unter NFR-5 eintragen mit DPA und den Nutzungsdaten in den USA,
+  Datenschutzhinweis ergänzen, Hinweis vor dem ersten Beitritt (Punkt 1).
 - Neue Secrets `ZOOM_SDK_KEY`, `ZOOM_SDK_SECRET` in Azure; lokal und in der CI bleibt der Call aus.
 - Im Zoom-Konto bleiben nur Deutschland und Niederlande aktiviert; das gehört ins Runbook, weil ohne diese
   Einstellung die Calls über die USA laufen.
-- Die Teams-Variante und HSG-Zoom-Links bleiben als Rückfall, wenn Zoom ausfällt oder das Budget aufgebraucht ist.
+- Keine Änderung an unseren Sicherheits-Headern. Eine spätere Content-Security-Policy muss die Zoom-Adressen auf
+  der Call-Seite erlauben.
+- Der Teams-Link (PR #16) bleibt die Ausweichmöglichkeit, wenn Zoom ausfällt oder das Budget aufgebraucht ist.
 
 ## Quellen
 
