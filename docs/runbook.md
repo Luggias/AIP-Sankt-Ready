@@ -254,10 +254,23 @@ null, auch `cv_total`. Wer 200 CVs hochlädt, eine Pause macht und weitermacht, 
 Die echte obere Grenze ist das Kontingent von Bedrock (abfragen mit dem Befehl unter «Diagnose»; Stand
 29.11.2026 für Sonnet 4.6 im EU-Profil: 10 Anfragen und 6 Mio. Tokens pro Minute). Über die App sind das
 bis zu 14 400 Aufrufe à 25 000 Tokens, also rund **1 544 $ pro Tag**; mit einem gestohlenen Schlüssel bis
-zu rund 28 500 $ pro Tag allein für Eingaben. Guthaben und Budget-Alarm bremsen nichts: Am 29.11.2026 war
-kein Budget eingerichtet, und ein Budget-Alarm meldet nur, und ist das Guthaben
-aufgebraucht, läuft die Rechnung im Paid plan weiter. Dasselbe gilt für einen gestohlenen Schlüssel, der an
-allen Limits der App vorbeigeht. Soll die Grenze im Code halten: `cv_total` in Postgres zählen (eigener PR).
+zu rund 28 500 $ pro Tag allein für Eingaben. Das Guthaben bremst nichts: Ist es aufgebraucht, läuft die
+Rechnung im Paid plan weiter.
+
+**Was wirklich stoppt: das Spend Limit des AWS-Kontos** (Abrechnungs- und Kostenmanagement → Budgets,
+«Sankt-Ready monthly spend limit», eingerichtet von CS 2, Stand 29.11.2026): **20 $ pro Monat**. Es gilt für
+das ganze Konto, also auch für Bedrock und für einen gestohlenen Schlüssel. Laut AWS-Konsole:
+- Benachrichtigung an CS 2 bei 50, 75 und 90 % oder wenn die Prognose das Limit innerhalb von 10 Tagen
+  überschreitet;
+- Prognose «Limit in 7 Tagen erreicht»: neue Ressourcen gesperrt; «in 5 Tagen»: Ressourcen pausiert;
+- Limit erreicht: Das Projekt pausiert, bis CS 2 es wieder aktiviert. Der CV-Upload funktioniert dann
+  nicht mehr; das Onboarding geht ohne CV weiter (FR-22).
+
+Die Kosten in der Konsole hinken nach («Updated 20m ago», manchmal Stunden). Bei Missbrauch mit 10
+Anfragen pro Minute wächst die Rechnung um bis zu rund 1 $ pro Minute; bis das Projekt pausiert, kann sie
+also über 20 $ steigen, aber nicht mehr unbegrenzt. 20 $ reichen für rund 1 000 CVs im Monat, genug für
+Präsentation und Lasttest. Klassische Budgets setzen laut AWS keine harte Grenze, sie melden nur.
+Soll schon die App die Kosten halten: `cv_total` in Postgres zählen (eigener PR).
 
 **Notfall** (ungewöhnliche Kosten oder Verdacht auf einen gestohlenen Schlüssel): den Schlüssel im IAM
 deaktivieren. Der Bedrock-API-Schlüssel ist eine dienstspezifische Anmeldeinformation des Benutzers
