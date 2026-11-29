@@ -99,3 +99,81 @@ def test_invitations_can_be_turned_off_only_with_a_feed(booked, outbox: Outbox):
 
     ben.delete("/api/calendar/feed")  # without the feed the invitations come again
     assert ben.get("/api/calendar").json()["invitations"] is True
+
+
+# --- Review of PR #14 by CS 2, third round: the calendar follows the setting ---------------
+
+
+def sequence(mail) -> int:
+    [event] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
+    return int(event["sequence"])
+
+
+def test_turning_invitations_off_moves_booked_sessions_to_the_feed(booked, outbox: Outbox):  # noqa: F811
+    """The entry from the invitation leaves Ben's calendar, else the session is in it twice;
+    when the session is cancelled later, nothing is left to remove."""
+    anna, ben, booking_id, _ = booked
+    [invitation] = [m for m in outbox.mails if m.to == BEN]
+    ben.post("/api/calendar/feed")
+    outbox.mails.clear()
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    [moved] = outbox.mails
+    assert moved.to == BEN and moved.calendar.method == "CANCEL"
+    assert moved.subject == "Moved to your calendar feed: mock interview with Anna Muster"
+    assert sequence(moved) > sequence(invitation)
+
+    outbox.mails.clear()
+    anna.post(f"/api/bookings/{booking_id}/cancel")
+    [to_ben] = [m for m in outbox.mails if m.to == BEN]
+    assert to_ben.calendar is None  # the feed drops the session by itself
+
+
+def test_a_cancellation_removes_the_entry_also_after_invitations_were_turned_off(
+    booked,  # noqa: F811
+    outbox: Outbox,
+):
+    """If the mail that moves the session to the feed was not sent (limit reached), the entry is
+    still in Ben's calendar: the cancellation removes it although his invitations are off."""
+    from app.services import rate_limit
+
+    anna, ben, booking_id, _ = booked
+    ben.post("/api/calendar/feed")
+    for _ in range(rate_limit.invitation_mails_by_recipient.limit):
+        rate_limit.invitation_mails_by_recipient.hit(BEN)
+    outbox.mails.clear()
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    assert outbox.mails == []  # skipped: Ben's inbox is at the limit
+
+    anna.post(f"/api/bookings/{booking_id}/cancel")
+    [to_ben] = [m for m in outbox.mails if m.to == BEN]
+    assert to_ben.calendar is not None and to_ben.calendar.method == "CANCEL"
+
+
+def test_stopping_the_feed_invites_to_the_sessions_booked_meanwhile(booked, outbox: Outbox):  # noqa: F811
+    """Ben books while his invitations are off; when he stops the feed, the session comes into
+    his calendar by invitation, so it is not missing."""
+    from datetime import timedelta
+
+    anna, ben, booking_id, start = booked
+    ben.post("/api/calendar/feed")
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    later = start + timedelta(hours=3)
+    body = {"start": later.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = anna.post("/api/slots", json=body | {"online": True}).json()
+    outbox.mails.clear()
+    ben.post("/api/bookings", json={"slot_id": slot["id"]})
+    assert [m.calendar for m in outbox.mails if m.to == BEN] == [None]
+
+    outbox.mails.clear()
+    assert ben.delete("/api/calendar/feed").status_code == 204
+    mails = [m for m in outbox.mails if m.to == BEN]
+    assert (
+        sorted(m.subject for m in mails)
+        == ["In your calendar: mock interview with Anna Muster"] * 2
+    )  # both sessions: the first one was moved to the feed when he turned them off
+    assert all(m.calendar.method == "REQUEST" for m in mails)
+    assert outbox.mails == mails  # nothing to Anna
+
+    outbox.mails.clear()
+    ben.delete("/api/calendar/feed")  # nothing changed: no mail again
+    assert outbox.mails == []

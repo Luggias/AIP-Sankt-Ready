@@ -348,6 +348,41 @@ def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: Calenda
     )
 
 
+def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
+    """FR-36: invitations by e-mail are on again; the entry of a session booked in the meantime
+    (review of PR #14 by CS 2, third round)."""
+    return Mail(
+        to=to,
+        subject=f"In your calendar: mock interview with {partner}",
+        calendar=calendar,
+        text=(
+            "Hello,\n\n"
+            "you get your sessions as calendar invitations by e-mail again. This is the entry "
+            f"for your session with {partner} on {_when(start)} (Zurich time).\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+def calendar_entry_removed_mail(
+    to: str, partner: str, start: datetime, calendar: CalendarPart
+) -> Mail:
+    """FR-36: invitations by e-mail are off, the feed shows the sessions; the entry from the
+    invitation leaves the calendar, so the session is not in it twice."""
+    return Mail(
+        to=to,
+        subject=f"Moved to your calendar feed: mock interview with {partner}",
+        calendar=calendar,
+        text=(
+            "Hello,\n\n"
+            f"your session with {partner} on {_when(start)} (Zurich time) still takes place. "
+            "You now get your sessions through your Sankt Ready calendar feed, so the entry "
+            "from the invitation is removed from your calendar.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
 def _where_in_calendar(calendar: CalendarPart | None) -> str:
     if calendar:
         return "The session is in the calendar invitation of this e-mail."

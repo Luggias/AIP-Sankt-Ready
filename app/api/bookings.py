@@ -95,7 +95,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         item = calendar.entry(db, booking, slot, student)
         invite = calendar.invitation(item, to) if calendar.wants_invitations(db, student) else None
         mail = booked_mail(to, item.partner, slot.start, link, student == user.id, invite)
-        session_mail.send(
+        sent = session_mail.send(
             mailer,
             mail,
             sender=user.id,
@@ -103,6 +103,9 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             booking_id=booking.id,
             own=student == user.id,
         )
+        if sent and invite:
+            calendar.set_entry(booking, student, True)
+    db.commit()
     return BookingOut(
         id=booking.id,
         start=slot.start,
@@ -163,8 +166,8 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     for student in (partner_id, user.id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        wants = calendar.wants_invitations(db, student)
-        removal = calendar.cancellation(item, to) if wants else None
+        # FR-37: from whoever has the entry, also after turning invitations off (review of PR #14)
+        removal = calendar.cancellation(item, to) if calendar.has_entry(booking, student) else None
         if student == partner_id:
             mail = booking_cancelled_mail(
                 to, item.partner, slot.start, slot_open=not by_owner, calendar=removal, teams=teams

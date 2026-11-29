@@ -1175,10 +1175,21 @@ höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
 - Kleinere Punkte: `_settings` fängt die gleichzeitige zweite Zeile ab (Savepoint), Vorschläge überlappen sich
   nicht mehr, der Feed-Link bleibt nach einer Änderung auf der Seite stehen, `DTSTAMP` in UTC, die 20 Sekunden
   gelten auch fürs Verbinden und die Header.
-- Punkt 7 (Einladungen ein- und ausschalten) noch nicht: Dafür muss pro Buchung und Person gespeichert werden, ob
-  eine Einladung ging (Migration). CS 2 hat ihn als Issue nach dem Merge angeboten.
+- Punkt 7 (Einladungen ein- und ausschalten) zuerst nicht: Dafür muss pro Buchung und Person gespeichert werden,
+  ob eine Einladung ging (Migration). CS 2 hat ihn als Issue nach dem Merge angeboten. Nachtrag unten.
 - 15 neue Tests; jeder davon scheitert mit dem alten Code (geprüft, indem ich die alten Dateien kurz
   zurückgesetzt habe). 544 Tests grün.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben.
 
+**Nachtrag 30.11.2026, Punkt 7** (Prompt: «Können wir 7 nicht gleich noch reinnehmen?»):
+- Pro Buchung zwei Spalten, `owner_invited` und `booker_invited` (Migration `9d41c7e2b8a6`): gesetzt, sobald eine
+  Mail mit Einladung wirklich rausging (Buchung, Setup geändert). Alle Absagen (Storno, FR-12, FR-29) richten sich
+  danach, nicht mehr nach der Einstellung von jetzt.
+- Einladungen ausschalten: Für jede kommende Session mit Eintrag geht ein `CANCEL` («Moved to your calendar feed»),
+  damit sie nicht doppelt im Kalender steht. Einschalten oder Feed stoppen: Jede kommende Session ohne Eintrag
+  bekommt ihre Einladung. Vorher wird `SEQUENCE` erhöht, damit der Kalender die neue Version nimmt.
+- Wird eine dieser Mails wegen eines Limits übersprungen, bleibt der Stand gespeichert, und eine spätere Absage
+  entfernt den Eintrag trotzdem (Test).
+- 3 Tests; Migration gegen Postgres hoch, runter und wieder hoch, die Tests in `tests/db` gegen das migrierte
+  Schema grün.

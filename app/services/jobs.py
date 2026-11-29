@@ -185,7 +185,7 @@ def _tell_about_suspension(
         partner = db.get(Profile, partner_id)
         name = partner.name if partner else "your partner"
         removal = None  # FR-37: the entry leaves the calendar, as for every other cancellation
-        if calendar.wants_invitations(db, student_id):
+        if calendar.has_entry(booking, student_id):
             removal = calendar.cancellation(calendar.entry(db, booking, slot, student_id), email)
         if student_id in until:
             mail = suspended_cancelled_mail(
@@ -222,7 +222,7 @@ def _tell_both(
         email = db.scalar(select(User.email).where(User.id == student_id))
         partner = db.get(Profile, partner_id)
         name = partner.name if partner else "your partner"
-        if remove_entry and calendar.wants_invitations(db, student_id):
+        if remove_entry and calendar.has_entry(booking, student_id):
             item = calendar.entry(db, booking, slot, student_id)
             mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
         else:
