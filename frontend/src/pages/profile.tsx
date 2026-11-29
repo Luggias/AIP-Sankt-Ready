@@ -1,0 +1,267 @@
+import { type FormEvent, type ReactNode, useEffect, useState } from "react"
+import { useBlocker } from "react-router"
+
+import { AppShell } from "@/components/app-shell"
+import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
+import { FormError } from "@/components/form"
+import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
+import { errorMessage, type Profile, type ProfileDraft, useMe } from "@/lib/auth"
+import { languageName } from "@/lib/languages"
+import { changedFields, GPAS, useSaveProfile, validateAbout, validateGoals } from "@/lib/profile"
+import { TRACKS } from "@/lib/slots"
+
+/**
+ * Package P (CS 2): change the profile after the onboarding (FR-3, FR-3a, FR-3b), with the same
+ * fields and rules. A new CV can be uploaded here too: its values are only suggestions, shown
+ * as a list of changes the student picks from (FR-21), and nothing is saved before "Save".
+ */
+export function ProfilePage() {
+  const me = useMe()
+  const profile = me.data?.profile
+  return (
+    <AppShell title="Your profile" intro="Others see these details when they look for a partner. Change them at any time.">
+      {me.isPending && <p className="text-muted-foreground">Loading your profile…</p>}
+      {me.isError && <p className="text-destructive">{errorMessage(me.error)}</p>}
+      {/* Keyed by the student, not the profile: after saving, the form keeps its "Saved." state. */}
+      {profile && me.data && <ProfileForm key={me.data.id} saved={draftOf(profile)} />}
+    </AppShell>
+  )
+}
+
+/** What the form edits: the profile without the tier counts, which the server derives (FR-3b). */
+function draftOf(p: Profile): ProfileDraft {
+  return {
+    name: p.name,
+    programme: p.programme,
+    semester: p.semester,
+    tracks: p.tracks,
+    languages: p.languages,
+    gpa: p.gpa,
+    internship_firms: p.internship_firms,
+    target_firms: p.target_firms,
+  }
+}
+
+function ProfileForm({ saved }: { saved: ProfileDraft }) {
+  const [profile, setProfile] = useState<ProfileDraft>(saved)
+  const [suggestion, setSuggestion] = useState<CvSuggestions | null>(null)
+  const [showErrors, setShowErrors] = useState(false)
+  const [done, setDone] = useState(false)
+  const save = useSaveProfile()
+
+  const update = (patch: Partial<ProfileDraft>) => {
+    setDone(false)
+    setProfile((p) => ({ ...p, ...patch }))
+  }
+  const errors = { ...validateAbout(profile), ...validateGoals(profile) }
+  const err = (key: string) => (showErrors ? errors[key] : undefined)
+  const dirty = JSON.stringify(profile) !== JSON.stringify(saved)
+
+  // Unsaved changes: ask before leaving the page, inside the app and when closing the tab.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = "" // older Safari and Chrome only ask with this set
+    }
+    window.addEventListener("beforeunload", warn)
+    return () => window.removeEventListener("beforeunload", warn)
+  }, [dirty])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (Object.keys(errors).length) {
+      setShowErrors(true)
+      return
+    }
+    setShowErrors(false)
+    // The server tidies some values (spaces in the name, firm names): show what it stored.
+    save.mutate(profile, {
+      onSuccess: (me) => {
+        if (me.profile) setProfile(draftOf(me.profile))
+        setDone(true)
+      },
+    })
+  }
+
+  return (
+    <div className="grid max-w-2xl gap-14">
+      <Section title="Update from your CV" intro="Upload a newer CV and pick which of its values to take over.">
+        <CvUpload onSuggestions={(s) => setSuggestion(s)} />
+        {suggestion && (
+          <SuggestedChanges
+            key={JSON.stringify(suggestion)} // a newer CV starts with a fresh selection
+            current={profile}
+            suggestion={suggestion}
+            onApply={(patch) => {
+              update(patch)
+              setSuggestion(null)
+            }}
+            onDiscard={() => setSuggestion(null)}
+          />
+        )}
+      </Section>
+
+      <form className="grid gap-14" onSubmit={submit} noValidate>
+        <Section title="About you">
+          <AboutFields profile={profile} update={update} err={err} />
+        </Section>
+        <Section title="What you practise for">
+          <GoalFields profile={profile} update={update} err={err} />
+        </Section>
+        <Section title="Your background">
+          <BackgroundFields profile={profile} update={update} />
+        </Section>
+
+        <div className="sticky bottom-0 -mx-4 grid gap-3 border-t bg-background/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0">
+          <FormError>
+            {showErrors && Object.keys(errors).length > 0
+              ? "Some details are missing. Check the fields marked above."
+              : save.isError && errorMessage(save.error)}
+          </FormError>
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            {/* Phones: the status gets its own line above the buttons. */}
+            <p role="status" className="w-full text-sm text-muted-foreground empty:hidden sm:mr-auto sm:w-auto">
+              {done && !dirty ? "Saved." : dirty ? "You have unsaved changes." : ""}
+            </p>
+            {dirty && (
+              <Button type="button" variant="ghost" onClick={() => setProfile(saved)} disabled={save.isPending}>
+                Discard
+              </Button>
+            )}
+            <Button type="submit" size="lg" disabled={!dirty || save.isPending}>
+              {save.isPending ? "Saving…" : "Save changes"}
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      {/* A real dialog (review of PR #18 by CS 1): focus moves in, Escape and "Stay" keep the page. */}
+      <AlertDialog open={blocker.state === "blocked"} onOpenChange={(open) => !open && blocker.reset?.()}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Leave without saving your changes?</AlertDialogTitle>
+          <AlertDialogDescription>Your changes to the profile are lost.</AlertDialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            {/* AlertDialogCancel gets the focus when the dialog opens and closes it (onOpenChange). */}
+            <AlertDialogCancel asChild>
+              <Button variant="ghost">Stay</Button>
+            </AlertDialogCancel>
+            <Button variant="destructive" onClick={() => blocker.proceed?.()}>
+              Leave
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+function Section({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-6">
+      <div>
+        <h2 className="text-lg font-medium">{title}</h2>
+        {intro && <p className="mt-1 text-sm text-muted-foreground">{intro}</p>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+const LABELS: Record<keyof ProfileDraft, string> = {
+  name: "Full name",
+  programme: "Programme",
+  semester: "Semester",
+  tracks: "Tracks",
+  languages: "Languages",
+  gpa: "GPA",
+  internship_firms: "Internships",
+  target_firms: "Preparing for",
+}
+
+function show(key: keyof ProfileDraft, value: ProfileDraft[keyof ProfileDraft]): string {
+  if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return "–"
+  if (key === "languages") return (value as string[]).map(languageName).join(", ")
+  if (key === "tracks") return (value as string[]).map((t) => TRACKS.find((o) => o.value === t)?.label ?? t).join(", ")
+  if (key === "gpa") return GPAS.find((o) => o.value === value)?.label ?? String(value)
+  return Array.isArray(value) ? value.join(", ") : String(value)
+}
+
+/** FR-21 on the profile page: each value of the new CV is taken over only if the student ticks it. */
+function SuggestedChanges({
+  current,
+  suggestion,
+  onApply,
+  onDiscard,
+}: {
+  current: ProfileDraft
+  suggestion: CvSuggestions
+  onApply: (patch: Partial<ProfileDraft>) => void
+  onDiscard: () => void
+}) {
+  const keys = changedFields(current, suggestion)
+  const [picked, setPicked] = useState<Set<keyof ProfileDraft>>(() => new Set(keys))
+
+  if (!keys.length) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-5 py-4 text-sm">
+        <p>Your CV matches your profile; nothing to change.</p>
+        <Button variant="ghost" size="sm" onClick={onDiscard}>
+          OK
+        </Button>
+      </div>
+    )
+  }
+
+  const toggle = (key: keyof ProfileDraft) =>
+    setPicked((p) => {
+      const next = new Set(p)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+
+  return (
+    <fieldset className="grid gap-4 rounded-2xl bg-card px-5 py-4">
+      <legend className="sr-only">Changes suggested by your CV</legend>
+      <p className="text-sm font-medium">Your CV suggests these changes. Tick the ones to take over.</p>
+      <ul className="grid gap-3">
+        {keys.map((key) => (
+          <li key={key}>
+            <label className="grid cursor-pointer grid-cols-[auto_1fr] items-baseline gap-3 text-sm">
+              <input type="checkbox" checked={picked.has(key)} onChange={() => toggle(key)} className="size-4 translate-y-0.5" />
+              <span>
+                <span className="font-medium">{LABELS[key]}: </span>
+                <span className="text-muted-foreground line-through">{show(key, current[key])}</span>
+                {" → "}
+                <span>{show(key, suggestion[key] as ProfileDraft[keyof ProfileDraft])}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onDiscard}>
+          Keep my profile
+        </Button>
+        <Button
+          size="sm"
+          disabled={picked.size === 0}
+          onClick={() => onApply(Object.fromEntries([...picked].map((k) => [k, suggestion[k]])) as Partial<ProfileDraft>)}
+        >
+          Take over {picked.size === 1 ? "1 change" : `${picked.size} changes`}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Nothing is saved until you press “Save changes” below.</p>
+    </fieldset>
+  )
+}
