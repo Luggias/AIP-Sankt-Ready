@@ -10,6 +10,7 @@ from app.api import (
     auth,
     bookings,
     calendar,
+    call,
     cv,
     firms,
     health,
@@ -36,6 +37,7 @@ ROUTERS = [
     ("/api", search.router),
     ("/api", setup.router),
     ("/api", calendar.router),
+    ("/api", call.router),
     ("/internal", internal.router),
 ]
 
