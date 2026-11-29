@@ -73,6 +73,9 @@ class Booking(Base):
     cancel_reason: Mapped[CancelReason | None] = mapped_column(
         str_enum(CancelReason, "cancel_reason"), nullable=True
     )
+    # ADR-0006: the name of the Zoom session, random so nobody can guess it. Created with the
+    # first token and kept, so both students always land in the same session.
+    call_topic: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class BookingSetup(Base):
@@ -86,6 +89,8 @@ class BookingSetup(Base):
     focus: Mapped[str] = mapped_column(String(200), default="")
     online: Mapped[bool] = mapped_column(Boolean, default=True)
     location: Mapped[str] = mapped_column(String(500), default="")  # room or online link
+    # ADR-0006: online in the app's own video call instead of a link (location stays empty).
+    video_call: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     preparation: Mapped[str] = mapped_column(Text, default="")
     updated_at: Mapped[datetime] = updated_at()
 

@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     bedrock_region: str = "eu-north-1"  # Stockholm; the EU profile routes to EU regions only
     cv_model: str = "eu.anthropic.claude-sonnet-4-6"
 
+    # Video call in the app (ADR-0006, extension of FR-11): Zoom Video SDK. Without both values
+    # the option is not offered, so local development and the CI run without a Zoom account.
+    # In the Zoom account only Germany and the Netherlands are enabled (runbook, NFR-5).
+    zoom_sdk_key: str = ""
+    zoom_sdk_secret: str = ""
+
     # Built frontend, served by FastAPI in production (see Dockerfile).
     static_dir: Path = ROOT / "static"
 
@@ -64,7 +70,13 @@ class Settings(BaseSettings):
             )
         if not re.fullmatch(r"eu-[a-z]+-[0-9]", self.bedrock_region):
             raise ValueError("BEDROCK_REGION must be an EU region such as eu-north-1")
+        if bool(self.zoom_sdk_key) != bool(self.zoom_sdk_secret):
+            raise ValueError("Set both ZOOM_SDK_KEY and ZOOM_SDK_SECRET, or neither")
         return self
+
+    @property
+    def video_call_enabled(self) -> bool:
+        return bool(self.zoom_sdk_key and self.zoom_sdk_secret)
 
 
 @lru_cache

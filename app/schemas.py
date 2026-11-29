@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -15,7 +16,7 @@ from pydantic import (
 )
 
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
-from domain import programmes
+from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
 from domain.types import DURATIONS, Format, Gpa, Track
 
@@ -24,7 +25,16 @@ _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
 
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Firm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Language = Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]  # ISO 639-1, e.g. "de"
+
+
+def _known_language(code: str) -> str:
+    """Only the codes the form offers (domain/languages.py; review of PR #19 by CS 1)."""
+    if code not in languages.CODES:
+        raise ValueError(f"Unknown language code: {code!r}.")
+    return code
+
+
+Language = Annotated[str, AfterValidator(_known_language)]  # ISO 639-1, e.g. "de"
 
 
 def normalize_hsg_email(value: str) -> str:
@@ -303,10 +313,16 @@ class SetupIn(BaseModel):
     focus: Text200 = ""  # e.g. "market sizing case, then fit questions"
     online: bool
     location: Text500 = ""  # online: the meeting link; in person: the place
+    # ADR-0006: online in the app's own video call, then without a link.
+    video_call: bool = False
     preparation: Text2000 = ""  # what each prepares, e.g. a case to bring
 
     @model_validator(mode="after")
     def _link_is_a_link(self) -> "SetupIn":
+        if self.video_call and not self.online:
+            raise ValueError("The video call is for online sessions.")
+        if self.video_call and self.location:
+            raise ValueError("Choose the video call or a meeting link, not both.")
         # Only https links: the page shows the link as a link, so "javascript:..." must not pass.
         if self.online and self.location and not re.fullmatch(r"https://\S+", self.location):
             raise ValueError("Paste the meeting link, starting with https://.")
@@ -332,6 +348,14 @@ class SetupOut(BaseModel):
     online: bool
     location: str
     preparation: str
+    # ADR-0006: the video call in the app. `video_call_available`: the server has Zoom keys, so the
+    # form offers it. The call opens and closes at these times; the notice on what Zoom receives
+    # is asked once per student.
+    video_call: bool
+    video_call_available: bool
+    call_opens_at: datetime
+    call_closes_at: datetime
+    call_notice_accepted: bool
     agreed_by_me: bool
     agreed_by_partner: bool
     agree_by: datetime | None  # FR-12, as in BookingOut
@@ -347,6 +371,18 @@ class CancelOut(BaseModel):
 
 class AgreeIn(BaseModel):
     version: AwareDatetime
+
+
+class CallTokenIn(BaseModel):
+    """ADR-0006: True once the student accepted the notice on what Zoom receives (NFR-5)."""
+
+    accept_notice: bool = False
+
+
+class CallTokenOut(BaseModel):
+    token: str  # signed JWT for the Zoom Video SDK, valid 30 minutes
+    topic: str  # the Zoom session to join
+    name: str  # shown in the call: the first name only
 
 
 class OverviewOut(BaseModel):

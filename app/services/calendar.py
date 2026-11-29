@@ -48,7 +48,7 @@ class SessionEntry:
     format: Format
     partner: str
     online: bool
-    location: str  # meeting link or place; "" while the setup has none
+    location: str  # meeting link, place or the app's video call; "" while the setup has none
     focus: str
     preparation: str
     sequence: int  # goes up with every change, so calendars take the newer version
@@ -68,11 +68,19 @@ def session_link(booking_id: int) -> str:
     return f"{base_url()}/sessions/{booking_id}"
 
 
+def call_link(booking_id: int) -> str:
+    """ADR-0006: the video call of the session in the app."""
+    return f"{base_url()}/call.html?session={booking_id}"
+
+
 def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> SessionEntry:
     """The session as ``student_id`` sees it: the other student is the partner."""
     partner_id = slot.owner_id if booking.booker_id == student_id else booking.booker_id
     partner = db.get(Profile, partner_id)
     setup = db.get(BookingSetup, booking.id)
+    location = setup.location if setup else ""
+    if setup is not None and setup.video_call:  # ADR-0006: the call page is the meeting link
+        location = call_link(booking.id)
     return SessionEntry(
         booking_id=booking.id,
         start=slot.start,
@@ -80,7 +88,7 @@ def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> Session
         format=slot.format,
         partner=partner.name if partner else "your partner",
         online=setup.online if setup else slot.online,
-        location=setup.location if setup else "",
+        location=location,
         focus=setup.focus if setup else "",
         preparation=setup.preparation if setup else "",
         sequence=booking.calendar_sequence,

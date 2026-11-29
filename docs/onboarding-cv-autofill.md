@@ -18,6 +18,10 @@ setProfile((current) => ({ ...current, ...suggestions }))
 
 Danach geht es zu Schritt 1. Gespeichert wird erst nach der Bestätigung in Schritt 5 (FR-21).
 
+**Auf der Profilseite** (Paket P, PR #18) läuft FR-21 anders: Die Werte aus dem CV erscheinen als Liste der
+Änderungen gegenüber dem gespeicherten Profil, leere Werte fallen weg, und jede Änderung lässt sich einzeln
+abwählen. Übernommen wird ins Formular, gespeichert erst mit «Save changes».
+
 ## Felder und erwartetes Format
 
 | Feld | Format | Woher im CV | Hinweise |

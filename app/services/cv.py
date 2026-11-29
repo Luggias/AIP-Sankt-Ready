@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.config import get_settings
 from domain import programmes
 from domain.firms import normalize_firms
+from domain.languages import CODES as LANGUAGES
 from domain.types import Gpa, Track
 from domain.zones import ZURICH  # "today" for the semester is the date in St. Gallen
 
@@ -241,7 +242,6 @@ def get_cv_extractor() -> CvExtractor | None:
 
 # --- What the onboarding accepts ------------------------------------------------------------
 
-_LANGUAGE = re.compile(r"^[a-z]{2}$")
 _TRACKS = {t.value for t in Track}
 _GPAS = {g.value for g in Gpa}
 
@@ -332,7 +332,7 @@ def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
         programme=programme,
         semester=semester,
         tracks=_unique([t for t in raw.tracks if t in _TRACKS]),
-        languages=_unique([code for code in languages if _LANGUAGE.match(code)])[:10],
+        languages=_unique([code for code in languages if code in LANGUAGES])[:10],
         gpa=raw.gpa if raw.gpa in _GPAS else None,
         internship_firms=normalize_firms([f[:80] for f in raw.internship_firms])[:20],
         target_firms=normalize_firms([f[:80] for f in raw.target_firms])[:10],

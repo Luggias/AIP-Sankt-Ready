@@ -1,0 +1,634 @@
+# KI-Log: Aurel (BWL 3)
+
+Ein Eintrag pro Arbeitsschritt mit dem Agent. Kurz halten, aber nichts beschönigen: Gerade Fehler und
+Korrekturen sind für die Abschnitte 2–8 des Einzelreports wertvoll.
+
+Modul `domain/ratings_blacklist.py` (FR-14, FR-15, FR-26, FR-28, FR-30, Teil FR-29), PR #12.
+Werkzeug in allen Einträgen: Claude Code (VS-Code-Erweiterung, Agent-Modus), Modell Claude Opus 5.5.
+Die sachlichen Teile (Prompt, Ergebnis, Diffs, Fehler) hat Claude mitgeschrieben; Bewertungen und
+«Gelernt» ergänze ich selbst.
+
+---
+
+## 2026-11-19: CLAUDE.md und Setup
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Lies report.pdf und aufteilung.pdf und erstelle eine CLAUDE.md für dieses Projekt. Ich bin BWL 3 und
+> baue das Modul ratings_blacklist. Nimm die Arbeitsregeln aus Abschnitt 3 der Aufteilung auf, halte
+> sie kurz und zeig sie mir, bevor du speicherst.
+
+**Was zurückkam:** Entwurf einer CLAUDE.md mit Rolle, Arbeitsregeln und offenen Punkten. Danach das Setup:
+Branch `feature/ratings-blacklist`, `.venv` mit pytest (Python 3.14), `domain/types.py` als vorläufige
+Kopie aus Abschnitt 5.1, das Modul als Stub mit den Signaturen aus Abschnitt 5.4.
+Getroffene Annahmen, in der Gruppe zu bestätigen:
+- Genau 7 Tage nach Ende gilt noch als «within 7 days».
+- `rated_id` muss die andere teilnehmende Person sein.
+- `status` ignoriert Punkte nach `now`; genau am Enddatum ist die Sperre vorbei.
+- 4 Monate = Kalendermonate.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nachgefragt, warum `docs/SRD.tex` genannt wird. Die Datei gibt es im Repo nicht; der Name stand nur als
+  Quellenangabe in report.pdf. Danach verweist die CLAUDE.md auf die Tabellen in report.pdf.
+- Bewertung: passt so
+
+**Fehler / Debugging:**
+- PDFs liessen sich zuerst nicht lesen (kein poppler, kein pypdf). Lösung: Text über PDFKit von macOS
+  (`osascript`) extrahiert.
+- Die KI schrieb zuerst, R-1 spreche für Kalendermonate. Beim Nachrechnen: 10.11.2026 + 4 Monate und
+  + 120 Tage ergeben beide den 10.3.2027, R-1 entscheidet also nichts. Ausserdem verstösst
+  python-dateutil gegen die Modulregel «nur Standardbibliothek». Von der KI selbst bemerkt und korrigiert.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-19: Tests zuerst (FR-14, FR-15, FR-26, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Du kannst es so umsetzen wie du gesagt hast
+
+**Was zurückkam:** `tests/test_ratings_blacklist.py` mit 41 Tests: R-1 bis R-4 aus der Aufteilung und
+Grenzfälle je FR (genau 7 Tage, Dritte, Selbstbewertung, Scores 0/6/-1, No-Show mit Score, Reihenfolge
+der Eingabe, Sperrende genau am Stichtag, Punkte während der Sperre, zweite Sperre, Monatsende).
+`41 failed` mit `NotImplementedError`, wie erwartet.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Korrektur:** Die KI hatte angenommen, dass Punkte während einer Sperre mitzählen (Anzeige 6 Punkte).
+  Meine Entscheidung: Ausschlaggebend ist der Moment, in dem 3 Punkte überschritten werden; ab dort
+  gilt die Sperre, danach geht es bei 0 weiter. Punkte während der Sperre werden ignoriert. Der Test
+  erwartet seitdem `Status(4, 10.3.2027)`.
+- Die KI hat R-1 bis R-4 Zeile für Zeile mit der Tabelle in Abschnitt 5.4 verglichen: Alle stimmen. R-4
+  («eine Fehlermeldung») ist als *genau eine* umgesetzt.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-19: point_from_rating (FR-26)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> schau selbst nochmal nach ob es passt mit der pdf, wenn es passt, dann starte mit schritt 2
+
+**Was zurückkam:**
+```diff
+-    raise NotImplementedError
++    if not rating.no_show:
++        return None
++    return Point(student_id=rating.rated_id, reason=Reason.NO_SHOW,
++                 booking_id=rating.booking_id, at=rating.submitted)
+```
+3 Tests grün (gesamt 38 failed, 3 passed). `at=rating.submitted` war eine Annahme; seit der Review
+von PR #12 zählt der Punkt ab dem Beginn des Slots (siehe Eintrag vom 26.11.).
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-19: validate_rating (FR-13, FR-14, FR-26)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> ja, weitermachen
+
+**Was zurückkam:** Zuerst ein zusätzlicher Test: In Python ist `True == 1`, ohne eigene Prüfung ginge
+`punctuality=True` als Score 1 durch (True, 3.5 und "4" sind ungültig). Dann die Funktion; jede Prüfung
+erzeugt höchstens eine Fehlermeldung, damit R-4 genau stimmt:
+1. Gehört die Bewertung zu dieser Buchung?
+2. Bewertende Person beteiligt, und bewertet sie die *andere*?
+3. Zeitfenster bis 7 Tage nach Ende.
+4. Schon eine Bewertung derselben Person für diese Buchung?
+5. No-Show ohne Scores, sonst alle vier als ganze Zahl 1–5.
+
+27 passed, 17 failed (scores und status fehlten noch).
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-19: scores (FR-15)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> weiter mit schritt 4
+
+**Was zurückkam:** No-Shows herausfiltern; bei weniger als 3 Bewertungen `None`, sonst je ein
+Durchschnitt für Pünktlichkeit, Engagement und Vorbereitung. Performance bleibt privat (FR-16).
+32 passed, 12 failed (status fehlte noch).
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Annahme der KI: Es kommen nur validierte Bewertungen an. Eine Bewertung ohne
+No-Show mit fehlendem Score hätte zum Absturz geführt; behoben am 24.11. (B1).
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-19: status (FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> weiter mit schritt 5
+
+**Was zurückkam:** Punkte bis `now` nach Zeit sortiert addieren. Ein Punkt in einer laufenden Sperre
+wird ignoriert (mein Entscheid). Ein Punkt nach dem Ende einer Sperre setzt vorher auf 0 zurück
+(FR-30). Bei mehr als 3 Punkten gilt die Sperre ab diesem Moment. Zunächst 4 Kalendermonate über eine
+eigene Funktion `_add_months` (nur Standardbibliothek); seit Session 2 sind es 120 Tage.
+44 passed, Coverage 100 % (Zeilen und Zweige).
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** 100 % Coverage heisst nur, dass jede Zeile und jeder Zweig einmal lief. Ob die Regeln
+fachlich stimmen, zeigen nur die erwarteten Werte aus den FRs. _(selbst ergänzen)_
+
+---
+
+## 2026-11-22: Git, KI-Log und erster Push
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> kannst du in diesem branch meine änderungen comitten und pushen? wichtig ist, dass nichts in den
+> main kommt
+
+**Was zurückkam:** Auf meinen Wunsch hielt Git das KI-Log vorerst lokal (`.gitignore`). Weil es noch in
+älteren Commits steckte, hat die KI es vor dem ersten Push aus der lokalen History entfernt
+(`git filter-branch`, mit Backup-Branch und Kopie des Logs) und nur `feature/ratings-blacklist`
+gepusht; `main` blieb unberührt.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-24: Sonderfälle geprüft und behoben (FR-14, FR-15, FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Teste mein gesamtes Modul nochmal auf seine Funktion und auch für Sonderfälle. Überlege dir zuerst, in
+> welchen Sonderfällen das Modul vielleicht fehlschlagen könnte und prüfe diese Fälle dann.
+
+**Was zurückkam:** 16 mögliche Schwachstellen gesammelt und mit einem Prüfskript ausserhalb des Repos
+ausprobiert. Gefunden:
+- **D1:** Derselbe Punkt doppelt gespeichert (Doppelklick) → 5 statt 3 Punkte, Sperre zu Unrecht.
+- **D2:** Punkte zweier Studierender in einer Liste werden zusammengezählt.
+- **B1:** `scores` stürzt bei einer Bewertung mit fehlendem Score ab.
+- **A3:** Kaputte Buchung (Besitzer = buchende Person) erlaubt eine Selbstbewertung.
+- **A6:** No-Show mit Freitext war erlaubt.
+- Dazu Absprachen für den Einbau: `existing` nur gespeicherte Bewertungen, erst validieren, dann Punkt.
+
+Danach tests first: 6 neue Tests (5 rot), dann je ein Fix pro FR. 50 passed, Coverage 100 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Mir D1 und D2 genauer erklären lassen (wie doppelte Punkte und gemischte Listen entstehen können).
+- Entschieden: D1, D2, B1 und A3 beheben; A6: ein No-Show enthält keinen Freitext.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Folgefehler des D1-Fixes, von der KI selbst gefunden: Ein `set` hat keine feste
+Reihenfolge; bei zwei Punkten zur gleichen Sekunde hätte die angezeigte Punktzahl zwischen 4 und 5
+schwanken können. Lösung: Sortierung nach (Zeit, Buchung, Grund); mit 5 Hash-Seeds geprüft.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-24: Pull Request #12
+
+**Werkzeug:** Claude Code (Opus 5.5), GitHub CLI
+**Prompt (gekürzt):**
+> Erstelle einen Pull Request auf GitHub – achte darauf, dass alles gut beschrieben ist … orientiere
+> dich an den anderen Pull Requests
+
+**Was zurückkam:** Draft-PR #12 nach dem Format der BWL-PRs (#1, #11), mit Entscheidungen, Annahmen zum
+Bestätigen, Sonderfällen, Hinweisen für CS 2 und der Antwort auf die Frage von BWL 1 zu `scores()`.
+Reviewer: thierrysuhner, Luggias.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Ohne `gh` konnte die KI den privaten Repo-Stand nicht lesen und den PR nicht
+anlegen; erster Versuch über einen vorausgefüllten Link im Browser, nach Installation von `gh` direkt.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-26: Review von PR #12 eingebaut (FR-13, FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> Ich habe 2 Kommentare von den Reviewern zum Pullrequest bekommen … Baue die Änderungen so ein wie sie
+> drin stehen und erkläre es mir davor kurz. Danach stell den PR von Draft auf Ready for Review.
+
+**Was zurückkam:**
+- `main` in den Branch gemergt; `domain/types.py`, `domain/__init__.py` und `.gitignore` von `main`
+  übernommen (`Slot.format`, `Booking.booked_at`, alle Zeiten aware UTC).
+- Sperre 120 Tage statt 4 Monate (Session 2, Punkt 6); `_add_months` und `calendar` entfernt.
+- Bewerten ab dem Beginn der Session statt nach dem Ende (Entscheid CS 1).
+- `point_from_rating(rating, booking)`: Der No-Show-Punkt zählt ab dem Beginn des Slots, nicht ab der
+  Bewertung (Entscheid CS 1).
+- Tests nach `tests/domain/` verschoben und auf `domain.testing.utc` umgestellt; die Zeitzonen-Hinweise
+  im Modul entfernt (projektweit geregelt).
+- Persönliche CLAUDE.md aus dem Repo genommen (lokal als `CLAUDE.local.md` in `.git/info/exclude`);
+  dieses Log nach Vorlage committet.
+- Ergebnis: `uv run pytest --cov`: 317 passed, 7 skipped, gesamt 94 %; ruff check und format grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Offen für die Gruppe (Kommentar CS 2): Ein No-Show lässt sich ohne Beleg vergeben; zwei gegenseitige
+  No-Shows ergeben 4 Punkte und damit eine Sperre. Noch nicht entschieden, darum nicht eingebaut.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:**
+- Der Test zum Monatsende (31.10. → 28.2.) taugte nicht mehr: Mit 120 Tagen ergibt sich zufällig
+  dasselbe Datum. Ersetzt durch einen Test, der 120 Tage von 4 Monaten unterscheidet
+  (1.12.2026 → 31.3.2027 statt 1.4.2027).
+- `uv` fehlte lokal; mit Homebrew installiert, damit ruff und der pre-commit-Hook wie in der CI laufen.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-26: Missbrauch von No-Shows verhindern (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> bau variante 1 und 2 ein
+
+**Was zurückkam:**
+- **Variante 2:** Ein No-Show lässt sich erst 15 Minuten nach Beginn melden (`NO_SHOW_DELAY`). Normale
+  Bewertungen sind weiter ab Beginn möglich.
+- **Variante 1:** Melden sich beide gegenseitig als No-Show, bekommt niemand Punkte. Neue Funktion
+  `mutual_no_shows(ratings)` liefert die betroffenen Buchungen. `status` hat dafür den optionalen
+  Parameter `mutual_no_show_bookings` und lässt deren No-Show-Punkte weg. Bisherige Aufrufe
+  funktionieren unverändert.
+- Tests first: 10 neue Tests (zuerst rot, weil `mutual_no_shows` fehlte), danach 63 passed, Modul
+  100 %, gesamt 327 passed, 94 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Varianten 1 und 2 aus dem Kommentar von CS 2 umsetzen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Designfrage statt Fehler: Die erste No-Show-Meldung erzeugt sofort einen
+gespeicherten Punkt, die zweite kann Tage später kommen. Punkte dürfen nicht gelöscht werden
+(ADR-0003, NFR-4). Lösung: Die Punkte bleiben als Verlauf gespeichert, `status` rechnet jedes Mal neu
+und lässt gegenseitige No-Shows weg. Kommt die zweite Meldung später, hebt der nächste Aufruf eine
+Sperre von selbst wieder auf.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-26: Lücke in Variante 1, Optionen an die Gruppe (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), GitHub CLI
+**Prompt (gekürzt):**
+> Ich habe nun folgendes Review bekommen, ich denke es wäre am besten, wenn man Variante 1 anders löst,
+> was denkst du? … formuliere schön die Optionen, die es gibt, und schreibe in den PR, dass es eine
+> Entscheidung für die Gruppe ist
+
+**Ausgangslage (zweite Review-Runde CS 2):** Variante 1 («gegenseitige No-Shows geben keine Punkte»)
+hat eine Lücke: Wer wirklich nicht erscheint, meldet innerhalb der 7 Tage die andere Person ebenfalls als
+No-Show, und beide Punkte fallen weg. Beispiel: B verpasst die Session am 10.12. um 14:00, A meldet B um
+14:20, B meldet A am 12.12., `status()` zählt keinen Punkt.
+
+**Warum das wichtig ist (Risiken):**
+- **FR-26 wird wirkungslos:** Die Blacklist trifft nur, wer den Trick nicht kennt. Er spricht sich
+  in einer kleinen Gruppe schnell herum.
+- **Fairness:** Wer zuverlässig erscheint, trägt das Risiko. Unzuverlässige verursachen weiter
+  ausgefallene Sessions, ohne Folgen.
+- **Vertrauen in die Plattform:** Ein Kernversprechen von Sankt Ready ist, dass Unzuverlässige
+  gesperrt werden. Ist der Trick bekannt, fehlt dieser Anreiz.
+- **Gegenrisiko jeder strengeren Regel:** Wer zu Unrecht als No-Show gemeldet wird, darf nicht
+  automatisch bestraft werden. Darum gibt es Variante 1 überhaupt.
+- Kleinere Punkte aus der Review: Ohne Default für `mutual_no_show_bookings` fällt ein vergessenes
+  Argument sofort auf, statt still falsch zu rechnen. Eine rückwirkend aufgehobene Sperre braucht eine
+  Mail «Sperre aufgehoben» (Paket G, CS 2).
+
+**Was zurückkam:** Eine Einschätzung der KI und ein Kommentar auf PR #12 mit vier Optionen, gepostet nach
+meiner Freigabe (https://github.com/Luggias/AIP-Sankt-Ready/pull/12#issuecomment-7204061329):
+- **A: so lassen.** Die Lücke kommt ins Threat Model; der Trick bleibt beliebig oft möglich.
+- **B: Variante 1 entfernen.** Jede Meldung zählt 2 Punkte; wer zu Unrecht gemeldet wird und
+  zurückmeldet, wird ebenfalls bestraft.
+- **C: zählen pro Person** (Vorschlag CS 2). Ab der zweiten gegenseitigen Meldung im Semester 1 Punkt;
+  mild, Sperre erst nach fünf Tricks, «Semester» im Modul nicht definiert.
+- **D: einmal frei pro 120 Tage** (Empfehlung BWL 3). Die erste gegenseitige Meldung einer Person in
+  120 Tagen gibt keine Punkte, jede weitere zählt normal; nach drei Tricks gesperrt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst eingeschätzt, dass Variante 1 anders gelöst werden sollte; vor dem Posten nachgefragt, ob ein
+  Kommentar eine Freigabe zurücksetzt (nein, nur neue Commits könnten das, und es gab noch keine
+  formale Freigabe); den Entwurf freigegeben.
+- **Entscheid der Gruppe:** Option D, nach Rücksprache in der Gruppe (28.11.2026). CS 2 hat am
+  27.11. im PR für D gestimmt; ich hatte D als Owner des Moduls empfohlen. Umsetzung siehe nächster
+  Eintrag.
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Option D umgesetzt, einmal frei pro 120 Tage (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, GitHub CLI
+**Prompt (gekürzt):**
+> Ich habe von Lukas folgenden Kommentar bekommen … Ich würde das in dem Fall so umsetzen, aber schreib
+> in den PR oder in ein anderes Dokument, auf das die anderen auch Zugriff haben, dass es nach
+> Rücksprache so entschieden worden ist.
+
+**Was zurückkam:**
+- **Regel:** Die erste gegenseitige No-Show-Meldung einer Person innerhalb von 120 Tagen gibt keine
+  Punkte, jede weitere in diesen 120 Tagen zählt normal (2 Punkte). Gemessen ab Beginn des Slots
+  (`Point.at`), wie bei `point_from_rating`. Liegt der letzte Freifall mehr als 120 Tage zurück, ist die
+  nächste Meldung wieder frei.
+- **Klarstellung CS 2 umgesetzt:** Der Freifall gilt für beide Beteiligten, auch die ehrliche Person
+  verbraucht ihn, weil das System nicht weiss, wer lügt. Steht im Docstring von `status`.
+- **Review-Punkt 2 (CS 2):** `mutual_no_show_bookings` ist jetzt ein Pflichtparameter (nur mit Namen,
+  ohne Default). Ein vergessenes Argument gibt sofort einen `TypeError`.
+- Tests zuerst: 8 neue Tests, 5 davon zuerst rot (zweite Meldung in 120 Tagen, genau 120 Tage, beide
+  Beteiligten, drei Tricks, Pflichtparameter). Danach 71 passed, Modul 100 % (Zeilen und Zweige),
+  gesamt 335 passed, 94 %.
+- Entscheid im PR dokumentiert (Kommentar auf PR #12, Abschnitt in der PR-Beschreibung).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden, Option D wie von CS 2 präzisiert umzusetzen, und verlangt, dass der Entscheid für die
+  Gruppe sichtbar festgehalten wird.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:**
+- ruff meldete SIM102 (zwei verschachtelte `if`) und zu lange Zeilen in den Tests. Lösung: Bedingungen
+  zusammengefasst, `ruff format` bricht die Zeilen um.
+- Zwei Annahmen der KI, markiert mit `[assumption]`: Genau 120 Tage nach dem Freifall zählt die Meldung
+  noch («mehr als 120 Tage»), und das Fenster läuft unabhängig vom Reset nach einer Sperre weiter.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Review-Runde 3 (CS 2) und 2 (CS 1) eingebaut (FR-26, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> ja gehe so bei 1, 2 und 3 vor – bevor du aber pushst, lass mich die Antwort, die du im PR posten
+> würdest, noch durchlesen
+
+**Ausgangslage:** CS 2 hat freigegeben, mit zwei Testvorschlägen. CS 1 hat einen Mutationstest gemacht:
+32 eingebaute Fehler, 29 von den Tests gefunden. Er nennt vier Punkte, Punkt 1 vor dem Merge.
+
+**Was zurückkam:**
+- **Stornierte Buchungen (CS 1, Punkt 1):** `Booking` hat keinen Status, darum sieht `validate_rating`
+  keine Stornierung. Ohne Prüfung gäbe ein No-Show für eine nie stattgefundene Session 2 Punkte. Neuer
+  Hinweis im Modulkopf: Nur nicht stornierte Buchungen dürfen bewertet werden; Paket G lädt nur aktive
+  Buchungen.
+- **Punkt genau am Sperrende (CS 1, Punkt 2):** Test von CS 1 übernommen.
+- **Gemessen ab Slot-Beginn (CS 2, Punkt 1):** Der bisherige Test unterschied Slot-Beginn und
+  Meldezeit nicht, beide lagen 121 Tage auseinander. Jetzt kommt die zweite Meldung 15 Minuten nach
+  ihrem Slot, die Meldungen liegen nur 115 Tage auseinander.
+- **Gegenseitiger No-Show während der Sperre (CS 2, Punkt 2):** neuer Test.
+- **Gegenprobe mit Mutationen:** Jeder der drei Fehler kurz eingebaut, und jeder wird jetzt von einem
+  Test gefunden: `<=` statt `<` bei der Sperre; Option D vor der Sperre geprüft; Punkt mit
+  `submitted` statt Slot-Beginn. Danach das Original wiederhergestellt.
+- Ergebnis: 73 Tests im Modul, 100 %; gesamt 337 passed, 94 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden, Punkt 1 als Hinweis für den Einbau zu lösen statt `types.py` zu ändern; verlangt, die PR-Antwort
+  vor dem Push und dem Posten zu lesen und selbst freizugeben.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Der naheliegende Test für «No-Show während der Sperre» (der gegenseitige No-Show
+in der Sperre liegt weniger als 120 Tage nach dem Freifall) wäre auch bei vertauschter Prüfung grün
+geblieben, weil er dann ohnehin nicht frei ist. Lösung: Der No-Show in der Sperre liegt mehr als
+120 Tage nach dem Freifall (134 Tage). So würde er den Freifall nur bei der falschen Reihenfolge
+verbrauchen. Mit der Mutation nachgeprüft.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: Code-Review vor dem Push: Befunde #2, #3, #4, #6 (FR-15, FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), uv, ruff
+**Prompt (gekürzt):**
+> kontrolliere den Code nochmal /code-review, sobald Code-Review alles freigibt, fahre fort …
+> baue 3, 4, 6 und 2 so ein; notiere in meinem PR und AI-Log nochmal genau, was das Problem von 2 ist
+
+**Was zurückkam:** Das Code-Review hat nicht alles freigegeben, sondern 7 Befunde gemeldet. Darum zuerst
+nicht gepusht. Bewertet:
+- **#2 (inhaltlich, siehe unten):** eingebaut.
+- **#3:** `point_from_rating` prüfte nicht, ob Bewertung und Buchung zusammengehören. Bei falscher
+  Buchung bekäme der Punkt Buchungsnummer und Datum zweier verschiedener Sessions. Jetzt
+  `ValueError`.
+- **#4:** `scores` mittelt alles, was es bekommt. Neuer Hinweis für den Einbau: nur die *erhaltenen*
+  Bewertungen übergeben.
+- **#6:** `feedback = None` (NULL aus der Datenbank) liess `validate_rating` abstürzen. Jetzt gilt
+  None als leer.
+- **Nicht geändert:** #1 (Fenster ab dem letzten Freifall statt rollierend; so von CS 2 in der
+  Freigabe bestätigt), #5 (rückwirkend aufgehobene Sperre; bewusste Folge von Option D, Threat Model
+  A11, Mail in Paket G), #7 (Doku-/Setup-Commits ohne FR-Nummer; so auch auf `main` üblich, schon
+  gepusht, kein Force-Push).
+
+**Problem von #2:** Eine Bewertung ist ab Beginn der Session möglich, ein No-Show erst ab 15 Minuten,
+und jede Person bewertet eine Buchung nur einmal. Beispiel: Die Session findet statt und endet früh.
+B bewertet A nach 10 Minuten normal mit Scores, A meldet B nach 15 Minuten als No-Show. B hat seine
+eine Bewertung schon verbraucht und kann nicht zurückmelden. Bisher erkannte `mutual_no_shows` nur
+gegenseitige No-Show-Meldungen als Widerspruch, darum bekam B die vollen 2 Punkte, ohne sich wehren
+zu können.
+
+**Warum ein Freifall hier Sinn ergibt:** Eine normale Bewertung mit Scores sagt «die Session hat
+stattgefunden», eine No-Show-Meldung gegen dieselbe Person sagt «sie war nicht da». Beides kann nicht
+stimmen, die Kombination ergibt keinen Sinn. Das ist derselbe Widerspruch wie bei einer gegenseitigen
+Meldung: Einer von beiden lügt, und das System weiss nicht, wer. Darum muss es ein Freifall nach
+Option D sein und nicht automatisch 2 Punkte.
+
+**Umsetzung:** `mutual_no_shows` liefert zusätzlich Buchungen, in denen eine Person als No-Show
+gemeldet wurde, die selbst eine normale Bewertung abgegeben hat. In `status` gilt für diese
+Buchungen die Regel von Option D. Den Freifall verbraucht **nur die gemeldete Person (B)**, weil nur
+sie einen No-Show-Punkt hat. Die Meldende (A) behält ihren Freifall.
+- Ein alter Test («No-Show plus normale Bewertung = nicht widersprüchlich») widersprach dem neuen
+  Entscheid und wurde angepasst. Der Fall ist jetzt im neuen Test abgedeckt.
+- Tests zuerst: 5 neue (3 zuerst rot). Danach 78 Tests im Modul, 100 % (Zeilen und Zweige), gesamt
+  342 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Mein Entscheid zu #2:** Eine No-Show-Meldung gegen jemanden, der die Session normal bewertet hat,
+  ist widersprüchlich und fällt unter den Freifall von Option D. Den Freifall verbraucht nur die
+  gemeldete Person. Die Alternative («beide verbrauchen ihn») hätte einen zusätzlichen Parameter in
+  `status` gebraucht; ich habe mich für die einfache Variante entschieden.
+- **Zur Besprechung in der Gruppe:** Das erweitert die beschlossene Option D. Offen ist auch die
+  Asymmetrie: Wer andere wiederholt fälschlich meldet, verbraucht dabei keinen Freifall.
+- Gefragt, wem der Freifall abgezogen wird; #3, #4 und #6 zum Einbau freigegeben.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-28: #2 zurückgenommen, als Restrisiko behandelt (FR-26, FR-28)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> oder wäre es smart, die vorherige Änderung rückgängig zu machen und es als Restrisiko zu behandeln? …
+> Im Fall von einem gegensätzlichen No-Show kann allerdings der Fall sein, dass sich die Personen bei
+> einem persönlichen Treffen in der realen Welt nicht finden, da sie keinen genauen Treffpunkt
+> vereinbart haben.
+
+**Was zurückkam:** Das zweite Code-Review hat in meiner Umsetzung von #2 eine neue Hintertür gefunden:
+Wer wirklich nicht erschienen ist, wird korrekt als No-Show gemeldet und schickt *danach* eine normale
+Bewertung mit erfundenen Scores. Damit galt die Buchung als widersprüchlich, die Person bekam den
+Freifall, und die meldende Person erhielt gefälschte Scores. Die KI schlug vor, die Regel zu schärfen
+(nur wenn die normale Bewertung vor der Meldung kam). Ich habe stattdessen entschieden, #2 ganz
+zurückzunehmen.
+- `mutual_no_shows` erkennt wieder nur echte gegenseitige No-Show-Meldungen. Der Fall «No-Show gegen
+  eine normale Bewertung» ist als Restrisiko mit einem eigenen Test dokumentiert: Die gemeldete Person
+  bekommt 2 Punkte.
+- Weiter drin: #3, #4, #6 sowie zwei Hinweise für den Einbau aus dem zweiten Review.
+  `mutual_no_shows` braucht die Bewertungen beider Beteiligten; die Datenbank sollte nur einen Punkt
+  pro Person, Grund und Buchung erlauben.
+- Ergebnis: 77 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 341 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid:** #2 nicht umsetzen, sondern als Restrisiko behandeln. Es geht an CS 2 fürs Threat
+  Model und ist ein Punkt für die Gruppe.
+- **Neue Frage an die Gruppe:** Sollen die gesammelten Punkte jedes Semester zurückgesetzt werden?
+  Heute gehen sie nur nach einer Sperre auf 0 (FR-30); sonst bleiben sie stehen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Meine erste Umsetzung von #2 hat ein Problem gelöst und dabei ein neues
+geschaffen. Gefunden hat es das zweite Code-Review vor dem Push, nicht die Tests: Die Tests prüften nur
+den beabsichtigten Fall, nicht den Missbrauch.
+
+**Gelernt:** Ich wollte #2 zuerst einbauen, weil eine normale Bewertung und eine No-Show-Meldung gegen
+dieselbe Person keinen Sinn ergeben und B sich nicht wehren konnte. Nach dem zweiten Code-Review habe
+ich es doch nicht gemacht:
+1. Der Freifall hätte eine neue Hintertür geöffnet (hinterher normal bewerten).
+2. Anders als bei gegenseitigen No-Shows gibt es hier keinen ehrlichen Fall. Zwei Personen, die sich
+   ohne genauen Treffpunkt verpassen, melden sich *beide* als No-Show; «normal bewertet» und «nicht da»
+   schliessen sich dagegen aus, einer lügt sicher.
+3. Eine einzelne falsche Meldung gibt 2 Punkte und sperrt allein niemanden (Sperre erst ab mehr als 3).
+
+Ein Freifall ist nur dort sinnvoll, wo es auch ein ehrliches Missverständnis geben kann. Jede neue
+Ausnahme sollte ich darauf prüfen, ob sie sich missbrauchen lässt, nicht nur darauf, ob sie das
+ursprüngliche Problem löst.
+
+---
+
+## 2026-11-29: Review CS 1, dritte Runde: Restrisiko, Test der Annahme, Punkte verfallen (FR-15, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), uv, ruff
+**Prompt (gekürzt):**
+> Lass Punkt 1 als Restrisiko, aber begründe es im AI-Log und im PR; bau den Test für die Annahme ein und
+> prüfe es mit einem eingebauten Fehler. … du kannst Punkt 4 eigentlich auch schon einbauen, gehe aber
+> sicher, dass du im AI-Log das Ganze erwähnst und begründest.
+
+**Ausgangslage:** CS 1 hat zum zweiten Mal einen Mutationstest gemacht (12 eingebaute Fehler, 11
+gefunden). Keiner seiner vier Punkte blockiert den Merge.
+
+**Was zurückkam:**
+- **Punkt 1, Rache-Bewertung (Restrisiko):** B fehlt, A meldet B als No-Show, danach bewertet B A mit
+  1/1/1/1. Die Bewertung ist gültig und zählt in den öffentlichen Scores von A (5, 5, 1 → 3,67). Ein neuer
+  Test hält das Verhalten fest; der Code bleibt unverändert.
+- **Punkt 2, Test der Annahme:** «Das Fenster für den Freifall läuft unabhängig vom Reset nach einer
+  Sperre weiter.» Das kann nur an der Grenze greifen: Freifall und Sperre beginnen im selben Moment, und
+  genau 120 Tage später kommt der nächste gegenseitige No-Show (nicht frei, 2 Punkte). Neuer Test dafür.
+- **Punkt 4, Punkte verfallen (FR-30):** Nach 120 Tagen ohne neuen Punkt gehen alle Punkte auf 0,
+  zusätzlich zum Reset nach einer Sperre. Umsetzung in `status` nach dem Vorschlag von CS 1:
+  - `last_point` merkt sich den letzten Punkt, der gezählt hat.
+  - Liegt ein neuer Punkt 120 Tage oder mehr danach, verfallen die alten zuerst.
+  - Am Ende: Ohne laufende Sperre und nach 120 Tagen ohne Punkt ist der Stand 0.
+  - Grenze wie bei der Sperre: Genau nach 120 Tagen sind die Punkte weg. Ein freier gegenseitiger
+    No-Show und ein Punkt während einer Sperre zählen nicht als neuer Punkt.
+  - Die App ruft weiterhin nur `status` auf und muss nichts ändern.
+- Tests zuerst: 6 neue Tests (die 3 für den Verfall zuerst rot); alle bisherigen Erwartungswerte
+  unverändert. Danach 83 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 347 passed, ruff grün.
+- **Gegenprobe mit 6 eingebauten Fehlern:** Jeder wird jetzt gefunden. Getestet: Reset setzt auch den
+  Freifall zurück (Punkt 2 von CS 1), `>` statt `>=` beim Verfall (in der Schleife und am Ende),
+  freier No-Show als neuer Punkt, Verfall am Ende fehlt, Verfall in der Schleife fehlt. Danach das
+  Original wiederhergestellt.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid Punkt 1, so lassen (Restrisiko):**
+  1. Scores erscheinen erst ab 3 Bewertungen, ein einzelner Ausreisser verdünnt sich.
+  2. Die Alternative («Bewertung nach einer No-Show-Meldung zählt nicht») liesse sich umgekehrt
+     missbrauchen: Wer zuerst falsch meldet, blendet die ehrliche Bewertung der anderen Person aus.
+  3. Das ist dieselbe Abwägung wie bei #2: Jede neue Ausnahme ist selbst angreifbar, und der Schaden ist
+     begrenzt.
+
+  Geht als Restrisiko an CS 2 fürs Threat Model (A11).
+- **Entscheid Punkt 4, schon jetzt einbauen:** Ohne Verfall summieren sich alte oder einzelne falsche
+  Vorfälle unbegrenzt; mit zwei späten Absagen Jahre später wäre jemand gesperrt. 120 Tage passen zur
+  Sperrdauer und zum Fenster von Option D. Weil es FR-30 ändert, braucht es noch das OK der Gruppe
+  (Wortlaut im Report: «After a suspension ends, or after 120 days without a new point, the points go
+  back to 0.»). Stimmt die Gruppe nicht zu, lässt es sich mit einem Commit zurücknehmen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Für Punkt 2 hatte CS 1 «eine Sperre, die vor Ablauf der 120 Tage endet»
+vorgeschlagen. Das geht nicht: Eine Sperre beginnt frühestens beim Freifall und dauert 120 Tage. Der Test
+nutzt deshalb die einzige Stelle, an der die Annahme greift: Freifall und Sperre beginnen im selben
+Moment, und der nächste gegenseitige No-Show kommt genau 120 Tage später.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-29: Code-Review vor dem Push: späte Meldungen, #4 und #6 (FR-15, FR-26, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> 2 und 3 stellen aus meiner Sicht kein Problem dar. 1 finde ich auch okay … er hat sich im vergangenen
+> Semester nicht fair ggü. anderen benommen und ist deswegen dann direkt im neuen Semester gesperrt, das
+> ist fair … Behebe 4 und 6, so wie von dir vorgeschlagen.
+
+**Was zurückkam:** Das Code-Review gab nach dem Einbau von Punkt 4 (Verfall) nicht frei, darum zuerst
+nicht gepusht. Drei wichtige Befunde haben eine gemeinsame Ursache: Ein No-Show-Punkt ist auf den
+Slot-Beginn datiert (Entscheid CS 1), kann aber bis 7 Tage nach der Session gemeldet werden, und
+`status` rechnet immer neu. Eine späte Meldung kann deshalb rückwirkend etwas ändern:
+1. Scheinbar verfallene Punkte zählen wieder. Beispiel: Am Tag 121 zeigt `status` 0, am Tag 125 kommt
+   eine Meldung für eine Session vom Tag 119, und die alten Punkte sind zurück.
+2. Ein anderer gegenseitiger No-Show wird zum Freifall.
+3. Eine Sperre beginnt (und endet) früher als im Moment, in dem sie ausgelöst wurde.
+
+Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
+- **#4:** `mutual_no_shows` zählte jede Buchung mit zwei verschiedenen Meldenden als gegenseitig. Eine
+  ungültige Meldung einer unbeteiligten Person hätte einen echten No-Show zum Freifall gemacht. Jetzt
+  heisst gegenseitig: A meldet B und B meldet A. Meldungen gegen sich selbst zählen nicht.
+- **#6:** `scores` prüfte nur, ob die Scores gesetzt sind. Ein ungeprüfter Datensatz mit `True`, 0 oder
+  9 hätte die öffentlichen Durchschnitte verfälscht. Jetzt dieselbe Prüfung (ganze Zahl 1–5) wie in
+  `validate_rating`.
+- Ergebnis: 86 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 350 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid zu 1–3, so lassen:** Bei 2 und 3 sehe ich kein Problem. Zu 1: Die Punkte waren nie
+  wirklich verfallen, der neue No-Show (Tag 119) lag noch in den 120 Tagen und wurde nur später
+  gemeldet. Das Fehlverhalten gehört in den alten Zeitraum. Ist die Person deswegen direkt im neuen
+  Semester gesperrt, ist das fair gegenüber den anderen. Dazu kommt ein Hinweis für den Einbau:
+  `status` als vorläufig anzeigen, bis 7 Tage nach der letzten Session der Person vergangen sind.
+- **Festgehalten, nicht geändert:** Die beiden 120-Tage-Grenzen sind verschieden. Ein gegenseitiger
+  No-Show genau 120 Tage nach dem Freifall ist noch nicht frei («mehr als 120 Tage», CS 2), Punkte sind
+  genau nach 120 Tagen verfallen («genau nach 120 Tagen weg», CS 1). Das geht an die Gruppe, falls sie
+  es angleichen will.
+- Die Verfall-Tests kommen aus dem Vorschlag von CS 1, nicht aus dem heutigen FR-30. Das ist bewusst
+  so; es braucht noch das OK der Gruppe (siehe vorheriger Eintrag).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_

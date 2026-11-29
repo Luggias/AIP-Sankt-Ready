@@ -3,13 +3,14 @@ setup change an update with a higher SEQUENCE, a cancellation removes the entry.
 booking, so calendars replace their entry instead of adding a second one.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from icalendar import Calendar
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.main import app
 from app.services import email, jobs
 from app.services.email import BrevoSender, CalendarPart, Mail, mime_message
@@ -33,7 +34,11 @@ def booked(client: TestClient, outbox: Outbox):
     sign_up(client, outbox)
     ben = TestClient(app)
     sign_up(ben, outbox, BEN, name="Ben Beispiel")
-    start = quarter_hour(timedelta(days=3))
+    # At 13:00 UTC (14:00 in St. Gallen), not "now + 3 days": in the late evening a window of two
+    # hours after the session crossed midnight, and the FR-38 test found no proposals.
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(
+        hour=13, minute=0, second=0, microsecond=0
+    )
     body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
     slot = client.post("/api/slots", json=body | {"online": True}).json()
     outbox.mails.clear()
@@ -220,3 +225,22 @@ def test_over_the_brevo_api_the_invitation_is_an_ics_attachment(monkeypatch):
     BrevoSender("key", "noreply@example.org").send(Mail(ANNA, "Booked", "Hello", INVITE))
     [attachment] = sent["attachment"]
     assert attachment["name"] == "invite.ics"
+
+
+def test_with_the_video_call_the_entry_links_the_call_page(booked, outbox: Outbox, monkeypatch):
+    """ADR-0006 with the calendar: the call page is the meeting link of the entry, not «not agreed
+    yet» as for a setup without link."""
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "test-key")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "test-secret-0123456789")
+    anna, _, booking_id, _ = booked
+    outbox.mails.clear()
+    setup = {"online": True, "location": "", "video_call": True}
+    assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200
+    to_anna, to_ben = outbox.mails
+    assert to_ben.subject == "Anna Muster proposed a setup for your mock interview"  # not a draft
+    for mail in (to_anna, to_ben):
+        _, found = event(mail)
+        assert found["location"].endswith(f"/call.html?session={booking_id}")
+        assert f"Meeting link: http://localhost:5173/call.html?session={booking_id}" in str(
+            found["description"]
+        )
