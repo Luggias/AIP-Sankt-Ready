@@ -1,0 +1,155 @@
+import { useMemo } from "react"
+
+import { SearchSelect, TagInput } from "@/components/combobox"
+import { Choices, Field } from "@/components/form"
+import type { Gpa, ProfileDraft } from "@/lib/auth"
+import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
+import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
+import { GPAS } from "@/lib/profile"
+import { TRACKS } from "@/lib/slots"
+
+/*
+ * The fields of FR-3, FR-3a and FR-3b, shared by the onboarding (one group per step) and the
+ * profile page (all groups at once), so both look and check the same.
+ */
+
+const TIER_HINTS = [
+  "Tier 1: top strategy consultancies, bulge-bracket and elite-boutique banks, leading PE funds and law firms.",
+  "Tier 2: other established firms, e.g. Big Four, mid-market banks and funds.",
+  "Tier 3: every other internship, e.g. corporates and start-ups, and firms we do not know.",
+]
+
+interface FieldsProps {
+  profile: ProfileDraft
+  update: (patch: Partial<ProfileDraft>) => void
+  err: (key: string) => string | undefined
+}
+
+/** Name, programme, semester and languages. */
+export function AboutFields({ profile, update, err }: FieldsProps) {
+  const programmes = useProgrammes()
+  const programmeOptions = useMemo(
+    () => (programmes.data ?? []).map((p) => ({ value: p.label, label: p.label, keywords: [p.abbreviation, ...p.aliases] })),
+    [programmes.data],
+  )
+  return (
+    <>
+      <Field
+        label="Full name"
+        autoComplete="name"
+        placeholder="First and last name"
+        value={profile.name}
+        error={err("name")}
+        onChange={(e) => update({ name: e.target.value })}
+      />
+      <SearchSelect
+        label="Programme"
+        hint="Search by name or abbreviation, e.g. MBF or Business Administration."
+        placeholder="Start typing your programme"
+        options={programmeOptions}
+        value={profile.programme}
+        error={err("programme")}
+        onChange={(programme) => update({ programme })}
+      />
+      <Field
+        label="Current semester"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={20}
+        className="max-w-40"
+        value={profile.semester ?? ""}
+        error={err("semester")}
+        onChange={(e) => update({ semester: e.target.value === "" ? null : Number(e.target.value) })}
+      />
+      <div className="grid gap-4">
+        <Choices
+          legend="Languages you can interview in"
+          options={COMMON_LANGUAGE_OPTIONS}
+          value={profile.languages.filter((l) => COMMON_LANGUAGES.includes(l))}
+          error={err("languages")}
+          onChange={(common) =>
+            update({ languages: [...common, ...profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))] })
+          }
+        />
+        <TagInput
+          label={<span className="font-normal text-muted-foreground">Other languages</span>}
+          placeholder="Search, e.g. Portuguese"
+          options={OTHER_LANGUAGE_OPTIONS}
+          allowFree={false}
+          value={profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))}
+          onChange={(other) =>
+            update({ languages: [...profile.languages.filter((l) => COMMON_LANGUAGES.includes(l)), ...other] })
+          }
+        />
+      </div>
+    </>
+  )
+}
+
+/** Tracks and the firms one prepares for. */
+export function GoalFields({ profile, update, err }: FieldsProps) {
+  const firms = useFirms()
+  return (
+    <>
+      <Choices
+        legend="Tracks"
+        hint="Which kind of job are you interviewing for?"
+        options={TRACKS}
+        value={profile.tracks}
+        error={err("tracks")}
+        onChange={(tracks) => update({ tracks })}
+      />
+      <TagInput
+        label={
+          <>
+            Firms you are preparing for <span className="font-normal text-muted-foreground">(optional)</span>
+          </>
+        }
+        hint="Search known firms or type any other name. Separate firms with a comma or Enter."
+        placeholder="e.g. McKinsey, UBS"
+        options={firmOptions(firms.data)}
+        matchKey={firmKey}
+        value={profile.target_firms}
+        onChange={(target_firms) => update({ target_firms })}
+      />
+    </>
+  )
+}
+
+/** GPA and internships; the tiers are shown as the server will count them (FR-3b). */
+export function BackgroundFields({ profile, update }: Omit<FieldsProps, "err">) {
+  const firms = useFirms()
+  const tiers = countTiers(profile.internship_firms, firms.data)
+  return (
+    <>
+      <Choices
+        legend="GPA on the HSG scale"
+        multiple={false}
+        options={GPAS}
+        value={[profile.gpa ?? "none"]}
+        onChange={([gpa]) => update({ gpa: gpa === "none" ? null : (gpa as Gpa) })}
+      />
+      <TagInput
+        label="Where did you do internships?"
+        hint="One entry per firm. We work out the tiers from this list."
+        placeholder="e.g. BCG, Migros"
+        options={firmOptions(firms.data, true)}
+        matchKey={firmKey}
+        max={20}
+        value={profile.internship_firms}
+        onChange={(internship_firms) => update({ internship_firms })}
+        footer={
+          <div className="mt-1 rounded-2xl bg-card px-5 py-4 text-sm">
+            <p className="font-medium">{formatTiers(tiers) ? `Counted as ${formatTiers(tiers)}` : "No internships yet"}</p>
+            <ul className="mt-2 grid gap-1 text-muted-foreground">
+              {TIER_HINTS.map((hint) => (
+                <li key={hint}>{hint}</li>
+              ))}
+            </ul>
+          </div>
+        }
+      />
+    </>
+  )
+}
