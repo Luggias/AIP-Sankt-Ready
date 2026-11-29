@@ -306,3 +306,48 @@ def test_the_tick_runs_the_fr12_deadlines_before_reading_calendars(client: TestC
     secret = get_settings().tick_secret
     assert client.post("/internal/tick", headers={"X-Tick-Secret": secret}).status_code == 200
     assert order == ["fr12", "calendars"]
+
+
+# --- Review of PR #14 by CS 2, third round --------------------------------------------------
+
+
+@pytest.mark.parametrize("change", ["disconnect", "new link"])
+def test_a_tick_does_not_write_back_what_the_student_changed_while_it_read(
+    anna, server, db: Session, monkeypatch, change
+):
+    """Reading takes up to 20 seconds; disconnecting meanwhile brought the busy times back."""
+    soon = quarter_hour(timedelta(days=2))
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+    server.body = ics_with((soon, soon + timedelta(hours=1)))
+
+    def fetch_while_the_student_acts(url):
+        if change == "disconnect":
+            assert anna.delete("/api/calendar/source").status_code == 204
+        else:
+            server.body = ics_with()
+            monkeypatch.setattr(busy, "fetch", lambda _: ics_with())
+            body = {"url": "https://calendar.example.com/new.ics", "consent": True}
+            assert anna.put("/api/calendar/source", json=body).status_code == 200
+        return ics_with((soon, soon + timedelta(hours=1)))
+
+    monkeypatch.setattr(busy, "fetch", fetch_while_the_student_acts)
+    jobs.sync_calendars(db, later)
+    db.expire_all()
+    assert busy_rows(db) == []
+    state = anna.get("/api/calendar").json()
+    assert state["connected"] is (change == "new link")
+
+
+def test_two_first_requests_at_the_same_moment_give_no_500(anna, db: Session, monkeypatch):
+    """A double click on "Create my calendar link": both requests found no settings yet."""
+    from app.api import calendar as calendar_api
+
+    student = db.scalar(select(m.User.id))
+    db.add(m.CalendarSettings(student_id=student, invitations=True))
+    db.commit()
+    monkeypatch.setattr(calendar_api.calendar, "settings_of", lambda db, student_id: None)
+    response = anna.post("/api/calendar/feed")
+    assert response.status_code == 200
+    assert response.json()["feed_url"]

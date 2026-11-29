@@ -14,7 +14,7 @@ reader's zone.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from icalendar import Calendar, Event, vCalAddress, vText
@@ -126,7 +126,7 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     event = Event()
     event.add("uid", uid(item.booking_id))
     event.add("sequence", item.sequence)
-    event.add("dtstamp", datetime.now().astimezone())
+    event.add("dtstamp", datetime.now(UTC))  # RFC 5545: in UTC (review of PR #14)
     event.add("dtstart", item.start)
     event.add("dtend", item.start + timedelta(minutes=item.minutes))
     event.add("summary", f"Mock interview with {item.partner} ({FORMAT_LABELS[item.format]})")

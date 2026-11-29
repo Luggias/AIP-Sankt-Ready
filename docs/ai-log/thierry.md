@@ -1150,3 +1150,35 @@ nicht als Entwurf, und der Kalendereintrag verlinkt dann die Call-Seite statt «
 **Nachtrag 29.11.2026, nach dem Merge von #25:** `main` in den Kalender gemergt. Im Tick läuft FR-29 jetzt vor dem
 Lesen der Kalender (wie FR-12), und Stornos wegen einer Sperre schicken die Absage für den Kalender mit, mit
 höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
+
+## 2026-11-29: Dritte Review von CS 2 im Kalender, Zeitzonen und Mail-Limits (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «14 hat neuen comment»
+
+**Was zurückkam:**
+- Blocker (Punkt 1): Die Grenzen für RRULEs gelten jetzt für alle Komponenten mit Regeln, auch für `STANDARD` und
+  `DAYLIGHT` in einer `VTIMEZONE`, und die Zeitzonen werden zuerst geprüft, weil schon das Lesen von `DTSTART`
+  eines Termins ihre Regeln ausrechnet. Nachgemessen: `from_ical` selbst ist schnell (0,02 s), teuer wird erst das
+  Umrechnen der Zeit. Zeitzonen zählen bis 100 Jahre nach den vier Wochen. Die Prüfung von `FREQ` steht jetzt im
+  `try`, `COUNT=-99999999999` gibt eine Meldung statt 500, und ein negatives `COUNT` kann die Summe nicht mehr
+  senken.
+- Punkt 2: In `icalendar` 7.3.2 nachgelesen: `cache_timezone_component` läuft schon beim Parsen und behält die
+  erste Zeitzone pro Namen. Jeder Kalender wird jetzt unter einer Sperre mit leerem Zwischenspeicher gelesen, der
+  danach wieder geleert wird (`tzp.use`, öffentliche Schnittstelle). Damit hinterlässt auch ein abgelehnter
+  Kalender keine Zeitzone.
+- Punkt 3: `starttls(context=ssl.create_default_context())`.
+- Punkte 4 und 5: Mails zu Sessions zusammen höchstens 200 pro Tag (80 bleiben für Registrierung und Reset), dazu
+  ein Limit pro Paar aus Absender und Postfach (10 Einladungen, 5 Absagen); die Limits pro Postfach sind dafür
+  höher (50, 15). Dieselbe Lücke wie bei den Einladungen gab es bei den Absagen, darum dort gleich.
+- Punkt 6: Der Tick lädt die Einstellungen nach dem Abruf gesperrt neu und speichert nur, wenn noch derselbe Link
+  verbunden ist.
+- Kleinere Punkte: `_settings` fängt die gleichzeitige zweite Zeile ab (Savepoint), Vorschläge überlappen sich
+  nicht mehr, der Feed-Link bleibt nach einer Änderung auf der Seite stehen, `DTSTAMP` in UTC, die 20 Sekunden
+  gelten auch fürs Verbinden und die Header.
+- Punkt 7 (Einladungen ein- und ausschalten) noch nicht: Dafür muss pro Buchung und Person gespeichert werden, ob
+  eine Einladung ging (Migration). CS 2 hat ihn als Issue nach dem Merge angeboten.
+- 15 neue Tests; jeder davon scheitert mit dem alten Code (geprüft, indem ich die alten Dateien kurz
+  zurückgesetzt habe). 544 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben.
+

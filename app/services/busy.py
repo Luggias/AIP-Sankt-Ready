@@ -21,18 +21,26 @@ that was checked, with the host name only for TLS and the Host header, so a DNS 
 answers differently the second time cannot redirect it into the own network (DNS rebinding,
 review of PR #14 by CS 2).
 
-Reading the file is fenced as well (review of PR #14 by CS 2, two rounds): events repeating every
-second or minute are refused, and so is a calendar whose recurring events would repeat more than
-MAX_OCCURRENCES times from their start until the end of the four weeks (estimated from the rule,
-before anything is expanded: the library computes every repetition from DTSTART on, so a yearly or
-hourly event starting in year 1 took seconds before the first one came out). Recurring events are
-then expanded one by one in time order, and reading stops after MAX_BUSY busy times, MAX_EVENTS
+Reading the file is fenced as well (review of PR #14 by CS 2, three rounds): rules repeating every
+second or minute are refused, and so is a calendar whose rules would repeat more than
+MAX_OCCURRENCES times from their start (estimated from the rule, before anything is expanded: the
+library computes every repetition from DTSTART on, so a yearly or hourly event starting in year 1
+took seconds before the first one came out). This holds for the rules of events and of the time
+zones a calendar defines (VTIMEZONE), which are expanded when a time is converted. Recurring events
+are then expanded one by one in time order, and reading stops after MAX_BUSY busy times, MAX_EVENTS
 events or 5 seconds.
+
+The library keeps the time zones a calendar defines in one cache for the whole process, under their
+name, and keeps the first one it saw: a calendar could change the times of every later calendar
+that uses the same name (often a Windows name like "W. Europe Standard Time"), or leave a time zone
+with a rule that is expensive to expand. Each calendar is therefore read alone, with an empty cache,
+which is emptied again afterwards.
 """
 
 import ipaddress
 import logging
 import socket
+import threading
 import time as clock
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -43,6 +51,8 @@ from zoneinfo import ZoneInfo
 import httpx
 import recurring_ical_events
 from icalendar import Calendar
+from icalendar.timezone import tzp
+from icalendar.timezone.zoneinfo import ZONEINFO
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
@@ -54,15 +64,18 @@ ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
-FETCH_SECONDS = 20  # all hops together; httpx's timeout of 10 s is per read, not in all
+FETCH_SECONDS = 20  # all hops together; httpx's timeout is per connect and per read, not in all
 MAX_BUSY = 2000  # per student; a calendar with more in four weeks is cut off
 MAX_EVENTS = 20_000  # events looked at, busy or free; a calendar with more is cut off
 PARSE_SECONDS = 5
 FINE_FREQUENCIES = {"SECONDLY", "MINUTELY"}  # no real calendar repeats that often
-# All recurring events together, from their start until the end of the four weeks. Expanding costs
+# All rules together, events from their start until the end of the four weeks, time zones until
+# ZONE_HORIZON after it (an event far in the future converts its time as well). Expanding costs
 # about a microsecond per repetition, so this is well under a second; a weekly meeting since 1990
-# is about 2000, a daily one since 1990 about 13 000.
+# is about 2000, a daily one since 1990 about 13 000, a time zone since 1601 (Outlook) 2 x 525.
 MAX_OCCURRENCES = 100_000
+ZONE_HORIZON = timedelta(days=100 * 365)
+ZONE_PARTS = {"STANDARD", "DAYLIGHT"}  # the rules inside a VTIMEZONE
 # The shortest length of each period, so the estimate is never too low.
 PERIOD_SECONDS = {
     "SECONDLY": 1,
@@ -167,12 +180,23 @@ def fetch(url: str) -> bytes:
         raise SourceError("This calendar link cannot be read. Check the link.") from None
 
 
+def _remaining(deadline: float) -> float:
+    left = deadline - clock.monotonic()
+    if left <= 0:
+        raise SourceError("The calendar server is too slow. Try again later.")
+    return left
+
+
 def _fetch(url: str) -> bytes:
+    """The 20 seconds hold for all hops together, also for connecting and waiting for the
+    headers (review of PR #14 by CS 2): each hop may wait at most half of what is left, once to
+    connect and once per read, so it ends within the time left. Only the DNS lookup has its own
+    timeout, the resolver's."""
     deadline = clock.monotonic() + FETCH_SECONDS
     for _ in range(MAX_REDIRECTS + 1):
         address = _check_host(url)
         try:
-            with _open(url, address, timeout=10) as response:
+            with _open(url, address, timeout=min(10, _remaining(deadline) / 2)) as response:
                 if response.is_redirect:
                     url = urljoin(url, response.headers.get("location", ""))
                     continue
@@ -186,8 +210,7 @@ def _fetch(url: str) -> bytes:
                     body += chunk
                     if len(body) > MAX_BYTES:
                         raise SourceError("This calendar is too large to read (over 5 MB).")
-                    if clock.monotonic() > deadline:  # a server that sends drop by drop
-                        raise SourceError("The calendar server is too slow. Try again later.")
+                    _remaining(deadline)  # a server that sends drop by drop
                 return bytes(body)
         except httpx.HTTPError:
             raise SourceError("The calendar could not be loaded. Try again later.") from None
@@ -212,31 +235,44 @@ def _is_free(event) -> bool:
     return status in {"FREE", "WORKINGELSEWHERE"}
 
 
+def _rule_parts(calendar: Calendar) -> list:
+    """All components with rules, time zones first: reading the start of an event in a time zone
+    of the calendar already expands that time zone's rules."""
+    parts = [c for c in calendar.walk() if "RRULE" in c or "RDATE" in c]
+    return sorted(parts, key=lambda c: c.name not in ZONE_PARTS)
+
+
+def _rules(component) -> list:
+    rules = component.get("RRULE", [])
+    return rules if isinstance(rules, list) else [rules]
+
+
 def _repeats_too_often(calendar: Calendar) -> bool:
-    for event in calendar.walk("VEVENT"):
-        rules = event.get("RRULE", [])
-        for rule in rules if isinstance(rules, list) else [rules]:
-            if any(str(f).upper() in FINE_FREQUENCIES for f in rule.get("FREQ", [])):
-                return True
-    return False
+    return any(
+        str(f).upper() in FINE_FREQUENCIES
+        for part in _rule_parts(calendar)
+        for rule in _rules(part)
+        for f in rule.get("FREQ", [])
+    )
 
 
 def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
-    """An upper bound of the repetitions the library computes up to ``end``, from each RRULE."""
+    """An upper bound of the repetitions the library computes, from each RRULE and RDATE."""
     total = 0
-    for event in calendar.walk("VEVENT"):
+    for part in _rule_parts(calendar):
         # Extra dates (RDATE) are expanded as well, one by one.
-        rdates = event.get("RDATE", [])
+        rdates = part.get("RDATE", [])
         for rdate in rdates if isinstance(rdates, list) else [rdates]:
             total += len(getattr(rdate, "dts", []))
-        rules = event.get("RRULE", [])
-        if not rules or "DTSTART" not in event:
+        if "DTSTART" not in part:
             continue
-        begins = _aware(event.decoded("DTSTART"))
-        for rule in rules if isinstance(rules, list) else [rules]:
+        begins = _aware(part.decoded("DTSTART"))
+        horizon = end + ZONE_HORIZON if part.name in ZONE_PARTS else end
+        for rule in _rules(part):
             freq = str((rule.get("FREQ") or ["DAILY"])[0]).upper()
-            period = PERIOD_SECONDS.get(freq, 1) * int((rule.get("INTERVAL") or [1])[0] or 1)
-            until = end
+            interval = max(int((rule.get("INTERVAL") or [1])[0] or 1), 1)
+            period = PERIOD_SECONDS.get(freq, 1) * interval
+            until = horizon
             if rule.get("UNTIL"):
                 until = min(until, _aware(rule["UNTIL"][0]))
             per_period = 1
@@ -245,26 +281,48 @@ def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
             periods = max((until - begins).total_seconds(), 0) // period + 1
             count = periods * per_period
             if rule.get("COUNT"):
-                count = min(count, int(rule["COUNT"][0]))
+                count = min(count, max(int(rule["COUNT"][0]), 0))  # COUNT=-9 must not subtract
             total += int(count)
             if total > MAX_OCCURRENCES:
                 return total
     return total
 
 
+_ONE_AT_A_TIME = threading.Lock()
+_ZONES = ZONEINFO()
+
+
+@contextmanager
+def _own_time_zones():
+    """Read one calendar with an empty time zone cache and empty it again afterwards (see the
+    top). Switching the provider is the library's way to empty it; it is the same provider."""
+    with _ONE_AT_A_TIME:
+        tzp.use(_ZONES)
+        try:
+            yield
+        finally:
+            tzp.use(_ZONES)
+
+
 def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
     """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
     within the limits described at the top."""
+    with _own_time_zones():
+        return _parse_busy(ics, start, end)
+
+
+def _parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
     try:
         calendar = Calendar.from_ical(ics)
     except Exception:  # the library raises many kinds of errors for broken files
         raise SourceError("This link does not lead to a calendar (.ics).") from None
-    if _repeats_too_often(calendar):
-        raise SourceError("This calendar has events that repeat every minute or second.")
     try:
-        too_many = _estimated_occurrences(calendar, end) > MAX_OCCURRENCES
-    except Exception:  # a broken DTSTART or UNTIL
+        fine = _repeats_too_often(calendar)
+        too_many = not fine and _estimated_occurrences(calendar, end) > MAX_OCCURRENCES
+    except Exception:  # a broken rule, DTSTART or UNTIL (COUNT=abc): no 500 (review)
         raise SourceError("This link does not lead to a calendar (.ics).") from None
+    if fine:
+        raise SourceError("This calendar has events that repeat every minute or second.")
     if too_many:
         raise SourceError("This calendar has events that repeat too often to be read.")
     try:
@@ -310,14 +368,32 @@ def _busy_between(calendar: Calendar, start: datetime, end: datetime) -> list[In
 
 def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
     """Read the connected calendar again and replace the stored busy times. A failure keeps the
-    old busy times and records the reason, which the calendar page shows."""
+    old busy times and records the reason, which the calendar page shows.
+
+    Reading takes up to 20 seconds. If the student disconnected or pasted a new link meanwhile,
+    nothing is written: the tick wrote the busy times of the old link back (review of PR #14 by
+    CS 2). The row is locked and read again, so a disconnect waits until this is stored."""
+    url = settings.source_url
+    db.commit()  # no transaction stays open while the link is read
+    busy: list[Interval] | None = None
     try:
-        busy = parse_busy(fetch(settings.source_url), now, now + HORIZON)
+        busy = parse_busy(fetch(url), now, now + HORIZON)
     except SourceError as error:
-        settings.source_error = str(error)[:200]
+        message = str(error)[:200]
+    current = db.scalar(
+        select(CalendarSettings)
+        .where(CalendarSettings.student_id == settings.student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if current is None or current.source_url != url:
+        db.rollback()
+        return
+    if busy is None:
+        current.source_error = message
         db.commit()
         return
-    store(db, settings, busy, now)
+    store(db, current, busy, now)
 
 
 def store(db: Session, settings: CalendarSettings, busy: list[Interval], now: datetime) -> None:
@@ -376,11 +452,13 @@ def proposals(
 ) -> list[datetime]:
     """FR-33: slot starts inside the windows of the next ``days`` days, one after the other
     (14:00, 15:00, ... for 60 minutes), on the quarter hour, in the future, and not overlapping
-    anything in ``blocked`` (busy times, own slots, own sessions). After a conflict the next
-    quarter hour is tried, so a gap after a busy time is used."""
+    anything in ``blocked`` (busy times, own slots, own sessions) or each other (two windows that
+    overlap on the same weekday gave the same start twice: review of PR #14). After a conflict
+    the next quarter hour is tried, so a gap after a busy time is used."""
     length = timedelta(minutes=minutes)
     today = now.astimezone(ZURICH).date()
     found: list[datetime] = []
+    taken = list(blocked)
     for offset in range(days + 1):
         day = today + timedelta(days=offset)
         for window in (w for w in windows if w.weekday == day.weekday()):
@@ -391,12 +469,13 @@ def proposals(
             start = start.replace(minute=0) + timedelta(minutes=minute)
             while start + length <= latest:
                 utc_start = start.astimezone(UTC)
-                if utc_start <= now or _overlaps(utc_start, utc_start + length, blocked):
+                if utc_start <= now or _overlaps(utc_start, utc_start + length, taken):
                     start += QUARTER  # try the next quarter hour, so no gap is missed
                     continue
                 found.append(utc_start)
+                taken.append((utc_start, utc_start + length))
                 if len(found) >= MAX_PROPOSALS:
-                    return found
+                    return sorted(found)
                 start += length
     return sorted(found)
 

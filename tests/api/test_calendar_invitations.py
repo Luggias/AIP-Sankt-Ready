@@ -62,6 +62,9 @@ def test_fr36_booking_sends_both_an_invitation(booked, outbox: Outbox):
         assert found["sequence"] == 0
         assert str(found["attendee"]) == f"mailto:{mail.to}"
         assert f"/sessions/{booking_id}" in found["description"]
+        assert b"DTSTAMP:" in mail.calendar.ics.encode() and found.decoded(
+            "dtstamp"
+        ).utcoffset() == timedelta(0)  # RFC 5545
 
 
 def test_fr37_a_setup_change_updates_both_entries(booked, outbox: Outbox):

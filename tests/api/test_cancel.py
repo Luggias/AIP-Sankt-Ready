@@ -161,7 +161,7 @@ def test_fr10_booking_and_cancelling_again_and_again_does_not_flood_the_inbox(
         assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
         booking_id = ben.post("/api/bookings", json={"slot_id": slot_id}).json()["id"]
     cancelled = [m for m in outbox.mails if m.to == ANNA and "cancelled your session" in m.text]
-    assert len(cancelled) == 5  # at most 5 cancellation mails per inbox and day
+    assert len(cancelled) == 5  # at most 5 cancellation mails from one partner a day
 
 
 def test_fr10_cancellation_mails_do_not_use_up_the_limit_of_reset_mails(session, outbox: Outbox):
@@ -208,7 +208,7 @@ def test_fr10_a_real_cancellation_within_48_hours_always_sends_the_mail(
     client: TestClient, outbox: Outbox
 ):
     """Review of PR #13: the per-inbox limit only holds far ahead; a real cancellation is mailed."""
-    for _ in range(5):  # Anna's inbox has reached the limit for today
+    for _ in range(rate_limit.cancel_mails_by_recipient.limit):  # Anna's inbox is at the limit
         rate_limit.cancel_mails_by_recipient.hit(ANNA)
     ben, booking_id, _ = book(client, outbox, timedelta(hours=30))
     outbox.mails.clear()

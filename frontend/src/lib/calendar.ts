@@ -37,8 +37,13 @@ function useChange<T>(request: (body: T) => Promise<CalendarState | void>) {
   return useMutation({
     mutationFn: request,
     onSuccess: (state) => {
-      // Keep the feed link shown after creating it; the API sends it only once.
-      if (state) client.setQueryData(key, state)
+      // The API sends the feed link only once, right after creating it: keep showing it after the
+      // next change on the page, e.g. the checkbox for invitations (review of PR #14 by CS 2).
+      if (state)
+        client.setQueryData<CalendarState>(key, (old) => ({
+          ...state,
+          feed_url: state.feed_url ?? (state.feed ? (old?.feed_url ?? null) : null),
+        }))
       client.invalidateQueries({ queryKey: ["proposals"] })
       client.invalidateQueries({ queryKey: ["slots"] })
     },
