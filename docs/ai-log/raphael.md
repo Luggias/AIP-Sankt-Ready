@@ -148,3 +148,30 @@ keine Scores; `_SCORE_KEYS` entfernt. Commit `6124fbd`.
 **Gelernt:** Eigene grüne Tests reichen nicht; erst die ganze Testsuite der Gruppe zeigt, ob zwei
 Module dasselbe unter einer Regel verstehen. Eine Regel, die ich am 21.11. bewusst strenger gemacht
 hatte, widersprach der Vorgabe der Gruppe.
+
+---
+
+## 2026-11-29: Zweite Review-Runde (CS 1 freigegeben, CS 2)
+
+**Werkzeug:** Claude Code (Opus 5.5), Claude (Chat)
+**Prompt (gekürzt):**
+> Seit `6124fbd` mittelt `_average` über alle Werte des Dict. Drei Kommentare beschreiben noch die
+> alte Regel; nur diese Texte ändern, keinen Code.
+
+**Was zurückkam:** Docstring von `find_partners`, Abschnittstitel der Tests und Kommentar zu M-23
+angepasst. Commit `0cb649e`, nur Text, keine Logik.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Plan zwei Formulierungen geändert: keine doppelten Klammern; «None oder leeres Dict = keine
+  Scores» statt «none present», das zur neuen Regel nicht mehr passte.
+- Geprüft, dass der Commit nur Kommentare und den Docstring ändert.
+- Eintrag vom 21.11. in diesem Log korrigiert: Dort stand, M-20 fange den abgelehnten Plan. Das war
+  falsch und kam aus dem Entwurf von Claude (Chat); CS 1 hat es im Review gefunden.
+- PR-Beschreibung auf den aktuellen Stand gebracht (23 Tests, Regeln, Verlauf).
+
+**Fehler / Debugging:** Keiner im Code. Die Frage zu «mck» ist geklärt: Die App normalisiert
+Firmennamen mit `normalize_firm()`, bevor sie mein Modul aufruft.
+
+**Gelernt:** Dokumentation veraltet, wenn sich der Code ändert: Nach dem Regelwechsel am 27.11.
+beschrieben Docstring, Testkommentare und sogar mein KI-Log noch die alte Regel. Reviewer, die Code
+und Log zusammen lesen, finden solche Widersprüche; grüne Tests finden sie nicht.
