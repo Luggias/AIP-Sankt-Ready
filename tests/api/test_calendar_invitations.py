@@ -11,7 +11,7 @@ from icalendar import Calendar
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.services import jobs
+from app.services import email, jobs
 from app.services.email import BrevoSender, CalendarPart, Mail, mime_message
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import LINK, quarter_hour
@@ -71,7 +71,7 @@ def test_fr37_a_setup_change_updates_both_entries(booked, outbox: Outbox):
     anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
     to_anna, to_ben = outbox.mails
     assert to_anna.subject == "Your calendar entry was updated"
-    assert to_ben.subject == "Anna Muster changed the setup of your mock interview"
+    assert to_ben.subject == "Anna Muster proposed a setup for your mock interview"
     assert f"/sessions/{booking_id}" in to_ben.text  # Ben is asked to check and agree
     for mail in (to_anna, to_ben):
         _, found = event(mail)
@@ -84,6 +84,54 @@ def test_fr37_a_setup_change_updates_both_entries(booked, outbox: Outbox):
     version = ben.get(f"/api/bookings/{booking_id}/setup").json()["version"]
     ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": version})
     assert outbox.mails == []  # agreeing does not change the entry
+
+
+def test_fr11_the_partner_mail_says_proposed_then_changed_with_the_fr12_deadline(
+    booked, outbox: Outbox
+):
+    """Setup mail to the other student (review of PR #8): the first save is a proposal, later ones
+    are changes; both ask to agree by the FR-12 deadline (24 h before the start)."""
+    anna, _, booking_id, start = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK + "9"})
+    first, then = [mail for mail in outbox.mails if mail.to == BEN]
+    assert first.subject == "Anna Muster proposed a setup for your mock interview"
+    assert then.subject == "Anna Muster changed the setup of your mock interview"
+    deadline = start - timedelta(hours=24)
+    for mail in (first, then):
+        assert "Please check it and agree" in mail.text
+        assert f"Please agree by {email._when(deadline)} (Zurich time)" in mail.text
+
+
+def test_fr11_a_draft_asks_the_partner_to_complete_it_not_to_agree(booked, outbox: Outbox):
+    """Without a link or a place nobody can agree yet (setup.py), so the mail does not ask to."""
+    anna, _, booking_id, _ = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "focus": "Brain teasers"})
+    to_anna, to_ben = outbox.mails
+    assert to_ben.subject == "Anna Muster started the setup of your mock interview"
+    assert "still needs a meeting link or a place" in to_ben.text
+    assert "agree" not in to_ben.text.lower()
+    assert "before Ben Beispiel can agree" in to_anna.text
+
+
+def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(
+    client: TestClient, outbox: Outbox
+):
+    """FR-12 has no deadline for bookings made less than 24 h before the start."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(hours=20))
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    outbox.mails.clear()
+    client.put(f"/api/bookings/{booking['id']}/setup", json={"online": True, "location": LINK})
+    [to_ben] = [mail for mail in outbox.mails if mail.to == BEN]
+    assert "Please check it and agree" in to_ben.text
+    assert "Please agree by" not in to_ben.text
 
 
 def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):

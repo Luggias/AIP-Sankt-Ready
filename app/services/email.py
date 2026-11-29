@@ -328,23 +328,53 @@ def booked_mail(
 
 
 def setup_changed_mail(
-    to: str, partner: str, start: datetime, link: str, by_me: bool, calendar: CalendarPart | None
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    by_me: bool,
+    calendar: CalendarPart | None,
+    *,
+    first: bool = False,
+    draft: bool = False,
+    agree_by: datetime | None = None,
 ) -> Mail:
-    """FR-11, FR-37: the setup changed; both get the updated calendar entry. The partner is asked
-    to check and agree (the spot CS 2 had marked in save_setup)."""
+    """FR-11, FR-12, FR-37: the setup was proposed (``first``) or changed; both get the updated
+    calendar entry. The partner is asked to check and agree (the spot CS 2 had marked in
+    save_setup), with the FR-12 deadline while it applies. A ``draft`` (no link or place yet)
+    cannot be agreed to, so the partner is asked to complete it instead."""
+    done = "proposed a setup for" if first else "changed the setup of"
     if by_me:
         subject = "Your calendar entry was updated"
+        then = (
+            f"It still needs a meeting link or a place before {partner} can agree."
+            if draft
+            else f"{partner} now has to agree to it."
+        )
         body = (
-            f"you changed the setup of your session with {partner} on {_when(start)}\n"
-            f"(Zurich time). {partner} now has to agree to it. Your calendar entry is updated.\n"
+            f"you {done} your session with {partner} on {_when(start)}\n"
+            f"(Zurich time). {then} Your calendar entry is updated.\n"
         )
     else:
-        subject = f"{partner} changed the setup of your mock interview"
-        body = (
-            f"{partner} changed the setup of your session on {_when(start)} (Zurich time).\n"
-            "Please check it and agree, or change it:\n\n"
-            f"{link}\n"
-        )
+        if draft:
+            subject = f"{partner} started the setup of your mock interview"
+            body = (
+                f"{partner} started the setup of your session on {_when(start)} (Zurich time).\n"
+                "It still needs a meeting link or a place. Add it, or wait for "
+                f"{partner}:\n\n{link}\n"
+            )
+        else:
+            subject = f"{partner} {done} your mock interview"
+            body = (
+                f"{partner} {done} your session on {_when(start)} (Zurich time).\n"
+                "Please check it and agree, or change it:\n\n"
+                f"{link}\n"
+            )
+            if agree_by is not None:
+                body += (
+                    f"\nPlease agree by {_when(agree_by)} (Zurich time). Otherwise the session is\n"
+                    "cancelled automatically, without points for anyone.\n"
+                )
         if calendar:
             body += "\nYour calendar entry is updated.\n"
     return Mail(

@@ -946,3 +946,17 @@ beginnt.
 **Was ich geprüft oder korrigiert habe:** Entschieden, den Kalender-Link nicht in der App zu verschlüsseln (neue
 Bibliothek und ein Schlüssel, der sich nicht wechseln lässt), sondern als sensibel zu dokumentieren; CS 2 nimmt
 ihn ins Threat Model auf.
+
+## 2026-11-29: Setup-Mail an die andere Person (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «Bau die Setup-Mail an die andere Person ein»
+
+**Was zurückkam:**
+- Die Mail gab es schon: Der Kalender-PR schickt bei jeder Änderung des Setups das Update des Kalendereintrags,
+  und die andere Person wird darin gebeten zuzustimmen (`setup_changed_mail`). In der Übersicht hatte ich sie
+  fälschlich als offen geführt.
+- Drei Lücken geschlossen: Der erste Vorschlag heisst jetzt «proposed a setup», nicht «changed»; die Mail nennt
+  die Frist nach FR-12 («Please agree by …»), solange sie gilt; ein Entwurf ohne Link oder Ort bittet ums
+  Ergänzen statt ums Zustimmen, weil man einem Entwurf nicht zustimmen kann. 3 neue Tests.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; die Texte der Mail gelesen.

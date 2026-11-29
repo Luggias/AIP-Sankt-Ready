@@ -131,6 +131,7 @@ def save_setup(
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
+    first = setup is None  # the first proposal: the mail says "proposed", not "changed"
     fields = body.model_dump()
     changed = setup is None or any(getattr(setup, key) != value for key, value in fields.items())
     if setup is None:
@@ -151,14 +152,19 @@ def save_setup(
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
     db.commit()
     if changed:
-        _tell_both(db, mailer, booking, slot, user.id)
+        _tell_both(db, mailer, booking, slot, user.id, first=first, draft=not setup.location)
     return _out(db, booking, slot, user.id)
 
 
-def _tell_both(db, mailer: EmailSender, booking: Booking, slot: Slot, author: int) -> None:
+def _tell_both(
+    db, mailer: EmailSender, booking: Booking, slot: Slot, author: int, *, first: bool, draft: bool
+) -> None:
     """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
-    mail CS 2 had planned at this spot, review of PR #8). CS 2 may reword setup_changed_mail."""
+    mail CS 2 had planned at this spot, review of PR #8), by the FR-12 deadline while it applies.
+    CS 2 may reword setup_changed_mail."""
     link = calendar.session_link(booking.id)
+    # After a change only the author has agreed, so the deadline applies if it is still ahead.
+    deadline = agree_by(booking, slot, both_agreed=False, now=utcnow())
     for student in (slot.owner_id, booking.booker_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
@@ -166,7 +172,17 @@ def _tell_both(db, mailer: EmailSender, booking: Booking, slot: Slot, author: in
         if student == author and not wants:
             continue  # only a calendar update, and the feed already shows the change
         invite = calendar.invitation(item, to) if wants else None
-        mail = setup_changed_mail(to, item.partner, slot.start, link, student == author, invite)
+        mail = setup_changed_mail(
+            to,
+            item.partner,
+            slot.start,
+            link,
+            student == author,
+            invite,
+            first=first,
+            draft=draft,
+            agree_by=deadline,
+        )
         session_mail.send(
             mailer,
             mail,
