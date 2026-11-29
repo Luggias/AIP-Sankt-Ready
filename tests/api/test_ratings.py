@@ -288,6 +288,8 @@ def test_fr16_the_rated_student_sees_everything_of_their_ratings(pair, db: Sessi
         ).status_code
         == 201
     )
+    assert anna.get("/api/ratings/received").json()["ratings"] == []  # not answered yet
+    assert rate(anna, booking, **GOOD).status_code == 201
 
     got = anna.get("/api/ratings/received").json()
 
@@ -297,12 +299,97 @@ def test_fr16_the_rated_student_sees_everything_of_their_ratings(pair, db: Sessi
     assert one["feedback"] == "Clear structure, work on the numbers."
     assert one["format"] == "technical"
     assert "rater_id" not in one and "rater" not in one  # [assumption CS 2]
-    assert ben.get("/api/ratings/received").json() == {"scores": None, "ratings": []}
+    (bens,) = ben.get("/api/ratings/received").json()["ratings"]  # Ben rated too: revealed
+    assert bens["feedback"] == "Ok"
 
 
 def test_fr16_a_no_show_is_listed_without_scores(pair, db: Session):
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(hours=2))
     assert rate(anna, booking, no_show=True).status_code == 201
+    assert rate(ben, booking, **GOOD).status_code == 201  # Ben may still rate (A11, 2)
     (one,) = ben.get("/api/ratings/received").json()["ratings"]
     assert one["no_show"] and one["performance"] is None and one["feedback"] == ""
+
+
+# FR-15 and NFR-2: others see the averages of three scores, never performance or feedback.
+
+SECRET = "Private feedback for Anna only"
+SEARCH = {"track": "consulting", "format": "technical", "languages": ["de"]}
+
+
+def anna_rated_three_times(db: Session, anna: TestClient, ben: TestClient) -> None:
+    """Ben rates three sessions with Anna: punctuality 5, 4, 3; performance 1; secret feedback.
+    Anna rates Ben back, so Ben's ratings are revealed."""
+    for punctuality in (5, 4, 3):
+        booking = session(db, anna, ben, timedelta(hours=2))
+        body = {**GOOD, "punctuality": punctuality, "performance": 1, "feedback": SECRET}
+        assert rate(ben, booking, **body).status_code == 201
+        assert rate(anna, booking, **GOOD).status_code == 201
+
+
+def test_fr15_the_search_shows_the_scores_from_3_ratings(pair, outbox: Outbox, db: Session):
+    anna, ben, *_ = pair
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Muster")
+    publish(anna, 30)
+    (before,) = carla.get("/api/search", params=SEARCH).json()["matches"]
+    assert before["person"]["scores"] is None
+
+    anna_rated_three_times(db, anna, ben)
+
+    (after,) = carla.get("/api/search", params=SEARCH).json()["matches"]
+    assert after["person"]["scores"] == {"punctuality": 4.0, "engagement": 4.0, "preparation": 3.0}
+    assert anna.get("/api/ratings/received").json()["scores"] == after["person"]["scores"]
+
+
+def test_fr15_the_overview_shows_the_partners_scores(pair, db: Session):
+    anna, ben, *_ = pair
+    anna_rated_three_times(db, anna, ben)
+    ben.post("/api/bookings", json={"slot_id": publish(anna, 30)})
+    (upcoming,) = ben.get("/api/overview").json()["upcoming"]
+    assert upcoming["partner"]["scores"]["punctuality"] == 4.0
+
+
+def test_nfr2_a_third_student_sees_no_performance_or_feedback_anywhere(
+    pair, outbox: Outbox, db: Session
+):
+    """Carla calls every GET route of the API that takes no id; none returns Anna's
+    performance or feedback. A route added later is checked as well."""
+    anna, ben, *_ = pair
+    anna_rated_three_times(db, anna, ben)
+    publish(anna, 30)
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Muster")
+    carla.post("/api/bookings", json={"slot_id": publish(anna, 32)})  # Carla knows Anna
+
+    called = []
+    for prefix, router in ROUTERS:
+        for route in router.routes:
+            path = prefix + route.path
+            if "GET" not in route.methods or "{" in path or prefix == "/internal":
+                continue
+            response = carla.get(path, params=SEARCH if path == "/api/search" else None)
+            called.append(path)
+            assert SECRET not in response.text, path
+            assert '"performance"' not in response.text or path == "/api/ratings/received", path
+    assert {"/api/search", "/api/overview", "/api/ratings/received", "/api/me"} <= set(called)
+    assert carla.get("/api/ratings/received").json()["ratings"] == []
+
+
+def test_fr16_a_rating_is_revealed_after_the_answer_or_after_7_days(pair, db: Session):
+    """Otherwise Anna could read Ben's rating and answer a bad one with a bad one (review of
+    package G). Hidden from her list and from her public scores alike."""
+    anna, ben, *_ = pair
+    bookings = [session(db, anna, ben, timedelta(hours=2)) for _ in range(3)]
+    for booking in bookings:
+        assert rate(ben, booking, **GOOD).status_code == 201
+    assert anna.get("/api/ratings/received").json() == {"scores": None, "ratings": []}
+
+    for booking in bookings:  # the 7 days are over: revealed without Anna's answer
+        slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
+        slot.start -= timedelta(days=8)
+    db.commit()
+    got = anna.get("/api/ratings/received").json()
+    assert len(got["ratings"]) == 3
+    assert got["scores"] == {"punctuality": 5.0, "engagement": 4.0, "preparation": 3.0}

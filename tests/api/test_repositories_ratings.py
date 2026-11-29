@@ -122,7 +122,8 @@ def test_ratings_received_for_several_students_in_one_query(db: Session, three):
 
     queries = []
     event.listen(db.bind, "before_cursor_execute", lambda *a: queries.append(a[2]))
-    received = repositories.ratings_received(db, [anna, ben, carla])
+    later = START + timedelta(days=30)  # the 7 days are over: all revealed
+    received = repositories.ratings_received(db, [anna, ben, carla], later)
 
     assert len(queries) == 1
     assert sorted(r.rater_id for r in received[anna]) == sorted([ben, carla])
@@ -164,3 +165,23 @@ def test_to_domain_booking_with_agreements(db: Session, three):
     assert result.slot.duration == timedelta(hours=1)
     assert result.agreed == frozenset({ben})
     assert result.booked_at == booking.created_at
+
+
+def test_a_rating_is_revealed_once_answered_or_7_days_after_the_end(db: Session, three):
+    """FR-16: before that, the rated student could answer a bad rating with a bad one."""
+    anna, ben, _ = three
+    booking = _booking(db, anna, ben)  # 09:00 to 10:00 on 1 December
+    repositories.add_rating(db, _rating(booking, ben, anna, **GOOD))
+    db.commit()
+    end = START + timedelta(hours=1)
+
+    assert repositories.ratings_received(db, [anna], end + timedelta(days=7)) == {anna: []}
+    assert (
+        len(repositories.ratings_received(db, [anna], end + timedelta(days=7, seconds=1))[anna])
+        == 1
+    )
+
+    repositories.add_rating(db, _rating(booking, anna, ben, **GOOD))  # Anna answers
+    db.commit()
+    assert len(repositories.ratings_received(db, [anna], end)[anna]) == 1
+    assert len(repositories.received_with_sessions(db, ben, end)) == 1  # Ben rated: Anna's shown

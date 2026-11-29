@@ -64,9 +64,10 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
 @router.get("/ratings/received")
 def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
     """FR-15, FR-16, NFR-2: the ratings the logged-in student received, with performance and
-    feedback, and the public scores others see. There is no route for anyone else's ratings:
-    others only ever see the scores (PersonOut.scores)."""
-    rows = repositories.received_with_sessions(db, user.id)
+    feedback, and the public scores others see. A rating shows once the student has rated that
+    session as well, or 7 days after it (repositories.ratings_received). There is no route for
+    anyone else's ratings: others only ever see the scores (PersonOut.scores)."""
+    rows = repositories.received_with_sessions(db, user.id, utcnow())
     return ReceivedOut(
         scores=ratings_blacklist.scores([r for r, _ in rows]),
         ratings=[

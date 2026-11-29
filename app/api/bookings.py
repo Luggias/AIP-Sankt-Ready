@@ -207,6 +207,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
 
+    partners = {o.student_id if b.booker_id == user.id else bo.student_id for b, _, bo, o in rows}
+    scores = rules.public_scores(db, partners, now)  # FR-15
+
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
         mine_to_book = booking.booker_id == user.id
@@ -220,7 +223,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner),
+            partner=person(partner, scores.get(partner.student_id)),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
         )

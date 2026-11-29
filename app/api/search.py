@@ -75,12 +75,14 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         [to_domain_slot(slot, booked=False) for slot, _ in rows],
         suspended,
         now,
-        scores={},  # FR-15: filled once BWL 3's scores and CS 2's rating pages are in
+        scores=rules.public_scores(
+            db, profiles, now
+        ),  # FR-15: ranks by them, shown next to the name
     )
     return SearchOut(
         matches=[
             MatchOut(
-                person=person(profiles[m.profile.student_id]),
+                person=person(profiles[m.profile.student_id], m.scores),
                 slots=[
                     FreeSlotOut(
                         id=s.slot_id,

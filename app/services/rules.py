@@ -54,6 +54,14 @@ def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
     return found
 
 
+def public_scores(db: Session, student_ids, now: datetime) -> dict[int, dict[str, float] | None]:
+    """FR-15 (BWL 3's scores): what others see of each student's revealed ratings (see
+    repositories.ratings_received), in one query. Only punctuality, engagement and preparation;
+    performance and feedback stay private (FR-16)."""
+    received = repositories.ratings_received(db, student_ids, now)
+    return {sid: ratings_blacklist.scores(ratings) for sid, ratings in received.items()}
+
+
 def suspended_students(db: Session, now: datetime) -> set[int]:
     """FR-28, FR-29: the students suspended right now (see suspensions)."""
     return set(suspensions(db, now))

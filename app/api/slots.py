@@ -33,7 +33,8 @@ LONGEST = timedelta(minutes=max(SLOT_DURATIONS))
 MAX_OPEN_SLOTS = 30
 
 
-def person(profile: Profile) -> PersonOut:
+def person(profile: Profile, scores: dict[str, float] | None = None) -> PersonOut:
+    """``scores``: FR-15, from rules.public_scores where the page shows them."""
     return PersonOut(
         id=profile.student_id,
         name=profile.name,
@@ -41,6 +42,7 @@ def person(profile: Profile) -> PersonOut:
         tracks=profile.tracks,
         languages=profile.languages,
         target_firms=profile.target_firms,
+        scores=scores,
     )
 
 

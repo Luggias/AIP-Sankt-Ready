@@ -8,11 +8,12 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 import app.models as m
 from app.models import Booking, BookingStatus, Profile, SetupAgreement, Slot
 from domain import types as d
+from domain.ratings_blacklist import RATING_WINDOW
 
 
 def is_booked(db: Session, slot_id: int) -> bool:
@@ -151,14 +152,42 @@ def ratings_of_booking(db: Session, booking_id: int) -> list[d.Rating]:
     return [to_domain_rating(r) for r in rows]
 
 
-def ratings_received(db: Session, student_ids: Iterable[int]) -> dict[int, list[d.Rating]]:
-    """FR-15, FR-16: the ratings each of these students received, in one query (the search asks
-    for all its hits at once). Every student asked for is a key, also without ratings."""
+def _revealed_received(
+    db: Session, student_ids: list[int], now: datetime
+) -> list[tuple[d.Rating, Slot]]:
+    """The ratings these students received that are revealed (FR-16, review of package G): a
+    rating counts and can be read once the rated student has rated that session as well, or
+    once the 7 days for rating it are over. Before that, the rated student could see it and
+    answer a bad rating with a bad one. One query; newest session first."""
+    answer = aliased(m.Rating)
+    rows = db.execute(
+        select(m.Rating, Slot, answer.id)
+        .join(Booking, Booking.id == m.Rating.booking_id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .outerjoin(
+            answer,
+            (answer.booking_id == m.Rating.booking_id) & (answer.rater_id == m.Rating.rated_id),
+        )
+        .where(m.Rating.rated_id.in_(student_ids))
+        .order_by(Slot.start.desc(), m.Rating.id.desc())
+    ).all()
+    return [
+        (to_domain_rating(rating), slot)
+        for rating, slot, answered in rows
+        if answered is not None
+        or now > slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
+    ]
+
+
+def ratings_received(
+    db: Session, student_ids: Iterable[int], now: datetime
+) -> dict[int, list[d.Rating]]:
+    """FR-15: the revealed ratings each of these students received, in one query (the search
+    asks for all its hits at once). Every student asked for is a key, also without ratings."""
     ids = list(student_ids)
     received: dict[int, list[d.Rating]] = {i: [] for i in ids}
-    rows = db.scalars(select(m.Rating).where(m.Rating.rated_id.in_(ids)).order_by(m.Rating.id))
-    for row in rows:
-        received[row.rated_id].append(to_domain_rating(row))
+    for rating, _ in _revealed_received(db, ids, now):
+        received[rating.rated_id].append(rating)
     return received
 
 
@@ -170,14 +199,10 @@ def points_of(db: Session, student_id: int) -> list[d.Point]:
     return [to_domain_point(r) for r in rows]
 
 
-def received_with_sessions(db: Session, student_id: int) -> list[tuple[d.Rating, Slot]]:
-    """FR-16: the ratings the student received, each with the slot of its session, newest
-    session first. Only for the student themselves: performance and feedback are private."""
-    rows = db.execute(
-        select(m.Rating, Slot)
-        .join(Booking, Booking.id == m.Rating.booking_id)
-        .join(Slot, Slot.id == Booking.slot_id)
-        .where(m.Rating.rated_id == student_id)
-        .order_by(Slot.start.desc(), m.Rating.id.desc())
-    ).all()
-    return [(to_domain_rating(rating), slot) for rating, slot in rows]
+def received_with_sessions(
+    db: Session, student_id: int, now: datetime
+) -> list[tuple[d.Rating, Slot]]:
+    """FR-16: the revealed ratings the student received, each with the slot of its session,
+    newest session first. Only for the student themselves: performance and feedback are
+    private."""
+    return _revealed_received(db, [student_id], now)

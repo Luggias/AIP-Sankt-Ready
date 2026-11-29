@@ -212,6 +212,9 @@ class PersonOut(BaseModel):
     tracks: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
+    # FR-15: averages of punctuality, engagement and preparation; None below 3 ratings, and
+    # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
+    scores: dict[str, float] | None = None
 
 
 class SlotOut(BaseModel):
