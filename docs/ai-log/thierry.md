@@ -877,3 +877,22 @@ Zonenfile der Registry erst nach rund einer Stunde, `e.nic.ch` noch zwei Minuten
 **Was ich geprüft oder korrigiert habe:** Transfer, DNSSEC bei Swizzonic und die Nameserver bei Metanet selbst
 umgestellt, die Zone bei Metanet selbst angelegt. Bei Metanet steht zu DNSSEC, die Aktivierung dauere nach
 einem Transfer bis zu 40 Tage und geschehe automatisch.
+
+## 2026-11-29: Sperre in der App mit `status()` aus #12 (Branch `cs1/suspension`)
+
+**Prompt:** «Bau jetzt status() in suspended_students ein»
+
+**Was zurückkam:**
+- `rules.suspended_students(db, now)` statt des Platzhalters: Punkte aller Personen mit einem Punkt in den letzten
+  120 Tagen laden (nur sie können gesperrt sein), `mutual_no_shows` aus den No-Show-Meldungen beider Seiten, dann
+  `status()` von BWL 3 pro Person. Zwei Hilfsfunktionen in `app/repositories.py`.
+- Die drei Aufrufe (Buchen, Veröffentlichen, Suche) bekommen die Datenbank; zwei Tests, die die Funktion
+  ersetzen, angepasst. In #23 (Videocall) gibt es einen vierten Aufruf, den passe ich beim Mergen an.
+- 4 neue Tests ohne Ersetzen: vierter später Storno sperrt, Buchen und Veröffentlichen gehen dann nicht; Ende
+  nach 120 Tagen; gegenseitiger No-Show einmal frei; alte Punkte werden gar nicht gerechnet. Auch gegen Postgres.
+
+**Fehler / Debugging:** `UPDATE … SET at = at - interval` geht mit unserem Typ für UTC-Zeiten nicht; die Tests
+verschieben die Punkte darum in Python.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Offen bleibt FR-29: bestehende Buchungen einer
+gesperrten Person stornieren.

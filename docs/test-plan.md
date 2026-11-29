@@ -45,7 +45,8 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
-| FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
+| FR-14, 15, 26, 28, 30 | BWL 3 | `tests/domain/test_ratings_blacklist.py` (86 Tests, PR #12) | ✅ |
+| FR-28, 29, 30 in der App | CS 1 | `tests/api/test_suspension.py`: vierter Punkt sperrt, gesperrt kein Buchen und Veröffentlichen, Ende der Sperre nach 120 Tagen, gegenseitiger No-Show einmal frei, nur Personen mit Punkt in den letzten 120 Tagen werden gerechnet; dazu `test_fr29_*` in `test_search.py` und `test_slots_bookings.py` | ✅ |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |
 | FR-19, 20 | CS 2 | `tests/api/test_cv.py` (23 Tests), `tests/test_cv_semester.py` (27 Tests: Semester aus dem Studienbeginn), `tests/test_cv_extractor.py` (19 Tests gegen ein nachgebautes Bedrock, ohne Netz); Überspringen während des Lesens im Browser geprüft | ✅ |
 | FR-23 | CS 1 | `test_fr23_*` (4 Tests) | ✅ |

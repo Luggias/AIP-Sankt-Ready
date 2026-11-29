@@ -122,7 +122,7 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         raise HTTPException(INVALID, "Choose a time within the next 90 days.")
     if start.minute % 15 or start.second or start.microsecond:
         raise HTTPException(INVALID, "Choose a start on the quarter hour.")
-    if user.id in rules.suspended_students(now):
+    if user.id in rules.suspended_students(db, now):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot publish.")
 
     lock_student(db, user.id)
