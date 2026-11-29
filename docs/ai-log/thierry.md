@@ -1042,39 +1042,6 @@ ihn ins Threat Model auf.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; die Texte der Mail gelesen.
 
-<<<<<<< HEAD
-## 2026-11-29: Zwei Kalender-Ideen von CS 2 (Branch `cs1/calendar-extras`, auf `cs1/calendar`)
-
-**Prompt:** «Bau die zwei Kalender-Features von CS 2 ein»
-
-**Was zurückkam:**
-- **Erinnerung im Eintrag:** Einladung und Feed bekommen einen `VALARM` 30 Minuten vor Beginn, die Absage nicht.
-- **Hinweis beim Buchen:** Die Suche markiert freie Slots, bei denen der eigene Kalender belegt ist
-  (`calendar_busy`), und «Book a slot» zeigt denselben dezenten Hinweis wie «My slots» (FR-34).
-- Eigener Branch auf `cs1/calendar`, damit #14 für das Review gleich bleibt. 3 Tests; im Browser mit einer
-  eigenen Test-Datenbank geprüft (Carla mit einer belegten Zeit sieht den Hinweis beim passenden Slot).
-
-**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; Reihenfolge und Branch so gewählt, dass #14 nicht
-grösser wird.
-
-## 2026-11-29: Kalender lange nicht lesbar, Plan und Testplan nachgeführt (Branch `cs1/calendar-extras`)
-
-**Prompt:** «Mach 1, 3 und 4, dann PR öffnen und mir Instructions geben für Brevo SMTP»
-
-**Was zurückkam:**
-- **Kalender lange nicht lesbar** (Idee von CS 2): `failing` im Kalender-Status, wenn der Kalender 24 Stunden
-  lang nicht gelesen werden konnte; die Übersicht zeigt dann einen Hinweis mit Link zur Kalenderseite. Ohne neue
-  Spalte, weil `source_synced_at` beim letzten Erfolg stehen bleibt. Mit Test, im Browser geprüft.
-- Plan: die veraltete DNS-Falle der alten Domain gestrichen (die zwei anderen Punkte waren auf diesem Stand
-  schon erledigt).
-- Testplan: FR-4 mit den 10 Tests statt «⏳ Paket D», die Kalender-Zeilen mit den neuen Tests.
-
-**Was ich geprüft oder korrigiert habe:** Ausgewählt, welche offenen Punkte in den PR kommen (1, 3 und 4).
-
-**Nachtrag:** Beim Schreiben der Anleitung für das Brevo-SMTP-Relay gefunden: Über SMTP fehlten der Name «Sankt
-Ready» im Absender und `Reply-To` (über die API sind beide gesetzt). Nach der Umstellung wären Antworten an
-`noreply` gegangen. Behoben in `mime_message` und `SmtpSender`, mit Test.
-=======
 ## 2026-11-29: Zweite Review von CS 2 im Kalender, RRULEs ab Jahr 1 (Branch `cs1/calendar`, PR #14)
 
 **Prompt:** Auto-fix mit der zweiten Review von CS 2 (vier von fünf Punkten gelöst, RRULEs als Blocker).
@@ -1156,11 +1123,39 @@ zu nehmen.
 (`c3d81f5a92e7`) hängt jetzt an der des Videocalls (`c3e8a1f05b92`), wie in der Review von #23 vereinbart; gegen
 Postgres von der Zoom-Migration aus hoch und wieder runter geprüft. In `save_setup` zählt ein Setup mit Videocall
 nicht als Entwurf, und der Kalendereintrag verlinkt dann die Call-Seite statt «not agreed yet» (mit Test).
-<<<<<<< HEAD
->>>>>>> origin/cs1/calendar
-=======
 
 **Nachtrag 29.11.2026, nach dem Merge von #25:** `main` in den Kalender gemergt. Im Tick läuft FR-29 jetzt vor dem
 Lesen der Kalender (wie FR-12), und Stornos wegen einer Sperre schicken die Absage für den Kalender mit, mit
 höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
->>>>>>> origin/cs1/calendar
+
+## 2026-11-29: Zwei Kalender-Ideen von CS 2 (Branch `cs1/calendar-extras`, auf `cs1/calendar`)
+
+**Prompt:** «Bau die zwei Kalender-Features von CS 2 ein»
+
+**Was zurückkam:**
+- **Erinnerung im Eintrag:** Einladung und Feed bekommen einen `VALARM` 30 Minuten vor Beginn, die Absage nicht.
+- **Hinweis beim Buchen:** Die Suche markiert freie Slots, bei denen der eigene Kalender belegt ist
+  (`calendar_busy`), und «Book a slot» zeigt denselben dezenten Hinweis wie «My slots» (FR-34).
+- Eigener Branch auf `cs1/calendar`, damit #14 für das Review gleich bleibt. 3 Tests; im Browser mit einer
+  eigenen Test-Datenbank geprüft (Carla mit einer belegten Zeit sieht den Hinweis beim passenden Slot).
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; Reihenfolge und Branch so gewählt, dass #14 nicht
+grösser wird.
+
+## 2026-11-29: Kalender lange nicht lesbar, Plan und Testplan nachgeführt (Branch `cs1/calendar-extras`)
+
+**Prompt:** «Mach 1, 3 und 4, dann PR öffnen und mir Instructions geben für Brevo SMTP»
+
+**Was zurückkam:**
+- **Kalender lange nicht lesbar** (Idee von CS 2): `failing` im Kalender-Status, wenn der Kalender 24 Stunden
+  lang nicht gelesen werden konnte; die Übersicht zeigt dann einen Hinweis mit Link zur Kalenderseite. Ohne neue
+  Spalte, weil `source_synced_at` beim letzten Erfolg stehen bleibt. Mit Test, im Browser geprüft.
+- Plan: die veraltete DNS-Falle der alten Domain gestrichen (die zwei anderen Punkte waren auf diesem Stand
+  schon erledigt).
+- Testplan: FR-4 mit den 10 Tests statt «⏳ Paket D», die Kalender-Zeilen mit den neuen Tests.
+
+**Was ich geprüft oder korrigiert habe:** Ausgewählt, welche offenen Punkte in den PR kommen (1, 3 und 4).
+
+**Nachtrag:** Beim Schreiben der Anleitung für das Brevo-SMTP-Relay gefunden: Über SMTP fehlten der Name «Sankt
+Ready» im Absender und `Reply-To` (über die API sind beide gesetzt). Nach der Umstellung wären Antworten an
+`noreply` gegangen. Behoben in `mime_message` und `SmtpSender`, mit Test.
