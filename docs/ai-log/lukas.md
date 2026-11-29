@@ -166,3 +166,50 @@ Modell ignorierte die Injection ganz und lieferte nur die sichtbaren Angaben.
 
 **Fehler / Debugging:** Zwei Angriffe zielten auf `PUT /api/me/profile`, das erst in #18 liegt (404 auf
 `main`). Umgestellt auf Routen, die es auf `main` gibt.
+
+---
+
+## 2026-11-26/28: Pre-commit-Hook stoppt statt zu überspringen (#20)
+
+**Prompt (gekürzt):** > Der Hook überspringt die Tests still, wenn `uv` fehlt. Er soll stoppen.
+
+**Was zurückkam:** Der Hook bricht ab, wenn `uv` oder `node_modules` fehlen, mit einer Meldung, was zu tun
+ist (`3250351`). Nach der Review von CS 1 (`d318cdd`): Bei einem Merge vergleicht er mit `MERGE_HEAD`
+statt mit `HEAD`, sucht `node` in den üblichen Installationsordnern und prüft vor oxlint und tsc, ob es
+`node` gibt.
+
+**Was ich geprüft oder korrigiert habe:** Die Fälle nachgestellt: ohne `uv` (Exit 1 mit Meldung), mit
+`PATH=/usr/bin:/bin` und einer gestagten Frontend-Datei (oxlint und tsc finden `node` über die Ordner),
+im Merge-Zustand von `c304e61` ohne `node_modules` (12 Frontend-Dateien gegen `HEAD`, 0 gegen
+`MERGE_HEAD`, Exit 0). Die Antwort an CS 1 nennt genau diese Läufe.
+
+**Fehler / Debugging:** Der erste Test «ohne `uv`» war wertlos: `uv` liegt in `/opt/homebrew/bin`, und das
+fand der Hook trotz des verkürzten `PATH`. Getestet habe ich darum eine Kopie, die nur in
+`$HOME/.local/bin` sucht. Beim Test im Merge meldete ruff Fehler aus dem halbfertigen Merge; mit dem
+fertigen Baum (`git read-tree`) und stehendem `MERGE_HEAD` war der Fall sauber nachgestellt.
+
+**Gelernt:** Ein Test, der ein Fehlen nachstellt, muss zuerst zeigen, dass das Ding wirklich fehlt.
+
+---
+
+## 2026-11-29: Zweite Review-Runde (#1, #14, #23 bis #26) und Kosten von Bedrock
+
+**Prompt (gekürzt):** > Haben wir noch PRs zu reviewen? Können wir mergen?
+
+**Was zurückkam:** Reviews mit Claude Code, mit Messungen und eigenen Tests auf den Branches. #1, #23,
+#24, #25 und #26 freigegeben, #18 gemergt. Bei #14 ein offener Befund: Die Zeitgrenze für das Lesen eines Kalenders greift erst nach dem
+ersten Termin.
+
+**Was ich geprüft oder korrigiert habe:** Den Befund bei #14 gemessen statt vermutet, auf dem Branch mit
+`parse_busy`: ein Termin mit `FREQ=HOURLY` ab dem Jahr 1 (155 Bytes) 17 s, drei davon 53 s, dazu der Weg um
+die Liste der zu feinen Frequenzen über `BYHOUR`/`BYMINUTE`. Bei #25 vermutete das Review eine Lücke
+(freier Slot einer gesperrten Person direkt buchbar). Ein eigener Test zeigte, dass `book()` ihn schon
+ablehnt; der Befund kam nicht in die Review. Für #19 die Quoten von Bedrock in der AWS-Konsole abgefragt:
+Das Spend Limit von 20 $ pro Monat ist die einzige Grenze, die auch bei einem Neustart des Containers und
+einem gestohlenen Schlüssel hält.
+
+**Fehler / Debugging:** Claude Code hielt einen Screenshot der AWS-Abrechnung zuerst für die Anthropic
+Console; ich habe es korrigiert.
+
+**Gelernt:** Eine Zeitgrenze schützt nur dort, wo der Code nachschaut. Ein Befund, der im Diff echt
+aussieht, braucht einen Test, bevor er in eine Review kommt.
