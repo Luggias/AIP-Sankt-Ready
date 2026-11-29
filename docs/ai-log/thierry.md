@@ -1122,8 +1122,45 @@ getestet; die Zoom-Keys selbst in Azure gesetzt. Entschieden, den PR erst nach d
 
 **Was ich geprüft oder korrigiert habe:** Entschieden, dass der Call nicht auf die Zustimmung beider wartet.
 
+## 2026-11-29: Sperre in der App mit `status()` aus #12 (Branch `cs1/suspension`)
+
+**Prompt:** «Bau jetzt status() in suspended_students ein»
+
+**Was zurückkam:**
+- `rules.suspended_students(db, now)` statt des Platzhalters: Punkte aller Personen mit einem Punkt in den letzten
+  120 Tagen laden (nur sie können gesperrt sein), `mutual_no_shows` aus den No-Show-Meldungen beider Seiten, dann
+  `status()` von BWL 3 pro Person. Zwei Hilfsfunktionen in `app/repositories.py`.
+- Die drei Aufrufe (Buchen, Veröffentlichen, Suche) bekommen die Datenbank; zwei Tests, die die Funktion
+  ersetzen, angepasst. In #23 (Videocall) gibt es einen vierten Aufruf, den passe ich beim Mergen an.
+- 4 neue Tests ohne Ersetzen: vierter später Storno sperrt, Buchen und Veröffentlichen gehen dann nicht; Ende
+  nach 120 Tagen; gegenseitiger No-Show einmal frei; alte Punkte werden gar nicht gerechnet. Auch gegen Postgres.
+
+**Fehler / Debugging:** `UPDATE … SET at = at - interval` geht mit unserem Typ für UTC-Zeiten nicht; die Tests
+verschieben die Punkte darum in Python.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Offen bleibt FR-29: bestehende Buchungen einer
+gesperrten Person stornieren.
+
+**Nachtrag FR-29** (Prompt: «Erst FR-29 dazu», mit dem Wortlaut von FR-29):
+- `rules.suspensions(db, now)` liefert zusätzlich das Ende jeder Sperre; `suspended_students` nutzt sie.
+- Neuer Job im Tick, `suspension_cancellations`: storniert die künftigen Buchungen gesperrter Personen
+  (`CancelReason.SUSPENSION`, keine Punkte), zieht ihre Slots zurück, ein von ihnen gebuchter Slot wird wieder
+  frei. Mails an alle: die gesperrte Person mit dem Enddatum, die andere ohne Grund («can no longer take part»),
+  weil die Sperre niemanden sonst etwas angeht; mit dem Teams-Hinweis, falls nötig.
+- 3 Tests, auch gegen Postgres. Offen: die Absage im Kalender, sobald #14 in main ist.
+
+**Was ich geprüft oder korrigiert habe:** Den Wortlaut von FR-29 geliefert; entschieden, FR-29 noch in diesen PR
+zu nehmen.
+
 **Nachtrag 29.11.2026, nach dem Merge von #23:** `main` in den Kalender gemergt. Die erste Kalender-Migration
 (`c3d81f5a92e7`) hängt jetzt an der des Videocalls (`c3e8a1f05b92`), wie in der Review von #23 vereinbart; gegen
 Postgres von der Zoom-Migration aus hoch und wieder runter geprüft. In `save_setup` zählt ein Setup mit Videocall
 nicht als Entwurf, und der Kalendereintrag verlinkt dann die Call-Seite statt «not agreed yet» (mit Test).
+<<<<<<< HEAD
+>>>>>>> origin/cs1/calendar
+=======
+
+**Nachtrag 29.11.2026, nach dem Merge von #25:** `main` in den Kalender gemergt. Im Tick läuft FR-29 jetzt vor dem
+Lesen der Kalender (wie FR-12), und Stornos wegen einer Sperre schicken die Absage für den Kalender mit, mit
+höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
 >>>>>>> origin/cs1/calendar

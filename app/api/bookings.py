@@ -62,7 +62,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Slot not found.")
 
     domain_slot = to_domain_slot(slot, booked=is_booked(db, slot.id))
-    suspended = rules.suspended_students(now)
+    suspended = rules.suspended_students(db, now)
     if not rules.can_book(user.id, domain_slot, suspended, now):
         # Same rule, spelled out for the message.
         if domain_slot.booked:

@@ -42,7 +42,7 @@ def call_token(
             "The video call is not available right now. Agree on a meeting link instead.",
         )
     now = utcnow()
-    if user.id in rules.suspended_students(now):
+    if user.id in rules.suspended_students(db, now):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot join.")
     opens, closes = video_call.window(slot.start, slot.duration_minutes)
     if now < opens:

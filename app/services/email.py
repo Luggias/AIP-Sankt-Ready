@@ -253,6 +253,57 @@ TEAMS_MEETING_STAYS = (
 )
 
 
+def suspended_cancelled_mail(
+    to: str, partner: str, start: datetime, until: datetime, calendar: CalendarPart | None = None
+) -> Mail:
+    """FR-29: to the suspended student, one per cancelled session, with the end of the
+    suspension. ``calendar``: removes the entry (FR-37)."""
+    return Mail(
+        to=to,
+        calendar=calendar,
+        subject="Your mock interview was cancelled",
+        text=(
+            "Hello,\n\n"
+            f"your session with {partner} on {_when(start)} (Zurich time) was cancelled,\n"
+            f"because your account is suspended until {_when(until)} (Zurich time).\n"
+            "Until then you cannot book or publish slots.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+def partner_suspended_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    slot_open: bool,
+    teams: bool = False,
+    calendar: CalendarPart | None = None,
+) -> Mail:
+    """FR-29: to the other student. It does not say why: a suspension is nobody else's business,
+    only that the session does not take place and gives no points. ``slot_open``: the mail goes
+    to the owner of the slot, which can be booked again."""
+    after = (
+        "Your slot is open again, so someone else can book it.\n"
+        if slot_open
+        else "You can book another slot at any time.\n"
+    )
+    if teams:
+        after += TEAMS_MEETING_STAYS
+    return Mail(
+        to=to,
+        calendar=calendar,
+        subject="Your mock interview was cancelled",
+        text=(
+            "Hello,\n\n"
+            f"your session with {partner} on {_when(start)} (Zurich time) was cancelled,\n"
+            f"because {partner} can no longer take part. Nobody gets points for this.\n"
+            f"{after}\n"
+            "Sankt Ready"
+        ),
+    )
+
+
 def booking_cancelled_mail(
     to: str,
     partner: str,
