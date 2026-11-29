@@ -15,6 +15,7 @@
 | **Konten** | HSG-Adresse, Passwort-Hash (argon2), Sessions | Postgres; Session-Cookie `HttpOnly`, `SameSite=Lax` |
 | **Budgets** | Bedrock (100 $, Session 2; Spend Limit des AWS-Kontos 20 $ pro Monat), Brevo (300 Mails/Tag) | AWS-Konto CS 2, Brevo-Konto CS 1 |
 | **Schlüssel** | Bedrock-API-Schlüssel, Brevo, `SECRET_KEY`, Datenbank | nur als Secrets der Container App und lokal in `.env` |
+| **Kalender-Links** (PR #14) | Der Link zum veröffentlichten Kalender gibt Lesezugriff auf alle Termine der Person; wer ihn hat, braucht kein Passwort (Frage von CS 1 in PR #14) | Postgres, Klartext (der Server muss ihn alle 10 Minuten lesen); nie zurück an den Browser, nicht im Log; eigener Feed-Link nur als Hash |
 | **Ruf der Blacklist** | Punkte sperren Personen (FR-28); falsche Punkte schaden | Postgres |
 
 ## 2. Einstiegspunkte und Vertrauensgrenzen
@@ -68,7 +69,8 @@ flowchart LR
 | **Mails an fremde Postfächer, Brevo-Budget aufbrauchen** (Registrierung, neues Passwort; Review PR #19) | 3 pro Adresse und IP und Stunde (429), 10 pro Postfach und Tag (danach still nichts mehr), 100 pro IP und Stunde, 280 gesamt pro Tag (Brevo gratis: 300) | behoben; Grenze bei `minReplicas 0` wie oben |
 | **Storno-Mails als Spam** (Review PR #13) | eigene Limits pro Postfach und pro Person; echte Absagen <48 h gehen immer raus | behoben (CS 1) |
 | **Falsche No-Show-Meldung und Gegenmeldung** (FR-26, Review PR #12) | No-Show erst 15 Minuten nach Beginn; meldet die andere Person zurück, zählt die erste gegenseitige Meldung pro Person in 120 Tagen nicht, jede weitere 2 Punkte (Option D, Entscheid der Gruppe 28.11.2026) | behoben, Rest akzeptiert (s. A11) |
-| **SSRF beim Kalender-Abruf** (Review PR #14) | https/443, nur öffentliche Adressen, auch nach Weiterleitung. Offen: DNS-Rebinding und Expansion von RRULEs, als Kommentar auf PR #14 gemeldet | offen bei CS 1 |
+| **SSRF beim Kalender-Abruf** (Review PR #14) | https/443, nur öffentliche Adressen, auch nach Weiterleitung. DNS-Rebinding: Die Verbindung geht an die geprüfte IP, der Name nur in `Host` und für TLS (SNI, Zertifikat); 20 Sekunden für den ganzen Abruf | behoben in PR #14 (CS 1), sobald gemergt |
+| **Rechenzeit beim Lesen eines Kalenders** (RRULEs, Review PR #14) | Wiederholungen jede Sekunde oder Minute abgelehnt; höchstens 2000 belegte Zeiten, 20 000 Termine, 5 Sekunden. Offen (2. Runde, 29.11.): Die 5 Sekunden greifen erst nach dem ersten Termin. Ein Termin mit `FREQ=HOURLY` ab dem Jahr 1 (155 Bytes) brauchte 17 s, drei davon 53 s; `FREQ=DAILY` mit `BYHOUR`/`BYMINUTE` umgeht die Liste. Vorschlag: Wiederholungen vor dem Ausrechnen schätzen und ablehnen. Der Regressionstest (`FREQ=HOURLY` ab dem Jahr 1, in unter 1 s abgelehnt) kommt mit dem Fix in PR #14 | offen bei CS 1 (PR #14) |
 
 ## 4. Angriffsprotokoll
 
