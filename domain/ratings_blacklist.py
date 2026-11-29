@@ -40,6 +40,7 @@ MIN_RATINGS_FOR_SCORES = 3  # FR-15
 MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
+POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,11 @@ def status(
 ) -> Status:
     """FR-28, FR-30: add up the points in time order; more than 3 ->
     suspended for 120 days from that moment (Session 2); when the
-    suspension ends, the points go back to 0.
+    suspension ends, or after 120 days without a new point, the points go
+    back to 0 (expiry proposed by CS 1 in PR #12, built by BWL 3; the FR-30
+    wording needs the group's OK). Exactly 120 days after the last point the
+    points are gone, like at the end of a suspension. A free mutual no-show
+    and a point during a suspension are not a new point.
 
     Mutual no-shows (option D, decided after consultation in the group,
     PR #12): a no-show point of a booking in `mutual_no_show_bookings`
@@ -184,6 +189,7 @@ def status(
     total = 0
     suspended_until = None
     last_free = None  # start of the slot of the last free mutual no-show
+    last_point = None  # Point.at of the last point that counted (FR-30 expiry)
 
     # The same point stored twice (e.g. double submit) counts once; only exact
     # duplicates are removed, two real points always differ. Sorting by booking
@@ -212,7 +218,12 @@ def status(
             last_free = point.at
             continue
 
+        # FR-30: 120 days or more without a new point -> the old ones expire
+        if last_point is not None and point.at - last_point >= POINTS_EXPIRY:
+            total = 0
+
         total += POINTS[point.reason]
+        last_point = point.at
         if total > MAX_POINTS:
             # FR-28: 120 days from the moment the limit is exceeded
             suspended_until = point.at + SUSPENSION
@@ -220,5 +231,9 @@ def status(
     # FR-30: [assumption] the suspension is over exactly at its end date
     if suspended_until is not None and now >= suspended_until:
         total, suspended_until = 0, None
+
+    # FR-30: no running suspension and 120 days without a new point -> 0
+    if suspended_until is None and last_point is not None and now - last_point >= POINTS_EXPIRY:
+        total = 0
 
     return Status(points=total, suspended_until=suspended_until)

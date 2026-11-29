@@ -528,3 +528,61 @@ ich es doch nicht gemacht:
 Ein Freifall ist nur dort sinnvoll, wo es auch ein ehrliches Missverständnis geben kann. Jede neue
 Ausnahme sollte ich darauf prüfen, ob sie sich missbrauchen lässt, nicht nur darauf, ob sie das
 ursprüngliche Problem löst.
+
+---
+
+## 2026-11-29: Review CS 1, dritte Runde: Restrisiko, Test der Annahme, Punkte verfallen (FR-15, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), uv, ruff
+**Prompt (gekürzt):**
+> Lass Punkt 1 als Restrisiko, aber begründe es im AI-Log und im PR; bau den Test für die Annahme ein und
+> prüfe es mit einem eingebauten Fehler. … du kannst Punkt 4 eigentlich auch schon einbauen, gehe aber
+> sicher, dass du im AI-Log das Ganze erwähnst und begründest.
+
+**Ausgangslage:** CS 1 hat zum zweiten Mal einen Mutationstest gemacht (12 eingebaute Fehler, 11
+gefunden). Keiner seiner vier Punkte blockiert den Merge.
+
+**Was zurückkam:**
+- **Punkt 1, Rache-Bewertung (Restrisiko):** B fehlt, A meldet B als No-Show, danach bewertet B A mit
+  1/1/1/1. Die Bewertung ist gültig und zählt in den öffentlichen Scores von A (5, 5, 1 → 3,67). Ein neuer
+  Test hält das Verhalten fest; der Code bleibt unverändert.
+- **Punkt 2, Test der Annahme:** «Das Fenster für den Freifall läuft unabhängig vom Reset nach einer
+  Sperre weiter.» Das kann nur an der Grenze greifen: Freifall und Sperre beginnen im selben Moment, und
+  genau 120 Tage später kommt der nächste gegenseitige No-Show (nicht frei, 2 Punkte). Neuer Test dafür.
+- **Punkt 4, Punkte verfallen (FR-30):** Nach 120 Tagen ohne neuen Punkt gehen alle Punkte auf 0,
+  zusätzlich zum Reset nach einer Sperre. Umsetzung in `status` nach dem Vorschlag von CS 1:
+  - `last_point` merkt sich den letzten Punkt, der gezählt hat.
+  - Liegt ein neuer Punkt 120 Tage oder mehr danach, verfallen die alten zuerst.
+  - Am Ende: Ohne laufende Sperre und nach 120 Tagen ohne Punkt ist der Stand 0.
+  - Grenze wie bei der Sperre: Genau nach 120 Tagen sind die Punkte weg. Ein freier gegenseitiger
+    No-Show und ein Punkt während einer Sperre zählen nicht als neuer Punkt.
+  - Die App ruft weiterhin nur `status` auf und muss nichts ändern.
+- Tests zuerst: 6 neue Tests (die 3 für den Verfall zuerst rot); alle bisherigen Erwartungswerte
+  unverändert. Danach 83 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 347 passed, ruff grün.
+- **Gegenprobe mit 6 eingebauten Fehlern:** Jeder wird jetzt gefunden. Getestet: Reset setzt auch den
+  Freifall zurück (Punkt 2 von CS 1), `>` statt `>=` beim Verfall (in der Schleife und am Ende),
+  freier No-Show als neuer Punkt, Verfall am Ende fehlt, Verfall in der Schleife fehlt. Danach das
+  Original wiederhergestellt.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid Punkt 1, so lassen (Restrisiko):**
+  1. Scores erscheinen erst ab 3 Bewertungen, ein einzelner Ausreisser verdünnt sich.
+  2. Die Alternative («Bewertung nach einer No-Show-Meldung zählt nicht») liesse sich umgekehrt
+     missbrauchen: Wer zuerst falsch meldet, blendet die ehrliche Bewertung der anderen Person aus.
+  3. Das ist dieselbe Abwägung wie bei #2: Jede neue Ausnahme ist selbst angreifbar, und der Schaden ist
+     begrenzt.
+
+  Geht als Restrisiko an CS 2 fürs Threat Model (A11).
+- **Entscheid Punkt 4, schon jetzt einbauen:** Ohne Verfall summieren sich alte oder einzelne falsche
+  Vorfälle unbegrenzt; mit zwei späten Absagen Jahre später wäre jemand gesperrt. 120 Tage passen zur
+  Sperrdauer und zum Fenster von Option D. Weil es FR-30 ändert, braucht es noch das OK der Gruppe
+  (Wortlaut im Report: «After a suspension ends, or after 120 days without a new point, the points go
+  back to 0.»). Stimmt die Gruppe nicht zu, lässt es sich mit einem Commit zurücknehmen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Für Punkt 2 hatte CS 1 «eine Sperre, die vor Ablauf der 120 Tage endet»
+vorgeschlagen. Das geht nicht: Eine Sperre beginnt frühestens beim Freifall und dauert 120 Tage. Der Test
+nutzt deshalb die einzige Stelle, an der die Annahme greift: Freifall und Sperre beginnen im selben
+Moment, und der nächste gegenseitige No-Show kommt genau 120 Tage später.
+
+**Gelernt:** _(selbst ergänzen)_

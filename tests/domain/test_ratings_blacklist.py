@@ -614,3 +614,78 @@ def test_fr26_missing_feedback_from_the_database_does_not_crash():
     """#6: feedback = None (NULL in der Datenbank) gilt als leer."""
     r = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True, feedback=None)
     assert validate_rating(r, BOOKING, []) == []
+
+
+# --- Review CS 1, dritte Runde (29.11.2026) --------------------------------
+
+
+def test_fr15_reported_student_may_still_rate_the_reporter():
+    """Punkt 1, Restrisiko (Entscheid BWL 3): B fehlt, A meldet B um 14:15
+    als No-Show. Um 14:20 bewertet B A mit 1/1/1/1. Die Bewertung ist gültig
+    und zählt in den öffentlichen Scores von A (5, 5, 1 -> 3.67). Bewusst so
+    gelassen: Scores erscheinen erst ab 3 Bewertungen, ein Ausreisser verdünnt
+    sich, und eine Ausnahme liesse sich umgekehrt missbrauchen (wer zuerst
+    falsch meldet, blendet die ehrliche Bewertung der anderen Person aus)."""
+    report = rating(
+        rater=OWNER, rated=BOOKER, no_show=True, submitted=START + timedelta(minutes=15)
+    )
+    revenge = rating(
+        rater=BOOKER, rated=OWNER, submitted=START + timedelta(minutes=20), p=1, e=1, pr=1, perf=1
+    )
+    assert validate_rating(revenge, BOOKING, [report]) == []
+    received_by_owner = [rating(p=5, e=5, pr=5), rating(p=5, e=5, pr=5), revenge]
+    assert scores(received_by_owner)["punctuality"] == pytest.approx(11 / 3)
+
+
+def test_fr28_d_free_window_runs_on_after_suspension_reset():
+    """Punkt 2: Die Annahme «das Fenster läuft unabhängig vom Reset nach einer
+    Sperre weiter» kann nur an der Grenze greifen: Freifall und Sperre beginnen
+    im selben Moment (1.11.), die Sperre endet genau 120 Tage später (1.3.2027).
+    Ein gegenseitiger No-Show in genau diesem Moment liegt dann genau 120 Tage
+    nach dem Freifall, ist also nicht frei (2 Punkte). Würde der Reset auch den
+    Freifall zurücksetzen, wäre er frei (0 Punkte)."""
+    points = [
+        mutual(at(1, 11), 1),
+        no_show(at(1, 11), booking_id=2),
+        late(at(1, 11), booking_id=3),
+        late(at(1, 11), booking_id=4),
+        mutual(at(1, 3, 2027), 5),
+    ]
+    mutuals = {1, 5}
+    assert status(points[:4], at(1, 11), mutual_no_show_bookings=mutuals) == Status(
+        4, at(1, 3, 2027)
+    )
+    assert status(points, at(2, 3, 2027), mutual_no_show_bookings=mutuals) == Status(2, None)
+
+
+# --- Punkt 4: Punkte verfallen nach 120 Tagen ohne neuen Punkt (FR-30) ------
+
+
+def test_fr30_points_expire_after_120_days_without_a_new_point():
+    """Vorschlag CS 1, eingebaut von BWL 3: «After a suspension ends, or after
+    120 days without a new point, the points go back to 0.» 1 + 2 = 3 Punkte
+    (letzter am 5.11.), nach 119 Tagen noch 3, genau nach 120 Tagen 0."""
+    assert status(R1_POINTS, at(4, 3, 2027), mutual_no_show_bookings=NONE) == Status(3, None)
+    assert status(R1_POINTS, at(5, 3, 2027), mutual_no_show_bookings=NONE) == Status(0, None)
+
+
+def test_fr30_point_after_119_days_keeps_the_old_points():
+    """Ein neuer Punkt nach 119 Tagen hält die alten am Leben: 1 + 1 + 1 = 3."""
+    points = [late(at(1, 11)), late(at(2, 11), booking_id=2), late(at(1, 3, 2027), booking_id=3)]
+    assert status(points, at(1, 3, 2027), mutual_no_show_bookings=NONE) == Status(3, None)
+
+
+def test_fr30_point_exactly_after_120_days_counts_alone():
+    """Grenze wie bei der Sperre: Genau nach 120 Tagen sind die alten Punkte
+    weg, der neue zählt allein."""
+    points = [late(at(1, 11)), late(at(2, 11), booking_id=2), late(at(2, 3, 2027), booking_id=3)]
+    assert status(points, at(2, 3, 2027), mutual_no_show_bookings=NONE) == Status(1, None)
+
+
+def test_fr30_free_mutual_no_show_does_not_keep_points_alive():
+    """Ein freier gegenseitiger No-Show ist kein neuer Punkt und verlängert
+    nichts: 2 Punkte (letzter am 2.11.), freier No-Show am 1.2.2027, am 2.3.2027
+    (120 Tage nach dem 2.11.) sind die Punkte weg."""
+    points = [late(at(1, 11)), late(at(2, 11), booking_id=2), mutual(at(1, 2, 2027), 9)]
+    assert status(points, at(1, 3, 2027), mutual_no_show_bookings={9}) == Status(2, None)
+    assert status(points, at(2, 3, 2027), mutual_no_show_bookings={9}) == Status(0, None)
