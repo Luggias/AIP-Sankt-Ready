@@ -4,8 +4,9 @@ import { Link, useSearchParams } from "react-router"
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
+import { useCalendar } from "@/lib/calendar"
 import { type Session, useOverview } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { formatDay, formatMoment } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
@@ -31,6 +32,7 @@ export function OverviewPage() {
   return (
     <AppShell title="Overview" intro={booked ? "Booked. The session is now in your list below." : undefined}>
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
+      <CalendarNotice />
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && (
@@ -86,6 +88,28 @@ function CancelledNotice({ points, teams }: { points: number; teams: boolean }) 
           of you; otherwise remove it from your calendar.
         </p>
       )}
+    </div>
+  )
+}
+
+/**
+ * Idea of CS 2 (review of PR #14): a connected calendar that could not be read for 24 hours. Its busy
+ * times are out of date, which otherwise only the calendar page shows. The mail is CS 2's (package H).
+ */
+function CalendarNotice() {
+  const calendar = useCalendar()
+  const state = calendar.data
+  if (!state?.failing || !state.synced_at) return null
+  return (
+    <div role="status" className="mb-10 grid max-w-2xl justify-items-start gap-1 rounded-2xl bg-muted px-5 py-4 text-sm">
+      <p className="font-medium">Your calendar could not be read since {formatMoment(state.synced_at)}.</p>
+      <p className="text-muted-foreground">
+        Proposed slots and the notes about busy times may be out of date.{" "}
+        <Link to="/calendar" className="text-foreground underline underline-offset-4">
+          Check the link on the calendar page
+        </Link>
+        .
+      </p>
     </div>
   )
 }

@@ -39,13 +39,13 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-2 | CS 1 | `test_fr2_no_account_before_the_link_is_clicked` | ✅ |
 | FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten ⏳ | ✅ / ⏳ |
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
-| FR-4 | CS 1 | – | ⏳ Paket D |
+| FR-4 | CS 1 | `tests/api/test_slots_bookings.py`, `test_fr4_*` (10 Tests): veröffentlichen und eigene Liste, Dauer je Format, genau ein Format, laufende Slots, Regeln für Beginn und Dauer, Zeit ohne Zeitzone abgelehnt, keine Überschneidung, löschen nur frei und nur durch die Besitzerin | ✅ |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
 | FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
 | FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
-| FR-31–34, 38 | CS 1 | `tests/api/test_calendar_source.py` (Zustimmung, Trennen löscht, Tick-Job, Vorschläge, Hinweis bei Konflikt ohne Mail, eigene Session nicht belegt); `tests/test_busy.py` (Parser mit Serien und ganztägigen Terminen, Vorschläge über Sommerzeit, abgesicherter Abruf) | ✅ |
-| FR-36, 37 | CS 1 | `tests/api/test_calendar_invitations.py` (Einladung, Update mit höherer SEQUENCE, Absage, MIME für Outlook); `tests/api/test_calendar_feed.py` (eigener Feed, Einladungen abstellen) | ✅ |
+| FR-31–34, 38 | CS 1 | `tests/api/test_calendar_source.py` (Zustimmung, Trennen löscht, Tick-Job, Vorschläge, Hinweis bei Konflikt ohne Mail, eigene Session nicht belegt, Limit beim Verbinden, Zeitbudget im Tick, Hinweis nach 24 h ohne Lesen); `tests/test_busy.py` (Parser mit Serien und ganztägigen Terminen, Vorschläge über Sommerzeit, abgesicherter Abruf mit DNS-Rebinding, Grenzen für RRULEs und Zeit); `tests/api/test_search.py` (Hinweis beim Buchen, wenn der eigene Kalender belegt ist) | ✅ |
+| FR-36, 37 | CS 1 | `tests/api/test_calendar_invitations.py` (Einladung, Update mit höherer SEQUENCE, Absage, MIME für Outlook, Erinnerung 30 Minuten vorher, Setup-Mail an die andere Person mit Frist nach FR-12 und Entwurf); `tests/api/test_calendar_feed.py` (eigener Feed mit Erinnerung, Einladungen abstellen) | ✅ |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | R-1 bis R-4 (Branch `feature/ratings-blacklist`) | ⏳ Merge |
 | FR-18, 21, 22, 25 | CS 2 | Ablauf über `test_fr23_clicking_the_link…`; eigene Tests pro FR fehlen | ❗ |

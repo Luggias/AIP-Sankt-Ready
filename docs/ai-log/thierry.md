@@ -974,3 +974,17 @@ ihn ins Threat Model auf.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; Reihenfolge und Branch so gewählt, dass #14 nicht
 grösser wird.
+
+## 2026-11-29: Kalender lange nicht lesbar, Plan und Testplan nachgeführt (Branch `cs1/calendar-extras`)
+
+**Prompt:** «Mach 1, 3 und 4, dann PR öffnen und mir Instructions geben für Brevo SMTP»
+
+**Was zurückkam:**
+- **Kalender lange nicht lesbar** (Idee von CS 2): `failing` im Kalender-Status, wenn der Kalender 24 Stunden
+  lang nicht gelesen werden konnte; die Übersicht zeigt dann einen Hinweis mit Link zur Kalenderseite. Ohne neue
+  Spalte, weil `source_synced_at` beim letzten Erfolg stehen bleibt. Mit Test, im Browser geprüft.
+- Plan: die veraltete DNS-Falle der alten Domain gestrichen (die zwei anderen Punkte waren auf diesem Stand
+  schon erledigt).
+- Testplan: FR-4 mit den 10 Tests statt «⏳ Paket D», die Kalender-Zeilen mit den neuen Tests.
+
+**Was ich geprüft oder korrigiert habe:** Ausgewählt, welche offenen Punkte in den PR kommen (1, 3 und 4).

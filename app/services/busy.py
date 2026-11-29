@@ -48,6 +48,9 @@ log = logging.getLogger(__name__)
 
 ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
+# Idea of CS 2 (review of PR #14): after this long without a successful read, the overview says so;
+# otherwise old busy times would count without anyone noticing.
+FAILING_AFTER = timedelta(hours=24)
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 FETCH_SECONDS = 20  # all hops together; httpx's timeout of 10 s is per read, not in all
@@ -249,6 +252,18 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
         db.commit()
         return
     store(db, settings, busy, now)
+
+
+def failing(settings: CalendarSettings | None, now: datetime) -> bool:
+    """The connected calendar could not be read for FAILING_AFTER: ``source_synced_at`` stays at the
+    last successful read, ``source_error`` holds the reason of the last failure."""
+    return (
+        settings is not None
+        and settings.source_url is not None
+        and settings.source_error is not None
+        and settings.source_synced_at is not None
+        and now - settings.source_synced_at >= FAILING_AFTER
+    )
 
 
 def store(db: Session, settings: CalendarSettings, busy: list[Interval], now: datetime) -> None:
