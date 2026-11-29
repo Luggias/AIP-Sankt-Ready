@@ -37,7 +37,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 |---|---|---|---|
 | FR-1 | CS 1 | `test_fr1_registration_needs_an_hsg_student_address`, `test_fr1_address_is_case_insensitive…` | ✅ |
 | FR-2 | CS 1 | `test_fr2_no_account_before_the_link_is_clicked` | ✅ |
-| FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten ⏳ | ✅ / ⏳ |
+| FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten: `tests/api/test_profile.py` (14 Tests: alle Felder, Tiers vom Server, gleiche Regeln wie bei der Registrierung, nur das eigene Profil); Profilseite und CV-Vorschläge im Browser geprüft | ✅ |
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
