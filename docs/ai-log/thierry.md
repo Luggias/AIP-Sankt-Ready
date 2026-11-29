@@ -774,6 +774,56 @@ grün.
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
 
+## 2026-11-25: Spike Kalender und Knopf für Teams-Meetings (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass uns mit dem Entra / Kalender und den Meeting-Links weitermachen», danach die Texte von FR-31–38 und
+die Fragen, ob wir einen Feed pro Person veröffentlichen und Meeting-Links für Zoom oder Google Meet erzeugen könnten.
+
+**Was zurückkam:**
+- Spike ohne etwas anzulegen: Der Agent fand, dass das Azure-Abo im Tenant der HSG liegt, und las dort die
+  Einstellungen. Ergebnis: Studierende dürfen keine Apps registrieren und nur `email`, `openid` und
+  `offline_access` freigeben. Kalender und Teams über Graph gehen also nur mit Freigabe der HSG-IT.
+- Vorschlag: Kalender über Feeds und Einladungen per Mail statt Anmeldung; Meeting-Link über einen Teams-Link, der
+  das Formular für ein neues Meeting vorausfüllt. Zoom-Links pro Session über ein zentrales Konto gehen nicht
+  (40 Minuten im Gratiskonto, ein Meeting pro Host); ein eingebetteter Videocall mit dem Zoom Video SDK wäre
+  möglich (10 000 Gratisminuten pro Monat).
+- Gebaut: Link «Create a Teams meeting» beim Feld für den Meeting-Link; die Setup-Seite zeigt dafür den beiden
+  Teilnehmenden die Adresse der anderen Person, mit Test, dass sie sonst nirgends erscheint.
+
+**Fehler / Debugging:** Nach einem Wechsel auf das veraltete lokale `main` meldete Vite fehlende Dateien und
+beantwortete API-Aufrufe mit 404. Ursache war der Branch-Wechsel des Agents selbst; Frontend-Server neu gestartet.
+
+**Was ich geprüft oder korrigiert habe:** In Outlook im Web mit dem HSG-Konto geprüft, dass «Publish a calendar» mit
+«Can view when I'm busy» angeboten wird. Entschieden: alle drei Kalender-Varianten als Kombination; für Meetings
+zuerst den Teams-Knopf, für das Zoom Video SDK einen Branch mit Plan für die Gruppe. FR-35 gibt es nicht mehr.
+
+## 2026-11-25: Review des Teams-Knopfs (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass weitermachen mit dem Teams-Link. Bitte auch da Code-Review drüberlaufen lassen und mir sagen, was
+ich manuell noch testen / anschauen sollte», danach «Bitte fixen: 1, 2, 3 (was sind da die Lösungsvarianten?), 4 ist
+egal, 5 fixen».
+
+**Was zurückkam:**
+- `main` in den Branch gemergt (Konflikte nur mit dem Stornieren aus #13 und im KI-Log).
+- Review mit fünf Befunden:
+  1. Der Datenschutz-Test suchte nach dem Wort «email», nicht nach der Adresse, und wäre bei einem Leck grün
+     geblieben; er sucht jetzt die Adressen.
+  2. Beide sahen den Teams-Link auch nach dem Speichern eines Links, also zwei Meetings mit zwei Einladungen; der
+     Link erscheint jetzt nur, solange kein Link eingetragen ist, mit «one of you is enough».
+  3. Mit den Kalender-Einladungen aus PR #14 steht eine Session zweimal im Kalender; nach einem Storno bleibt das
+     Teams-Meeting stehen. Varianten: A Hinweis beim Storno, B Teams-Link ohne Teilnehmende, C als bekannte
+     Grenze dokumentieren. Umgesetzt A und C: Storno-Mail und Meldung in der Übersicht sagen, dass man das
+     Teams-Meeting in Teams absagen soll (nur wenn ein Teams-Link gespeichert ist, nach Host geprüft, mit Tests);
+     `docs/calendar.md` auf `cs1/calendar` nennt die Grenze.
+  4. Neuer Tab ohne Hinweis (nicht umgesetzt).
+  5. Plan nannte nur FR-31 und FR-36 für den neuen Wortlaut; jetzt auch FR-37.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal von Hand getestet: Der Link öffnet Teams mit
+richtigem Titel, Start, Ende und Zeit, die Partneradresse ist eingetragen, Leerzeichen und der Link zur Session
+stimmen, die Einladung kommt an, und der Teams-Link lässt sich ins Feld einfügen und speichern. Dass die beiden
+Teilnehmenden die HSG-Adresse der anderen Person sehen, ist für mich in Ordnung. Befund 4 bewusst nicht umgesetzt;
+bei Befund 3 Variante A und C kombiniert.
+
 ## 2026-11-28: Umzug auf die Domain `sanktready.ch` (Branch `cs1/domain-sanktready-ch`)
 
 **Prompt:** «Ich habe jetzt neu die Domain sanktready.ch. Was muss ich umstellen und auf der Domain hinterlegen?»,
