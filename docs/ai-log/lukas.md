@@ -262,3 +262,30 @@ der Übersicht, `GET /api/blacklist`, Mail «Sperre aufgehoben» mit Tabelle und
 **Gelernt:** Eine Regel, die ein anderes Modul entscheidet (welche Punkte zählen), nicht nachbauen,
 sondern das Modul fragen: `status()` mit und ohne den Punkt. Und wenn eine Warnung verschwindet, sobald
 man einen Test weglässt, zuerst einen anderen weglassen.
+
+### Nachtrag 30.11.2026: unabhängige Reviews von #28 und Prüfung gegen die FR
+
+**Prompt (gekürzt):** > Vor jeder PR `/code-review` und `/security-review` in einer separaten, unabhängigen
+> Instanz. Vor dem Implementieren und bei jeder Review prüfen, ob die Features sinnvoll, vollständig und
+> korrekt sind, was fehlt und ob das UI einfach und eindeutig ist.
+
+**Was zurückkam:** Zwei frische Agenten, die nur den Diff kannten. Der Code-Review fand drei Punkte (darunter:
+Die Blacklist nannte Punkte während einer Sperre falsch als Freifall). Der Security-Review fand A12: Mit
+zwei Last-Minute-Buchungen und No-Show-Meldungen lässt sich eine andere Person sperren, ohne selbst Punkte
+zu bekommen. Die Prüfung gegen `report.pdf` zeigte eine Lücke in FR-13 (Sub-Feedback pro Track) und eine im
+NFR-4-Abnahmetest (auch als bewertete Person versuchen).
+
+**Was ich geprüft oder korrigiert habe:** A12 mit dem Test des Agenten selbst nachgestellt (Anna 4 Punkte und
+gesperrt, Ben 0), bevor ich es weitergab. Die Reihenfolge in `status()` nachgelesen (Sperre vor Freifall).
+Entscheide von mir: 24-h-Grenze für No-Shows, die Blacklist zeigt Punkte weiterhin sofort, Sub-Feedback in
+einem eigenen PR mit BWL 3, dazu Anzahl Bewertungen, Punkte-Hinweis und Feedback in der Übersicht. Im Browser
+Übersicht, Bestätigung des No-Shows und Blacklist nach einer Gegenmeldung (+0) angesehen.
+
+**Fehler / Debugging:** Die erste Runde von `/code-review` lief als Fork mit meinem ganzen Kontext; sie fand den
+Fehler mit der Sperre nicht und übernahm meine Sicht. Die neue 24-h-Regel liess elf bestehende Tests scheitern,
+weil der Helfer 3 h vor Beginn buchte; der Helfer setzt das Buchungsdatum jetzt ausdrücklich. Die Suite
+brauchte plötzlich 70 s statt 30 s: Es lag an der Last der Maschine und an einem headless Chrome, der vom
+Browsertest übrig geblieben war, nicht am Code.
+
+**Gelernt:** Ein Review, der meine Annahmen kennt, bestätigt sie. Und Tests prüfen nur, was gebaut ist: Die
+Lücke in FR-13 fand erst das Lesen der Anforderung.
