@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from icalendar import Calendar, Event, vCalAddress, vText
+from icalendar import Alarm, Calendar, Event, vCalAddress, vText
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,9 @@ from app.services.email import CalendarPart
 from domain.types import Format
 
 FEED_PAST = timedelta(days=14)
+# Idea of CS 2 (review of PR #14): a reminder in the entry itself, free through the calendar, no
+# extra mail. Not every calendar takes the alarm of an invitation; some use their own default.
+REMINDER_BEFORE = timedelta(minutes=30)
 
 FORMAT_LABELS = {
     Format.CASE: "Case study",
@@ -137,6 +140,12 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     event.add("url", session_link(item.booking_id))
     event.add("status", "CANCELLED" if cancelled else "CONFIRMED")
     event.add("transp", "OPAQUE")
+    if not cancelled:
+        alarm = Alarm()
+        alarm.add("action", "DISPLAY")
+        alarm.add("description", f"Mock interview with {item.partner} in 30 minutes")
+        alarm.add("trigger", -REMINDER_BEFORE)
+        event.add_component(alarm)
     if attendee:  # invitations name an organiser and the recipient; the feed does not
         organizer = vCalAddress(f"mailto:{get_settings().mail_from}")
         organizer.params["cn"] = vText("Sankt Ready")

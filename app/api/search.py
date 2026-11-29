@@ -25,7 +25,7 @@ from app.db import DbSession, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
 from app.repositories import to_domain_profile, to_domain_slot
 from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
-from app.services import rules
+from app.services import busy, rules
 from domain.matching import Criteria
 
 router = APIRouter(tags=["search"])
@@ -77,6 +77,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         now,
         scores={},  # FR-15: filled once BWL 3's scores and CS 2's rating pages are in
     )
+    # The searcher's own busy times (FR-32, without the entries of their own sessions, FR-38).
+    mine = busy.busy_of(db, user.id, now, now + busy.HORIZON)
     return SearchOut(
         matches=[
             MatchOut(
@@ -88,6 +90,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
                         format=s.format,
                         duration_minutes=s.duration // timedelta(minutes=1),
                         online=s.online,
+                        calendar_busy=busy.overlaps(s.start, s.start + s.duration, mine),
                     )
                     for s in m.free_slots
                 ],

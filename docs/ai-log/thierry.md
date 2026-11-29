@@ -960,3 +960,17 @@ ihn ins Threat Model auf.
   Ergänzen statt ums Zustimmen, weil man einem Entwurf nicht zustimmen kann. 3 neue Tests.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; die Texte der Mail gelesen.
+
+## 2026-11-29: Zwei Kalender-Ideen von CS 2 (Branch `cs1/calendar-extras`, auf `cs1/calendar`)
+
+**Prompt:** «Bau die zwei Kalender-Features von CS 2 ein»
+
+**Was zurückkam:**
+- **Erinnerung im Eintrag:** Einladung und Feed bekommen einen `VALARM` 30 Minuten vor Beginn, die Absage nicht.
+- **Hinweis beim Buchen:** Die Suche markiert freie Slots, bei denen der eigene Kalender belegt ist
+  (`calendar_busy`), und «Book a slot» zeigt denselben dezenten Hinweis wie «My slots» (FR-34).
+- Eigener Branch auf `cs1/calendar`, damit #14 für das Review gleich bleibt. 3 Tests; im Browser mit einer
+  eigenen Test-Datenbank geprüft (Carla mit einer belegten Zeit sieht den Hinweis beim passenden Slot).
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; Reihenfolge und Branch so gewählt, dass #14 nicht
+grösser wird.

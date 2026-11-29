@@ -287,7 +287,7 @@ def busy_of(db: Session, student_id: int, start: datetime, end: datetime) -> lis
     return [(s, e) for s, e in rows if (s, e) not in sessions]
 
 
-def _overlaps(start: datetime, end: datetime, intervals: list[Interval]) -> bool:
+def overlaps(start: datetime, end: datetime, intervals: list[Interval]) -> bool:
     return any(s < end and start < e for s, e in intervals)
 
 
@@ -322,7 +322,7 @@ def proposals(
             start = start.replace(minute=0) + timedelta(minutes=minute)
             while start + length <= latest:
                 utc_start = start.astimezone(UTC)
-                if utc_start <= now or _overlaps(utc_start, utc_start + length, blocked):
+                if utc_start <= now or overlaps(utc_start, utc_start + length, blocked):
                     start += QUARTER  # try the next quarter hour, so no gap is missed
                     continue
                 found.append(utc_start)
@@ -368,7 +368,5 @@ def clashing_free_slots(db: Session, student_id: int, now: datetime) -> list[Slo
         return []
     busy = busy_of(db, student_id, now, now + HORIZON + timedelta(days=90))
     return [
-        s
-        for s in slots
-        if _overlaps(s.start, s.start + timedelta(minutes=s.duration_minutes), busy)
+        s for s in slots if overlaps(s.start, s.start + timedelta(minutes=s.duration_minutes), busy)
     ]

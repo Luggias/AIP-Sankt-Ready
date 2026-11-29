@@ -31,6 +31,7 @@ export interface FreeSlot {
   format: Format
   duration_minutes: number
   online: boolean
+  calendar_busy: boolean // my connected calendar is busy then (next four weeks only)
 }
 
 /** FR-6: a student who fits the search, with their free slots, earliest first. */

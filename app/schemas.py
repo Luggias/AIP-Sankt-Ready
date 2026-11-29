@@ -249,6 +249,9 @@ class FreeSlotOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    # Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher's connected
+    # calendar is busy then. Only known for the next four weeks (FR-32).
+    calendar_busy: bool = False
 
 
 class MatchOut(BaseModel):

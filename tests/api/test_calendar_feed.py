@@ -2,6 +2,7 @@
 login. Invitations by mail may be turned off while the feed is on, so no session shows twice.
 """
 
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -50,6 +51,8 @@ def test_the_feed_shows_the_students_sessions_without_login(booked, stranger: Te
     assert event["summary"] == "Mock interview with Anna Muster (Technical)"
     assert event.decoded("dtstart") == start
     assert "attendee" not in event  # a feed names nobody
+    [alarm] = event.walk("VALARM")  # reminder 30 minutes before (idea of CS 2, PR #14)
+    assert alarm.decoded("trigger") == -timedelta(minutes=30)
 
 
 def test_a_new_link_replaces_the_old_one(booked, stranger: TestClient):  # noqa: F811

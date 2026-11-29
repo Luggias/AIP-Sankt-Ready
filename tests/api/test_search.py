@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
+import app.models as m
 from app.main import app
 from app.services import rules
 from domain.matching import Criteria
@@ -215,3 +217,18 @@ def test_fr29_suspended_students_are_not_found(
 
 def test_search_needs_a_login(client: TestClient):
     assert client.get("/api/search", params=BASE).status_code == 401
+
+
+def test_a_slot_when_my_calendar_is_busy_gets_a_note(
+    searcher: TestClient, outbox: Outbox, db: Session
+):
+    """Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher sees which
+    free slots clash with their connected calendar. Busy times are only known for four weeks."""
+    ben = student(outbox, "Ben Beispiel")
+    busy_slot, free_slot = publish(ben, 2, 13), publish(ben, 2, 16)
+    me = searcher.get("/api/me").json()["id"]
+    db.add(m.BusyTime(student_id=me, starts=in_days(2, 14), ends=in_days(2, 15)))
+    db.commit()
+    [match] = searcher.get("/api/search", params=BASE).json()["matches"]
+    flags = {slot["id"]: slot["calendar_busy"] for slot in match["slots"]}
+    assert flags == {busy_slot: True, free_slot: False}  # 13:00-14:30 overlaps 14:00-15:00

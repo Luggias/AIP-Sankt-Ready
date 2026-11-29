@@ -134,6 +134,22 @@ def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(
     assert "Please agree by" not in to_ben.text
 
 
+def test_invitations_remind_30_minutes_before(booked, outbox: Outbox):
+    """Idea of CS 2 (review of PR #14): a reminder in the entry, free through the calendar."""
+    anna, ben, booking_id, _ = booked
+    for mail in outbox.mails:  # the invitations of the booking
+        _, found = event(mail)
+        [alarm] = found.walk("VALARM")
+        assert alarm["action"] == "DISPLAY"
+        assert alarm.decoded("trigger") == -timedelta(minutes=30)
+        assert "in 30 minutes" in str(alarm["description"])
+    outbox.mails.clear()
+    ben.post(f"/api/bookings/{booking_id}/cancel")
+    for mail in outbox.mails:  # a cancelled entry reminds of nothing
+        _, found = event(mail)
+        assert found.walk("VALARM") == []
+
+
 def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
     anna, ben, booking_id, _ = booked
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
