@@ -3,7 +3,7 @@ setup change an update with a higher SEQUENCE, a cancellation removes the entry.
 booking, so calendars replace their entry instead of adding a second one.
 """
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,7 +34,11 @@ def booked(client: TestClient, outbox: Outbox):
     sign_up(client, outbox)
     ben = TestClient(app)
     sign_up(ben, outbox, BEN, name="Ben Beispiel")
-    start = quarter_hour(timedelta(days=3))
+    # At 13:00 UTC (14:00 in St. Gallen), not "now + 3 days": in the late evening a window of two
+    # hours after the session crossed midnight, and the FR-38 test found no proposals.
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(
+        hour=13, minute=0, second=0, microsecond=0
+    )
     body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
     slot = client.post("/api/slots", json=body | {"online": True}).json()
     outbox.mails.clear()
