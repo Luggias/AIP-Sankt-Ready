@@ -195,7 +195,7 @@ def test_fr28_suspended_students_get_no_token(session, db: Session, monkeypatch)
     anna.put(setup_url(booking), json=CALL)
     starts_in(db, booking, 5)
     ben_id = db.get(m.Booking, booking).booker_id
-    monkeypatch.setattr(rules, "suspended_students", lambda now: {ben_id})
+    monkeypatch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
     assert ben.post(token_url(booking), json={"accept_notice": True}).status_code == 403
     assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 200
 

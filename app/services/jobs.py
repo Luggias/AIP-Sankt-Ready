@@ -8,13 +8,15 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
+from app.api.setup import has_teams_meeting
 from app.config import get_settings
 from app.models import (
     AuthSession,
     Booking,
+    BookingSetup,
     BookingStatus,
     CancelReason,
     PasswordResetToken,
@@ -26,7 +28,14 @@ from app.models import (
 )
 from app.repositories import to_domain_slot
 from app.services import rules
-from app.services.email import EmailSender, Mail, setup_cancelled_mail, setup_reminder_mail
+from app.services.email import (
+    EmailSender,
+    Mail,
+    partner_suspended_mail,
+    setup_cancelled_mail,
+    setup_reminder_mail,
+    suspended_cancelled_mail,
+)
 from domain import types as d
 from domain.booking_rules import SetupStatus
 
@@ -111,6 +120,76 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
         else:
             db.rollback()  # release the lock
     return counts
+
+
+def suspension_cancellations(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """FR-29: the future sessions of a suspended student are cancelled, without points for anyone
+    (CancelReason.SUSPENSION). Both are told: the suspended student with the end of the
+    suspension, the other only that the session does not take place. A slot of the suspended
+    student is withdrawn; a slot they booked is free again for others.
+
+    Runs in every tick, so a suspension from a late cancellation (FR-10) reaches the bookings
+    within 10 minutes. Each booking is locked while it is decided, like in setup_deadlines.
+    """
+    counts = {"suspension_cancellations": 0}
+    until = rules.suspensions(db, now)
+    if not until:
+        return counts
+    due = (
+        select(Booking.id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            Slot.start > now,
+            or_(Booking.booker_id.in_(until), Slot.owner_id.in_(until)),
+        )
+    )
+    for booking_id in db.scalars(due).all():
+        row = db.execute(
+            select(Booking, Slot)
+            .join(Slot, Slot.id == Booking.slot_id)
+            .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
+            .with_for_update(of=Booking)
+        ).first()
+        if row is None:  # cancelled in the meantime
+            db.rollback()
+            continue
+        booking, slot = row
+        booking.status = BookingStatus.CANCELLED
+        booking.cancelled_at = now
+        booking.cancel_reason = CancelReason.SUSPENSION  # FR-29: no points for anyone
+        if slot.owner_id in until:
+            slot.deleted_at = now  # withdrawn, like when the owner cancels (FR-10)
+        teams = has_teams_meeting(db.get(BookingSetup, booking.id))
+        db.commit()
+        _tell_about_suspension(db, mailer, booking, slot, until, teams)
+        counts["suspension_cancellations"] += 1
+    return counts
+
+
+def _tell_about_suspension(
+    db: Session,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    until: dict[int, datetime],
+    teams: bool,
+) -> None:
+    pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
+    for student_id, partner_id in pair:
+        email = db.scalar(select(User.email).where(User.id == student_id))
+        partner = db.get(Profile, partner_id)
+        name = partner.name if partner else "your partner"
+        if student_id in until:
+            mail = suspended_cancelled_mail(email, name, slot.start, until[student_id])
+        else:
+            mail = partner_suspended_mail(
+                email, name, slot.start, slot_open=student_id == slot.owner_id, teams=teams
+            )
+        try:
+            mailer.send(mail)
+        except Exception:
+            log.exception("Sending %r for booking %s failed", mail.subject, booking.id)
 
 
 def _tell_both(

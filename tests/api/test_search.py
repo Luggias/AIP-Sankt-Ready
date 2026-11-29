@@ -209,7 +209,7 @@ def test_fr29_suspended_students_are_not_found(
     ben = student(outbox, "Ben Beispiel")
     publish(ben, 2)
     ben_id = ben.get("/api/me").json()["id"]
-    monkeypatch.setattr(rules, "suspended_students", lambda now: {ben_id})
+    monkeypatch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
     assert names(searcher) == []
 
 

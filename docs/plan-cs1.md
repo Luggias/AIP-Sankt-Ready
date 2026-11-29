@@ -262,6 +262,7 @@ Beschlossen in Session 2 (24.11.2026, Protokoll `docs/session-2-decisions.md`):
 - ~~Bachelor-Abkürzungen~~: bestätigt
 
 Offen (Stand 25.11.2026):
+- **Sperre in der App** (FR-28 bis FR-30, Branch `cs1/suspension`, 29.11.2026): `rules.suspended_students(db, now)` rechnet mit `status()` aus #12 auf den gespeicherten Punkten; gesperrte Personen können nicht buchen, nicht veröffentlichen und werden nicht gefunden. Gegenseitige No-Shows nach Option D, sobald Paket G Bewertungen speichert. **FR-29:** Der Tick-Job storniert die künftigen Buchungen einer gesperrten Person (`CancelReason.SUSPENSION`, keine Punkte), zieht ihre Slots zurück und schreibt beiden: der gesperrten Person mit dem Enddatum, der anderen ohne Grund («can no longer take part»). **Offen:** die Absage im Kalender, sobald #14 gemergt ist (`docs/calendar.md`, Offen, Punkt 4); die Mail «Sperre aufgehoben» macht CS 2 in Paket G.
 - **Tier-Einteilung der Firmen** (`domain/firms.py`): BWL 1 prüft noch.
 - **Format pro Slot und FR-12-Frist:** in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
