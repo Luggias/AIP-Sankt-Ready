@@ -12,6 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
+from app.api.slots import LONGEST
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingStatus, Point, Profile, Rating, Slot
@@ -46,7 +47,8 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
             at=point.at,
             reason=point.reason,
             points=POINTS[point.reason],
-            counted=counted[repositories.to_domain_point(point)],
+            counted=counted[repositories.to_domain_point(point)][0],
+            not_counted_because=counted[repositories.to_domain_point(point)][1],
             mutual=point.booking_id in mutual,
             session_start=slot.start,
             format=slot.format,
@@ -78,7 +80,7 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
             or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
             Booking.id.not_in(both_rated),
             Slot.start <= now,
-            Slot.start > now - ratings_blacklist.RATING_WINDOW - timedelta(hours=3),
+            Slot.start > now - ratings_blacklist.RATING_WINDOW - LONGEST,
         )
     ).all()
     windows = [

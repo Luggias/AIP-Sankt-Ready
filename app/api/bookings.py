@@ -15,6 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
@@ -31,11 +32,11 @@ from app.models import (
     Slot,
     User,
 )
-from app.repositories import is_booked, to_domain_slot
+from app.repositories import is_booked, received_with_sessions, to_domain_slot
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
 from app.services import rate_limit, rules
 from app.services.email import EmailSender, Mail, booking_cancelled_mail, get_email_sender
-from domain.ratings_blacklist import RATING_WINDOW
+from domain.ratings_blacklist import NO_SHOW_DELAY, RATING_WINDOW
 from domain.types import Reason
 
 log = logging.getLogger(__name__)
@@ -215,7 +216,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         )
     )
     partners = {o.student_id if b.booker_id == user.id else bo.student_id for b, _, bo, o in rows}
-    scores = rules.public_scores(db, partners, now)  # FR-15
+    public = rules.public_scores(db, partners, now)  # FR-15
+    # FR-17: the partners' revealed ratings of me, by booking
+    received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
 
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
@@ -230,15 +233,24 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner, scores.get(partner.student_id)),
+            partner=person(partner, *public.get(partner.student_id, (None, None))),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
             rating=_rating_state(booking.id in mine, slot, now),
+            no_show_from=(
+                slot.start + NO_SHOW_DELAY
+                if no_show_allowed(booking.created_at, slot.start)
+                else None
+            ),
+            received=received_out(*received[booking.id]) if booking.id in received else None,
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
-    return OverviewOut(upcoming=upcoming, past=past)
+    status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link
+    return OverviewOut(
+        upcoming=upcoming, past=past, points=status.points, suspended_until=status.suspended_until
+    )
 
 
 def _rating_state(rated: bool, slot: Slot, now) -> str | None:

@@ -68,6 +68,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         tier=query.tier,
         firm=query.firm,
     )
+    public = rules.public_scores(db, profiles, now)  # FR-15: ranks by them, shown by the name
     matches = rules.find_partners(
         user.id,
         criteria,
@@ -75,14 +76,14 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         [to_domain_slot(slot, booked=False) for slot, _ in rows],
         suspended,
         now,
-        scores=rules.public_scores(
-            db, profiles, now
-        ),  # FR-15: ranks by them, shown next to the name
+        scores={sid: scores for sid, (scores, _) in public.items()},
     )
     return SearchOut(
         matches=[
             MatchOut(
-                person=person(profiles[m.profile.student_id], m.scores),
+                person=person(
+                    profiles[m.profile.student_id], m.scores, public[m.profile.student_id][1]
+                ),
                 slots=[
                     FreeSlotOut(
                         id=s.slot_id,

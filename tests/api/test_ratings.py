@@ -42,11 +42,16 @@ def pair(client: TestClient, outbox: Outbox):
     return client, ben, client.get("/api/me").json()["id"], ben.get("/api/me").json()["id"]
 
 
-def session(db: Session, anna: TestClient, ben: TestClient, started: timedelta) -> int:
-    """Ben books a slot of Anna, which is then moved so it started ``started`` ago (60 min)."""
+def session(
+    db: Session, anna: TestClient, ben: TestClient, started: timedelta, ahead=timedelta(days=2)
+) -> int:
+    """Ben books a slot of Anna, which is then moved so it started ``started`` ago (60 min) and
+    was booked ``ahead`` of its start (a no-show needs 24 hours, NO_SHOW_MIN_NOTICE)."""
     booking_id = ben.post("/api/bookings", json={"slot_id": publish(anna, 3)}).json()["id"]
-    slot = db.get(m.Slot, db.get(m.Booking, booking_id).slot_id)
+    booking = db.get(m.Booking, booking_id)
+    slot = db.get(m.Slot, booking.slot_id)
     slot.start = datetime.now(UTC) - started
+    booking.created_at = slot.start - ahead
     db.commit()
     return booking_id
 
@@ -424,3 +429,73 @@ def test_fr13_a_running_session_can_be_rated_and_an_old_one_not(pair, db: Sessio
     old = session(db, anna, ben, timedelta(days=7, hours=1, minutes=1))
     assert overview_entry(ben, running)["rating"] == "open"
     assert overview_entry(ben, old)["rating"] is None
+
+
+# Security review of package G: a booking made shortly before the start allows no no-show report.
+
+
+def test_fr26_no_no_show_for_a_session_booked_less_than_24_hours_ahead(pair, db: Session):
+    """Ben books Anna's slot 1 minute before it starts, so no setup was agreed and Anna could
+    not attend; two such reports would suspend her at no cost to Ben."""
+    anna, ben, anna_id, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=1), ahead=timedelta(minutes=1))
+    response = rate(ben, booking, no_show=True)
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("A no-show cannot be reported for a session")
+    assert db.scalar(select(m.Point)) is None
+    assert rate(ben, booking, **GOOD).status_code == 201  # rating it normally still works
+
+
+def test_fr26_24_hours_ahead_is_enough(pair, db: Session):
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=1), ahead=timedelta(hours=24))
+    assert rate(ben, booking, no_show=True).status_code == 201
+
+
+def test_the_overview_says_from_when_a_no_show_can_be_reported(pair, db: Session):
+    anna, ben, *_ = pair
+    early = session(db, anna, ben, timedelta(hours=2))
+    late = session(db, anna, ben, timedelta(hours=2), ahead=timedelta(hours=1))
+    start = db.get(m.Slot, db.get(m.Booking, early).slot_id).start
+    shown = datetime.fromisoformat(overview_entry(ben, early)["no_show_from"])
+    assert shown == start + timedelta(minutes=15)
+    assert overview_entry(ben, late)["no_show_from"] is None
+
+
+# FR-17, FR-15, FR-27 in the overview (additions after the review of package G).
+
+
+def test_fr17_the_overview_shows_the_rating_received_once_revealed(pair, db: Session):
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, booking, **{**GOOD, "feedback": "Well prepared."}).status_code == 201
+    assert overview_entry(anna, booking)["received"] is None  # Anna has not rated yet
+    assert rate(anna, booking, **GOOD).status_code == 201
+    got = overview_entry(anna, booking)["received"]
+    assert (got["feedback"], got["performance"]) == ("Well prepared.", 2)
+
+
+def test_fr15_the_number_of_ratings_comes_with_the_scores(pair, outbox: Outbox, db: Session):
+    anna, ben, *_ = pair
+    anna_rated_three_times(db, anna, ben)
+    ben.post("/api/bookings", json={"slot_id": publish(anna, 30)})
+    (upcoming,) = ben.get("/api/overview").json()["upcoming"]
+    assert upcoming["partner"]["ratings_count"] == 3
+
+
+def test_fr27_the_overview_shows_the_points(pair, db: Session):
+    anna, ben, *_ = pair
+    book_and_cancel_late(anna, ben, 5)
+    got = ben.get("/api/overview").json()
+    assert (got["points"], got["suspended_until"]) == (1, None)
+
+
+def test_nfr4_the_rated_student_cannot_change_or_delete_it_either(pair, db: Session):
+    """NFR-4 acceptance test: as the author and as the student rated (author: test above)."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, booking, **GOOD).status_code == 201
+    for method in ("put", "patch", "delete"):
+        assert getattr(anna, method)(f"/api/bookings/{booking}/rating").status_code == 404
+    (stored,) = repositories.ratings_of_booking(db, booking)
+    assert stored.punctuality == 5

@@ -8,6 +8,8 @@ the same transaction, dated at the start of the slot (point_from_rating); a susp
 follows is applied by the tick (FR-29, jobs.suspension_cancellations).
 """
 
+from datetime import datetime, timedelta
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
@@ -15,6 +17,7 @@ from app import repositories
 from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
+from app.models import Slot
 from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
 from domain import ratings_blacklist
 from domain import types as d
@@ -22,6 +25,20 @@ from domain import types as d
 router = APIRouter(tags=["ratings"])
 
 ALREADY_RATED = "This session has already been rated by this student."
+# Security review of package G: without an agreed setup the other student cannot attend, so a
+# booking made shortly before the start must not let the booker report a no-show (two such
+# reports would suspend the slot owner at no cost). The same 24 hours as FR-12, below which a
+# booking has no setup deadline. [Decision Lukas, 30.11.2026; proposed to BWL 3 for
+# validate_rating.]
+NO_SHOW_MIN_NOTICE = timedelta(hours=24)
+LATE_BOOKING = (
+    "A no-show cannot be reported for a session booked less than 24 hours before its start. "
+    "You can still rate it."
+)
+
+
+def no_show_allowed(booking_created_at: datetime, slot_start: datetime) -> bool:
+    return slot_start - booking_created_at >= NO_SHOW_MIN_NOTICE
 
 
 @router.post("/bookings/{booking_id}/rating", status_code=status.HTTP_201_CREATED)
@@ -41,6 +58,8 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     errors = ratings_blacklist.validate_rating(
         rating, domain_booking, repositories.ratings_of_booking(db, booking.id)
     )
+    if body.no_show and not no_show_allowed(booking.created_at, slot.start):
+        errors.append(LATE_BOOKING)
     if errors:
         code = (
             status.HTTP_409_CONFLICT
@@ -80,18 +99,19 @@ def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
     rows = repositories.received_with_sessions(db, user.id, utcnow())
     return ReceivedOut(
         scores=ratings_blacklist.scores([r for r, _ in rows]),
-        ratings=[
-            ReceivedRatingOut(
-                session_start=slot.start,
-                format=slot.format,
-                submitted_at=r.submitted,
-                no_show=r.no_show,
-                punctuality=r.punctuality,
-                engagement=r.engagement,
-                preparation=r.preparation,
-                performance=r.performance,
-                feedback=r.feedback,
-            )
-            for r, slot in rows
-        ],
+        ratings=[received_out(r, slot) for r, slot in rows],
+    )
+
+
+def received_out(r: d.Rating, slot: Slot) -> ReceivedRatingOut:
+    return ReceivedRatingOut(
+        session_start=slot.start,
+        format=slot.format,
+        submitted_at=r.submitted,
+        no_show=r.no_show,
+        punctuality=r.punctuality,
+        engagement=r.engagement,
+        preparation=r.preparation,
+        performance=r.performance,
+        feedback=r.feedback,
     )

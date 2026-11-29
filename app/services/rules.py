@@ -63,26 +63,38 @@ def status_of(db: Session, student_id: int, now: datetime) -> ratings_blacklist.
     return ratings_blacklist.status(points, now, mutual_no_show_bookings=mutual)
 
 
-def counted_points(points: list[Point], mutual: set[int]) -> dict[Point, int]:
-    """FR-27: how many points each point added when it came, as BWL 3's status() counts them:
-    0 for the free mutual no-show (option D) and for a point during a suspension. Asked of
-    status() itself, with and without the point at its own time, so the page never follows
-    rules of its own (code review of package G)."""
+def counted_points(points: list[Point], mutual: set[int]) -> dict[Point, tuple[int, str | None]]:
+    """FR-27: what each point added when it came, as BWL 3's status() counts it, and why it
+    added nothing: "suspension" (it came during a suspension, which status() checks first) or
+    "free_mutual" (the student's free mutual no-show, option D). Asked of status() itself, with
+    and without the point at its own time, so the page never follows rules of its own (code
+    reviews of package G)."""
     order = sorted(set(points), key=lambda p: (p.at, p.booking_id, p.reason.value))
     counted = {}
     for i, point in enumerate(order):
         before = ratings_blacklist.status(order[:i], point.at, mutual_no_show_bookings=mutual)
         after = ratings_blacklist.status(order[: i + 1], point.at, mutual_no_show_bookings=mutual)
-        counted[point] = max(after.points - before.points, 0)
+        added = max(after.points - before.points, 0)
+        why = None
+        if added == 0:
+            suspended = before.suspended_until is not None and point.at < before.suspended_until
+            why = "suspension" if suspended else "free_mutual"
+        counted[point] = (added, why)
     return counted
 
 
-def public_scores(db: Session, student_ids, now: datetime) -> dict[int, dict[str, float] | None]:
+def public_scores(
+    db: Session, student_ids, now: datetime
+) -> dict[int, tuple[dict[str, float] | None, int]]:
     """FR-15 (BWL 3's scores): what others see of each student's revealed ratings (see
-    repositories.ratings_received), in one query. Only punctuality, engagement and preparation;
-    performance and feedback stay private (FR-16)."""
+    repositories.ratings_received), in one query, with how many ratings with scores they come
+    from. Only punctuality, engagement and preparation; performance and feedback stay private
+    (FR-16)."""
     received = repositories.ratings_received(db, student_ids, now)
-    return {sid: ratings_blacklist.scores(ratings) for sid, ratings in received.items()}
+    return {
+        sid: (ratings_blacklist.scores(ratings), sum(not r.no_show for r in ratings))
+        for sid, ratings in received.items()
+    }
 
 
 def suspended_students(db: Session, now: datetime) -> set[int]:

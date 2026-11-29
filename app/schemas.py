@@ -215,6 +215,7 @@ class PersonOut(BaseModel):
     # FR-15: averages of punctuality, engagement and preparation; None below 3 ratings, and
     # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
     scores: dict[str, float] | None = None
+    ratings_count: int | None = None  # FR-15: how many ratings the scores come from
 
 
 class SlotOut(BaseModel):
@@ -300,6 +301,11 @@ class BookingOut(BaseModel):
     # FR-13: "open" (I can rate the session now: from its start until 7 days after its end),
     # "done" (I rated it), None (not started yet, or the 7 days are over)
     rating: str | None = None
+    # FR-26 in the form: a no-show can be reported from then on; None if never (booked less than
+    # 24 h ahead, security review of package G)
+    no_show_from: datetime | None = None
+    # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
+    received: "ReceivedRatingOut | None" = None
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -427,6 +433,9 @@ class PointOut(BaseModel):
     # What it added when it came (status() of BWL 3): 0 for the free mutual no-show (option D)
     # and for a point during a suspension; otherwise ``points``
     counted: int
+    # Why ``counted`` is 0: "suspension" (came during one) or "free_mutual" (the student's own
+    # free mutual no-show in 120 days); None when it counted
+    not_counted_because: str | None
     mutual: bool  # no-show reported by both; only the first in 120 days is free (option D)
     session_start: datetime
     format: Format
@@ -464,3 +473,8 @@ class CallTokenOut(BaseModel):
 class OverviewOut(BaseModel):
     upcoming: list[BookingOut]
     past: list[BookingOut]
+    points: int = 0  # FR-27: current blacklist points, for a notice with a link to the page
+    suspended_until: datetime | None = None  # FR-28
+
+
+BookingOut.model_rebuild()  # BookingOut.received refers to ReceivedRatingOut, defined later
