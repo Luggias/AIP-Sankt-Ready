@@ -851,3 +851,29 @@ eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung m
 **Was ich geprüft oder korrigiert habe:** Die Einträge bei Swizzonic selbst gesetzt, den doppelten DMARC-Eintrag
 gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
 abgeschaltet statt weitergeleitet.
+
+## 2026-11-28: DNS von Swizzonic zu Metanet umgezogen (Branch `cs1/dns-metanet`)
+
+**Prompt:** «Was muss ich ändern, wenn ich die Domainverwaltung zu Metanet umziehe?», danach Schritt für Schritt
+«Wie geht's weiter?», «Sag Bescheid, wenn ich umstellen kann» und «Umgestellt, prüf mal».
+
+**Was zurückkam:**
+- Checkliste: alle Einträge 1:1 übernehmen, ohne SPF und MX von Swizzonic; Vorgaben des neuen Anbieters prüfen
+  (AAAA, zweiter DMARC, CAA); DNSSEC zuerst beim alten Anbieter aus, Nameserver erst nach dem Verschwinden des
+  DS-Eintrags umstellen.
+- Die Zone bei Metanet direkt bei `ch.pro.io`, `nl.pro.io` und `p.dnh.net` geprüft, bevor sie live ging: alle
+  Einträge richtig, keine störenden Vorgaben, schon signiert (Schlüssel 47569) mit CDS-Eintrag.
+- Die Registry und die öffentlichen Resolver im Hintergrund beobachtet und gemeldet, wann ich umstellen kann
+  und wann alle fünf .ch-Server auf Metanet zeigen.
+- Runbook (Abschnitt «Eigene Domain»: Metanet, DNSSEC-Stand, Vorgehen beim Anbieterwechsel) und ADR-0002.
+
+**Fehler / Debugging:** Die erste Überwachung suchte «IN DS» in der ganzen Ausgabe von `dig`; das steht auch in
+der Zeile mit der Frage, darum hätte sie das Verschwinden des DS nie gemeldet. Aufgefallen ist es, weil sie
+stattdessen warnte, Swizzonic signiere nicht mehr. Danach nur noch den Antwortteil geprüft (`+noall +answer`).
+Swizzonic hörte gleich nach dem Entfernen des DS auf zu signieren; Google antwortete darum bis zu 10 Minuten
+lang ab und zu mit SERVFAIL, bis der alte DS aus dem Cache war. whois zeigte Änderungen jeweils sofort, das
+Zonenfile der Registry erst nach rund einer Stunde, `e.nic.ch` noch zwei Minuten später.
+
+**Was ich geprüft oder korrigiert habe:** Transfer, DNSSEC bei Swizzonic und die Nameserver bei Metanet selbst
+umgestellt, die Zone bei Metanet selbst angelegt. Bei Metanet steht zu DNSSEC, die Aktivierung dauere nach
+einem Transfer bis zu 40 Tage und geschehe automatisch.

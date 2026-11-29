@@ -10,10 +10,10 @@
 > übrigen Entscheide gelten weiter. Ausserdem: Image in GHCR (mit GitHub-Token), Deploy per OIDC über
 > eine Managed Identity, Umgebung im Modus WorkloadProfiles (siehe `docs/runbook.md`).
 
-> **Nachtrag 28.11.2026:** Die Domain ist jetzt **`sanktready.ch`** (Swizzonic) statt
-> `sanktready.tsuhner.com`, der Absender `noreply@sanktready.ch`. Die alte Adresse ist abgeschaltet,
-> nicht weitergeleitet. `www.sanktready.ch` leitet in der App auf `sanktready.ch` weiter. Einträge
-> und Befehle im Runbook, Abschnitt «Eigene Domain».
+> **Nachtrag 28.11.2026:** Die Domain ist jetzt **`sanktready.ch`** statt `sanktready.tsuhner.com`,
+> der Absender `noreply@sanktready.ch`. Registrar und DNS: zuerst Swizzonic, am selben Tag zu Metanet
+> umgezogen. Die alte Adresse ist abgeschaltet, nicht weitergeleitet. `www.sanktready.ch` leitet in
+> der App auf `sanktready.ch` weiter. Einträge und Befehle im Runbook, Abschnitt «Eigene Domain».
 
 ## Kontext
 
