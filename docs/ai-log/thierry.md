@@ -988,3 +988,7 @@ grösser wird.
 - Testplan: FR-4 mit den 10 Tests statt «⏳ Paket D», die Kalender-Zeilen mit den neuen Tests.
 
 **Was ich geprüft oder korrigiert habe:** Ausgewählt, welche offenen Punkte in den PR kommen (1, 3 und 4).
+
+**Nachtrag:** Beim Schreiben der Anleitung für das Brevo-SMTP-Relay gefunden: Über SMTP fehlten der Name «Sankt
+Ready» im Absender und `Reply-To` (über die API sind beide gesetzt). Nach der Umstellung wären Antworten an
+`noreply` gegangen. Behoben in `mime_message` und `SmtpSender`, mit Test.

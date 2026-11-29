@@ -190,6 +190,14 @@ def test_over_smtp_the_invitation_is_a_calendar_alternative_outlook_understands(
     assert invite["Content-Disposition"] is None
 
 
+def test_over_smtp_name_and_reply_to_are_set_as_over_the_api():
+    """Switching to the Brevo SMTP relay must not send replies to noreply."""
+    message = mime_message("noreply@example.org", Mail(ANNA, "Hello", "Text"), "team@example.org")
+    assert message["From"] == "Sankt Ready <noreply@example.org>"
+    assert message["Reply-To"] == "team@example.org"
+    assert mime_message("noreply@example.org", Mail(ANNA, "Hello", "Text"))["Reply-To"] is None
+
+
 def test_a_mail_without_invitation_stays_plain_text():
     message = mime_message("noreply@example.org", Mail(ANNA, "Hello", "Text"))
     assert message.get_content_type() == "text/plain"
