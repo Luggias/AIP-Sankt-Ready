@@ -9,9 +9,23 @@
 # never touched (no stash).
 set -e
 
+# A missing uv stops the commit instead of skipping the checks: a skip that only prints a line on
+# stderr goes unnoticed in an IDE or the desktop app (AI log of BWL 2, review of PR #11). Those
+# apps often start git with a short PATH, so append the usual install folders. Every folder that
+# exists, not only the one with uv: node often lives elsewhere, and oxlint and tsc need it (review
+# of PR #20 by CS 1).
+for dir in "$HOME/.local/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do
+  if [ -d "$dir" ]; then
+    case ":$PATH:" in *":$dir:"*) ;; *) PATH="$PATH:$dir" ;; esac
+  fi
+done
 if ! command -v uv >/dev/null 2>&1; then
-  echo "pre-commit: uv not found, skipping checks (the CI runs them)." >&2
-  exit 0
+  cat >&2 <<'MSG'
+pre-commit: uv not found, so the checks cannot run and the commit is stopped.
+  Install uv: https://docs.astral.sh/uv/getting-started/installation/
+  If uv is in another folder, add that folder to PATH, or commit once with --no-verify.
+MSG
+  exit 1
 fi
 
 ROOT=$(git rev-parse --show-toplevel)
@@ -37,7 +51,21 @@ uv run --locked pytest -x -q --no-cov -p no:cacheprovider
 
 # Frontend only when a file under frontend/ is staged (review of PR #6 by CS 1): lint and the
 # TypeScript check of the build. Uses the installed node_modules of the working directory.
-if git -C "$ROOT" diff --cached --name-only | grep -q '^frontend/'; then
+# In a merge, compare with MERGE_HEAD instead of HEAD: otherwise every frontend file that main
+# changed counts as staged, and a merge of main would need node_modules even without own frontend
+# work. Against MERGE_HEAD only the own changes count; the other side has passed its own CI
+# (review of PR #20 by CS 1).
+base=HEAD
+if git -C "$ROOT" rev-parse -q --verify MERGE_HEAD >/dev/null; then
+  base=MERGE_HEAD
+fi
+if git -C "$ROOT" diff --cached --name-only "$base" | grep -q '^frontend/'; then
+  if ! command -v node >/dev/null 2>&1; then
+    # oxlint and tsc start with `#!/usr/bin/env node`; without node they fail with exit 127 and
+    # a message that does not say what to do (e.g. node from nvm with a short PATH).
+    echo "pre-commit: node not found; add its folder to PATH (or commit with --no-verify)." >&2
+    exit 1
+  fi
   if [ -d "$ROOT/frontend/node_modules" ]; then
     echo "pre-commit: frontend lint and types"
     ln -s "$ROOT/frontend/node_modules" frontend/node_modules
@@ -45,6 +73,8 @@ if git -C "$ROOT" diff --cached --name-only | grep -q '^frontend/'; then
     # working directory; never skip a check because of build info from another run.
     (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b --force)
   else
-    echo "pre-commit: frontend/node_modules missing, skipping frontend checks (the CI runs them)." >&2
+    # Same rule as for uv: a staged frontend change is never committed unchecked.
+    echo "pre-commit: frontend/node_modules missing; run 'npm ci' in frontend/ (or commit with --no-verify)." >&2
+    exit 1
   fi
 fi
