@@ -774,6 +774,31 @@ grün.
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
 
+## 2026-11-25: Zoom-Plan geprüft und getestet (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Mach weiter mit dem Zoom-Plan. Hier auch wieder Auto-Review und mir die manuellen Punkte durchgeben»,
+danach «Bau die lokale Testseite für das Video SDK» und «Yes, update the ADR».
+
+**Was zurückkam:**
+- `main` in den Branch gemergt; das ADR heisst jetzt 0006, weil 0005 seit PR #7 das Bedrock-ADR ist.
+- Review des ADR mit 7 Befunden, 2 wichtig: Alternativen, die NFR-5 einfacher erfüllen, fehlten (EU-Anbieter,
+  eigener Server, HSG-Zoom-Lizenz); ein Token blieb nach einem Storno gültig, und gesperrte Studierende waren nicht
+  ausgeschlossen. Dazu: Host-Rolle offen, was Zoom bekommt, Daily, veralteter Branch-Verweis und Kreditkarte,
+  Abschnittsnamen.
+- Lokale Testseite im Scratchpad (nicht im Repo): UI Toolkit von Zoom, Token vom eigenen kleinen Server, der die
+  Schlüssel aus der `.env` liest und nie anzeigt. Signatur mit einem Fake-Schlüssel geprüft.
+- Aus der Zoom-Doku: Ein Token gilt mindestens 30 Minuten; `geo_regions` kennt nur Länder (DE, NL), kein «EU».
+- ADR überarbeitet: Testergebnis, Prüfungen vor dem Token (aktive Buchung, keine Sperre, Zeitfenster), Host-Rolle,
+  `DE,NL` im Token und im Konto, was Zoom bekommt, neue Alternativen, offene Punkte.
+
+**Fehler / Debugging:** Der erste Call lief trotz `DE,NL` im Token über Ashburn (USA), rund 116 ms. Die Region im
+Token wirkt nur, wenn sie im Konto aktiviert ist.
+
+**Was ich geprüft oder korrigiert habe:** Im eigenen Konto nachgesehen, dass die HSG-Lizenz Zoom-Meetings bis 30
+Stunden mit 300 Teilnehmenden erlaubt. Ein Testkonto für das Video SDK angelegt, die Schlüssel selbst in die `.env`
+eingetragen und mit zwei Browserfenstern getestet. Die Gegenstelle in `chrome://webrtc-internals` abgelesen. Danach
+im Konto Deutschland und Niederlande aktiviert: Der Call lief über Frankfurt, rund 22 ms.
+
 ## 2026-11-25: Spike Kalender und Knopf für Teams-Meetings (Branch `cs1/teams-link`)
 
 **Prompt:** «Lass uns mit dem Entra / Kalender und den Meeting-Links weitermachen», danach die Texte von FR-31–38 und
@@ -852,6 +877,62 @@ eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung m
 gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
 abgeschaltet statt weitergeleitet.
 
+## 2026-11-28: Zoom-Erweiterung, Sicherheits-Header und Entwürfe für NFR-5 und Report (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Übernimm Punkt 4 gerne. Propose mal Punkt 1 und 5. Ich möchte danach das nicht als "Entscheidung"
+posten, sondern bewusst als klare Erweiterung. HSG-Zoom-Lizenz ist nicht wirklich eine tolle Option, der
+Teams-Link sollte aber als Rückfall / Ausweichmöglichkeit bestehen bleiben.»
+
+**Was zurückkam:**
+- `main` in den Branch gemergt (Konflikt nur im AI-Log, beide Einträge behalten).
+- Testseite mit genau unseren Headern aus `app/main.py`, ohne Isolation: Beitritt geht ohne Fehler; für zwei
+  Personen braucht es kein `SharedArrayBuffer`. An unseren Headern ändert sich nichts.
+- Neu gefunden: Das SDK schickt aus dem Browser laufend Nutzungsdaten und Logs an `us.telemetry.zoom.us` und
+  `log-external-gateway.zoom.us` (USA), ohne Option zum Abschalten in den Typen von SDK 2.6.0.
+- ADR als Erweiterung von FR-11 umformuliert; Entwürfe für NFR-5 (freiwillig, Hinweis vor dem ersten Beitritt,
+  DPA und Data Privacy Framework prüfen) und für den Report-Text; HSG-Zoom-Lizenz nicht weiter verfolgt; der
+  Teams-Link bleibt die Ausweichmöglichkeit.
+
+**Fehler / Debugging:** Im Test-Browser sind Kamera und Mikrofon gesperrt; Bild und Ton ohne Isolation sind
+deshalb noch nicht getestet.
+
+**Was ich geprüft oder korrigiert habe:** Im Zoom-Konto nachgesehen: Für die paar Test-Minuten zeigt das Dashboard
+noch keine Nutzung, es braucht keine Kreditkarte, das Konto zeigt 20 Credits Gratisnutzung. Konto und Budget
+verwalte ich. Entschieden: als Erweiterung posten, nicht als Entscheid; HSG-Zoom-Lizenz fällt weg, der Teams-Link
+bleibt.
+
+## 2026-11-28: Videocall in der App umgesetzt (Branch `cs1/zoom-plan`, ADR-0006)
+
+**Prompt:** «Bild und Ton auf http://localhost:5180/?mode=app geht. Punkt 1 + 5 passt. Wollen wir nicht schon
+alles umsetzen und dann den PR öffnen?»
+
+**Was zurückkam:**
+- `cs1/teams-link` (PR #16) in den Branch gemergt, weil der Call auf derselben Setup-Seite aufbaut.
+- Backend: Feld `video_call` im Setup (zählt als vollständiges Setup, ohne Link), Route
+  `POST /api/bookings/{id}/call-token` mit den Prüfungen aus dem ADR, signiertes Token (HS256, `DE,NL`, 30 Minuten,
+  zufälliger `user_key`), zufälliger Session-Name pro Buchung, Hinweis zu Zoom einmal pro Person; Migration und
+  15 Tests.
+- Frontend: Wahl «Video call in Sankt Ready» oder «Meeting link» unter «Online», «Join the call» ab 10 Minuten vor
+  Beginn, eigene Seite `call.html` mit Hinweis und UI Toolkit, das nur dort geladen wird.
+- Runbook (NFR-5, Secrets, Abschnitt «Videocall»), `.env.example`, `infra/set-secrets.sh zoom`, ADR und Plan.
+
+**Fehler / Debugging:**
+- Das UI Toolkit verlangt React 18, wir haben React 19. Im Bundle steckt aber sein eigenes React 18; mit einem
+  `overrides`-Eintrag installiert npm es ohne Konflikt.
+- Das Toolkit bringt globale Styles (Reset von Tailwind 3) mit. Darum eine eigene HTML-Seite statt einer Route.
+- Erster Beitritt scheiterte mit «UIToolkit config is required»: `onSessionClosed` darf erst nach `joinSession`
+  registriert werden.
+
+**Was ich geprüft oder korrigiert habe:** Bild und Ton ohne Isolation selbst mit zwei Fenstern getestet. Die
+Entwürfe zu NFR-5 und zum Report freigegeben. Entschieden: zuerst alles umsetzen, dann den PR öffnen.
+
+**Nachtrag (29.11.2026):** «Den zufälligen Session-Namen als Titel finde ich nicht so toll, braucht es das?»
+Antwort: Der Name selbst schützt nicht, beitreten kann nur, wer ein Token von uns hat. Zufällig bleibt er, weil
+lokale Datenbanken und die echte dasselbe Zoom-Konto nutzen: Mit der Buchungsnummer als Name kämen Buchung 1
+lokal und Buchung 1 live in denselben Call. Stattdessen ersetzt `src/call.css` den Titel durch «Mock interview
+with <Vorname>»; im Info-Fenster (i) bleibt der echte Name für die Fehlersuche. Von mir geprüft: zwei Personen
+im selben Call, Wiederverbinden nach Verlassen und nach Netzunterbruch; Zoom-Keys in Azure gesetzt.
+
 ## 2026-11-28: DNS von Swizzonic zu Metanet umgezogen (Branch `cs1/dns-metanet`)
 
 **Prompt:** «Was muss ich ändern, wenn ich die Domainverwaltung zu Metanet umziehe?», danach Schritt für Schritt
@@ -877,3 +958,33 @@ Zonenfile der Registry erst nach rund einer Stunde, `e.nic.ch` noch zwei Minuten
 **Was ich geprüft oder korrigiert habe:** Transfer, DNSSEC bei Swizzonic und die Nameserver bei Metanet selbst
 umgestellt, die Zone bei Metanet selbst angelegt. Bei Metanet steht zu DNSSEC, die Aktivierung dauere nach
 einem Transfer bis zu 40 Tage und geschehe automatisch.
+
+## 2026-11-29: Docs nachgeführt, PR für den Videocall (Branch `cs1/zoom-plan`)
+
+**Prompt:** «Bitte alle Docs und auch meinen KI-Log nachführen, lokalen Server beenden, pushen, PR eröffnen und
+Luggias als Reviewer hinterlegen.»
+
+**Was zurückkam:**
+- README: Videocall lokal aus, wie man ihn mit eigenen Keys testet. Testplan: Zeile für die Erweiterung von FR-11
+  und der Token-Test bei NFR-5. Runbook: Keys gesetzt, offene Punkte (DPA, Data Privacy Framework, Minuten).
+  Plan: offene Punkte zum Videocall.
+- Lokale Server gestoppt, die Test-Datenbank `sanktready_zoomtest` gelöscht.
+- Branch gepusht und PR geöffnet, Reviewer Luggias (CS 2).
+
+**Was ich geprüft oder korrigiert habe:** Zwei Personen im selben Call, Bild, Ton und Wiederverbinden selbst
+getestet; die Zoom-Keys selbst in Azure gesetzt. Entschieden, den PR erst nach der fertigen Umsetzung zu öffnen.
+
+## 2026-11-29: Review von CS 2 im Videocall eingebaut (Branch `cs1/zoom-plan`, PR #23)
+
+**Prompt:** «Setzt die Punkte in PR 23 um»
+
+**Was zurückkam:**
+- **Migrationen:** Test `tests/db/test_migrations.py`, der genau einen Head verlangt. Mit der Kalender-Migration
+  aus #14 dazu schlägt er an (nachgeprüft). Wer später gemergt wird, hängt seine Migration an die andere.
+- **Zustimmung beider:** bewusst nicht abgewartet, im ADR und in `call.py` begründet und mit einem Test
+  festgehalten. Zustimmen geht nur bis zum Beginn; eine Änderung kurz davor würde den Call sonst sperren.
+- **Styles:** gemessen statt vermutet. Berechnete Styles aller Toolkit-Elemente mit und ohne unser CSS, in
+  Vorschau, Call und Chat: Nur Fokus-Farbe und Mauszeiger auf Auswahlfeldern kamen durch, weil unser CSS in
+  Cascade-Layern liegt. `call.css` setzt beide im Toolkit zurück; danach unterscheidet sich nur der Titel.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden, dass der Call nicht auf die Zustimmung beider wartet.

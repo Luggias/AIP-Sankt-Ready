@@ -4,7 +4,7 @@ and preparation.
 How it works [CS 1, package E]:
 
 * Either student proposes a setup by saving it; saving counts as their own agreement once it
-  has a link or a place (before that it is a draft).
+  has a link, a place or the video call in the app (before that it is a draft).
 * Any change resets the other's agreement (FR-12: they agree to the current setup only).
 * The other agrees to exactly the version they saw (`version`); if it changed in the meantime,
   they get 409 and look again.
@@ -29,10 +29,11 @@ from sqlalchemy import delete, select
 
 from app.api.slots import person
 from app.auth import CurrentUser
+from app.config import get_settings
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
-from app.services import rules
+from app.services import rules, video_call
 
 router = APIRouter(tags=["setup"])
 
@@ -68,12 +69,19 @@ def has_teams_meeting(setup: BookingSetup | None) -> bool:
     return any(host == h or host.endswith("." + h) for h in TEAMS_HOSTS)
 
 
+def complete(setup: BookingSetup) -> bool:
+    """A setup both can agree to: it says where to meet (a link, a place or the video call)."""
+    return bool(setup.location) or setup.video_call
+
+
 def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
     partner_id = slot.owner_id if booking.booker_id == user_id else booking.booker_id
     setup = db.get(BookingSetup, booking.id)
     agreed = set(
         db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
     )
+    opens, closes = video_call.window(slot.start, slot.duration_minutes)
+    me = db.get(User, user_id)
     return SetupOut(
         booking_id=booking.id,
         start=slot.start,
@@ -89,6 +97,11 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         online=setup.online if setup else slot.online,
         location=setup.location if setup else "",
         preparation=setup.preparation if setup else "",
+        video_call=setup.video_call if setup else False,
+        video_call_available=get_settings().video_call_enabled,
+        call_opens_at=opens,
+        call_closes_at=closes,
+        call_notice_accepted=me.call_notice_at is not None,
         agreed_by_me=user_id in agreed,
         agreed_by_partner=partner_id in agreed,
         agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, utcnow()),
@@ -126,6 +139,13 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
+    # Without Zoom keys the option is not offered; a setup that already has it may keep it.
+    had_call = setup is not None and setup.video_call
+    if body.video_call and not had_call and not get_settings().video_call_enabled:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The video call in Sankt Ready is not available. Paste a meeting link instead.",
+        )
     fields = body.model_dump()
     if setup is None:
         setup = BookingSetup(booking_id=booking.id, **fields, updated_at=utcnow())
@@ -141,8 +161,9 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
-    # Without a link or place it is a draft: nobody agrees to it, not even by saving it twice.
-    if setup.location and db.get(SetupAgreement, (booking.id, user.id)) is None:
+    # Without a link, place or video call it is a draft: nobody agrees to it, not even by saving
+    # it twice.
+    if complete(setup) and db.get(SetupAgreement, (booking.id, user.id)) is None:
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
     db.commit()
     return _out(db, booking, slot, user.id)
@@ -160,7 +181,7 @@ def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> S
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The setup has just changed. Check it again, then agree."
         )
-    if not setup.location:
+    if not complete(setup):
         need = "a meeting link" if setup.online else "a place"
         raise HTTPException(status.HTTP_409_CONFLICT, f"The setup needs {need} first.")
     if db.get(SetupAgreement, (booking.id, user.id)) is None:

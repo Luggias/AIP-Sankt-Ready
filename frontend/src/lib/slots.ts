@@ -74,6 +74,7 @@ export interface SetupFields {
   focus: string
   online: boolean
   location: string // online: meeting link; in person: place
+  video_call: boolean // ADR-0006: online in the app's own call, then without a link
   preparation: string
 }
 
@@ -93,6 +94,10 @@ export interface Setup extends SetupFields {
   agree_by: string | null // as in Session
   editable: boolean
   free_cancel_until: string | null // FR-10: cancelling is free until then; null: it gives a point
+  video_call_available: boolean // the server has Zoom keys, so the form offers the call
+  call_opens_at: string // 10 minutes before the start
+  call_closes_at: string // 30 minutes after the planned end
+  call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
