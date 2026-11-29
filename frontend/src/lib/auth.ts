@@ -60,6 +60,9 @@ export function useLogin() {
   })
 }
 
+/** Router state of "Log out" in the account menu; without it /logout asks first (pages/logout.tsx). */
+export const LOGOUT_FROM_MENU = { fromMenu: true }
+
 export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),

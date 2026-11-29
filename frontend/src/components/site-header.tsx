@@ -1,4 +1,5 @@
 import { LogOut, UserRound } from "lucide-react"
+import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
 import { Logo } from "@/components/logo"
@@ -11,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { type Me, useLogout, useMe } from "@/lib/auth"
+import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 const NAV = [
@@ -82,9 +83,15 @@ function initials(me: Me): string {
 
 /** Round button with the initials; opens a menu with the profile and logging out. */
 function AccountMenu({ me }: { me: Me }) {
-  const logout = useLogout()
   const navigate = useNavigate()
   const onProfile = useLocation().pathname.startsWith("/profile")
+  // After choosing an entry the menu puts the focus back on its button, also when the page has
+  // just opened its "Leave without saving?" dialog; the dialog keeps it instead (review of PR #18).
+  const leaving = useRef(false)
+  const go = (to: string, state?: unknown) => {
+    leaving.current = true
+    navigate(to, { state })
+  }
 
   return (
     <DropdownMenu modal={false}>
@@ -98,17 +105,23 @@ function AccountMenu({ me }: { me: Me }) {
       >
         {initials(me)}
       </DropdownMenuTrigger>
-      <DropdownMenuContent>
+      <DropdownMenuContent
+        onCloseAutoFocus={(event) => {
+          if (leaving.current) event.preventDefault()
+          leaving.current = false
+        }}
+      >
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           {me.profile?.name && <span className="truncate font-medium">{me.profile.name}</span>}
           <span className="truncate text-xs text-muted-foreground">{me.email}</span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => navigate("/profile")}>
+        <DropdownMenuItem onSelect={() => go("/profile")}>
           <UserRound />
           Profile
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>
+        {/* Through the router: a page with unsaved changes asks first (review of PR #18, CS 1). */}
+        <DropdownMenuItem onSelect={() => go("/logout", LOGOUT_FROM_MENU)}>
           <LogOut />
           Log out
         </DropdownMenuItem>

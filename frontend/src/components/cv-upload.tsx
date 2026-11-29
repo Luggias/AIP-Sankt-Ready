@@ -8,9 +8,11 @@ import { api } from "@/lib/api"
 import { errorMessage, type ProfileDraft } from "@/lib/auth"
 
 /*
- * FR-19, FR-20, FR-22 (CS 2): first onboarding step. The PDF goes to POST /api/cv/suggestions
- * and is not stored. Suggestions are only preselected: the next steps let the student confirm
- * or change each value (FR-21). Skipping is always possible (FR-19).
+ * FR-19, FR-20, FR-22 (CS 2): first onboarding step, and on the profile page (package P). The PDF
+ * goes to POST /api/cv/suggestions and is not stored. Onboarding: suggestions are only preselected,
+ * the next steps let the student confirm or change each value (FR-21). Profile page: they appear
+ * as a list of changes (empty values dropped), saved only with "Save changes". Skipping is always
+ * possible (FR-19).
  */
 
 const MAX_BYTES = 5 * 1024 * 1024 // FR-19; the server checks it as well

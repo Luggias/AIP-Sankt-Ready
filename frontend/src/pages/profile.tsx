@@ -5,6 +5,13 @@ import { AppShell } from "@/components/app-shell"
 import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
 import { FormError } from "@/components/form"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Profile, type ProfileDraft, useMe } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
@@ -138,19 +145,22 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
         </div>
       </form>
 
-      {blocker.state === "blocked" && (
-        <div role="alertdialog" aria-labelledby="leave" className="fixed inset-x-4 bottom-4 z-50 mx-auto grid max-w-md gap-3 rounded-2xl bg-background p-5 shadow-lg ring-1 ring-foreground/10">
-          <p id="leave" className="font-medium">Leave without saving your changes?</p>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => blocker.reset()}>
-              Stay
-            </Button>
-            <Button variant="destructive" onClick={() => blocker.proceed()}>
+      {/* A real dialog (review of PR #18 by CS 1): focus moves in, Escape and "Stay" keep the page. */}
+      <AlertDialog open={blocker.state === "blocked"} onOpenChange={(open) => !open && blocker.reset?.()}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Leave without saving your changes?</AlertDialogTitle>
+          <AlertDialogDescription>Your changes to the profile are lost.</AlertDialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            {/* AlertDialogCancel gets the focus when the dialog opens and closes it (onOpenChange). */}
+            <AlertDialogCancel asChild>
+              <Button variant="ghost">Stay</Button>
+            </AlertDialogCancel>
+            <Button variant="destructive" onClick={() => blocker.proceed?.()}>
               Leave
             </Button>
           </div>
-        </div>
-      )}
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
