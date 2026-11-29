@@ -72,7 +72,7 @@ BWL 2 (fachlich).
   nur kommentiert, mit Feature-Ideen (25.11.2026)
 - [x] PR #1 (BWL 1): zwei Runden, freigegeben, gemergt 29.11.2026
 - [x] BWL 3: Code-Review von #12, vier Runden, gemergt 29.11.2026
-- [x] Review #22, #23, #24, #25, #26 freigegeben (29.11.2026); #14 zweite Runde kommentiert (RRULE-Rechenzeit offen)
+- [x] Review #22, #23, #24, #25, #26 freigegeben (29.11.2026), #22, #23, #25, #26 gemergt; #14 zweite Runde kommentiert, RRULE-Fix von CS 1 seither in #14
 - [ ] Review-Protokolle unter `docs/reviews/` wie bei CS 1 (Grundlage für Abschnitt 4 und 5 des Reports)
 - Regel seit 24.11.2026: vor jeder PR und jeder erneuten Review-Anfrage eigenes `/code-review`
 
@@ -119,7 +119,7 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
 
 ### G: Bewertung und Blacklist · Branch `cs2/ratings` · FR-13, FR-16, FR-27; Einbau FR-14, 15, 26, 28, 30; NFR-2, NFR-4
 Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/models/rating.py`). Sperre
-(FR-28, FR-30) und die Stornos nach FR-29 baut CS 1 in #25; `rules.suspensions` liefert das Ende der Sperre.
+(FR-28, FR-30) und die Stornos nach FR-29 hat CS 1 in #25 gebaut (gemergt); `rules.suspensions` liefert das Ende der Sperre.
 - [ ] Repository: ORM ↔ `domain.types.Rating` / `Point`
 - [ ] FR-13: Nach dem geplanten Ende fragt die App beide Personen nach der Bewertung (Hinweis in der
   Übersicht, optional per Mail); Formular mit 4 Kriterien 1–5, No-Show-Schalter (FR-26), freier Text
@@ -129,7 +129,7 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   einer dritten Person (Testfall laut Aufteilung bei BWL 3, Umsetzung im API-Test bei mir)
 - [ ] FR-15: Scores über `scores()` im Profil und für die Suche bereitstellen
 - [ ] FR-27: Seite «Blacklist» mit aktuellen Punkten, Session und Grund pro Punkt
-- [ ] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, freigegeben, noch nicht gemergt)
+- [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)
 - [ ] Mail «Sperre aufgehoben» und Hinweis auf der Blacklist-Seite (Übergabe aus #25)
 - [ ] Tests: jeder Fehlerfall aus `validate_rating` über die API; Ablauf Buchung → Bewertung → Punkt → Sperre
 
@@ -140,7 +140,7 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   beim Buchen senden, nicht über den 10-Minuten-Tick. Systemtest prüft die Zeitstempel beider Mails.
 - [ ] FR-9: Erinnerung 24 h vor der Session über den Tick-Job
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
-- [ ] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, freigegeben, noch nicht gemergt)
+- [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [ ] FR-36 (CS 1): Einladungen mit `.ics` baut CS 1 in #14 (`booked_mail`, auch die Buchungsmail FR-8);
   Setup-Mails mit Frist FR-12 ebenfalls in #14. Mein Teil: Texte prüfen, sobald #14 gemergt ist
 - [ ] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist; Hinweis in der Übersicht und
