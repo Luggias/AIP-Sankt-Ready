@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Annotated
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -15,7 +16,7 @@ from pydantic import (
 )
 
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
-from domain import programmes
+from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
 from domain.types import DURATIONS, Format, Gpa, Track
 
@@ -24,7 +25,16 @@ _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
 
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Firm = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Language = Annotated[str, StringConstraints(pattern=r"^[a-z]{2}$")]  # ISO 639-1, e.g. "de"
+
+
+def _known_language(code: str) -> str:
+    """Only the codes the form offers (domain/languages.py; review of PR #19 by CS 1)."""
+    if code not in languages.CODES:
+        raise ValueError(f"Unknown language code: {code!r}.")
+    return code
+
+
+Language = Annotated[str, AfterValidator(_known_language)]  # ISO 639-1, e.g. "de"
 
 
 def normalize_hsg_email(value: str) -> str:
