@@ -154,7 +154,7 @@ def test_m21_slot_of_another_format_does_not_count():  # FR-5, FR-6 (Session 2)
     assert [s.slot_id for s in result[0].free_slots] == [31]
 
 
-# --- Ties: average of the three FR-15 scores, then student_id ----------------
+# --- Ties: average over all score values, then student_id --------------------
 def sc(punctuality, engagement, preparation):
     """The scores of one student as ratings_blacklist.scores() returns them."""
     return {"punctuality": punctuality, "engagement": engagement, "preparation": preparation}
@@ -222,7 +222,7 @@ def test_m20_tie_break_uses_average_not_one_score():  # FR-5 [decision]
 
 
 def test_m23_scores_with_missing_keys_do_not_crash():  # FR-15 [decision]
-    # Average only over the FR-15 scores that are present; none present = no scores.
+    # Average over all values of the dict; None or an empty dict = no scores.
     # B: only punctuality 4 (average 4.0); C: empty dict (no scores, last);
     # D: 3 everywhere (3.0); E: engagement 5, preparation 4 (average 4.5).
     b = profile(2)

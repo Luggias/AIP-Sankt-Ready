@@ -43,8 +43,9 @@ def find_partners(
 ) -> list[Match]:
     """FR-5, FR-6, FR-29: students matching the criteria with at least one
     free future slot of the searched format; never the searcher, never
-    suspended students. Sorted by earliest free slot, then the average of
-    the three FR-15 scores (none last), then student_id.
+    suspended students. Sorted by earliest free slot, then the average over
+    all values of the scores dict, as in app/services/rules.py (none last),
+    then student_id.
 
     scores (Session 2, from the draft of BWL 1): student_id -> the result of
     ratings_blacklist.scores(), or None while not visible yet. Each Match

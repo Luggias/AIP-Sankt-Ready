@@ -62,7 +62,11 @@ waren grün, weil sie auf derselben falschen Annahme beruhten.
 - Entschieden: Die Suche zeigt alle drei Scores; Gleichstand nach ihrem Durchschnitt.
 - Derselbe Prompt an Claude Code ergab drei verschiedene Pläne; einen (Durchschnitt über alle
   Werte des Dict statt über die drei Scores) habe ich abgelehnt, obwohl er alle Tests bestanden
-  hätte. Neuer Test M-20 fängt diesen Fehler.
+  hätte. Neuer Test M-20 prüft, dass bei Gleichstand der Durchschnitt entscheidet und nicht ein
+  einzelner Score (z. B. nur Pünktlichkeit); die abgelehnte Regel «alle Werte des Dict» fängt er
+  nicht, weil er nur die drei Schlüssel nutzt. Genau diese Regel gilt seit dem 27.11. (siehe dort).
+- Korrektur 29.11. nach Hinweis von CS 1 im Review: Hier stand zuerst fälschlich, M-20 fange den
+  abgelehnten Plan.
 
 **Fehler / Debugging:** Grüne Tests und falscher Code zugleich: Tests prüfen nur, was sie annehmen.
 
