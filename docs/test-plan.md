@@ -41,7 +41,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
-| FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
+| FR-7, 10, 12, Teil 29 | BWL 2 | B-1 bis B-4 und Grenzfälle, `tests/domain/test_booking_rules.py` (18 Tests, inkl. kurzfristige Buchung aus Session 2) | ✅ |
 | FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-11 (Videocall, Erweiterung, ADR-0006) | CS 1 | `tests/api/test_call.py` (15 Tests): Call als vollständiges Setup, nur online und ohne Link, ohne Zoom-Keys nicht angeboten; Token nur für die zwei Teilnehmenden einer aktiven Buchung, im Zeitfenster (10 min vorher bis 30 min nach dem Ende, Grenzen getestet), nicht gesperrt (FR-28); Host ist die Besitzerin des Slots; Hinweis zu Zoom einmal; Token nach den Regeln von Zoom. Zwei Personen, Bild, Ton und Wiederverbinden von Hand (CS 1, 28.11.2026) | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
