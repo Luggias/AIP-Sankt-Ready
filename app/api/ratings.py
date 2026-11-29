@@ -1,0 +1,60 @@
+"""Rating a session (CS 2, package G): FR-13, FR-14, FR-26, NFR-4.
+
+The rules are BWL 3's (domain/ratings_blacklist.py); this route only loads, checks and stores.
+A rating is written once and never changed or deleted (NFR-4): there is no PUT, PATCH or DELETE,
+and tests/api/test_ratings.py checks that. A no-show report gives the other student a point in
+the same transaction, dated at the start of the slot (point_from_rating); a suspension that
+follows is applied by the tick (FR-29, jobs.suspension_cancellations).
+"""
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy.exc import IntegrityError
+
+from app import repositories
+from app.api.setup import active_session
+from app.auth import CurrentUser
+from app.db import DbSession, utcnow
+from app.schemas import RatingIn, RatingOut
+from domain import ratings_blacklist
+from domain import types as d
+
+router = APIRouter(tags=["ratings"])
+
+ALREADY_RATED = "This session has already been rated by this student."
+
+
+@router.post("/bookings/{booking_id}/rating", status_code=status.HTTP_201_CREATED)
+def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> RatingOut:
+    """FR-13: the student rates the other participant of an active (not cancelled) session,
+    from its start until 7 days after its end. Anyone else gets 404, like for other sessions."""
+    booking, slot = active_session(db, booking_id, user.id)
+    partner = slot.owner_id if user.id == booking.booker_id else booking.booker_id
+    rating = d.Rating(
+        booking_id=booking.id,
+        rater_id=user.id,
+        rated_id=partner,
+        submitted=utcnow(),
+        **body.model_dump(),
+    )
+    domain_booking = repositories.to_domain_booking(db, booking, slot)
+    errors = ratings_blacklist.validate_rating(
+        rating, domain_booking, repositories.ratings_of_booking(db, booking.id)
+    )
+    if errors:
+        code = (
+            status.HTTP_409_CONFLICT
+            if errors == [ALREADY_RATED]
+            else status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+        raise HTTPException(code, " ".join(errors))
+
+    repositories.add_rating(db, rating)
+    point = ratings_blacklist.point_from_rating(rating, domain_booking)
+    if point is not None:  # FR-26: 2 points for the other student
+        repositories.add_point(db, point)
+    try:
+        db.commit()
+    except IntegrityError:  # FR-14: the same student sent it twice at the same moment
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED) from None
+    return RatingOut(booking_id=booking.id, no_show=rating.no_show)

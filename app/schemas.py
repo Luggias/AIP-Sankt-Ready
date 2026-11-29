@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictInt,
     StringConstraints,
     field_validator,
     model_validator,
@@ -362,6 +363,30 @@ class CancelOut(BaseModel):
     """FR-10: the points the student who cancelled received (0 or 1)."""
 
     points: int
+
+
+MAX_FEEDBACK = 2000  # characters of written feedback (FR-16)
+
+
+class RatingIn(BaseModel):
+    """FR-13, FR-26: four scores 1-5 and feedback, or a no-show without either. The range is
+    checked by BWL 3's validate_rating, so its messages reach the student; strict ints only, so
+    True or "5" are not read as numbers. Who is rated follows from the booking (extra fields are
+    refused)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    no_show: bool = False
+    punctuality: StrictInt | None = None
+    engagement: StrictInt | None = None
+    preparation: StrictInt | None = None
+    performance: StrictInt | None = None  # FR-16: only the rated student sees it
+    feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
+
+
+class RatingOut(BaseModel):
+    booking_id: int
+    no_show: bool
 
 
 class AgreeIn(BaseModel):
