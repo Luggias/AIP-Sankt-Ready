@@ -24,6 +24,7 @@ from app.models import (
     Profile,
     SetupAgreement,
     Slot,
+    SuspensionNotice,
     User,
 )
 from app.repositories import to_domain_slot
@@ -35,6 +36,7 @@ from app.services.email import (
     setup_cancelled_mail,
     setup_reminder_mail,
     suspended_cancelled_mail,
+    suspension_lifted_mail,
 )
 from domain import types as d
 from domain.booking_rules import SetupStatus
@@ -210,3 +212,48 @@ def _tell_both(
             mailer.send(mail)
         except Exception:
             log.exception("Sending %r for booking %s failed", mail.subject, booking.id)
+
+
+def suspension_lifted(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """FR-27: when a suspension ends, the student gets one mail. Suspensions are computed, not
+    stored (rules.suspensions), so each tick first notes who is suspended and until when
+    (SuspensionNotice), then mails everyone noted who is no longer suspended. That also covers a
+    suspension that ends early because a late report made a no-show mutual (option D), and a
+    tick that did not run: the mail comes with the next one. A new suspension after one that
+    ended starts a new notice. Each notice is locked while its mail is decided, so two ticks
+    at the same moment send it once."""
+    counts = {"suspension_lifted_mails": 0}
+    until = rules.suspensions(db, now)
+    notices = {n.student_id: n for n in db.scalars(select(SuspensionNotice))}
+    for student_id, end in until.items():
+        notice = notices.get(student_id)
+        if notice is None:
+            db.add(SuspensionNotice(student_id=student_id, until=end))
+        elif notice.lifted_mail_at is not None or notice.until != end:
+            notice.until, notice.lifted_mail_at = end, None  # a new or recomputed suspension
+    db.commit()
+
+    for student_id, notice in notices.items():
+        if student_id in until or notice.lifted_mail_at is not None:
+            continue
+        locked = db.scalar(
+            select(SuspensionNotice)
+            .where(
+                SuspensionNotice.student_id == student_id,
+                SuspensionNotice.lifted_mail_at.is_(None),
+            )
+            .with_for_update()
+        )
+        if locked is None:  # sent by another tick in the meantime
+            db.rollback()
+            continue
+        locked.lifted_mail_at = now
+        db.commit()
+        email = db.scalar(select(User.email).where(User.id == student_id))
+        link = f"{get_settings().app_base_url.rstrip('/')}/blacklist"
+        try:
+            mailer.send(suspension_lifted_mail(email, link))
+        except Exception:
+            log.exception("Sending the end of the suspension to student %s failed", student_id)
+        counts["suspension_lifted_mails"] += 1
+    return counts

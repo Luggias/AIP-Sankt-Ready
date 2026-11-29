@@ -29,4 +29,5 @@ def tick(
         jobs.delete_expired(db, now)
         | jobs.setup_deadlines(db, now, mailer)
         | jobs.suspension_cancellations(db, now, mailer)  # FR-29
+        | jobs.suspension_lifted(db, now, mailer)  # FR-27
     )
