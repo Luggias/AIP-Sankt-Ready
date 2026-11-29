@@ -33,7 +33,7 @@ export interface Me {
   profile: Profile | null
 }
 
-const ME = ["me"] as const
+export const ME = ["me"] as const
 
 /** The logged-in student, or null for visitors (401). */
 export function useMe() {
@@ -59,6 +59,9 @@ export function useLogin() {
     onSuccess: (me) => client.setQueryData(ME, me),
   })
 }
+
+/** Router state of "Log out" in the account menu; without it /logout asks first (pages/logout.tsx). */
+export const LOGOUT_FROM_MENU = { fromMenu: true }
 
 export function useLogout() {
   return useMutation({

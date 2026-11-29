@@ -9,11 +9,13 @@ import { RequireAuth } from "@/components/require-auth"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
 import { FindPage } from "@/pages/find"
 import { OverviewPage } from "@/pages/overview"
+import { ProfilePage } from "@/pages/profile"
 import { SessionPage } from "@/pages/session"
 import { SlotsPage } from "@/pages/slots"
 import { ConfirmPage } from "@/pages/confirm"
 import { LandingPage } from "@/pages/landing"
 import { LoginPage } from "@/pages/login"
+import { LogoutPage } from "@/pages/logout"
 import { OnboardingPage } from "@/pages/onboarding"
 import { ForgotPasswordPage, ResetPasswordPage } from "@/pages/password"
 import { NotFoundPage } from "@/pages/placeholder"
@@ -24,6 +26,7 @@ const router = createBrowserRouter([
   { path: "/onboarding", element: <OnboardingPage /> },
   { path: "/confirm", element: <ConfirmPage /> },
   { path: "/login", element: <LoginPage /> },
+  { path: "/logout", element: <LogoutPage /> },
   { path: "/forgot-password", element: <ForgotPasswordPage /> },
   { path: "/reset-password", element: <ResetPasswordPage /> },
   // Logged in only.
@@ -31,6 +34,7 @@ const router = createBrowserRouter([
   { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
   { path: "/find", element: <RequireAuth><FindPage /></RequireAuth> },
   { path: "/sessions/:id", element: <RequireAuth><SessionPage /></RequireAuth> },
+  { path: "/profile", element: <RequireAuth><ProfilePage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
 
