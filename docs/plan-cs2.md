@@ -120,18 +120,26 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
 ### G: Bewertung und Blacklist · Branch `cs2/ratings` · FR-13, FR-16, FR-27; Einbau FR-14, 15, 26, 28, 30; NFR-2, NFR-4
 Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/models/rating.py`). Sperre
 (FR-28, FR-30) und die Stornos nach FR-29 hat CS 1 in #25 gebaut (gemergt); `rules.suspensions` liefert das Ende der Sperre.
-- [ ] Repository: ORM ↔ `domain.types.Rating` / `Point`
-- [ ] FR-13: Nach dem geplanten Ende fragt die App beide Personen nach der Bewertung (Hinweis in der
-  Übersicht, optional per Mail); Formular mit 4 Kriterien 1–5, No-Show-Schalter (FR-26), freier Text
-- [ ] `POST /api/bookings/{id}/rating`: `validate_rating` (FR-14), speichern, bei No-Show
-  `point_from_rating` (FR-26), alles in einer Transaktion. **Kein** Update- oder Delete-Pfad (NFR-4)
-- [ ] FR-16 / NFR-2: Performance und Feedback sieht nur die bewertete Person; Integrationstest mit
-  einer dritten Person (Testfall laut Aufteilung bei BWL 3, Umsetzung im API-Test bei mir)
-- [ ] FR-15: Scores über `scores()` im Profil und für die Suche bereitstellen
-- [ ] FR-27: Seite «Blacklist» mit aktuellen Punkten, Session und Grund pro Punkt
+- [x] Repository: ORM ↔ `domain.types.Rating` / `Point` (`app/repositories.py`, nichts committet dort)
+- [x] FR-13: Die Übersicht fragt nach dem Ende nach der Bewertung (`BookingOut.rating`, Hinweis oben);
+  Formular `/sessions/:id/rate` mit 4 Kriterien 1–5, No-Show-Schalter (FR-26), freier Text. Ohne Mail.
+- [x] `POST /api/bookings/{id}/rating`: `validate_rating` (FR-14), speichern, bei No-Show
+  `point_from_rating` (FR-26), alles in einer Transaktion. Kein Update- oder Delete-Pfad (NFR-4, Test
+  über alle Router)
+- [x] FR-16 / NFR-2: `GET /api/ratings/received` nur für die bewertete Person; eine dritte Person ruft
+  jede GET-Route ohne ID auf und sieht weder Performance noch Feedback
+- [x] FR-15: Scores über `scores()` in Suche, Übersicht und Profil, eine Abfrage für alle Personen
+- [x] **Verdeckte Bewertung** (automatischer Security-Review): Eine Bewertung zählt und ist sichtbar,
+  sobald die bewertete Person dieselbe Session auch bewertet hat oder 7 Tage um sind. Sonst könnte sie
+  eine schlechte Bewertung lesen und mit einer schlechten beantworten. [Annahme CS 2] Wer bewertet hat,
+  wird nicht genannt.
+- [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
+  jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)
-- [ ] Mail «Sperre aufgehoben» und Hinweis auf der Blacklist-Seite (Übergabe aus #25)
-- [ ] Tests: jeder Fehlerfall aus `validate_rating` über die API; Ablauf Buchung → Bewertung → Punkt → Sperre
+- [x] Mail «Sperre aufgehoben»: Tabelle `suspension_notices` (Migration `8f523a1619bf`), Job
+  `suspension_lifted` im Tick, genau einmal pro Sperre (Entscheid Lukas 29.11.2026: mit Tabelle)
+- [x] Tests: jeder Fehlerfall aus `validate_rating`, den eine Anfrage auslösen kann, über die API (drei
+  kann sie nicht, Begründung in `tests/api/test_ratings.py`); Ablauf Buchung → No-Show → Punkt → Sperre
 
 ### H: E-Mails · Branch `cs2/emails` · FR-8, FR-9; Mails zu FR-12 und FR-29; NFR-8
 - [ ] Texte der bestehenden Mails überarbeiten (`app/services/email.py`), inklusive

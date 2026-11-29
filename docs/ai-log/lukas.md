@@ -213,3 +213,52 @@ Console; ich habe es korrigiert.
 
 **Gelernt:** Eine Zeitgrenze schützt nur dort, wo der Code nachschaut. Ein Befund, der im Diff echt
 aussieht, braucht einen Test, bevor er in eine Review kommt.
+
+---
+
+## 2026-11-29/30: Review #14 (dritte Runde) und Paket G (Bewertung und Blacklist)
+
+**Prompt (gekürzt):** > Prüfe, ob ich noch etwas reviewen muss. Bitte hilf mir, #14 zu reviewen. Danach:
+> Paket G nach `.claude/handoff-paket-g.md`, «mache alle Schritte fertig», nach jedem Schritt committen.
+
+**Was zurückkam:** Für #14 eine Review mit `/code-review` (high) über den ganzen PR und eigenen Messungen
+zum neuen Commit (Schätzung der RRULE-Wiederholungen). Für Paket G zehn Commits: Repository,
+`POST /api/bookings/{id}/rating`, `GET /api/ratings/received`, Scores in Suche und Übersicht, Hinweis in
+der Übersicht, `GET /api/blacklist`, Mail «Sperre aufgehoben» mit Tabelle und Migration, Frontend
+(Bewertungsseite, Blacklist-Seite, empfangene Bewertungen im Profil), dazu die Fixes aus `/code-review`.
+
+**Was ich geprüft oder korrigiert habe:**
+- #14: Die Befunde zu `VTIMEZONE` nachgemessen, jeder Fall in einem eigenen Prozess mit eigener TZID
+  (2,4 s bis 31 s für 0,4 bis 1,2 KB). Dabei aufgefallen: Eigene Zeitzonen gelten prozessweit für alle,
+  die danach gelesen werden (01:00 statt 09:00 UTC), mit Gegenprobe allein (09:00). Die fünf wichtigen
+  Befunde von `/code-review` am Code nachvollzogen (STARTTLS ohne Kontext in Python 3.14 nachgesehen);
+  im Kommentar steht, welche Punkte nur gelesen und nicht nachgestellt sind.
+- Paket G: Entscheid für die Mail «Sperre aufgehoben» mit eigener Tabelle (idempotent, auch wenn ein
+  Tick ausfällt). Die Migration gegen ein lokales Postgres geprüft: Upgrade, Downgrade, `alembic check`,
+  `tests/db` mit `TEST_DATABASE_URL`.
+- Ein automatischer Security-Review meldete, dass die bewertete Person eine Bewertung sofort liest und
+  darauf mit ihrer eigenen antworten kann. Übernommen als verdeckte Bewertung: sichtbar und gezählt erst,
+  wenn beide bewertet haben oder 7 Tage um sind.
+- `/code-review` (high) über den Branch: 8 Befunde, 7 behoben. Nicht übernommen: Die Blacklist zeigt
+  einen No-Show-Punkt sofort. Das ist Risiko A11 (mit Option D akzeptiert), FR-27 verlangt die
+  aktuellen Punkte, und eine Sperre meldet sich ohnehin über FR-29.
+- Im Browser (headless Chrome über das DevTools-Protokoll, eigene SQLite-Datenbank): Hinweis in der
+  Übersicht, Formular ohne Scores (vier Hinweise), Senden, «already rated», Profil, Blacklist, 390 px
+  ohne horizontales Scrollen, keine Fehler in der Konsole.
+
+**Fehler / Debugging:**
+- Der NFR-4-Test erwartete 405 für PUT/DELETE; die App antwortet mit 404, weil `/api/{path:path}` jede
+  unbekannte Methode fängt (CS 1). Der Test prüft jetzt über alle Router, dass es keinen solchen Pfad gibt.
+- `ResourceWarning`s: zuerst einem Test zugeschrieben, weil sie ohne ihn verschwanden. Sie verschwanden
+  aber ohne irgendeinen Test; die Ursache waren nie geschlossene SQLite-Engines in zwei Fixtures. Mit
+  `dispose()` sind auch die 9 Warnungen von `main` weg.
+- Drei Testerwartungen von mir waren falsch (Storno 50 h vorher gibt keinen Punkt; mit verdeckter
+  Bewertung sieht Ben Annas Bewertung, sobald sie geantwortet hat; eine gesperrte Person kann nicht
+  buchen, also auch nicht spät stornieren). Der Code war jeweils richtig.
+- Die Chrome-Erweiterung war mit einem anderen Konto verbunden; statt Playwright nachzuladen lief der
+  Browsertest über das eingebaute `WebSocket` von Node. Beim ersten Lauf nahm ich die falsche Buchung
+  (eine stornierte); die Seite zeigte richtig «not found».
+
+**Gelernt:** Eine Regel, die ein anderes Modul entscheidet (welche Punkte zählen), nicht nachbauen,
+sondern das Modul fragen: `status()` mit und ohne den Punkt. Und wenn eine Warnung verschwindet, sobald
+man einen Test weglässt, zuerst einen anderen weglassen.
