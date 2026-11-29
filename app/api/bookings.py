@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.setup import active_session, agree_by
+from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
@@ -157,6 +157,9 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
 
     partner_id = booking.booker_id if by_owner else slot.owner_id
     soon = slot.start - now < CANCEL_MAIL_ALWAYS  # a real cancellation: the partner must know
+    # The Teams meeting is not ours to remove; the partner's mail says so (review of the Teams
+    # button). The one who cancelled sees the same note in the overview.
+    teams = has_teams_meeting(db.get(BookingSetup, booking.id))
     for student in (partner_id, user.id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
@@ -164,7 +167,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
         removal = calendar.cancellation(item, to) if wants else None
         if student == partner_id:
             mail = booking_cancelled_mail(
-                to, item.partner, slot.start, slot_open=not by_owner, calendar=removal
+                to, item.partner, slot.start, slot_open=not by_owner, calendar=removal, teams=teams
             )
         elif removal:
             mail = you_cancelled_mail(to, item.partner, slot.start, removal)

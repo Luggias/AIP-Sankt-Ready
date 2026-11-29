@@ -23,6 +23,7 @@ same session run one after the other.
 
 from datetime import datetime, timedelta
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, select
@@ -30,7 +31,7 @@ from sqlalchemy import delete, select
 from app.api.slots import person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot
+from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
 from app.services import calendar, rules, session_mail
 from app.services.email import EmailSender, get_email_sender, setup_changed_mail
@@ -54,6 +55,22 @@ def active_session(db, booking_id: int, user_id: int, lock: bool = False) -> tup
     return row.Booking, row.Slot
 
 
+# Work or school accounts, personal accounts, and the newer address for work or school links
+# (review of PR #16 by CS 2). Subdomains count too.
+TEAMS_HOSTS = ("teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft")
+
+
+def has_teams_meeting(setup: BookingSetup | None) -> bool:
+    """The saved setup links a Teams meeting, judged by the host, so
+    "https://x.ch/teams.microsoft.com" is not one. Its meeting stays in the calendars after a
+    cancellation, so the cancellation mail and the overview say so (review of the Teams button).
+    The only place that decides it: the frontend reads ``SetupOut.teams_meeting``."""
+    if setup is None or not setup.online:
+        return False
+    host = (urlsplit(setup.location.strip()).hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in TEAMS_HOSTS)
+
+
 def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
     partner_id = slot.owner_id if booking.booker_id == user_id else booking.booker_id
     setup = db.get(BookingSetup, booking.id)
@@ -67,6 +84,8 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         duration_minutes=slot.duration_minutes,
         role="booker" if booking.booker_id == user_id else "owner",
         partner=person(db.get(Profile, partner_id)),
+        partner_email=db.scalar(select(User.email).where(User.id == partner_id)),
+        teams_meeting=has_teams_meeting(setup),
         proposed=setup is not None,
         version=setup.updated_at if setup else None,
         focus=setup.focus if setup else "",

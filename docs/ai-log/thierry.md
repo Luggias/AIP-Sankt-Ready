@@ -818,6 +818,56 @@ Review verlangt und die Befunde entschieden (nächster Eintrag).
 
 **Was ich geprüft oder korrigiert habe:** Befunde entschieden: 1, 2 und 5 beheben, 4 wenn möglich, 3 nicht.
 
+## 2026-11-25: Spike Kalender und Knopf für Teams-Meetings (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass uns mit dem Entra / Kalender und den Meeting-Links weitermachen», danach die Texte von FR-31–38 und
+die Fragen, ob wir einen Feed pro Person veröffentlichen und Meeting-Links für Zoom oder Google Meet erzeugen könnten.
+
+**Was zurückkam:**
+- Spike ohne etwas anzulegen: Der Agent fand, dass das Azure-Abo im Tenant der HSG liegt, und las dort die
+  Einstellungen. Ergebnis: Studierende dürfen keine Apps registrieren und nur `email`, `openid` und
+  `offline_access` freigeben. Kalender und Teams über Graph gehen also nur mit Freigabe der HSG-IT.
+- Vorschlag: Kalender über Feeds und Einladungen per Mail statt Anmeldung; Meeting-Link über einen Teams-Link, der
+  das Formular für ein neues Meeting vorausfüllt. Zoom-Links pro Session über ein zentrales Konto gehen nicht
+  (40 Minuten im Gratiskonto, ein Meeting pro Host); ein eingebetteter Videocall mit dem Zoom Video SDK wäre
+  möglich (10 000 Gratisminuten pro Monat).
+- Gebaut: Link «Create a Teams meeting» beim Feld für den Meeting-Link; die Setup-Seite zeigt dafür den beiden
+  Teilnehmenden die Adresse der anderen Person, mit Test, dass sie sonst nirgends erscheint.
+
+**Fehler / Debugging:** Nach einem Wechsel auf das veraltete lokale `main` meldete Vite fehlende Dateien und
+beantwortete API-Aufrufe mit 404. Ursache war der Branch-Wechsel des Agents selbst; Frontend-Server neu gestartet.
+
+**Was ich geprüft oder korrigiert habe:** In Outlook im Web mit dem HSG-Konto geprüft, dass «Publish a calendar» mit
+«Can view when I'm busy» angeboten wird. Entschieden: alle drei Kalender-Varianten als Kombination; für Meetings
+zuerst den Teams-Knopf, für das Zoom Video SDK einen Branch mit Plan für die Gruppe. FR-35 gibt es nicht mehr.
+
+## 2026-11-25: Review des Teams-Knopfs (Branch `cs1/teams-link`)
+
+**Prompt:** «Lass weitermachen mit dem Teams-Link. Bitte auch da Code-Review drüberlaufen lassen und mir sagen, was
+ich manuell noch testen / anschauen sollte», danach «Bitte fixen: 1, 2, 3 (was sind da die Lösungsvarianten?), 4 ist
+egal, 5 fixen».
+
+**Was zurückkam:**
+- `main` in den Branch gemergt (Konflikte nur mit dem Stornieren aus #13 und im KI-Log).
+- Review mit fünf Befunden:
+  1. Der Datenschutz-Test suchte nach dem Wort «email», nicht nach der Adresse, und wäre bei einem Leck grün
+     geblieben; er sucht jetzt die Adressen.
+  2. Beide sahen den Teams-Link auch nach dem Speichern eines Links, also zwei Meetings mit zwei Einladungen; der
+     Link erscheint jetzt nur, solange kein Link eingetragen ist, mit «one of you is enough».
+  3. Mit den Kalender-Einladungen aus PR #14 steht eine Session zweimal im Kalender; nach einem Storno bleibt das
+     Teams-Meeting stehen. Varianten: A Hinweis beim Storno, B Teams-Link ohne Teilnehmende, C als bekannte
+     Grenze dokumentieren. Umgesetzt A und C: Storno-Mail und Meldung in der Übersicht sagen, dass man das
+     Teams-Meeting in Teams absagen soll (nur wenn ein Teams-Link gespeichert ist, nach Host geprüft, mit Tests);
+     `docs/calendar.md` auf `cs1/calendar` nennt die Grenze.
+  4. Neuer Tab ohne Hinweis (nicht umgesetzt).
+  5. Plan nannte nur FR-31 und FR-36 für den neuen Wortlaut; jetzt auch FR-37.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal von Hand getestet: Der Link öffnet Teams mit
+richtigem Titel, Start, Ende und Zeit, die Partneradresse ist eingetragen, Leerzeichen und der Link zur Session
+stimmen, die Einladung kommt an, und der Teams-Link lässt sich ins Feld einfügen und speichern. Dass die beiden
+Teilnehmenden die HSG-Adresse der anderen Person sehen, ist für mich in Ordnung. Befund 4 bewusst nicht umgesetzt;
+bei Befund 3 Variante A und C kombiniert.
+
 ## 2026-11-28: Umzug auf die Domain `sanktready.ch` (Branch `cs1/domain-sanktready-ch`)
 
 **Prompt:** «Ich habe jetzt neu die Domain sanktready.ch. Was muss ich umstellen und auf der Domain hinterlegen?»,
@@ -845,6 +895,32 @@ eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung m
 **Was ich geprüft oder korrigiert habe:** Die Einträge bei Swizzonic selbst gesetzt, den doppelten DMARC-Eintrag
 gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
 abgeschaltet statt weitergeleitet.
+
+## 2026-11-28: DNS von Swizzonic zu Metanet umgezogen (Branch `cs1/dns-metanet`)
+
+**Prompt:** «Was muss ich ändern, wenn ich die Domainverwaltung zu Metanet umziehe?», danach Schritt für Schritt
+«Wie geht's weiter?», «Sag Bescheid, wenn ich umstellen kann» und «Umgestellt, prüf mal».
+
+**Was zurückkam:**
+- Checkliste: alle Einträge 1:1 übernehmen, ohne SPF und MX von Swizzonic; Vorgaben des neuen Anbieters prüfen
+  (AAAA, zweiter DMARC, CAA); DNSSEC zuerst beim alten Anbieter aus, Nameserver erst nach dem Verschwinden des
+  DS-Eintrags umstellen.
+- Die Zone bei Metanet direkt bei `ch.pro.io`, `nl.pro.io` und `p.dnh.net` geprüft, bevor sie live ging: alle
+  Einträge richtig, keine störenden Vorgaben, schon signiert (Schlüssel 47569) mit CDS-Eintrag.
+- Die Registry und die öffentlichen Resolver im Hintergrund beobachtet und gemeldet, wann ich umstellen kann
+  und wann alle fünf .ch-Server auf Metanet zeigen.
+- Runbook (Abschnitt «Eigene Domain»: Metanet, DNSSEC-Stand, Vorgehen beim Anbieterwechsel) und ADR-0002.
+
+**Fehler / Debugging:** Die erste Überwachung suchte «IN DS» in der ganzen Ausgabe von `dig`; das steht auch in
+der Zeile mit der Frage, darum hätte sie das Verschwinden des DS nie gemeldet. Aufgefallen ist es, weil sie
+stattdessen warnte, Swizzonic signiere nicht mehr. Danach nur noch den Antwortteil geprüft (`+noall +answer`).
+Swizzonic hörte gleich nach dem Entfernen des DS auf zu signieren; Google antwortete darum bis zu 10 Minuten
+lang ab und zu mit SERVFAIL, bis der alte DS aus dem Cache war. whois zeigte Änderungen jeweils sofort, das
+Zonenfile der Registry erst nach rund einer Stunde, `e.nic.ch` noch zwei Minuten später.
+
+**Was ich geprüft oder korrigiert habe:** Transfer, DNSSEC bei Swizzonic und die Nameserver bei Metanet selbst
+umgestellt, die Zone bei Metanet selbst angelegt. Bei Metanet steht zu DNSSEC, die Aktivierung dauere nach
+einem Transfer bis zu 40 Tage und geschehe automatisch.
 
 ## 2026-11-29: Review von CS 2 im Kalender eingebaut (Branch `cs1/calendar`, PR #14)
 

@@ -256,11 +256,11 @@ Budget-Alarm in AWS setzen und den Schlüssel nach der Präsentation löschen.
 
 ## Eigene Domain
 
-`sanktready.ch`, registriert am 28.11.2026 bei Swizzonic (DNS dort, mit DNSSEC). Die Zertifikate
-erneuert Azure selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adresse ist
-in Azure entfernt.
+`sanktready.ch`, registriert am 28.11.2026 bei Swizzonic, am selben Tag zu **Metanet** umgezogen
+(Registrar und DNS). Nameserver `ch.pro.io`, `nl.pro.io`, `p.dnh.net`. Die Zertifikate erneuert Azure
+selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adresse ist in Azure entfernt.
 
-1. DNS-Einträge bei Swizzonic:
+1. DNS-Einträge bei Metanet:
 
    | Typ | Name | Wert | Zweck |
    |---|---|---|---|
@@ -273,9 +273,10 @@ in Azure entfernt.
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
-   - **Nur ein** DMARC-Eintrag: Swizzonic legt selbst einen an; bei zweien werten Empfänger keinen aus.
+   - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
-   - SPF und MX sind die Vorgaben von Swizzonic; Brevo braucht sie nicht.
+   - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
+   - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
@@ -290,6 +291,28 @@ in Azure entfernt.
    ```
 3. Domain in Brevo bestätigen, danach `APP_BASE_URL=https://sanktready.ch` und
    `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
+
+**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und veröffentlicht ihn als CDS-Eintrag. Bei
+der Registry steht noch kein DS-Eintrag (Stand 28.11.2026), die Zone wird also noch nicht geprüft. Laut
+Metanet ist die Aktivierung «in Bearbeitung» und dauert nach einem Transfer bis zu 40 Tage; sie
+geschieht automatisch, zu tun ist nichts. Prüfen, ob der DS-Eintrag da ist:
+```bash
+dig +norecurse +noall +answer DS sanktready.ch @a.nic.ch
+```
+
+**DNS-Anbieter wechseln** (so am 28.11.2026 von Swizzonic zu Metanet):
+1. Zone beim neuen Anbieter mit allen Einträgen oben anlegen, seine Vorgaben löschen und die Zone
+   direkt bei seinen Nameservern abfragen (`dig … @ch.pro.io`), bevor sie live geht.
+2. DNSSEC beim alten Anbieter ausschalten und warten, bis der DS-Eintrag bei **allen** .ch-Servern
+   fehlt (`a`, `b`, `d`, `e`, `f.nic.ch`), danach noch 10 Minuten (TTL 600 s). Steht der alte DS
+   noch, wenn die Nameserver wechseln, scheitert jede DNSSEC-Prüfung, und die Seite ist für viele weg.
+   Swizzonic hörte gleich nach dem Entfernen auf zu signieren; Google (8.8.8.8) antwortete darum bis
+   zu 10 Minuten lang ab und zu mit SERVFAIL, solange der alte DS im Cache lag. Sonst kein Unterbruch.
+3. Erst dann die Nameserver umstellen und DNSSEC beim neuen Anbieter einschalten.
+
+Die Registry veröffentlicht Änderungen mit Verzögerung: whois zeigt sie sofort, das Zonenfile erst
+nach rund einer Stunde, und nicht auf allen Servern gleichzeitig. Massgebend ist `dig … @a.nic.ch`
+und die anderen .ch-Server, nicht whois.
 
 **Weiterleitung von `www`:** DNS kann nicht weiterleiten, der CNAME bringt `www` nur zum selben
 Server. Die App antwortet darum auf `www.<Domain aus APP_BASE_URL>` mit 308 auf `APP_BASE_URL`

@@ -13,22 +13,24 @@ export function OverviewPage() {
   const overview = useOverview()
   // Shown once (review of FR-10): read on arrival, then dropped from the address, so a reload or
   // going back does not report the booking or cancellation again.
-  const [{ booked, cancelled }] = useState(() => ({
+  const [{ booked, cancelled, teams }] = useState(() => ({
     booked: params.has("booked"),
     cancelled: params.has("cancelled") ? Number(params.get("cancelled")) || 0 : null,
+    teams: params.has("teams"),
   }))
   useEffect(() => {
     if (!params.has("booked") && !params.has("cancelled")) return
-    // Only these two: other parameters in the address stay (review of PR #13).
+    // Only these: other parameters in the address stay (review of PR #13).
     const rest = new URLSearchParams(params)
     rest.delete("booked")
     rest.delete("cancelled")
+    rest.delete("teams")
     setParams(rest, { replace: true })
   }, [params, setParams])
 
   return (
     <AppShell title="Overview" intro={booked ? "Booked. The session is now in your list below." : undefined}>
-      {cancelled !== null && <CancelledNotice points={cancelled} />}
+      {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && (
@@ -69,12 +71,21 @@ export function OverviewPage() {
   )
 }
 
-/** FR-10: after cancelling, clearly visible, with the point if there was one. */
-function CancelledNotice({ points }: { points: number }) {
+/**
+ * FR-10: after cancelling, clearly visible, with the point if there was one. ``teams``: the setup had
+ * a Teams link, whose meeting stays in the calendars; we cannot remove it (review of the Teams button).
+ */
+function CancelledNotice({ points, teams }: { points: number; teams: boolean }) {
   return (
     <div role="status" className="mb-10 grid max-w-2xl gap-1 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
       <p className="font-medium">Session cancelled.</p>
       {points > 0 && <p>You received one blacklist point for cancelling less than 24 hours before the start.</p>}
+      {teams && (
+        <p>
+          The Teams meeting stays in your calendar. If you created it, cancel it in Teams, so it disappears for both
+          of you; otherwise remove it from your calendar.
+        </p>
+      )}
     </div>
   )
 }
