@@ -204,7 +204,7 @@ def _tell_both(
             draft=draft,
             agree_by=deadline,
         )
-        session_mail.send(
+        sent = session_mail.send(
             mailer,
             mail,
             sender=author,
@@ -212,6 +212,9 @@ def _tell_both(
             booking_id=booking.id,
             own=student == author,
         )
+        if sent and invite:
+            calendar.set_entry(booking, student, True)
+    db.commit()
 
 
 @router.post("/bookings/{booking_id}/setup/agree")

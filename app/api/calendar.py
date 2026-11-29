@@ -9,7 +9,7 @@ so a link that got out can be stopped. How the calendar works overall: app/servi
 from datetime import datetime, time, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -17,11 +17,18 @@ from sqlalchemy.exc import IntegrityError
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
 from app.models import AvailabilityWindow, BusyTime, CalendarSettings
-from app.services import busy, calendar, rate_limit
+from app.services import busy, calendar, rate_limit, session_mail
+from app.services.email import (
+    EmailSender,
+    calendar_entry_mail,
+    calendar_entry_removed_mail,
+    get_email_sender,
+)
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
 router = APIRouter(tags=["calendar"])
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 
 class WindowIO(BaseModel):
@@ -135,28 +142,65 @@ def create_feed(user: CurrentUser, db: DbSession) -> CalendarOut:
     return _out(db, user.id, f"{calendar.base_url()}/api/feed/{token}.ics")
 
 
+def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: bool) -> None:
+    """FR-36, FR-37: the calendar follows a change of the setting for the sessions already booked
+    (review of PR #14 by CS 2, third round). Turned on: each upcoming session without an entry
+    gets its invitation. Turned off: each entry from an invitation is removed, since the feed
+    shows the session (otherwise it is in the calendar twice). One mail per session, within the
+    limits of the invitations; a session whose mail is skipped keeps its state and is removed by
+    a later cancellation all the same."""
+    wanted = calendar.wants_invitations(db, student_id)
+    if wanted == wanted_before:
+        return
+    to = calendar.email_of(db, student_id)
+    for booking, slot in calendar.upcoming(db, student_id, utcnow()):
+        if calendar.has_entry(booking, student_id) == wanted:
+            continue
+        booking.calendar_sequence += 1  # above the last version the calendar has, also a CANCEL
+        db.commit()
+        item = calendar.entry(db, booking, slot, student_id)
+        if wanted:
+            mail = calendar_entry_mail(to, item.partner, slot.start, calendar.invitation(item, to))
+        else:
+            removal = calendar.cancellation(item, to)
+            mail = calendar_entry_removed_mail(to, item.partner, slot.start, removal)
+        sent = session_mail.send(
+            mailer, mail, sender=student_id, kind="invitation", booking_id=booking.id, own=True
+        )
+        if sent:
+            calendar.set_entry(booking, student_id, wanted)
+            db.commit()
+
+
 @router.delete("/calendar/feed", status_code=status.HTTP_204_NO_CONTENT)
-def delete_feed(user: CurrentUser, db: DbSession) -> None:
-    """Stop the feed; invitations by mail come again, so no session is missing."""
+def delete_feed(user: CurrentUser, db: DbSession, mailer: Mailer) -> None:
+    """Stop the feed; invitations by mail come again, also for the sessions already booked, so
+    no session is missing in the calendar."""
     settings = calendar.settings_of(db, user.id)
     if settings is not None:
+        before = calendar.wants_invitations(db, user.id)
         settings.feed_token_hash = None
         settings.feed_created_at = None
         settings.invitations = True
         db.commit()
+        _follow_setting(db, mailer, user.id, before)
 
 
 @router.put("/calendar/invitations")
-def set_invitations(body: InvitationsIn, user: CurrentUser, db: DbSession) -> CalendarOut:
+def set_invitations(
+    body: InvitationsIn, user: CurrentUser, db: DbSession, mailer: Mailer
+) -> CalendarOut:
     settings = calendar.settings_of(db, user.id)
     if not body.invitations and (settings is None or settings.feed_token_hash is None):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "Subscribe to your calendar feed first, then you can turn off the invitations.",
         )
+    before = calendar.wants_invitations(db, user.id)
     settings = _settings(db, user.id)
     settings.invitations = body.invitations
     db.commit()
+    _follow_setting(db, mailer, user.id, before)
     return _out(db, user.id)
 
 

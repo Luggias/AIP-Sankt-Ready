@@ -66,6 +66,15 @@ class Booking(Base):
     # FR-36, FR-37: version of the calendar entry sent by mail; each change or cancellation
     # sends a higher number, so calendars replace the entry instead of adding a second one.
     calendar_sequence: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # FR-37: the student's calendar holds the entry of this booking from an invitation by mail.
+    # A cancellation removes it from whoever has one, also after they turned invitations off
+    # (review of PR #14 by CS 2, third round).
+    owner_invited: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    booker_invited: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

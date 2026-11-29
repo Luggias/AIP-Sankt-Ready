@@ -110,6 +110,34 @@ def wants_invitations(db: Session, student_id: int) -> bool:
     return settings is None or settings.invitations or settings.feed_token_hash is None
 
 
+def has_entry(booking: Booking, student_id: int) -> bool:
+    """FR-37: an invitation of this booking went to the student, so their calendar has the entry
+    and a cancellation must remove it, whatever their setting is now."""
+    return booking.booker_invited if student_id == booking.booker_id else booking.owner_invited
+
+
+def set_entry(booking: Booking, student_id: int, value: bool) -> None:
+    if student_id == booking.booker_id:
+        booking.booker_invited = value
+    else:
+        booking.owner_invited = value
+
+
+def upcoming(db: Session, student_id: int, now: datetime) -> list[tuple[Booking, Slot]]:
+    """The student's active sessions that have not started yet, as booker or as owner."""
+    rows = db.execute(
+        select(Booking, Slot)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
+            Slot.start > now,
+        )
+        .order_by(Slot.start)
+    ).all()
+    return [(booking, slot) for booking, slot in rows]
+
+
 def feed_entries(db: Session, student_id: int, now: datetime) -> list[SessionEntry]:
     """The own feed: active sessions from two weeks ago on, so recent ones stay visible."""
     rows = db.execute(
