@@ -114,5 +114,4 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
 2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail.
 3. **FR-8 (CS 2):** Die Mail nach der Buchung ist jetzt die Mail mit der Einladung (`booked_mail`). CS 2 kann
    sie zur Bestätigung von FR-8 umschreiben; die Stelle in `book()` war mit CS 2 abgesprochen (Review PR #5).
-4. **FR-29 (Sperre):** Stornos wegen einer Sperre gibt es noch nicht; wenn sie kommen, brauchen sie wie die
-   anderen Stornos eine Absage im Kalender.
+4. ~~**FR-29 (Sperre):**~~ erledigt (29.11.2026): Stornos wegen einer Sperre schicken die Absage für den Kalender mit, wie jedes andere Storno (`jobs.suspension_cancellations`, Test in `tests/api/test_suspension.py`).

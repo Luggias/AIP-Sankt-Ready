@@ -5,11 +5,17 @@ function here calls the module first; while it still raises NotImplementedError,
 stand-in with the same meaning runs instead. Once BWL 2 / BWL 3 fill in their functions, these
 stand-ins stop running without any change here. Tests for the rules themselves belong to the
 BWL modules (tests/domain/), not to this file.
+
+suspended_students has no stand-in any more: it runs BWL 3's status() (merged with PR #12) on the
+stored points; tests in tests/api/test_suspension.py.
 """
 
 from datetime import datetime, timedelta
 
-from domain import booking_rules, matching
+from sqlalchemy.orm import Session
+
+from app import repositories
+from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
@@ -29,14 +35,28 @@ def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> 
         )
 
 
-def suspended_students(now: datetime) -> set[int]:
-    """FR-28, FR-29 (BWL 3): who is suspended right now.
+def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
+    """FR-28 (BWL 3): who is suspended right now, and until when, by BWL 3's status() for each
+    student with a recent point. Points come from late cancellations (FR-10, app/api/bookings.py)
+    and, once package G stores ratings, from no-show reports (FR-26); mutual reports follow
+    option D."""
+    since = now - max(ratings_blacklist.SUSPENSION, ratings_blacklist.POINTS_EXPIRY)
+    points = repositories.points_of_students_with_a_point_since(db, since)
+    if not points:
+        return {}
+    bookings = {p.booking_id for student in points.values() for p in student}
+    mutual = ratings_blacklist.mutual_no_shows(repositories.no_show_ratings(db, bookings))
+    found = {}
+    for student_id, student_points in points.items():
+        status = ratings_blacklist.status(student_points, now, mutual_no_show_bookings=mutual)
+        if status.suspended_until is not None:
+            found[student_id] = status.suspended_until
+    return found
 
-    Stand-in: nobody. Late cancellations already store points (FR-10, app/api/bookings.py), but
-    adding them up with the reset of FR-30 is BWL 3's status(); this becomes a query plus
-    domain.ratings_blacklist.status once PR #12 is merged. Until then no point suspends anyone.
-    """
-    return set()
+
+def suspended_students(db: Session, now: datetime) -> set[int]:
+    """FR-28, FR-29: the students suspended right now (see suspensions)."""
+    return set(suspensions(db, now))
 
 
 _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}

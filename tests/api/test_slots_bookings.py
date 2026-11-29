@@ -284,6 +284,6 @@ def test_fr29_slots_of_suspended_students_are_hidden_and_not_bookable(
 
     slot = publish(anna, in_days(3)).json()
     anna_id = anna.get("/api/me").json()["id"]
-    monkeypatch.setattr(rules, "suspended_students", lambda now: {anna_id})
+    monkeypatch.setattr(rules, "suspended_students", lambda db, now: {anna_id})
     assert open_ids(ben) == []
     assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 409

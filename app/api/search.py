@@ -37,7 +37,7 @@ MAX_CANDIDATE_SLOTS = 3000
 @router.get("/search")
 def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession) -> SearchOut:
     now = utcnow()
-    suspended = rules.suspended_students(now)
+    suspended = rules.suspended_students(db, now)
     active = (Booking.slot_id == Slot.id) & (Booking.status == BookingStatus.ACTIVE)
     rows = db.execute(
         select(Slot, Profile)
