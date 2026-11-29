@@ -35,7 +35,7 @@ export function ReceivedRatings() {
             )}
             <p className="mt-2">
               Performance and feedback are only for you. A rating shows here once you rated that session too, or 7 days
-              after it.
+              after it. Ratings are not anonymous: you see the session they belong to.
             </p>
           </div>
           {received.data.ratings.length > 0 ? (
@@ -59,6 +59,15 @@ function RatingItem({ rating }: { rating: ReceivedRating }) {
       <p className="text-sm text-muted-foreground">
         {label(rating.format)}, {formatDay(rating.session_start)}
       </p>
+      <RatingDetails rating={rating} />
+    </li>
+  )
+}
+
+/** One rating received: the four scores and the feedback, or the no-show. Also used in the overview. */
+export function RatingDetails({ rating }: { rating: ReceivedRating }) {
+  return (
+    <>
       {rating.no_show ? (
         <p className="font-medium">
           Reported as a no-show.{" "}
@@ -79,6 +88,6 @@ function RatingItem({ rating }: { rating: ReceivedRating }) {
           {rating.feedback && <p className="text-sm whitespace-pre-line">{rating.feedback}</p>}
         </>
       )}
-    </li>
+    </>
   )
 }

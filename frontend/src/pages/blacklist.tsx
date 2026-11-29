@@ -89,9 +89,9 @@ function PointItem({ point }: { point: BlacklistPoint }) {
 
 /** Why a point counts differently from its usual 1 or 2 (BWL 3's status decides, the server says). */
 function note(point: BlacklistPoint): string | null {
-  if (point.mutual && point.counted === 0)
-    return "You both reported each other. The first time in 120 days counts for neither of you."
-  if (point.mutual) return "You both reported each other, but not for the first time in 120 days, so it counts."
-  if (point.counted === 0) return "It came during your suspension and does not count."
+  if (point.not_counted_because === "suspension") return "It came during your suspension and does not count."
+  if (point.not_counted_because === "free_mutual")
+    return "You both reported each other. Your first such case in 120 days does not count for you."
+  if (point.mutual) return "You both reported each other, but you had a free case in the last 120 days, so it counts."
   return null
 }

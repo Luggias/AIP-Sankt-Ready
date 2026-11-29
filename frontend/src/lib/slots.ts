@@ -3,7 +3,7 @@ import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
 import type { Format, Gpa, Track } from "@/lib/auth"
-import type { Scores } from "@/lib/ratings"
+import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 export interface Person {
   id: number
@@ -13,6 +13,7 @@ export interface Person {
   languages: string[]
   target_firms: string[]
   scores?: Scores | null // FR-15: averages, null below 3 ratings
+  ratings_count?: number | null // how many ratings the scores come from
 }
 
 export interface MySlot {
@@ -69,6 +70,16 @@ export interface Session {
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
   rating: "open" | "done" | null
+  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (booked < 24 h ahead)
+  received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
+}
+
+/** FR-17 with FR-27: the overview also carries the current blacklist points. */
+export interface Overview {
+  upcoming: Session[]
+  past: Session[]
+  points: number
+  suspended_until: string | null
 }
 
 /** FR-11, who has to act: nothing saved, saved without link or place, me, the partner, done. */
@@ -129,7 +140,7 @@ export function useSearch(criteria: Criteria | undefined) {
   })
 }
 export const useOverview = () =>
-  useQuery({ queryKey: keys.overview, queryFn: () => api<{ upcoming: Session[]; past: Session[] }>("/overview") })
+  useQuery({ queryKey: keys.overview, queryFn: () => api<Overview>("/overview") })
 
 /** After any change, everything that shows slots or sessions is fetched again. */
 function useRefresh() {

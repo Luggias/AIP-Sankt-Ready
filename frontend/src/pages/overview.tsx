@@ -2,10 +2,11 @@ import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { RatingDetails } from "@/components/received-ratings"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { type Session, useOverview } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { formatDay, formatMoment } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
@@ -41,6 +42,9 @@ export function OverviewPage() {
   return (
     <AppShell title="Overview" intro={intro}>
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
+      {overview.data && (overview.data.points > 0 || overview.data.suspended_until) && (
+        <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
+      )}
       {toRate.length > 0 && <RateNotice sessions={toRate} />}
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
@@ -113,6 +117,14 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
           {upcoming && <SetupLine session={s} />}
           <RatingLine session={s} />
+          {s.received && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer font-medium">{s.partner.name.split(" ")[0]}'s rating of you</summary>
+              <div className="mt-2 grid gap-2">
+                <RatingDetails rating={s.received} />
+              </div>
+            </details>
+          )}
         </li>
       ))}
     </ul>
@@ -142,22 +154,47 @@ function SetupLine({ session }: { session: Session }) {
   )
 }
 
-/** FR-13: both are asked to rate once the session has ended, for 7 days. */
+/** FR-13: both are asked to rate once the session has ended, for 7 days; each session with its own button. */
 function RateNotice({ sessions }: { sessions: Session[] }) {
-  const [first] = sessions
   return (
-    <div role="status" className="mb-10 grid max-w-2xl gap-2 rounded-2xl bg-accent px-5 py-4 text-accent-foreground">
+    <section
+      aria-labelledby="to-rate"
+      className="mb-10 grid max-w-2xl gap-3 rounded-2xl bg-accent px-5 py-4 text-accent-foreground"
+    >
+      <h2 id="to-rate" className="font-medium">
+        {sessions.length === 1 ? "How was your session?" : "How were your sessions?"}
+      </h2>
+      <ul className="grid gap-2">
+        {sessions.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span className="text-sm">
+              With {s.partner.name}, {formatDay(s.start)}
+            </span>
+            <Button asChild size="sm">
+              <Link to={`/sessions/${s.id}/rate`}>Rate</Link>
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">You can rate a session until 7 days after it. Your partner sees your rating after rating you too.</p>
+    </section>
+  )
+}
+
+/** FR-27, FR-28: blacklist points are easy to miss in the menu, so the overview mentions them. */
+function PointsNotice({ points, suspendedUntil }: { points: number; suspendedUntil: string | null }) {
+  return (
+    <div role="status" className="mb-10 grid max-w-2xl gap-1 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
       <p className="font-medium">
-        {sessions.length === 1
-          ? `How was your session with ${first.partner.name}?`
-          : `You can rate ${sessions.length} sessions.`}
+        {suspendedUntil
+          ? `You are suspended until ${formatMoment(suspendedUntil)}.`
+          : `You have ${points} blacklist ${points === 1 ? "point" : "points"}. With more than 3 you are suspended.`}
       </p>
-      <p className="text-sm">You can rate a session until 7 days after it, and your partner sees it after rating you too.</p>
-      <span>
-        <Button asChild size="sm">
-          <Link to={`/sessions/${first.id}/rate`}>{sessions.length === 1 ? "Rate the session" : "Rate the first one"}</Link>
-        </Button>
-      </span>
+      <p>
+        <Link to="/blacklist" className="underline underline-offset-4">
+          See your points
+        </Link>
+      </p>
     </div>
   )
 }

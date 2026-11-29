@@ -88,7 +88,7 @@ export function PersonSummary({ prefix, person }: { prefix?: string; person: Per
         <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
-      {person.scores && <ScoreLine scores={person.scores} />}
+      {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}
       <ul className="flex flex-wrap gap-1.5" aria-label={`${person.name}: tracks and languages`}>
         {tags.map((tag) => (
           <li key={tag} className="rounded-full bg-muted px-2.5 py-0.5 text-xs">
@@ -101,12 +101,13 @@ export function PersonSummary({ prefix, person }: { prefix?: string; person: Per
 }
 
 /** FR-15: the averages others gave, from 3 ratings on (performance stays private, FR-16). */
-export function ScoreLine({ scores }: { scores: Scores }) {
+export function ScoreLine({ scores, count }: { scores: Scores; count?: number | null }) {
   return (
     <p aria-label="Average ratings from 1 to 5">
       {SCORE_FIELDS.filter((f) => f.key !== "performance")
         .map((f) => `${f.label} ${formatScore(scores[f.key as keyof Scores])}`)
         .join(" · ")}
+      {count ? <span className="text-muted-foreground"> · from {count} ratings</span> : null}
     </p>
   )
 }

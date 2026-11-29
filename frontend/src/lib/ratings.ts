@@ -14,7 +14,7 @@ export interface Scores {
 
 export const SCORE_FIELDS = [
   { key: "punctuality", label: "Punctuality", hint: "On time, and ready when the session started." },
-  { key: "engagement", label: "Engagement", hint: "Took part seriously and gave useful input." },
+  { key: "engagement", label: "Engagement", hint: "How well they interviewed you, and how useful their feedback was." },
   { key: "preparation", label: "Preparation", hint: "Knew the format and brought what was needed." },
   { key: "performance", label: "Performance", hint: "How they did in the interview. Only they see this." },
 ] as const
@@ -53,7 +53,8 @@ export interface BlacklistPoint {
   at: string
   reason: Reason
   points: number
-  counted: number // what it added (BWL 3's status): 0 for the free mutual no-show and during a suspension
+  counted: number // what it added (BWL 3's status)
+  not_counted_because: "suspension" | "free_mutual" | null
   mutual: boolean
   session_start: string
   format: Format

@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
 import { MAX_FEEDBACK, type RatingInput, SCORE_FIELDS, type ScoreKey, useRate } from "@/lib/ratings"
 import { useOverview } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
 type Level = (typeof LEVELS)[number]
@@ -47,7 +47,11 @@ export function RatePage() {
               With <span className="font-medium text-foreground">{session.partner.name}</span>
             </p>
           </div>
-          <RatingForm bookingId={session.id} partner={session.partner.name.split(" ")[0]} />
+          <RatingForm
+            bookingId={session.id}
+            partner={session.partner.name.split(" ")[0]}
+            noShowFrom={session.no_show_from}
+          />
         </>
       )}
       <p className="mt-12 text-sm">
@@ -59,10 +63,22 @@ export function RatePage() {
   )
 }
 
-function RatingForm({ bookingId, partner }: { bookingId: number; partner: string }) {
+function RatingForm({
+  bookingId,
+  partner,
+  noShowFrom,
+}: {
+  bookingId: number
+  partner: string
+  noShowFrom: string | null
+}) {
   const navigate = useNavigate()
   const rate = useRate(bookingId)
   const [noShow, setNoShow] = useState(false)
+  const [confirming, setConfirming] = useState(false) // a no-show costs 2 points: asked once more
+  // FR-26: from 15 minutes after the start; never for a session booked less than 24 hours ahead.
+  const [now] = useState(() => Date.now())
+  const noShowOpen = noShowFrom !== null && now >= Date.parse(noShowFrom)
   const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({})
   const [feedback, setFeedback] = useState("")
   const [missing, setMissing] = useState(false)
@@ -71,6 +87,10 @@ function RatingForm({ bookingId, partner }: { bookingId: number; partner: string
   const submit = (event: FormEvent) => {
     event.preventDefault()
     let body: RatingInput = { no_show: true }
+    if (noShow && !confirming) {
+      setConfirming(true)
+      return
+    }
     if (!noShow) {
       if (SCORE_FIELDS.some((f) => !scores[f.key])) {
         setMissing(true)
@@ -87,24 +107,38 @@ function RatingForm({ bookingId, partner }: { bookingId: number; partner: string
 
   return (
     <form onSubmit={submit} className="grid max-w-2xl gap-10" noValidate>
-      <label className="flex items-start gap-3 rounded-2xl border px-5 py-4">
+      <label
+        className={
+          noShowOpen
+            ? "flex items-start gap-3 rounded-2xl border px-5 py-4"
+            : "flex items-start gap-3 rounded-2xl border px-5 py-4 opacity-60"
+        }
+      >
         <input
           type="checkbox"
           checked={noShow}
-          onChange={(e) => setNoShow(e.target.checked)}
+          disabled={!noShowOpen}
+          onChange={(e) => {
+            setNoShow(e.target.checked)
+            setConfirming(false)
+          }}
           className="mt-1 size-4"
         />
         <span className="grid gap-1">
           <span className="font-medium">{partner} did not show up</span>
           <span className="text-sm text-muted-foreground">
-            Only from 15 minutes after the start. {partner} gets 2 blacklist points; there are no scores or feedback.
-            If you both report each other, the first time in 120 days counts for neither of you.
+            {noShowFrom === null
+              ? "Not possible for a session booked less than 24 hours before its start: there was no time to agree on a setup. You can still rate it."
+              : !noShowOpen
+                ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
+                : `${partner} gets 2 blacklist points; there are no scores or feedback.`}
           </span>
         </span>
       </label>
 
       {!noShow && (
         <>
+          <p className="-mb-4 text-sm text-muted-foreground">1 = poor, 5 = excellent</p>
           {SCORE_FIELDS.map((field) => (
             <Choices
               key={field.key}
@@ -141,15 +175,35 @@ function RatingForm({ bookingId, partner }: { bookingId: number; partner: string
 
       <div className="grid gap-4">
         <FormError>{rate.isError && errorMessage(rate.error)}</FormError>
-        <p className="text-sm text-muted-foreground">
-          A rating cannot be changed or deleted once it is sent. {partner} sees it after rating you too, or 7 days after
-          the session.
-        </p>
-        <span>
-          <Button type="submit" disabled={rate.isPending}>
-            {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
-          </Button>
-        </span>
+        {confirming ? (
+          <div role="alert" className="grid gap-3 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
+            <p className="font-medium">Report {partner} as a no-show?</p>
+            <p className="text-sm">
+              {partner} gets 2 blacklist points. This cannot be changed or taken back. If you both report each other,
+              each of you has one such case in 120 days that does not count.
+            </p>
+            <span className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={rate.isPending}>
+                {rate.isPending ? "Sending…" : "Yes, report the no-show"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
+                Back
+              </Button>
+            </span>
+          </div>
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">
+              A rating cannot be changed or deleted once it is sent. {partner} sees it with the session, so it is not
+              anonymous, after rating you too, or 7 days after the session.
+            </p>
+            <span>
+              <Button type="submit" disabled={rate.isPending}>
+                {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
+              </Button>
+            </span>
+          </>
+        )}
       </div>
     </form>
   )
