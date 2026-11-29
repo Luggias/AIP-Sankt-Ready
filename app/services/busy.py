@@ -16,12 +16,21 @@ students grant calendar rights to third-party apps (calendar spike, docs/plan-cs
 
 The server fetches a link the student typed, so the fetch is fenced (server-side request forgery):
 only https on port 443, every address the host resolves to must be public, also after a
-redirect, at most 3 redirects, 10 seconds and 5 MB.
+redirect, at most 3 redirects, 20 seconds in all and 5 MB. The connection goes to the address
+that was checked, with the host name only for TLS and the Host header, so a DNS server that
+answers differently the second time cannot redirect it into the own network (DNS rebinding,
+review of PR #14 by CS 2).
+
+Reading the file is fenced as well (review of PR #14 by CS 2): events repeating every second or
+minute are refused before anything is expanded, recurring events are expanded one by one in time
+order, and reading stops after MAX_BUSY busy times, MAX_EVENTS events or 5 seconds.
 """
 
 import ipaddress
 import logging
 import socket
+import time as clock
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from urllib.parse import urljoin, urlsplit
@@ -41,7 +50,11 @@ ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
+FETCH_SECONDS = 20  # all hops together; httpx's timeout of 10 s is per read, not in all
 MAX_BUSY = 2000  # per student; a calendar with more in four weeks is cut off
+MAX_EVENTS = 20_000  # events looked at, busy or free; a calendar with more is cut off
+PARSE_SECONDS = 5
+FINE_FREQUENCIES = {"SECONDLY", "MINUTELY"}  # no real calendar repeats that often
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
@@ -60,7 +73,12 @@ def normalise_url(url: str) -> str:
     return url
 
 
-def _check_host(url: str) -> None:
+Address = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+def _check_host(url: str) -> Address:
+    """The address to connect to: every address of the host must be public. IPv4 first, since
+    Azure Container Apps connect out over IPv4."""
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname:
         raise SourceError("Paste the link of your published calendar, starting with https://.")
@@ -73,6 +91,34 @@ def _check_host(url: str) -> None:
     addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
     if not addresses or not all(a.is_global for a in addresses):
         raise SourceError("This calendar link cannot be read.")
+    return min(addresses, key=lambda a: (a.version, str(a)))
+
+
+def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, str]]:
+    """The request to ``url``, sent to ``address``: the URL with the address instead of the name,
+    the name in the Host header and for TLS (SNI and certificate check)."""
+    parts = urlsplit(url)
+    literal = f"[{address}]" if address.version == 6 else str(address)
+    target = parts._replace(netloc=literal).geturl()
+    headers = {
+        "Host": parts.hostname,
+        "User-Agent": "SanktReady-Calendar/1.0",
+        "Accept": "text/calendar",
+    }
+    return target, headers, {"sni_hostname": parts.hostname}
+
+
+@contextmanager
+def _open(url: str, address: Address, timeout: float):
+    """GET ``url`` from ``address``, as a stream; tests replace this function."""
+    target, headers, extensions = pinned(url, address)
+    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
+        request = client.build_request("GET", target, headers=headers, extensions=extensions)
+        response = client.send(request, stream=True)
+        try:
+            yield response
+        finally:
+            response.close()
 
 
 def fetch(url: str) -> bytes:
@@ -82,22 +128,19 @@ def fetch(url: str) -> bytes:
         return _fetch(url)
     except SourceError:
         raise
-    except Exception:  # e.g. httpx.InvalidURL, which is no httpx.HTTPError
-        log.warning("Reading a calendar link failed", exc_info=True)
+    except Exception as error:  # e.g. httpx.InvalidURL, which is no httpx.HTTPError
+        # Only the type: the message and the traceback may contain the link, which gives read
+        # access to the student's calendar and must not end up in the logs (review of PR #14).
+        log.warning("Reading a calendar link failed: %s", type(error).__name__)
         raise SourceError("This calendar link cannot be read. Check the link.") from None
 
 
 def _fetch(url: str) -> bytes:
+    deadline = clock.monotonic() + FETCH_SECONDS
     for _ in range(MAX_REDIRECTS + 1):
-        _check_host(url)
+        address = _check_host(url)
         try:
-            with httpx.stream(
-                "GET",
-                url,
-                timeout=10,
-                follow_redirects=False,
-                headers={"User-Agent": "SanktReady-Calendar/1.0", "Accept": "text/calendar"},
-            ) as response:
+            with _open(url, address, timeout=10) as response:
                 if response.is_redirect:
                     url = urljoin(url, response.headers.get("location", ""))
                     continue
@@ -111,6 +154,8 @@ def _fetch(url: str) -> bytes:
                     body += chunk
                     if len(body) > MAX_BYTES:
                         raise SourceError("This calendar is too large to read (over 5 MB).")
+                    if clock.monotonic() > deadline:  # a server that sends drop by drop
+                        raise SourceError("The calendar server is too slow. Try again later.")
                 return bytes(body)
         except httpx.HTTPError:
             raise SourceError("The calendar could not be loaded. Try again later.") from None
@@ -135,16 +180,51 @@ def _is_free(event) -> bool:
     return status in {"FREE", "WORKINGELSEWHERE"}
 
 
+def _repeats_too_often(calendar: Calendar) -> bool:
+    for event in calendar.walk("VEVENT"):
+        rules = event.get("RRULE", [])
+        for rule in rules if isinstance(rules, list) else [rules]:
+            if any(str(f).upper() in FINE_FREQUENCIES for f in rule.get("FREQ", [])):
+                return True
+    return False
+
+
 def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
-    """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded."""
+    """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
+    within the limits described at the top."""
     try:
         calendar = Calendar.from_ical(ics)
-        events = recurring_ical_events.of(calendar).between(start, end)
     except Exception:  # the library raises many kinds of errors for broken files
         raise SourceError("This link does not lead to a calendar (.ics).") from None
-    busy = []
-    for event in events:
-        if _is_free(event) or "DTSTART" not in event:
+    if _repeats_too_often(calendar):
+        raise SourceError("This calendar has events that repeat every minute or second.")
+    try:
+        return _busy_between(calendar, start, end)
+    except SourceError:
+        raise
+    except Exception:
+        raise SourceError("This link does not lead to a calendar (.ics).") from None
+
+
+def _busy_between(calendar: Calendar, start: datetime, end: datetime) -> list[Interval]:
+    deadline = clock.monotonic() + PARSE_SECONDS
+    busy: list[Interval] = []
+    # after() expands one event at a time, in order of the start; between() would expand all
+    # of them first (2.4 million for one event that repeats every second).
+    for seen, event in enumerate(recurring_ical_events.of(calendar).after(start)):
+        if seen >= MAX_EVENTS or len(busy) >= MAX_BUSY:
+            break  # cut off, like a calendar with more than MAX_BUSY busy times
+        if clock.monotonic() > deadline:
+            raise SourceError("This calendar takes too long to read.")
+        if "DTSTART" not in event:
+            continue
+        if _aware(event.decoded("DTSTART")) >= end:
+            # In time order, so nothing later can start before ``end``. A day of margin, because
+            # all-day dates are sorted as floating times, not in Zurich time.
+            if _aware(event.decoded("DTSTART")) >= end + timedelta(days=1):
+                break
+            continue
+        if _is_free(event):
             continue
         begins = event.decoded("DTSTART")
         if "DTEND" in event:
@@ -156,7 +236,7 @@ def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
         begins, ends = max(_aware(begins), start), min(_aware(ends), end)
         if ends > begins:
             busy.append((begins, ends))
-    return sorted(busy)[:MAX_BUSY]
+    return sorted(busy)
 
 
 def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:

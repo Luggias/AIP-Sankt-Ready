@@ -4,6 +4,7 @@ Every job must be safe to run twice or late: it only looks at the current state 
 """
 
 import logging
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
@@ -148,23 +149,41 @@ def _tell_both(
 
 
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
+# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 5 s to read,
+# so a tick ends after about 85 s at worst, well within the 240 s of the Azure ingress.
+SYNC_BUDGET = 60.0
 
 
-def sync_calendars(db: Session, now: datetime) -> dict[str, int]:
+def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> dict[str, int]:
     """FR-32: read every connected calendar again. One calendar that cannot be read does not stop
     the others; its error shows on the calendar page. FR-34 is a quiet note on "My slots", no mail
-    (CS 1, 25.11.2026)."""
-    counts = {"calendars_synced": 0}
+    (CS 1, 25.11.2026).
+
+    At most ``budget`` seconds per tick (review of PR #14 by CS 2): slow calendars must not hold
+    up the tick. What is left over is read in the next tick, the oldest first; calendars that
+    failed last time come last, so a few broken links cannot take the time of all the others.
+    The tick runs the deadlines of FR-12 before this (app/api/internal.py)."""
+    counts = {"calendars_synced": 0, "calendars_postponed": 0}
     due = db.scalars(
-        select(CalendarSettings).where(
+        select(CalendarSettings)
+        .where(
             CalendarSettings.source_url.is_not(None),
             or_(
                 CalendarSettings.source_synced_at.is_(None),
                 CalendarSettings.source_synced_at <= now - SYNC_EVERY,
             ),
         )
+        .order_by(
+            CalendarSettings.source_error.is_not(None),
+            CalendarSettings.source_synced_at.asc().nulls_first(),
+            CalendarSettings.student_id,
+        )
     ).all()
-    for settings in due:
+    stop_at = time.monotonic() + budget
+    for index, settings in enumerate(due):
+        if time.monotonic() > stop_at:
+            counts["calendars_postponed"] = len(due) - index
+            break
         try:
             busy.sync(db, settings, now)
         except Exception:  # one broken calendar must not stop the others (review)

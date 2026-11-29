@@ -25,6 +25,7 @@ def tick(
     if not secrets.compare_digest(x_tick_secret.encode(), get_settings().tick_secret.encode()):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tick secret.")
     now = utcnow()
+    # In this order: the deadlines of FR-12 must not wait for slow calendars (review of PR #14).
     return (
         jobs.delete_expired(db, now)
         | jobs.setup_deadlines(db, now, mailer)

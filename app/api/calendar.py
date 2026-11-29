@@ -158,12 +158,14 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Agree that Sankt Ready reads your busy times first.",
         )
-    if rate_limit.calendar_connects_by_student.blocked(str(user.id)):
+    # Checked and counted in one step: tries sent at the same time would otherwise all pass the
+    # check and each make the server fetch a link (review of PR #14 by CS 2). Every try counts,
+    # also failed ones.
+    if not rate_limit.calendar_connects_by_student.try_hit(str(user.id)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many tries to connect a calendar. Try again in an hour.",
         )
-    rate_limit.calendar_connects_by_student.hit(str(user.id))  # every try counts, also failed ones
     url = busy.normalise_url(body.url)
     now = utcnow()
     try:

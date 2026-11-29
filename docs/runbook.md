@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -20,6 +20,10 @@ Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
+- **Kalender (FR-31, FR-32):** Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen.
+  Der Link zum veröffentlichten Kalender ist **sensibel**: Er gibt Lesezugriff auf die belegten Zeiten (bei
+  Google mit Titeln). Er liegt nur in der Datenbank, nie in Logs oder Antworten der API, und wird beim Trennen
+  gelöscht (`docs/calendar.md`).
 
 ## Aufbau
 

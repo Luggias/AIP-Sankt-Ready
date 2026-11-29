@@ -1,6 +1,6 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-11-25, Branch `cs1/calendar` (baut auf `cs1/cancel`, PR #13, auf)
+- **Stand:** 2026-11-29, Branch `cs1/calendar` (PR #14), mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -45,11 +45,30 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   keine Kalenderdaten.
 - **Mail-Limits:** Buchungs- und Setup-Mails höchstens 20 pro Postfach und 40 pro auslösende Person und Tag;
   Storno-Mails 5 und 10 (Review von FR-10). Mails an die auslösende Person selbst zählen nur für ihr Postfach.
-- **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Jeder Fehler beim
-  Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die anderen nicht auf.
+- **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
+  gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
+  CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
+  anderen nicht auf.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
-  10 Sekunden, 5 MB.
+  20 Sekunden für alles zusammen, 5 MB.
+- **DNS-Rebinding** (Review PR #14, CS 2): Die Verbindung geht an die geprüfte Adresse, der Name steht nur im
+  Host-Header und für TLS (SNI, Prüfung des Zertifikats). Ein DNS-Server, der beim zweiten Mal eine interne
+  Adresse nennt (z. B. den Metadaten-Dienst von Azure), wird gar nicht mehr gefragt. IPv4 zuerst, weil Azure
+  Container Apps über IPv4 hinausgehen.
+- **Lesen der Datei** (Review PR #14, CS 2): Termine, die sich jede Sekunde oder Minute wiederholen, lehnt die App
+  vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier Wochen).
+  Wiederholungen werden einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000
+  Terminen oder 5 Sekunden.
+- **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro
+  Tick. Der Rest kommt im nächsten Tick dran, die ältesten zuerst; Kalender, die beim letzten Mal nicht
+  lesbar waren, zuletzt.
+- **Der Kalender-Link ist vertraulich** (Review PR #14, CS 2): Wer ihn hat, sieht die belegten Zeiten der Person,
+  bei Google auch die Titel. Er steht in der Datenbank (bei Azure verschlüsselt gespeichert, lesbar nur mit
+  den Zugangsdaten der Datenbank), nie in den Logs, nie in einer Antwort der API, und wird beim Trennen gelöscht.
+  Zusätzlich in der App verschlüsselt ist er nicht (Entscheid CS 1: dafür bräuchte es eine neue Bibliothek und
+  einen Schlüssel, der sich nicht mehr wechseln lässt, ohne alle Links zu verlieren). CS 2 führt ihn im
+  Threat Model als sensible Daten.
 
 ## Abweichungen vom Wortlaut der FRs (für den Report)
 
@@ -70,14 +89,12 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
 
 ## Bekannt und bewusst so
 
-- **DNS-Rebinding:** Zwischen der Prüfung der Adresse und dem Abruf bleibt eine kleine Lücke; ein Angreifer
-  bräuchte einen eigenen DNS-Server mit sehr kurzer Gültigkeit. Für das Projekt akzeptiert.
 - **Google-Feeds** enthalten die Titel der Termine. Der Parser liest sie, gespeichert oder geloggt wird nichts
   davon. Outlooks Link «Can view when I'm busy» enthält gar keine Titel.
 - **Abonnierte Feeds** lädt Outlook nur alle paar Stunden, Google alle 8 bis 24 Stunden neu; Apple lässt 5
   Minuten zu. Für FR-37 zählen darum die Einladungen per Mail.
-- Der Tick-Job liest alle verbundenen Kalender nacheinander, je höchstens 10 Sekunden. Bei vielen Personen
-  wäre das parallel zu machen.
+- Der Tick-Job liest die verbundenen Kalender nacheinander, höchstens 60 Sekunden pro Tick. Bei vielen Personen
+  wäre das parallel zu machen; bis dahin kommen sie über mehrere Ticks dran.
 - **Teams-Meetings** (Knopf «Create a Teams meeting», Branch `cs1/teams-link`): Wer eines erstellt, hat die
   Session zweimal im Kalender, einmal als Einladung von Sankt Ready und einmal als Teams-Meeting mit eigener UID.
   Nach einem Storno entfernt Sankt Ready nur seine Einladung; das Teams-Meeting kann es ohne Graph-Rechte nicht

@@ -845,3 +845,28 @@ eine Weiterleitung, war falsch: Ein CNAME ist nur ein Alias, die Weiterleitung m
 **Was ich geprüft oder korrigiert habe:** Die Einträge bei Swizzonic selbst gesetzt, den doppelten DMARC-Eintrag
 gelöscht und die Domain in Brevo bestätigt. Entschieden: `www` leitet in der App weiter, die alte Adresse wird
 abgeschaltet statt weitergeleitet.
+
+## 2026-11-29: Review von CS 2 im Kalender eingebaut (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «Bau die Review-Punkte von CS 2 in #14 ein»
+
+**Was zurückkam:**
+- **DNS-Rebinding:** Die Verbindung geht an die geprüfte IP-Adresse, der Name nur noch im Host-Header und für
+  TLS (SNI). Vorher live geprüft: Abruf über IPv4 und IPv6 geht, ein falscher Name scheitert am Zertifikat.
+- **RRULEs:** Wiederholungen jede Sekunde oder Minute werden abgelehnt; Wiederholungen einzeln und nach Zeit
+  ausgerechnet (`after()` statt `between()`), Schluss nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
+  Der Abruf hat neu ein Limit von 20 Sekunden für alles zusammen.
+- **Tick:** FR-12 lief schon vor den Kalendern (jetzt mit Test); neu höchstens 60 Sekunden pro Tick für die
+  Kalender, die ältesten zuerst, fehlerhafte zuletzt.
+- **`source_url`:** als sensibel im Runbook (NFR-5) und in `docs/calendar.md`; das Log nennt bei einem Fehler nur
+  noch den Typ, nicht mehr die Meldung mit dem Link.
+- **Limit beim Verbinden:** `try_hit` statt `blocked()` und `hit()`.
+- 13 neue Tests; Mutationstest mit 11 eingebauten Fehlern, jeder wird gefunden.
+
+**Fehler / Debugging:** Mein erster Test für den Tag Reserve beim Abbrechen nach dem Ende war auch ohne Reserve
+grün. Umgebaut, sodass ein Termin nach dem Ende vor einem Ganztagstermin kommt, der in Zürich noch davor
+beginnt.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden, den Kalender-Link nicht in der App zu verschlüsseln (neue
+Bibliothek und ein Schlüssel, der sich nicht wechseln lässt), sondern als sensibel zu dokumentieren; CS 2 nimmt
+ihn ins Threat Model auf.

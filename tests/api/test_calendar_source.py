@@ -4,6 +4,7 @@ not count as busy (FR-38). The calendar server is faked: ``fetch`` returns a pre
 """
 
 from datetime import UTC, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,7 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.models as m
-from app.services import busy, jobs
+from app.config import get_settings
+from app.services import busy, jobs, rate_limit
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_calendar_invitations import booked  # noqa: F401  (fixture)
 from tests.api.test_setup_deadline import quarter_hour
@@ -246,3 +248,61 @@ def test_one_broken_calendar_does_not_stop_the_others(
     monkeypatch.setattr(busy, "sync", sync)
     later = first.source_synced_at + timedelta(minutes=10)
     assert jobs.sync_calendars(db, later)["calendars_synced"] == 1
+
+
+# --- Review of PR #14 by CS 2 --------------------------------------------------------------------
+
+
+def test_connecting_counts_the_try_before_fetching(anna, server, monkeypatch):
+    """Checked and counted in one step: tries sent at the same time cannot all pass the check."""
+    calls = []
+
+    def try_hit(key):
+        calls.append(key)
+        return False
+
+    monkeypatch.setattr(rate_limit.calendar_connects_by_student, "try_hit", try_hit)
+    assert connect(anna).status_code == 429
+    assert len(calls) == 1
+    assert server.urls == []  # nothing fetched
+
+
+def test_the_tick_reads_calendars_for_at_most_a_minute(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """Slow calendars must not hold up the tick: what is left over waits for the next tick. The
+    oldest first; a calendar that failed last time comes last."""
+    names = ["anna", "ben", "carla"]
+    for name in names:
+        student = TestClient(client.app)
+        sign_up(student, outbox, f"{name}.test@student.unisg.ch", name=f"{name.title()} Test")
+        connect(student)
+    rows = db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)).all()
+    first_sync = rows[0].source_synced_at
+    rows[0].source_error = "The calendar server answered 404. Is the calendar still published?"
+    rows[1].source_synced_at = first_sync - timedelta(minutes=5)  # the oldest
+    db.commit()
+
+    clock = [0.0]
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    order = []
+    real_sync = busy.sync
+
+    def sync(db, settings, now):  # every calendar takes 40 seconds
+        order.append(settings.student_id)
+        real_sync(db, settings, now)
+        clock[0] += 40
+
+    monkeypatch.setattr(busy, "sync", sync)
+    counts = jobs.sync_calendars(db, first_sync + timedelta(minutes=10))
+    assert counts == {"calendars_synced": 2, "calendars_postponed": 1}
+    assert order == [rows[1].student_id, rows[2].student_id]  # the failed one waits
+
+
+def test_the_tick_runs_the_fr12_deadlines_before_reading_calendars(client: TestClient, monkeypatch):
+    order = []
+    monkeypatch.setattr(jobs, "setup_deadlines", lambda *a: order.append("fr12") or {})
+    monkeypatch.setattr(jobs, "sync_calendars", lambda *a: order.append("calendars") or {})
+    secret = get_settings().tick_secret
+    assert client.post("/internal/tick", headers={"X-Tick-Secret": secret}).status_code == 200
+    assert order == ["fr12", "calendars"]

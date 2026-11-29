@@ -2,7 +2,10 @@
 proposed slots (FR-33) and the fence around fetching a link the student typed.
 """
 
+import ipaddress
+import logging
 import socket
+from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 
 import pytest
@@ -171,25 +174,30 @@ class FakeResponse:
 
 @pytest.fixture
 def web(monkeypatch):
-    """Fake DNS (``hosts``) and fake answers (``pages``) for busy.fetch."""
+    """Fake DNS (``hosts``) and fake answers (``pages``) for busy.fetch. ``connected`` records the
+    address each request went to."""
 
     class Web:
         hosts = {"calendar.example.com": "93.184.216.34", "evil.example.com": "10.0.0.5"}
         pages: dict[str, FakeResponse] = {}
         asked: list[str] = []
+        connected: list[str] = []
+        lookups = 0
 
     def getaddrinfo(host, *args, **kwargs):
+        Web.lookups += 1
         if host not in Web.hosts:
             raise socket.gaierror("unknown")
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (Web.hosts[host], 443))]
 
-    def stream(method, url, **kwargs):
-        assert kwargs["follow_redirects"] is False  # every hop is checked here
+    @contextmanager
+    def open_(url, address, timeout):
         Web.asked.append(url)
-        return Web.pages[url]
+        Web.connected.append(str(address))
+        yield Web.pages[url]
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
-    monkeypatch.setattr(busy.httpx, "stream", stream)
+    monkeypatch.setattr(busy, "_open", open_)
     return Web
 
 
@@ -234,10 +242,126 @@ def test_a_host_name_that_cannot_be_encoded_is_a_message_not_a_crash():
         busy._check_host("https://" + "a" * 70 + ".com/x.ics")
 
 
-def test_any_unexpected_error_while_fetching_becomes_a_message(web, monkeypatch):
-    def broken(*args, **kwargs):
-        raise busy.httpx.InvalidURL("bad")  # not an httpx.HTTPError
+def test_any_unexpected_error_while_fetching_becomes_a_message(web, monkeypatch, caplog):
+    secret = "https://calendar.example.com/owa/calendar/s3cr3t-token/calendar.ics"
 
-    monkeypatch.setattr(busy.httpx, "stream", broken)
-    with pytest.raises(busy.SourceError, match="cannot be read"):
-        busy.fetch("https://calendar.example.com/a.ics")
+    def broken(*args, **kwargs):
+        raise busy.httpx.InvalidURL(f"bad {secret}")  # not an httpx.HTTPError
+
+    monkeypatch.setattr(busy, "_open", broken)
+    with caplog.at_level(logging.WARNING), pytest.raises(busy.SourceError, match="cannot be read"):
+        busy.fetch(secret)
+    # The link gives read access to the calendar: never in the logs (review of PR #14 by CS 2).
+    assert "s3cr3t-token" not in caplog.text
+    assert "InvalidURL" in caplog.text
+
+
+# --- Review of PR #14 by CS 2 --------------------------------------------------------------------
+
+
+def test_the_request_goes_to_the_checked_address_dns_rebinding(web, monkeypatch):
+    """DNS rebinding: a DNS server that answers with a public address for the check and with an
+    internal one for the connection. The connection goes to the checked address, and the name is
+    looked up only once per hop."""
+    answers = iter(["93.184.216.34", "169.254.169.254"])
+
+    def getaddrinfo(host, *args, **kwargs):
+        web.lookups += 1
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (next(answers), 443))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    web.pages["https://calendar.example.com/a.ics"] = FakeResponse(body=b"BEGIN:VCALENDAR")
+    assert busy.fetch("https://calendar.example.com/a.ics") == b"BEGIN:VCALENDAR"
+    assert web.connected == ["93.184.216.34"]
+    assert web.lookups == 1
+
+
+def test_a_pinned_request_keeps_the_name_for_tls_and_the_host_header():
+    url = "https://outlook.office365.com/owa/calendar/x/reachcalendar.ics?a=1"
+    target, headers, extensions = busy.pinned(url, ipaddress.ip_address("52.97.1.2"))
+    assert target == "https://52.97.1.2/owa/calendar/x/reachcalendar.ics?a=1"
+    assert headers["Host"] == "outlook.office365.com"
+    assert extensions == {"sni_hostname": "outlook.office365.com"}
+    target, _, _ = busy.pinned(url, ipaddress.ip_address("2603:1026::1"))
+    assert target.startswith("https://[2603:1026::1]/owa/")
+
+
+def test_ipv4_is_preferred(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *a, **k: [
+            (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2603:1026::1", 443, 0, 0)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("52.97.1.2", 443)),
+        ],
+    )
+    assert str(busy._check_host("https://outlook.office365.com/x.ics")) == "52.97.1.2"
+
+
+def test_fetch_gives_up_on_a_server_that_sends_drop_by_drop(web, monkeypatch):
+    """httpx's timeout counts per read; a server that sends a byte every few seconds would keep
+    the tick busy. 20 seconds for all hops together."""
+    ticks = iter(range(0, 1000, 15))  # every call to the clock is 15 seconds later
+    monkeypatch.setattr(busy.clock, "monotonic", lambda: next(ticks))
+    web.pages["https://calendar.example.com/slow.ics"] = FakeResponse(body=b"x" * (3 * 1024 * 1024))
+    with pytest.raises(busy.SourceError, match="too slow"):
+        busy.fetch("https://calendar.example.com/slow.ics")
+
+
+@pytest.mark.parametrize("freq", ["SECONDLY", "MINUTELY"])
+def test_events_that_repeat_every_second_or_minute_are_refused(freq):
+    """One event of 1 KB with FREQ=SECONDLY would be 2.4 million events in four weeks."""
+    with pytest.raises(busy.SourceError, match="every minute or second"):
+        parse_busy(
+            ics(f"DTSTART:20261202T130000Z\r\nDTEND:20261202T130001Z\r\nRRULE:FREQ={freq}\r\n"),
+            NOW,
+            END,
+        )
+
+
+def test_a_calendar_with_too_many_busy_times_is_cut_off_quickly(monkeypatch):
+    monkeypatch.setattr(busy, "MAX_BUSY", 50)
+    found = parse_busy(
+        ics("DTSTART:20261202T130000Z\r\nDTEND:20261202T133000Z\r\nRRULE:FREQ=HOURLY\r\n"),
+        NOW,
+        END,
+    )
+    assert len(found) == 50
+    assert found[0] == (utc(2026, 12, 2, 13), utc(2026, 12, 2, 13, 30))
+
+
+def test_free_events_count_towards_the_limit_of_events(monkeypatch):
+    """Free events are not stored, but expanding them takes time as well."""
+    monkeypatch.setattr(busy, "MAX_EVENTS", 30)
+    found = parse_busy(
+        ics(
+            "DTSTART:20261202T000000Z\r\nDTEND:20261202T000100Z\r\nRRULE:FREQ=HOURLY\r\n"
+            "TRANSP:TRANSPARENT\r\n",
+            "DTSTART:20261220T130000Z\r\nDTEND:20261220T140000Z\r\n",
+        ),
+        NOW,
+        END,
+    )
+    assert found == []  # cut off after 30 free events, before the busy one on 20 December
+
+
+def test_reading_a_calendar_stops_after_5_seconds(monkeypatch):
+    monkeypatch.setattr(busy, "PARSE_SECONDS", -1)
+    with pytest.raises(busy.SourceError, match="too long"):
+        parse_busy(ics("DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n"), NOW, END)
+
+
+def test_events_after_the_four_weeks_do_not_stop_earlier_all_day_events():
+    """Reading stops at the first event after the four weeks, with a day of margin for all-day
+    dates, which the library sorts as floating times."""
+    found = parse_busy(
+        ics(
+            "DTSTART:20261228T233000Z\r\nDTEND:20261229T000000Z\r\n",  # after the end
+            # 29 December in Zurich starts at 23:00 UTC the day before, so before the end;
+            # the library sorts it as 29 December 00:00, after the event above
+            "DTSTART;VALUE=DATE:20261229\r\nDTEND;VALUE=DATE:20261230\r\n",
+        ),
+        NOW,
+        utc(2026, 12, 28, 23, 15),
+    )
+    assert found == [(utc(2026, 12, 28, 23), utc(2026, 12, 28, 23, 15))]
