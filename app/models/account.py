@@ -19,6 +19,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True)  # @student.unisg.ch
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = created_at()
+    # ADR-0006, NFR-5: when the student accepted the notice on what Zoom receives. Asked once,
+    # before the first video call.
+    call_notice_at: Mapped[datetime | None] = tz_datetime(nullable=True)
 
 
 class PendingRegistration(Base):

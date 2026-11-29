@@ -41,6 +41,9 @@ npm --prefix frontend run dev                   # Frontend auf http://localhost:
 
 - `.env` ist Pflicht: Ohne `SECRET_KEY` und `TICK_SECRET` startet die App nicht (absichtlich, damit
   auf Azure kein Secret unbemerkt fehlt). Die Werte aus `.env.example` reichen lokal.
+- Der Videocall in der App (ADR-0006) ist lokal aus. Zum Testen `ZOOM_SDK_KEY` und `ZOOM_SDK_SECRET`
+  eines Zoom-Video-SDK-Kontos in die `.env` eintragen (Runbook, Abschnitt «Videocall»). Achtung: Dasselbe
+  Konto wie live, also im Zoom-Konto nur Deutschland und Niederlande aktiviert lassen.
 - Alle Mails (Bestätigung, Passwort-Reset) landen lokal in Mailpit: http://localhost:8025.
   Mit `MAIL_BACKEND=console` stehen sie stattdessen im Log der API.
 

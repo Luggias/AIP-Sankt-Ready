@@ -1,18 +1,19 @@
 import { useMutation } from "@tanstack/react-query"
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 
-import { SearchSelect, TagInput } from "@/components/combobox"
 import { CvUpload } from "@/components/cv-upload"
-import { Choices, Field, FormError } from "@/components/form"
+import { Field, FormError } from "@/components/form"
+import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
 import { RidgeProgress } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
-import { errorMessage, type Gpa, MIN_PASSWORD, type ProfileDraft as Profile } from "@/lib/auth"
-import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
-import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, languageName, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
+import { errorMessage, MIN_PASSWORD, type ProfileDraft as Profile } from "@/lib/auth"
+import { countTiers, formatTiers, useFirms } from "@/lib/firms"
+import { languageName } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
+import { GPAS, validateAbout, validateGoals } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /*
@@ -25,18 +26,6 @@ import { TRACKS } from "@/lib/slots"
 
 const STEPS = ["CV", "About you", "Interviews", "Background", "Check", "Account"]
 const HSG_DOMAIN = "@student.unisg.ch"
-
-const GPAS: { value: Gpa | "none"; label: string }[] = [
-  { value: "5.5+", label: "5.5 and above" },
-  { value: "5.0-5.49", label: "5.0 to 5.49" },
-  { value: "<5.0", label: "Below 5.0" },
-  { value: "none", label: "Prefer not to say" },
-]
-const TIER_HINTS = [
-  "Tier 1: top strategy consultancies, bulge-bracket and elite-boutique banks, leading PE funds and law firms.",
-  "Tier 2: other established firms, e.g. Big Four, mid-market banks and funds.",
-  "Tier 3: every other internship, e.g. corporates and start-ups, and firms we do not know.",
-]
 
 const EMPTY: Profile = {
   name: "",
@@ -75,11 +64,6 @@ export function OnboardingPage() {
 
   const update = (patch: Partial<Profile>) => setProfile((p) => ({ ...p, ...patch }))
   const firms = useFirms()
-  const programmes = useProgrammes()
-  const programmeOptions = useMemo(
-    () => (programmes.data ?? []).map((p) => ({ value: p.label, label: p.label, keywords: [p.abbreviation, ...p.aliases] })),
-    [programmes.data],
-  )
   const tiers = countTiers(profile.internship_firms, firms.data)
 
   const errors = validate(step, profile)
@@ -132,117 +116,21 @@ export function OnboardingPage() {
 
       {step === 1 && (
         <form className="grid gap-6" onSubmit={next} noValidate>
-          <Field
-            label="Full name"
-            autoComplete="name"
-            placeholder="First and last name"
-            value={profile.name}
-            error={err("name")}
-            onChange={(e) => update({ name: e.target.value })}
-          />
-          <SearchSelect
-            label="Programme"
-            hint="Search by name or abbreviation, e.g. MBF or Business Administration."
-            placeholder="Start typing your programme"
-            options={programmeOptions}
-            value={profile.programme}
-            error={err("programme")}
-            onChange={(programme) => update({ programme })}
-          />
-          <Field
-            label="Current semester"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={20}
-            className="max-w-40"
-            value={profile.semester ?? ""}
-            error={err("semester")}
-            onChange={(e) => update({ semester: e.target.value === "" ? null : Number(e.target.value) })}
-          />
-          <div className="grid gap-4">
-            <Choices
-              legend="Languages you can interview in"
-              options={COMMON_LANGUAGE_OPTIONS}
-              value={profile.languages.filter((l) => COMMON_LANGUAGES.includes(l))}
-              error={err("languages")}
-              onChange={(common) =>
-                update({ languages: [...common, ...profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))] })
-              }
-            />
-            <TagInput
-              label={<span className="font-normal text-muted-foreground">Other languages</span>}
-              placeholder="Search, e.g. Portuguese"
-              options={OTHER_LANGUAGE_OPTIONS}
-              allowFree={false}
-              value={profile.languages.filter((l) => !COMMON_LANGUAGES.includes(l))}
-              onChange={(other) =>
-                update({ languages: [...profile.languages.filter((l) => COMMON_LANGUAGES.includes(l)), ...other] })
-              }
-            />
-          </div>
+          <AboutFields profile={profile} update={update} err={err} />
           <Nav onBack={back} submit />
         </form>
       )}
 
       {step === 2 && (
         <form className="grid gap-8" onSubmit={next} noValidate>
-          <Choices
-            legend="Tracks"
-            hint="Which kind of job are you interviewing for?"
-            options={TRACKS}
-            value={profile.tracks}
-            error={err("tracks")}
-            onChange={(tracks) => update({ tracks })}
-          />
-          <TagInput
-            label={
-              <>
-                Firms you are preparing for <span className="font-normal text-muted-foreground">(optional)</span>
-              </>
-            }
-            hint="Search known firms or type any other name. Separate firms with a comma or Enter."
-            placeholder="e.g. McKinsey, UBS"
-            options={firmOptions(firms.data)}
-            matchKey={firmKey}
-            value={profile.target_firms}
-            onChange={(target_firms) => update({ target_firms })}
-          />
+          <GoalFields profile={profile} update={update} err={err} />
           <Nav onBack={back} submit />
         </form>
       )}
 
       {step === 3 && (
         <form className="grid gap-8" onSubmit={next} noValidate>
-          <Choices
-            legend="GPA on the HSG scale"
-            multiple={false}
-            options={GPAS}
-            value={[profile.gpa ?? "none"]}
-            onChange={([gpa]) => update({ gpa: gpa === "none" ? null : (gpa as Gpa) })}
-          />
-          <TagInput
-            label="Where did you do internships?"
-            hint="One entry per firm. We work out the tiers from this list."
-            placeholder="e.g. BCG, Migros"
-            options={firmOptions(firms.data, true)}
-            matchKey={firmKey}
-            max={20}
-            value={profile.internship_firms}
-            onChange={(internship_firms) => update({ internship_firms })}
-            footer={
-              <div className="mt-1 rounded-2xl bg-card px-5 py-4 text-sm">
-                <p className="font-medium">
-                  {formatTiers(tiers) ? `Counted as ${formatTiers(tiers)}` : "No internships yet"}
-                </p>
-                <ul className="mt-2 grid gap-1 text-muted-foreground">
-                  {TIER_HINTS.map((hint) => (
-                    <li key={hint}>{hint}</li>
-                  ))}
-                </ul>
-              </div>
-            }
-          />
+          <BackgroundFields profile={profile} update={update} />
           <Nav onBack={back} submit />
         </form>
       )}
@@ -298,19 +186,9 @@ const INTROS: (string | undefined)[] = [
 ]
 
 function validate(step: number, p: Profile): Record<string, string> {
-  const e: Record<string, string> = {}
-  if (step === 1) {
-    if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your full name: first and last name."
-    if (!p.programme) e.programme = "Choose your programme from the list."
-    if (p.semester === null || !Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) {
-      e.semester = "Enter a semester from 1 to 20."
-    }
-    if (!p.languages.length) e.languages = "Choose at least one language."
-  }
-  if (step === 2) {
-    if (!p.tracks.length) e.tracks = "Choose at least one track."
-  }
-  return e
+  if (step === 1) return validateAbout(p)
+  if (step === 2) return validateGoals(p)
+  return {}
 }
 
 function Shell({

@@ -37,12 +37,13 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 |---|---|---|---|
 | FR-1 | CS 1 | `test_fr1_registration_needs_an_hsg_student_address`, `test_fr1_address_is_case_insensitive…` | ✅ |
 | FR-2 | CS 1 | `test_fr2_no_account_before_the_link_is_clicked` | ✅ |
-| FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten ⏳ | ✅ / ⏳ |
+| FR-3, 3a | CS 2 | `test_fr3_name_must_be_a_full_name`, `test_fr3_programme_must_come_from_the_hsg_list`, `test_profile_is_validated`; Bearbeiten: `tests/api/test_profile.py` (14 Tests: alle Felder, Tiers vom Server, gleiche Regeln wie bei der Registrierung, nur das eigene Profil); Profilseite und CV-Vorschläge im Browser geprüft | ✅ |
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | – | ⏳ Paket D |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
 | FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
 | FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
+| FR-11 (Videocall, Erweiterung, ADR-0006) | CS 1 | `tests/api/test_call.py` (15 Tests): Call als vollständiges Setup, nur online und ohne Link, ohne Zoom-Keys nicht angeboten; Token nur für die zwei Teilnehmenden einer aktiven Buchung, im Zeitfenster (10 min vorher bis 30 min nach dem Ende, Grenzen getestet), nicht gesperrt (FR-28); Host ist die Besitzerin des Slots; Hinweis zu Zoom einmal; Token nach den Regeln von Zoom. Zwei Personen, Bild, Ton und Wiederverbinden von Hand (CS 1, 28.11.2026) | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
 | FR-13, 16 | CS 2 | – | ⏳ Paket G |
 | FR-14, 15, 26, 28, 30 | BWL 3 | `tests/domain/test_ratings_blacklist.py` (86 Tests, PR #12) | ✅ |
@@ -56,7 +57,8 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | NFR-2 | BWL 3 / CS 2 | – | ⏳ Paket G |
 | NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Requests ⏳ | ✅ / ⏳ |
 | NFR-4 | BWL 3 | `test_rating_scores_must_be_1_to_5`, `test_user_with_history_cannot_be_hard_deleted`; API ⏳ | ✅ / ⏳ |
-| NFR-5 | CS 1, CS 2 | gitleaks in der CI; `test_app_refuses_to_start_without_secret`; CV nur über EU-Profil und EU-Region: `test_nfr5_only_eu_profiles_in_eu_regions`, `test_nfr5_the_app_refuses_to_start_outside_the_eu` | ✅ |
+| NFR-5 | CS 1, CS 2 | gitleaks in der CI; `test_app_refuses_to_start_without_secret`; CV nur über EU-Profil und EU-Region: `test_nfr5_only_eu_profiles_in_eu_regions`, `test_nfr5_the_app_refuses_to_start_outside_the_eu`; Videocall nur mit `geo_regions` DE,NL: `test_token_follows_zoom_rules` | ✅ |
+| Angriffe (Abschnitt 6) | CS 2 | `tests/api/test_attacks_cs2.py` (12 Tests, A1–A7: Upload, IP-Fälschung, Prompt Injection, XSS, CSRF, Mass Assignment); Protokoll in `docs/threat-model.md` | ✅ |
 | NFR-7, 8 | CS 1 / BWL 2 | Lasttest, Systemtest | ⏳ |
 
 ## Testfälle (Auszug für den Report, Vorlage Tabelle 5)

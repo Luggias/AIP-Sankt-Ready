@@ -1,17 +1,18 @@
 import { useMutation } from "@tanstack/react-query"
-import { FileText, LoaderCircle, Upload } from "lucide-react"
-import { type DragEvent, useId, useRef, useState } from "react"
+import { useRef, useState } from "react"
 
+import { FileDrop } from "@/components/file-drop"
 import { FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
 import { errorMessage, type ProfileDraft } from "@/lib/auth"
-import { cn } from "@/lib/utils"
 
 /*
- * FR-19, FR-20, FR-22 (CS 2): first onboarding step. The PDF goes to POST /api/cv/suggestions
- * and is not stored. Suggestions are only preselected: the next steps let the student confirm
- * or change each value (FR-21). Skipping is always possible (FR-19).
+ * FR-19, FR-20, FR-22 (CS 2): first onboarding step, and on the profile page (package P). The PDF
+ * goes to POST /api/cv/suggestions and is not stored. Onboarding: suggestions are only preselected,
+ * the next steps let the student confirm or change each value (FR-21). Profile page: they appear
+ * as a list of changes (empty values dropped), saved only with "Save changes". Skipping is always
+ * possible (FR-19).
  */
 
 const MAX_BYTES = 5 * 1024 * 1024 // FR-19; the server checks it as well
@@ -57,14 +58,12 @@ export function CvUpload({
   onSkip,
 }: {
   onSuggestions: (suggestions: CvSuggestions) => void
-  onSkip: () => void
+  /** Onboarding only: go on without a CV (FR-19). The profile page has no skip button. */
+  onSkip?: () => void
 }) {
-  const inputId = useId()
-  const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [localError, setLocalError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
-  const [dragging, setDragging] = useState(false)
 
   // FR-19: skipping is always possible, also while the CV is read (review of PR #7 by CS 1).
   // Skipping aborts the request, so a late answer cannot overwrite what the student types.
@@ -105,64 +104,28 @@ export function CvUpload({
     upload.mutate(chosen)
   }
 
-  function drop(event: DragEvent) {
-    event.preventDefault()
-    setDragging(false)
-    choose(event.dataTransfer.files[0])
-  }
-
   function skip() {
     controller.current?.abort()
     upload.reset()
-    onSkip()
+    onSkip?.()
   }
 
   const reading = upload.isPending
 
   return (
     <div className="grid gap-6">
-      <label
-        htmlFor={inputId}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDragging(true)
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={drop}
-        className={cn(
-          "flex cursor-pointer flex-col items-center gap-3 rounded-[1.5rem] border border-dashed bg-card px-6 py-10 text-center transition-colors",
-          dragging && "border-foreground bg-muted",
-          reading && "pointer-events-none",
-        )}
-      >
-        {reading ? (
-          <LoaderCircle aria-hidden className="size-8 animate-spin text-muted-foreground" />
-        ) : file ? (
-          <FileText aria-hidden className="size-8 text-muted-foreground" />
-        ) : (
-          <Upload aria-hidden className="size-8 text-muted-foreground" />
-        )}
-        <span className="font-medium" aria-live="polite">
-          {reading ? "Reading your CV…" : file ? file.name : "Upload your CV (PDF, max. 5 MB)"}
-        </span>
-        <span className="text-sm text-muted-foreground">
-          {reading
-            ? "This takes a few seconds. You confirm every value in the next steps."
-            : "Drop it here or click to choose. We suggest your profile values and do not keep the file."}
-        </span>
-        <input
-          id={inputId}
-          ref={input}
-          type="file"
-          accept="application/pdf,.pdf"
-          className="sr-only"
-          disabled={reading}
-          onChange={(e) => {
-            choose(e.target.files?.[0])
-            e.target.value = "" // choosing the same file again triggers onChange again
-          }}
-        />
-      </label>
+      <FileDrop
+        accept="application/pdf,.pdf"
+        busy={reading}
+        fileName={file?.name}
+        onFile={choose}
+        title={reading ? "Reading your CV…" : file ? file.name : "Upload your CV (PDF, max. 5 MB)"}
+        hint={
+          reading
+            ? "This takes a few seconds. You confirm every value before it is saved."
+            : "Drop it here or click to choose. We suggest your profile values and do not keep the file."
+        }
+      />
 
       <p className="text-sm text-muted-foreground">
         To suggest values, the PDF is sent once to Claude on Amazon Bedrock (AWS), processed only in the
@@ -171,11 +134,13 @@ export function CvUpload({
 
       <FormError>{localError ?? (upload.isError ? errorMessage(upload.error) : notice)}</FormError>
 
-      <div className="mt-2 flex items-center justify-end gap-4 border-t pt-6">
-        <Button type="button" size="lg" variant={file && !reading ? "default" : "ghost"} onClick={skip}>
-          {file && !reading ? "Continue" : "Fill in myself"}
-        </Button>
-      </div>
+      {onSkip && (
+        <div className="mt-2 flex items-center justify-end gap-4 border-t pt-6">
+          <Button type="button" size="lg" variant={file && !reading ? "default" : "ghost"} onClick={skip}>
+            {file && !reading ? "Continue" : "Fill in myself"}
+          </Button>
+        </div>
+      )}
     </div>
   )
 }

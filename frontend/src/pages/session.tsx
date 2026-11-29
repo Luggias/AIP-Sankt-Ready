@@ -71,6 +71,7 @@ export function SessionPage() {
               <MeetingLink href={data.location} />
             </p>
           )}
+          {data.online && data.video_call && <JoinCall setup={data} />}
           {!data.online && data.location && <p className="text-sm">{data.location}</p>}
           <PersonSummary prefix="With" person={data.partner} />
         </section>
@@ -126,6 +127,7 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
 interface FormFields {
   focus: string
   online: boolean
+  call: boolean // online: the video call in Sankt Ready instead of a link (ADR-0006)
   link: string // kept apart, so switching Online / In person loses neither (review of PR #8)
   place: string
   preparation: string
@@ -134,24 +136,32 @@ interface FormFields {
 const toForm = (setup: Setup): FormFields => ({
   focus: setup.focus,
   online: setup.online,
+  call: setup.video_call,
   link: setup.online ? setup.location : "",
   place: setup.online ? "" : setup.location,
   preparation: setup.preparation,
 })
 
-const toSetup = (f: FormFields): SetupFields => ({
-  focus: f.focus.trim(),
-  online: f.online,
-  location: (f.online ? f.link : f.place).trim(),
-  preparation: f.preparation.trim(),
-})
+const toSetup = (f: FormFields): SetupFields => {
+  const call = f.online && f.call
+  return {
+    focus: f.focus.trim(),
+    online: f.online,
+    location: call ? "" : (f.online ? f.link : f.place).trim(),
+    video_call: call,
+    preparation: f.preparation.trim(),
+  }
+}
+
+const CALL_LABEL = "Video call in Sankt Ready"
 
 /** The partner's values where they differ from one's own edits, for the notice (review of PR #8:
  * "shown above" only showed the place or link, not focus and preparation). */
 function differences(mine: SetupFields, theirs: SetupFields): [string, string][] {
   const rows: [string, string][] = []
   if (mine.online !== theirs.online) rows.push(["Where", theirs.online ? "Online" : "In person"])
-  if (mine.location !== theirs.location)
+  if (mine.video_call !== theirs.video_call) rows.push(["How", theirs.video_call ? CALL_LABEL : "Meeting link"])
+  if (mine.location !== theirs.location && !theirs.video_call)
     rows.push([theirs.online ? "Meeting link" : "Place", theirs.location || "(empty)"])
   if (mine.focus !== theirs.focus) rows.push(["Focus", theirs.focus || "(empty)"])
   if (mine.preparation !== theirs.preparation) rows.push(["Preparation", theirs.preparation || "(empty)"])
@@ -159,7 +169,11 @@ function differences(mine: SetupFields, theirs: SetupFields): [string, string][]
 }
 
 const same = (a: SetupFields, b: SetupFields) =>
-  a.focus === b.focus && a.online === b.online && a.location === b.location && a.preparation === b.preparation
+  a.focus === b.focus &&
+  a.online === b.online &&
+  a.location === b.location &&
+  a.video_call === b.video_call &&
+  a.preparation === b.preparation
 
 function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean) => void }) {
   const save = useSaveSetup(setup.booking_id)
@@ -231,7 +245,24 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
         value={[fields.online ? "online" : "in_person"]}
         onChange={([where]) => update({ online: where === "online" })}
       />
-      {fields.online ? (
+      {fields.online && (setup.video_call_available || fields.call) && (
+        <Choices
+          legend="How"
+          multiple={false}
+          options={[
+            { value: "call", label: CALL_LABEL },
+            { value: "link", label: "Meeting link" },
+          ]}
+          value={[fields.call ? "call" : "link"]}
+          onChange={([how]) => update({ call: how === "call" })}
+        />
+      )}
+      {fields.online && fields.call ? (
+        <p className="-mt-2 text-sm text-muted-foreground">
+          You both join the call on this page, from 10 minutes before the start. Nothing to set up and no link to
+          share. It runs on Zoom, with servers in Germany and the Netherlands; nothing is recorded.
+        </p>
+      ) : fields.online ? (
         <Field
           label="Meeting link"
           hint={
@@ -394,7 +425,9 @@ function CancelSession({ setup }: { setup: Setup }) {
 /** After the start: the agreed setup, read only. */
 function Summary({ setup }: { setup: Setup }) {
   const rows: [string, string][] = [
-    [setup.online ? "Meeting link" : "Place", setup.location || "Not set"],
+    setup.video_call
+      ? ["Meeting", CALL_LABEL]
+      : [setup.online ? "Meeting link" : "Place", setup.location || "Not set"],
     ["Focus", setup.focus || "Not set"],
     ["Preparation", setup.preparation || "Not set"],
   ]
@@ -409,6 +442,40 @@ function Summary({ setup }: { setup: Setup }) {
         </div>
       ))}
     </dl>
+  )
+}
+
+/** The current time, renewed every 30 seconds: the join button appears and goes by itself. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+/**
+ * ADR-0006: the video call opens 10 minutes before the start and closes 30 minutes after the planned
+ * end; the server checks the same times. The call has its own page (call.html), loaded in full, so
+ * Zoom's code and its styles stay off all other pages.
+ */
+function JoinCall({ setup }: { setup: Setup }) {
+  const now = useNow()
+  if (now > Date.parse(setup.call_closes_at)) return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
+  if (now < Date.parse(setup.call_opens_at)) {
+    return (
+      <p className="text-sm">
+        {CALL_LABEL}. You can join from {formatMoment(setup.call_opens_at)}.
+      </p>
+    )
+  }
+  return (
+    <div className="mt-3 grid justify-items-start gap-2">
+      <Button asChild size="sm">
+        <a href={`/call.html?session=${setup.booking_id}`}>Join the call</a>
+      </Button>
+    </div>
   )
 }
 
