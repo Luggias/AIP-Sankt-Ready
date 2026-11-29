@@ -1119,6 +1119,29 @@ gesperrten Person stornieren.
 **Was ich geprüft oder korrigiert habe:** Den Wortlaut von FR-29 geliefert; entschieden, FR-29 noch in diesen PR
 zu nehmen.
 
+## 2026-11-29: Lasttest und Mail-Zeiten vorbereitet (NFR-7, NFR-8, Branch `cs1/system-tests`)
+
+**Prompt:** «Bereite den NFR-7 und NFR-8 vor»
+
+**Was zurückkam:**
+- `tests/manual/nfr7_load.py`: Lasttest mit Locust (über `uvx`, keine neue Abhängigkeit). 50 simulierte
+  Studierende loggen sich ein und klicken alle 1 bis 5 Sekunden durch Übersicht, Suche, eigene Slots, Profil und
+  Startseite, optional Slot veröffentlichen und löschen. Keine Mails, kein CV, keine Buchungen. Urteil am Ende:
+  p95 unter 2 s und höchstens 1 % Fehler.
+- `tests/manual/nfr8_mail_latency.py`: löst Reset-, Buchungs- und Storno-Mails aus und liest die Zeiten aus dem
+  Log von Brevo (angenommen, zugestellt). Lokal mit `--mailpit`.
+- Ablauf im Runbook (Testkonten über Plus-Adressen, `minReplicas 1`, Befehle), Vorlage fürs Protokoll in
+  `docs/reviews/nfr7-nfr8-systemtest.md`, Testplan nachgeführt (NFR-3 ist mit dem Test der gleichzeitigen
+  Buchungen erledigt).
+- Lokal ausprobiert: 20 Personen, 293 Requests, p95 120 ms, keine Fehler; Mail-Zeiten über Mailpit.
+
+**Fehler / Debugging:** Das Mail-Skript zählte zuerst die Reset-Mail des vorherigen Laufs als Buchungsmail,
+weil sie im Fenster von 5 Sekunden für Uhrzeitunterschiede lag. Jetzt merkt es sich vor jedem Auslösen die
+vorhandenen Mails und wertet nur neue aus. Auf `main` gibt es die Buchungsmail noch nicht (kommt mit #14); das
+Skript meldet sie korrekt als fehlend.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Ausführen auf Azure mache ich selbst.
+
 **Nachtrag 29.11.2026, nach dem Merge von #23:** `main` in den Kalender gemergt. Die erste Kalender-Migration
 (`c3d81f5a92e7`) hängt jetzt an der des Videocalls (`c3e8a1f05b92`), wie in der Review von #23 vereinbart; gegen
 Postgres von der Zoom-Migration aus hoch und wieder runter geprüft. In `save_setup` zählt ein Setup mit Videocall
