@@ -1,0 +1,156 @@
+import { type FormEvent, useId, useState } from "react"
+import { Link, useNavigate, useParams } from "react-router"
+
+import { AppShell, SessionTime } from "@/components/app-shell"
+import { Choices, FormError } from "@/components/form"
+import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { errorMessage } from "@/lib/auth"
+import { MAX_FEEDBACK, type RatingInput, SCORE_FIELDS, type ScoreKey, useRate } from "@/lib/ratings"
+import { useOverview } from "@/lib/slots"
+import { formatDay } from "@/lib/time"
+
+const LEVELS = ["1", "2", "3", "4", "5"] as const
+type Level = (typeof LEVELS)[number]
+const OPTIONS = LEVELS.map((value) => ({ value, label: value }))
+
+/**
+ * Package G (CS 2), FR-13 and FR-26: four scores from 1 to 5 and written feedback, or "did not
+ * show up" without either. Sent once: a rating cannot be changed or deleted (NFR-4), so the page
+ * says so before sending. The rules (who, when, what) are checked by the server (validate_rating).
+ */
+export function RatePage() {
+  const id = Number(useParams().id)
+  const overview = useOverview()
+  const session = overview.data && [...overview.data.past, ...overview.data.upcoming].find((s) => s.id === id)
+
+  return (
+    <AppShell title="Rate the session">
+      {overview.isPending && <p className="text-muted-foreground">Loading the session…</p>}
+      {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
+      {overview.data && !session && <p>This session was not found. It may have been cancelled.</p>}
+      {session && session.rating === "done" && <p>You have rated this session already.</p>}
+      {session && session.rating === null && (
+        <p>This session cannot be rated: it has not started yet, or the 7 days for rating it are over.</p>
+      )}
+      {session && session.rating === "open" && (
+        <>
+          <div className="mb-10 grid gap-1">
+            <p className="text-sm text-muted-foreground">{formatDay(session.start)}</p>
+            <SessionTime
+              start={session.start}
+              minutes={session.duration_minutes}
+              format={session.format}
+              online={session.online}
+            />
+            <p className="text-sm text-muted-foreground">
+              With <span className="font-medium text-foreground">{session.partner.name}</span>
+            </p>
+          </div>
+          <RatingForm bookingId={session.id} partner={session.partner.name.split(" ")[0]} />
+        </>
+      )}
+      <p className="mt-12 text-sm">
+        <Link to="/overview" className="underline underline-offset-4">
+          Back to the overview
+        </Link>
+      </p>
+    </AppShell>
+  )
+}
+
+function RatingForm({ bookingId, partner }: { bookingId: number; partner: string }) {
+  const navigate = useNavigate()
+  const rate = useRate(bookingId)
+  const [noShow, setNoShow] = useState(false)
+  const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({})
+  const [feedback, setFeedback] = useState("")
+  const [missing, setMissing] = useState(false)
+  const feedbackId = useId()
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    let body: RatingInput = { no_show: true }
+    if (!noShow) {
+      if (SCORE_FIELDS.some((f) => !scores[f.key])) {
+        setMissing(true)
+        return
+      }
+      body = {
+        no_show: false,
+        ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
+        feedback,
+      }
+    }
+    rate.mutate(body, { onSuccess: () => navigate("/overview?rated", { replace: true }) })
+  }
+
+  return (
+    <form onSubmit={submit} className="grid max-w-2xl gap-10" noValidate>
+      <label className="flex items-start gap-3 rounded-2xl border px-5 py-4">
+        <input
+          type="checkbox"
+          checked={noShow}
+          onChange={(e) => setNoShow(e.target.checked)}
+          className="mt-1 size-4"
+        />
+        <span className="grid gap-1">
+          <span className="font-medium">{partner} did not show up</span>
+          <span className="text-sm text-muted-foreground">
+            Only from 15 minutes after the start. {partner} gets 2 blacklist points; there are no scores or feedback.
+            If you both report each other, the first time in 120 days counts for neither of you.
+          </span>
+        </span>
+      </label>
+
+      {!noShow && (
+        <>
+          {SCORE_FIELDS.map((field) => (
+            <Choices
+              key={field.key}
+              legend={field.label}
+              hint={field.hint}
+              options={OPTIONS}
+              multiple={false}
+              value={scores[field.key] ? [scores[field.key]!] : []}
+              onChange={([value]) => {
+                setScores((old) => ({ ...old, [field.key]: value }))
+                setMissing(false)
+              }}
+              error={missing && !scores[field.key] ? "Choose from 1 (poor) to 5 (excellent)." : undefined}
+            />
+          ))}
+          <div className="grid gap-2">
+            <Label htmlFor={feedbackId}>Feedback for {partner} (optional)</Label>
+            <textarea
+              id={feedbackId}
+              rows={5}
+              maxLength={MAX_FEEDBACK}
+              aria-describedby={`${feedbackId}-hint`}
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+            />
+            <p id={`${feedbackId}-hint`} className="text-sm text-muted-foreground">
+              Only {partner} reads this, like the performance score. Others see the averages of the first three scores,
+              from 3 ratings on.
+            </p>
+          </div>
+        </>
+      )}
+
+      <div className="grid gap-4">
+        <FormError>{rate.isError && errorMessage(rate.error)}</FormError>
+        <p className="text-sm text-muted-foreground">
+          A rating cannot be changed or deleted once it is sent. {partner} sees it after rating you too, or 7 days after
+          the session.
+        </p>
+        <span>
+          <Button type="submit" disabled={rate.isPending}>
+            {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
+          </Button>
+        </span>
+      </div>
+    </form>
+  )
+}

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
 import type { Format, Gpa, Track } from "@/lib/auth"
+import type { Scores } from "@/lib/ratings"
 
 export interface Person {
   id: number
@@ -11,6 +12,7 @@ export interface Person {
   tracks: string[]
   languages: string[]
   target_firms: string[]
+  scores?: Scores | null // FR-15: averages, null below 3 ratings
 }
 
 export interface MySlot {
@@ -65,6 +67,8 @@ export interface Session {
   partner: Person
   setup: SetupState
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
+  // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
+  rating: "open" | "done" | null
 }
 
 /** FR-11, who has to act: nothing saved, saved without link or place, me, the partner, done. */
