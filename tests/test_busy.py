@@ -365,3 +365,65 @@ def test_events_after_the_four_weeks_do_not_stop_earlier_all_day_events():
         utc(2026, 12, 28, 23, 15),
     )
     assert found == [(utc(2026, 12, 28, 23), utc(2026, 12, 28, 23, 15))]
+
+
+# --- Review of PR #14 by CS 2, second round -------------------------------------------------
+
+
+def test_an_hourly_event_since_year_1_is_refused_at_once():
+    """The library computes every repetition from DTSTART on, before the first one in the four
+    weeks comes out: 17 million for this one event (17 s, measured by CS 2). The estimate from the
+    rule refuses it before anything is expanded."""
+    started = busy.clock.monotonic()
+    with pytest.raises(busy.SourceError, match="repeat too often"):
+        parse_busy(
+            ics("DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY\r\n"),
+            NOW,
+            END,
+        )
+    assert busy.clock.monotonic() - started < 1
+
+
+def test_every_minute_through_by_rules_is_refused():
+    """FREQ=DAILY with BYHOUR=0..23 and BYMINUTE=0..59 repeats every minute and passed the check
+    of FREQ alone."""
+    hours, minutes = ",".join(map(str, range(24))), ",".join(map(str, range(60)))
+    with pytest.raises(busy.SourceError, match="repeat too often"):
+        parse_busy(
+            ics(
+                "DTSTART:20200101T000000Z\r\nDTEND:20200101T000100Z\r\n"
+                f"RRULE:FREQ=DAILY;BYHOUR={hours};BYMINUTE={minutes}\r\n"
+            ),
+            NOW,
+            END,
+        )
+
+
+def test_many_daily_events_since_year_1_add_up():
+    event = "DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=DAILY\r\n"
+    with pytest.raises(busy.SourceError, match="repeat too often"):
+        parse_busy(ics(*[event] * 20), NOW, END)
+
+
+def test_thousands_of_extra_dates_count_as_well():
+    dates = ",".join(f"2026{m:02d}{d:02d}T080000Z" for m in range(1, 13) for d in range(1, 29))
+    event = f"DTSTART:20260101T080000Z\r\nDTEND:20260101T090000Z\r\nRDATE:{dates}\r\n"
+    with pytest.raises(busy.SourceError, match="repeat too often"):
+        parse_busy(ics(*[event] * 400), NOW, END)  # 400 x 336 extra dates
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "DTSTART:19900101T080000Z\r\nDTEND:19900101T083000Z\r\nRRULE:FREQ=DAILY\r\n",
+        "DTSTART:20150105T080000Z\r\nDTEND:20150105T090000Z\r\n"
+        "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR\r\n",
+        "DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY;COUNT=10\r\n",
+        "DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\n"
+        "RRULE:FREQ=HOURLY;UNTIL=00020101T000000\r\n",
+    ],
+    ids=["daily since 1990", "weekdays since 2015", "COUNT", "UNTIL"],
+)
+def test_real_calendars_are_still_read(rule):
+    """Ordinary series, and long ones that end early (COUNT, UNTIL), stay well under the limit."""
+    parse_busy(ics(rule), NOW, END)

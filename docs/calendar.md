@@ -56,10 +56,15 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Host-Header und für TLS (SNI, Prüfung des Zertifikats). Ein DNS-Server, der beim zweiten Mal eine interne
   Adresse nennt (z. B. den Metadaten-Dienst von Azure), wird gar nicht mehr gefragt. IPv4 zuerst, weil Azure
   Container Apps über IPv4 hinausgehen.
-- **Lesen der Datei** (Review PR #14, CS 2): Termine, die sich jede Sekunde oder Minute wiederholen, lehnt die App
-  vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier Wochen).
-  Wiederholungen werden einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000
-  Terminen oder 5 Sekunden.
+- **Lesen der Datei** (Review PR #14, CS 2, zwei Runden): Termine, die sich jede Sekunde oder Minute wiederholen,
+  lehnt die App vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier
+  Wochen). Ebenso einen Kalender, dessen Serien von ihrem Beginn bis zum Ende der vier Wochen zusammen mehr als
+  100 000 Mal vorkämen, geschätzt aus der Regel (Periode aus `FREQ` und `INTERVAL`, mal die Werte der BY-Regeln,
+  begrenzt durch `COUNT` und `UNTIL`, dazu die Einzeldaten in `RDATE`). Der Grund: Die Bibliothek rechnet jede
+  Wiederholung ab `DTSTART` aus, bevor der erste Termin der vier Wochen kommt; ein Termin `FREQ=HOURLY` ab Jahr 1
+  brauchte 16 Sekunden, auch `FREQ=DAILY;BYHOUR=…;BYMINUTE=…` (jede Minute) kam an der ersten Prüfung vorbei.
+  Echte Serien bleiben weit darunter (täglich seit 1990: rund 13 000, 0,2 s). Danach werden Wiederholungen
+  einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
 - **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro
   Tick. Der Rest kommt im nächsten Tick dran, die ältesten zuerst; Kalender, die beim letzten Mal nicht
   lesbar waren, zuletzt.

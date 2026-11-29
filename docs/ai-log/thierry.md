@@ -960,3 +960,20 @@ ihn ins Threat Model auf.
   Ergänzen statt ums Zustimmen, weil man einem Entwurf nicht zustimmen kann. 3 neue Tests.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; die Texte der Mail gelesen.
+
+## 2026-11-29: Zweite Review von CS 2 im Kalender, RRULEs ab Jahr 1 (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der zweiten Review von CS 2 (vier von fünf Punkten gelöst, RRULEs als Blocker).
+
+**Was zurückkam:**
+- Befund nachgestellt: Ein Termin `FREQ=HOURLY` ab Jahr 1 brauchte 15,7 s, bevor das Zeitlimit überhaupt prüfte,
+  weil die Bibliothek alle Wiederholungen ab `DTSTART` durchrechnet. Auch `FREQ=DAILY` mit `BYHOUR`/`BYMINUTE`
+  (jede Minute) kam an der Prüfung von `FREQ` vorbei.
+- Eingebaut wie von CS 2 vorgeschlagen: vor dem Ausrechnen die Wiederholungen jeder Regel bis zum Ende der vier
+  Wochen schätzen (Periode, `INTERVAL`, BY-Regeln, `COUNT`, `UNTIL`), dazu die Einzeldaten in `RDATE`; über
+  100 000 wird der Kalender abgelehnt. Die Angriffe werden jetzt in 0,00 s abgelehnt, ein täglicher Termin seit
+  1990 läuft weiter (0,2 s).
+- 8 Tests, darunter der verlangte Test «`FREQ=HOURLY` ab Jahr 1 in unter 1 s abgelehnt»; Mutationstest mit 5
+  Fehlern, jeder wird gefunden.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.

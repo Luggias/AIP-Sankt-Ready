@@ -21,9 +21,13 @@ that was checked, with the host name only for TLS and the Host header, so a DNS 
 answers differently the second time cannot redirect it into the own network (DNS rebinding,
 review of PR #14 by CS 2).
 
-Reading the file is fenced as well (review of PR #14 by CS 2): events repeating every second or
-minute are refused before anything is expanded, recurring events are expanded one by one in time
-order, and reading stops after MAX_BUSY busy times, MAX_EVENTS events or 5 seconds.
+Reading the file is fenced as well (review of PR #14 by CS 2, two rounds): events repeating every
+second or minute are refused, and so is a calendar whose recurring events would repeat more than
+MAX_OCCURRENCES times from their start until the end of the four weeks (estimated from the rule,
+before anything is expanded: the library computes every repetition from DTSTART on, so a yearly or
+hourly event starting in year 1 took seconds before the first one came out). Recurring events are
+then expanded one by one in time order, and reading stops after MAX_BUSY busy times, MAX_EVENTS
+events or 5 seconds.
 """
 
 import ipaddress
@@ -55,6 +59,34 @@ MAX_BUSY = 2000  # per student; a calendar with more in four weeks is cut off
 MAX_EVENTS = 20_000  # events looked at, busy or free; a calendar with more is cut off
 PARSE_SECONDS = 5
 FINE_FREQUENCIES = {"SECONDLY", "MINUTELY"}  # no real calendar repeats that often
+# All recurring events together, from their start until the end of the four weeks. Expanding costs
+# about a microsecond per repetition, so this is well under a second; a weekly meeting since 1990
+# is about 2000, a daily one since 1990 about 13 000.
+MAX_OCCURRENCES = 100_000
+# The shortest length of each period, so the estimate is never too low.
+PERIOD_SECONDS = {
+    "SECONDLY": 1,
+    "MINUTELY": 60,
+    "HOURLY": 3600,
+    "DAILY": 86_400,
+    "WEEKLY": 7 * 86_400,
+    "MONTHLY": 28 * 86_400,
+    "YEARLY": 365 * 86_400,
+}
+# BY-rules that can add repetitions within one period (FREQ=DAILY;BYHOUR=0,…,23;BYMINUTE=0,…,59 is
+# every minute). Counting each of them as a factor overestimates rules where they only filter, which
+# errs on the safe side.
+BY_RULES = (
+    "BYSECOND",
+    "BYMINUTE",
+    "BYHOUR",
+    "BYDAY",
+    "BYMONTHDAY",
+    "BYYEARDAY",
+    "BYWEEKNO",
+    "BYMONTH",
+    "BYSETPOS",
+)
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
@@ -189,6 +221,37 @@ def _repeats_too_often(calendar: Calendar) -> bool:
     return False
 
 
+def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
+    """An upper bound of the repetitions the library computes up to ``end``, from each RRULE."""
+    total = 0
+    for event in calendar.walk("VEVENT"):
+        # Extra dates (RDATE) are expanded as well, one by one.
+        rdates = event.get("RDATE", [])
+        for rdate in rdates if isinstance(rdates, list) else [rdates]:
+            total += len(getattr(rdate, "dts", []))
+        rules = event.get("RRULE", [])
+        if not rules or "DTSTART" not in event:
+            continue
+        begins = _aware(event.decoded("DTSTART"))
+        for rule in rules if isinstance(rules, list) else [rules]:
+            freq = str((rule.get("FREQ") or ["DAILY"])[0]).upper()
+            period = PERIOD_SECONDS.get(freq, 1) * int((rule.get("INTERVAL") or [1])[0] or 1)
+            until = end
+            if rule.get("UNTIL"):
+                until = min(until, _aware(rule["UNTIL"][0]))
+            per_period = 1
+            for by in BY_RULES:
+                per_period *= max(len(rule.get(by) or []), 1)
+            periods = max((until - begins).total_seconds(), 0) // period + 1
+            count = periods * per_period
+            if rule.get("COUNT"):
+                count = min(count, int(rule["COUNT"][0]))
+            total += int(count)
+            if total > MAX_OCCURRENCES:
+                return total
+    return total
+
+
 def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
     """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
     within the limits described at the top."""
@@ -198,6 +261,12 @@ def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
         raise SourceError("This link does not lead to a calendar (.ics).") from None
     if _repeats_too_often(calendar):
         raise SourceError("This calendar has events that repeat every minute or second.")
+    try:
+        too_many = _estimated_occurrences(calendar, end) > MAX_OCCURRENCES
+    except Exception:  # a broken DTSTART or UNTIL
+        raise SourceError("This link does not lead to a calendar (.ics).") from None
+    if too_many:
+        raise SourceError("This calendar has events that repeat too often to be read.")
     try:
         return _busy_between(calendar, start, end)
     except SourceError:
