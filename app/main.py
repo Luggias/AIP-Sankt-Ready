@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import (
     auth,
+    blacklist,
     bookings,
     call,
     cv,
@@ -35,6 +36,7 @@ ROUTERS = [
     ("/api", slots.router),
     ("/api", bookings.router),
     ("/api", ratings.router),
+    ("/api", blacklist.router),
     ("/api", search.router),
     ("/api", setup.router),
     ("/api", call.router),

@@ -19,7 +19,7 @@ from pydantic import (
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
-from domain.types import DURATIONS, Format, Gpa, Track
+from domain.types import DURATIONS, Format, Gpa, Reason, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
 _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
@@ -416,6 +416,30 @@ class ReceivedRatingOut(BaseModel):
 class ReceivedOut(BaseModel):
     scores: Scores | None  # FR-15: what others see; None below 3 ratings with scores
     ratings: list[ReceivedRatingOut]  # newest session first
+
+
+class PointOut(BaseModel):
+    """FR-27: one blacklist point with its session."""
+
+    at: datetime  # late cancellation: when cancelled; no-show: the start of the session
+    reason: Reason
+    points: int  # 1 for a late cancellation, 2 for a no-show (domain.types.POINTS)
+    mutual: bool  # no-show reported by both: the first in 120 days is free (option D)
+    session_start: datetime
+    format: Format
+    partner: str  # the other student's name
+
+
+class BlacklistOut(BaseModel):
+    """FR-27, FR-28: the current points (after FR-30 expiry), the end of a suspension, and every
+    point received, newest first."""
+
+    points: int
+    suspended_until: datetime | None
+    # BWL 3: a no-show can be reported until 7 days after a session and is dated at its start,
+    # so the points may still change until then.
+    provisional_until: datetime | None
+    history: list[PointOut]
 
 
 class AgreeIn(BaseModel):

@@ -54,6 +54,15 @@ def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
     return found
 
 
+def status_of(db: Session, student_id: int, now: datetime) -> ratings_blacklist.Status:
+    """FR-27, FR-28 (BWL 3's status) for one student, the same way as suspensions(): all their
+    points, with the no-show reports of both participants of those bookings (option D)."""
+    points = repositories.points_of(db, student_id)
+    reports = repositories.no_show_ratings(db, {p.booking_id for p in points})
+    mutual = ratings_blacklist.mutual_no_shows(reports)
+    return ratings_blacklist.status(points, now, mutual_no_show_bookings=mutual)
+
+
 def public_scores(db: Session, student_ids, now: datetime) -> dict[int, dict[str, float] | None]:
     """FR-15 (BWL 3's scores): what others see of each student's revealed ratings (see
     repositories.ratings_received), in one query. Only punctuality, engagement and preparation;
