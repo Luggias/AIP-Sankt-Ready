@@ -28,7 +28,7 @@ export function BlacklistPage() {
             </h2>
             <p className="text-5xl font-medium tracking-[-0.03em]">
               {data.points}
-              <span className="ml-2 text-xl text-muted-foreground">
+              <span className="ml-2 text-xl tracking-normal text-muted-foreground">
                 {data.points === 1 ? "point" : "points"} of {MAX_POINTS} allowed
               </span>
             </p>
