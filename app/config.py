@@ -1,5 +1,6 @@
 """Settings from environment variables (.env locally, Container App secrets on Azure)."""
 
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -29,9 +30,17 @@ class Settings(BaseSettings):
     mail_backend: str = "console"  # console | smtp | brevo
     smtp_host: str = "localhost"
     smtp_port: int = 1025
-    mail_from: str = "noreply@sanktready.tsuhner.com"
+    mail_from: str = "noreply@sanktready.ch"
     mail_reply_to: str = ""  # a mailbox someone reads; replies to noreply would get lost
     brevo_api_key: str = ""
+
+    # CV upload (CS 2, FR-19/20): Claude on Amazon Bedrock (session 2). Without a key the upload
+    # answers "unavailable" and the student fills in by hand (FR-22), so local development works
+    # without an AWS account. The key is a Bedrock API key (bearer token), only a secret.
+    aws_bearer_token_bedrock: str = ""
+    # Own name, not AWS_REGION: a developer's shell often sets AWS_REGION for other work.
+    bedrock_region: str = "eu-north-1"  # Stockholm; the EU profile routes to EU regions only
+    cv_model: str = "eu.anthropic.claude-sonnet-4-6"
 
     # Built frontend, served by FastAPI in production (see Dockerfile).
     static_dir: Path = ROOT / "static"
@@ -42,6 +51,15 @@ class Settings(BaseSettings):
             raise ValueError("MAIL_BACKEND must be console, smtp or brevo")
         if self.mail_backend == "brevo" and not self.brevo_api_key:
             raise ValueError("MAIL_BACKEND=brevo needs BREVO_API_KEY")
+        # NFR-5: a "global." profile or a plain model ID may run the CV outside the EU.
+        # An old .env from before the switch to Bedrock still says CV_MODEL=claude-opus-5-5.
+        if not self.cv_model.startswith("eu."):
+            raise ValueError(
+                "CV_MODEL must be an EU inference profile such as eu.anthropic.claude-sonnet-4-6; "
+                "compare your .env with .env.example"
+            )
+        if not re.fullmatch(r"eu-[a-z]+-[0-9]", self.bedrock_region):
+            raise ValueError("BEDROCK_REGION must be an EU region such as eu-north-1")
         return self
 
 

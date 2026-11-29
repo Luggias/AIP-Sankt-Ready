@@ -315,6 +315,10 @@ class SetupOut(BaseModel):
     duration_minutes: int
     role: str
     partner: PersonOut
+    # Only the two students of a session see each other's address: for the Teams invitation.
+    partner_email: str
+    # The saved link is a Teams meeting (app/api/setup.py has_teams_meeting).
+    teams_meeting: bool
     proposed: bool  # someone saved a setup; before that the fields are only defaults
     version: (
         datetime | None
@@ -327,6 +331,13 @@ class SetupOut(BaseModel):
     agreed_by_partner: bool
     agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
+    free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
+
+
+class CancelOut(BaseModel):
+    """FR-10: the points the student who cancelled received (0 or 1)."""
+
+    points: int
 
 
 class AgreeIn(BaseModel):

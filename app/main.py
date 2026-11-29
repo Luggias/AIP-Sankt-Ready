@@ -3,10 +3,10 @@
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, bookings, firms, health, internal, search, setup, slots
+from app.api import auth, bookings, cv, firms, health, internal, search, setup, slots
 from app.auth import public, require_login
 from app.config import get_settings
 
@@ -17,6 +17,7 @@ ROUTERS = [
     ("/api", health.router),
     ("/api", auth.router),
     ("/api", firms.router),
+    ("/api", cv.router),
     ("/api", slots.router),
     ("/api", bookings.router),
     ("/api", search.router),
@@ -51,8 +52,20 @@ def create_app() -> FastAPI:
                 origin.replace("://127.0.0.1", "://localhost"),
             }
 
+    # www.sanktready.ch has its own certificate on Azure but only forwards to APP_BASE_URL:
+    # the origin check below and the host-only session cookie work for one address only.
+    # Only www is forwarded: the tick job and the deploy smoke test call the app by its
+    # azurecontainerapps.io name, and a redirect would let them "succeed" without doing anything.
+    base = urlsplit(settings.app_base_url)
+    www_host = f"www.{base.hostname}"
+
     @app.middleware("http")
     async def origin_check_and_headers(request: Request, call_next):
+        # "www.sanktready.ch." with the final dot is the same name (review of PR #21 by CS 2).
+        if (request.url.hostname or "").rstrip(".") == www_host:
+            target = request.url.replace(scheme=base.scheme, netloc=base.netloc)
+            # 308, not 301: permanent as well, but a POST stays a POST with its body.
+            return RedirectResponse(str(target), status_code=308)
         # CSRF: a browser always sends Origin with a cross-site POST. SameSite=Lax already keeps
         # the cookie away from such requests; this check is the second line of defence.
         origin = request.headers.get("origin")

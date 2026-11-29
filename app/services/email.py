@@ -17,11 +17,11 @@ from datetime import datetime
 from email.message import EmailMessage
 from functools import lru_cache
 from typing import Protocol
-from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.config import Settings, get_settings
+from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
 
@@ -152,9 +152,6 @@ def password_reset_mail(to: str, link: str) -> Mail:
     )
 
 
-ZURICH = ZoneInfo("Europe/Zurich")
-
-
 def _when(start: datetime) -> str:
     """E-mails show Zurich time (domain/types.py), e.g. "Tue 1 Dec 2026, 14:00"."""
     local = start.astimezone(ZURICH)
@@ -189,6 +186,38 @@ def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
             "because you did not both agree on the setup 24 hours before the start.\n"
             "Nobody gets points for this.\n\n"
             "You can book or publish a new slot at any time.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+# Sankt Ready cannot remove a Teams meeting from a calendar (no Graph rights, calendar spike).
+TEAMS_MEETING_STAYS = (
+    "The Teams meeting for this session stays in your calendar. If you created it, cancel it in "
+    "Teams, so it disappears for both of you; otherwise remove it from your calendar.\n"
+)
+
+
+def booking_cancelled_mail(
+    to: str, partner: str, start: datetime, slot_open: bool, teams: bool = False
+) -> Mail:
+    """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
+    slot, which can be booked again. ``teams``: the setup has a Teams link, whose meeting stays in
+    the calendar (review of the Teams button, CS 1)."""
+    after = (
+        "Your slot is open again, so someone else can book it.\n"
+        if slot_open
+        else "You can book another slot at any time.\n"
+    )
+    if teams:
+        after += TEAMS_MEETING_STAYS
+    return Mail(
+        to=to,
+        subject="Your mock interview was cancelled",
+        text=(
+            "Hello,\n\n"
+            f"{partner} cancelled your session on {_when(start)} (Zurich time).\n"
+            f"{after}\n"
             "Sankt Ready"
         ),
     )

@@ -1,29 +1,31 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 22.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 28.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
 | | |
 |---|---|
-| Adresse | https://sanktready.tsuhner.com (eigene Domain) |
+| Adresse | https://sanktready.ch (eigene Domain, seit 28.11.2026; `www` leitet weiter) |
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.tsuhner.com` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch` |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
+- Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
+  `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 
 ## Aufbau
 
 ```mermaid
 flowchart LR
-  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.tsuhner.com<br/>A-Eintrag]
+  user([Studierende<br/>Browser]) -- HTTPS --> dns[sanktready.ch<br/>A-Eintrag]
   dns --> ingress
   subgraph azure["Azure, polandcentral, rg-sanktready"]
     subgraph cae["Container Apps Environment cae-sanktready-plc"]
@@ -123,8 +125,12 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `MAIL_BACKEND` | Klartext | `brevo` |
 | `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
-| `APP_BASE_URL` | Klartext | `https://sanktready.tsuhner.com`; Links in Mails und Origin-Check |
+| `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
+| `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |
 | `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
+| `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (läuft am 31.12.2026 ab); ohne ihn sagt der CV-Upload «unavailable» |
+| `BEDROCK_REGION` | Klartext | `eu-north-1`; die App startet nur mit einer `eu-`-Region (NFR-5) |
+| `CV_MODEL` | Klartext | `eu.anthropic.claude-sonnet-4-6`; die App startet nur mit einem `eu.`-Profil (NFR-5) |
 | Registry `ghcr.io` | Secret | GitHub-Token (classic, `read:packages`) von CS 1 |
 
 Die Secrets stehen nur in Azure und werden nirgends ausgegeben. Einsehen kann sie, wer Rechte auf der
@@ -197,26 +203,116 @@ infra/azure-setup.sh rotate-db-password   # neues Admin-Passwort, nach db-admin-
 - Neuer Wert: `az containerapp secret set …`, danach `az containerapp revision restart …`.
 - Bei `tick-secret` auch den Job anpassen: `az containerapp job secret set …`.
 
+## Bedrock für den CV-Upload (CS 2)
+
+Konto: AWS-Konto von CS 2, Paid plan, 100 $ Startguthaben (Session 2: Budget 100 $). Einrichtung am
+25.11.2026, in dieser Reihenfolge, weil jeder Schritt sonst mit derselben Meldung «not available for
+this account» scheitert:
+
+1. **Paid plan.** Im Free plan sind Modelle aus dem AWS Marketplace gesperrt, Claude gehört dazu.
+2. **Anwendungsfall an Anthropic** (einmal pro Konto): Bedrock → Modellkatalog → Claude → «Submit use case details».
+3. **Vereinbarung pro Modell** (Marketplace-Abo, Abrechnung pro Token, keine Grundgebühr):
+   ```bash
+   TOKEN=$(aws bedrock list-foundation-model-agreement-offers --region eu-north-1 --model-id anthropic.claude-sonnet-4-6 --query 'offers[0].offerToken' --output text)
+   aws bedrock create-foundation-model-agreement --region eu-north-1 --model-id anthropic.claude-sonnet-4-6 --offer-token "$TOKEN"
+   ```
+4. **Kontingente.** Neue Konten bekommen 0 Anfragen und 0 Tokens pro Minute. Erhöhung über Service Quotas
+   (z. B. `L-94A31E46`) bzw. einen Support-Fall. AWS gab am 25.11.2026 Bedrock in Stockholm frei, aber nur
+   mit «reduced quotas»: Die neuesten Modelle (Sonnet 5.5, Sonnet 5, Haiku 5.5) sind auf dieser Stufe
+   gesperrt; Sonnet 4.6 und Haiku 4.5 laufen. Die Freigabe von Sonnet 5.5 ist im Support-Fall angefragt;
+   kommt sie, genügt `CV_MODEL=eu.anthropic.claude-sonnet-5-5`.
+5. **API-Schlüssel:** Bedrock → API-Schlüssel → langfristig, Ablauf nach der Präsentation. Lokal in `.env`,
+   auf Azure als Secret mit `infra/set-secrets.sh bedrock` (CS 1; nur dieser Schritt).
+6. **Zählen erlauben.** Die Policy des Schlüssels (`AmazonBedrockLimitedAccess`) enthält `bedrock:CountTokens`
+   nicht; ohne diese Erlaubnis sagt jeder Upload «unavailable». Dem Benutzer des Schlüssels
+   (`BedrockAPIKey-…`) eine eigene Policy geben (alle EU-Regionen, damit ein Wechsel von `BEDROCK_REGION`
+   das Zählen nicht stilllegt):
+   ```bash
+   aws iam put-user-policy --user-name BedrockAPIKey-XXXX --policy-name AllowCountTokens --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"bedrock:CountTokens","Resource":"arn:aws:bedrock:eu-*::foundation-model/anthropic.*"}]}'
+   ```
+
+Erster echter Aufruf (25.11.2026, erfundenes CV, eine Seite): 3097 Tokens hinein, 89 heraus, 7.7 s, alle
+Felder richtig erkannt; Kosten etwa 1.2 Rappen.
+
+Diagnose, welcher Schritt fehlt:
+```bash
+aws bedrock get-foundation-model-availability --region eu-north-1 --model-id anthropic.claude-sonnet-4-6
+aws service-quotas list-service-quotas --service-code bedrock --region eu-north-1 --query "Quotas[?contains(QuotaName,'Sonnet 4.6')].[QuotaName,Value]" --output table
+```
+`agreementAvailability`, `authorizationStatus` und `entitlementAvailability` müssen auf `AVAILABLE`
+bzw. `AUTHORIZED` stehen, die Kontingente über 0.
+
+**Kosten.** Preise aus dem Marketplace-Angebot (25.11.2026), Sonnet 4.6 im EU-Profil: 3.30 $ pro Million
+Tokens Eingabe, 16.50 $ Ausgabe (10 % mehr als «Global»). Ein typisches CV (etwa 4000 Tokens hinein, 500
+heraus) kostet rund 2 Rappen. Schlimmster Fall mit den Grenzen im Code (`cv_total` 200 pro Tag,
+`MAX_CV_TOKENS` 25 000, `MAX_ANSWER_TOKENS` 1500): 200 × (25 000 × 3.30 + 1500 × 16.50) / 10⁶ = **21.45 $ pro
+Tag**, etwas mehr, weil das Zählen das JSON-Schema der Antwort nicht mitzählt. Das Budget von 100 $ wäre damit nach fünf Tagen Missbrauch aufgebraucht; deshalb den
+Budget-Alarm in AWS setzen und den Schlüssel nach der Präsentation löschen.
+
 ## Eigene Domain
 
-Eingerichtet am 23.11.2026; das Zertifikat erneuert Azure selbst.
+`sanktready.ch`, registriert am 28.11.2026 bei Swizzonic, am selben Tag zu **Metanet** umgezogen
+(Registrar und DNS). Nameserver `ch.pro.io`, `nl.pro.io`, `p.dnh.net`. Die Zertifikate erneuert Azure
+selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adresse ist in Azure entfernt.
 
-1. Im DNS von `tsuhner.com` (bei Cloudflare):
-   - **A-Eintrag** `sanktready` auf die statische IP des Environments.
-   - **TXT-Eintrag** `asuid.sanktready` mit der Verifizierungs-ID des Environments.
-   - Kein CNAME, weil der Brevo-TXT auf demselben Namen liegt (Plan, Abschnitt 7).
-   - Cloudflare-Proxy **aus** («DNS only», graue Wolke). Mit Proxy zeigt der A-Eintrag auf
-     Cloudflare-IPs, und Azure kann die Domain nicht bestätigen. Ausserdem wäre Cloudflare ein
-     weiterer Proxy (dann `TRUSTED_PROXY_HOPS=2`) und ein weiterer Dienstleister für NFR-5.
+1. DNS-Einträge bei Metanet:
+
+   | Typ | Name | Wert | Zweck |
+   |---|---|---|---|
+   | A | `@` | statische IP des Environments (`74.153.32.133`) | App |
+   | TXT | `asuid` | Verifizierungs-ID des Environments | Azure prüft die Domain |
+   | CNAME | `www` | `ca-sanktready.<…>.polandcentral.azurecontainerapps.io` | `www`, leitet weiter |
+   | TXT | `asuid.www` | dieselbe Verifizierungs-ID | Azure prüft `www` |
+   | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
+   | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
+   | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+
+   - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
+   - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
+   - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
+   - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
+   - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
+   az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
    ```
-2. Hostname hinzufügen und verwaltetes Zertifikat (gratis) binden:
+2. Hostnamen hinzufügen und verwaltete Zertifikate (gratis) binden; `sanktready.ch` über HTTP
+   (A-Eintrag), `www` über den CNAME:
    ```bash
-   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com
-   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.tsuhner.com --environment cae-sanktready-plc --validation-method HTTP
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname sanktready.ch
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname sanktready.ch --environment cae-sanktready-plc --validation-method HTTP
+   az containerapp hostname add -g rg-sanktready -n ca-sanktready --hostname www.sanktready.ch
+   az containerapp hostname bind -g rg-sanktready -n ca-sanktready --hostname www.sanktready.ch --environment cae-sanktready-plc --validation-method CNAME
    ```
-3. `APP_BASE_URL=https://sanktready.tsuhner.com` setzen.
+3. Domain in Brevo bestätigen, danach `APP_BASE_URL=https://sanktready.ch` und
+   `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
+
+**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und veröffentlicht ihn als CDS-Eintrag. Bei
+der Registry steht noch kein DS-Eintrag (Stand 28.11.2026), die Zone wird also noch nicht geprüft. Laut
+Metanet ist die Aktivierung «in Bearbeitung» und dauert nach einem Transfer bis zu 40 Tage; sie
+geschieht automatisch, zu tun ist nichts. Prüfen, ob der DS-Eintrag da ist:
+```bash
+dig +norecurse +noall +answer DS sanktready.ch @a.nic.ch
+```
+
+**DNS-Anbieter wechseln** (so am 28.11.2026 von Swizzonic zu Metanet):
+1. Zone beim neuen Anbieter mit allen Einträgen oben anlegen, seine Vorgaben löschen und die Zone
+   direkt bei seinen Nameservern abfragen (`dig … @ch.pro.io`), bevor sie live geht.
+2. DNSSEC beim alten Anbieter ausschalten und warten, bis der DS-Eintrag bei **allen** .ch-Servern
+   fehlt (`a`, `b`, `d`, `e`, `f.nic.ch`), danach noch 10 Minuten (TTL 600 s). Steht der alte DS
+   noch, wenn die Nameserver wechseln, scheitert jede DNSSEC-Prüfung, und die Seite ist für viele weg.
+   Swizzonic hörte gleich nach dem Entfernen auf zu signieren; Google (8.8.8.8) antwortete darum bis
+   zu 10 Minuten lang ab und zu mit SERVFAIL, solange der alte DS im Cache lag. Sonst kein Unterbruch.
+3. Erst dann die Nameserver umstellen und DNSSEC beim neuen Anbieter einschalten.
+
+Die Registry veröffentlicht Änderungen mit Verzögerung: whois zeigt sie sofort, das Zonenfile erst
+nach rund einer Stunde, und nicht auf allen Servern gleichzeitig. Massgebend ist `dig … @a.nic.ch`
+und die anderen .ch-Server, nicht whois.
+
+**Weiterleitung von `www`:** DNS kann nicht weiterleiten, der CNAME bringt `www` nur zum selben
+Server. Die App antwortet darum auf `www.<Domain aus APP_BASE_URL>` mit 308 auf `APP_BASE_URL`
+(`app/main.py`), weil Origin-Check und Session-Cookie nur für eine Adresse gelten. Andere Namen
+leitet sie nicht weiter: Tick-Job und Smoke-Test rufen die App über `azurecontainerapps.io` auf.
 
 ## Wer hat Zugriff
 

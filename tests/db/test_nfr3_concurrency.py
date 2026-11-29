@@ -12,10 +12,12 @@ are created for real and deleted again afterwards.
 
 import os
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -27,7 +29,8 @@ import app.models as m
 from app.auth import SESSION_COOKIE
 from app.db import get_db
 from app.main import create_app
-from app.services import rate_limit
+from app.services import rate_limit, rules
+from app.services.email import get_email_sender
 from app.services.security import new_token
 from domain.types import Format
 
@@ -39,6 +42,8 @@ pytestmark = pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_UR
 class Scenario:
     slot_id: int
     clients: list[TestClient]  # one logged-in student per client
+    owner: TestClient  # the owner of the slot, logged in too
+    mails: list  # what the app sent (FR-10 cancellation mails)
 
 
 @pytest.fixture
@@ -61,6 +66,8 @@ def scenario(engine, request) -> Iterator[Scenario]:
             yield session
 
     app.dependency_overrides[get_db] = override_db
+    mails: list = []
+    app.dependency_overrides[get_email_sender] = lambda: SimpleNamespace(send=mails.append)
     for limiter in rate_limit.ALL:
         limiter.reset()
 
@@ -92,7 +99,7 @@ def scenario(engine, request) -> Iterator[Scenario]:
         )
         db.add(slot)
         clients = []
-        for user in users[1:]:
+        for user in users:
             token, token_hash = new_token()
             db.add(
                 m.AuthSession(
@@ -106,9 +113,11 @@ def scenario(engine, request) -> Iterator[Scenario]:
         user_ids = [u.id for u in users]
         slot_id = slot.id
 
-    yield Scenario(slot_id=slot_id, clients=clients)
+    yield Scenario(slot_id=slot_id, clients=clients[1:], owner=clients[0], mails=mails)
 
     with make_session() as db:  # clean up in the order the foreign keys require
+        bookings = select(m.Booking.id).where(m.Booking.slot_id == slot_id)
+        db.execute(delete(m.Point).where(m.Point.booking_id.in_(bookings)))
         db.execute(delete(m.Booking).where(m.Booking.slot_id == slot_id))
         db.execute(delete(m.Slot).where(m.Slot.id == slot_id))
         db.execute(delete(m.AuthSession).where(m.AuthSession.user_id.in_(user_ids)))
@@ -160,3 +169,45 @@ def test_nfr3_20_simultaneous_requests_make_exactly_one_booking(engine, scenario
     codes = book_simultaneously(scenario)
     assert codes == Counter({201: 1, 409: 19}), codes
     assert active_bookings(engine, scenario.slot_id) == 1
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr10_both_students_cancel_at_the_same_moment_it_happens_once(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """FR-10 (review of FR-10): the booking row is locked, so of two simultaneous cancellations by
+    the owner and the booker exactly one succeeds; the other sees no active booking any more.
+
+    Each cancellation waits 0.3 s between reading the booking and committing, so the two really
+    overlap; without the lock both would succeed (checked by removing lock=True)."""
+    [booker] = scenario.clients
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    points = rules.cancellation_points
+
+    def slow_points(cancelled_at, start):
+        time.sleep(0.3)
+        return points(cancelled_at, start)
+
+    monkeypatch.setattr(rules, "cancellation_points", slow_points)
+    barrier = threading.Barrier(2, timeout=30)
+    results: list[int | str] = []
+    lock = threading.Lock()
+
+    def attempt(client: TestClient) -> None:
+        try:
+            barrier.wait()
+            result: int | str = client.post(f"/api/bookings/{booking_id}/cancel").status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            barrier.abort()
+            result = f"{type(error).__name__}: {error}"
+        with lock:
+            results.append(result)
+
+    threads = [threading.Thread(target=attempt, args=(c,)) for c in (booker, scenario.owner)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert Counter(results) == Counter({200: 1, 404: 1}), results
+    assert active_bookings(engine, scenario.slot_id) == 0
+    assert len(scenario.mails) == 1  # only one cancellation told the partner

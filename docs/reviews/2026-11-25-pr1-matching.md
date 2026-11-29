@@ -5,6 +5,7 @@
 - **Stand:** Der letzte Commit auf #1 ist vom 21.11.2026. Der Branch basiert noch auf dem ersten Commit des Repos. Der
   Kommentar von CS 1 vom 24.11.2026 (10 Punkte) ist noch nicht umgesetzt. Seither gelten die Entscheide aus Session 2
   (`docs/session-2-decisions.md`, Punkte 1 und 4), und #8 ist auf `main`.
+- **Nachtrag 29.11.2026:** Protokoll der ersten Runde. BWL 1 hat die Punkte umgesetzt; CS 1 hat #1 am 28.11.2026 auf GitHub freigegeben. Weitere Runden stehen als Kommentare auf dem PR.
 
 ## Inhalt
 

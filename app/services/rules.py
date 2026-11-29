@@ -32,9 +32,9 @@ def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> 
 def suspended_students(now: datetime) -> set[int]:
     """FR-28, FR-29 (BWL 3): who is suspended right now.
 
-    Stand-in: nobody. Points only come from ratings and late cancellations, which do not exist
-    yet; this becomes a query plus domain.ratings_blacklist.status once BWL 3 and the rating
-    pages of CS 2 are in.
+    Stand-in: nobody. Late cancellations already store points (FR-10, app/api/bookings.py), but
+    adding them up with the reset of FR-30 is BWL 3's status(); this becomes a query plus
+    domain.ratings_blacklist.status once PR #12 is merged. Until then no point suspends anyone.
     """
     return set()
 
@@ -130,3 +130,22 @@ def setup_deadline(booked_at: datetime, start: datetime) -> datetime | None:
     changes the deadline there, change it here too."""
     deadline = start - CANCEL_BEFORE
     return deadline if booked_at <= deadline else None
+
+
+LATE_CANCEL = timedelta(hours=24)  # FR-10
+
+
+def cancellation_points(cancelled_at: datetime, start: datetime) -> int:
+    """FR-10 (BWL 2): 1 point for cancelling less than 24 h before the start, else 0; exactly 24 h
+    before is still free. Cancelling after the start never gets here: the API refuses it (CS 1,
+    review of PR #11)."""
+    try:
+        return booking_rules.cancellation_points(cancelled_at, start)
+    except NotImplementedError:
+        return 1 if start - cancelled_at < LATE_CANCEL else 0
+
+
+def free_cancel_until(start: datetime) -> datetime:
+    """FR-10 for the pages: until when cancelling gives no point. The same rule as
+    cancellation_points above; if BWL 2 changes it there, change it here too."""
+    return start - LATE_CANCEL

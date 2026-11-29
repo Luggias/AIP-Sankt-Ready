@@ -200,7 +200,7 @@ export function TimeInput({
                   commit(t)
                 }}
                 className={cn(
-                  "cursor-pointer rounded-xl px-3 py-2 text-sm tabular-nums",
+                  "rounded-xl px-3 py-2 text-sm tabular-nums",
                   i === active ? "bg-accent text-accent-foreground" : "hover:bg-muted",
                 )}
               >

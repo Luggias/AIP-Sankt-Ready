@@ -3,7 +3,7 @@
 Mock-Interviews unter HSG-Studierenden: Partner finden, Termin buchen, gegenseitig Feedback geben.
 Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 
-**Live:** https://sanktready.tsuhner.com (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
+**Live:** https://sanktready.ch (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
 
 | Teil | Technik | Ordner |
 |---|---|---|
@@ -87,7 +87,11 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 - **Regressionstests vor jedem Commit:** einmal pro Klon `git config core.hooksPath .githooks`.
   Danach laufen ruff und alle Tests bei jedem `git commit` und jedem `git merge`, und zwar auf genau dem gestagten Stand
   (eine temporäre Kopie; ungestagte Änderungen zählen nicht). Bei Dateien unter `frontend/` kommen
-  oxlint und der TypeScript-Check dazu. Schlägt etwas fehl, wird nicht committet.
+  oxlint und der TypeScript-Check dazu. Schlägt etwas fehl, wird nicht committet. Fehlt `uv` (oder bei
+  Frontend-Dateien `node` oder `frontend/node_modules`), bricht der Hook ebenfalls ab, statt still zu
+  überspringen; im Notfall einmal `git commit --no-verify` (die CI prüft trotzdem alles). Bei einem Merge
+  zählen nur die eigenen Frontend-Dateien, nicht die von `main`: Wer nur im Backend arbeitet, braucht für
+  einen Merge von `main` kein `npm ci`.
   Testplan und Coverage-Regeln: `docs/test-plan.md`.
 
 ## Nützliche Befehle
