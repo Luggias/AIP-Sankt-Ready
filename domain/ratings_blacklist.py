@@ -23,6 +23,12 @@ Notes for the integration (CS 2):
   mutual_no_shows(ratings of the student's bookings), or an empty set. That list needs
   the ratings of BOTH participants (given and received), unlike scores(); with only
   the received ones mutual reports are missed.
+- status recomputes everything from the stored points, and a no-show point is dated at
+  the slot start although it may be reported up to 7 days after the session. A late
+  report can therefore change the result afterwards: points that looked expired count
+  again, a different mutual no-show becomes the free one, or a suspension starts earlier
+  (and ends earlier). Intended (CS 1, BWL 3): the misconduct happened in that period.
+  Show the status as provisional until 7 days after the student's last session.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -107,12 +113,14 @@ def _is_score(value) -> bool:
 def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist."""
-    # "Ratings with scores" = not a no-show AND all three public scores set;
-    # an incomplete rating is skipped instead of crashing the average.
+    # "Ratings with scores" = not a no-show AND all three public scores are
+    # whole numbers 1-5 (same check as validate_rating); an incomplete or
+    # unchecked rating (e.g. from a migration) is skipped instead of crashing
+    # or distorting the average.
     with_scores = [
         r
         for r in received
-        if not r.no_show and all(getattr(r, f) is not None for f in PUBLIC_SCORES)
+        if not r.no_show and all(_is_score(getattr(r, f)) for f in PUBLIC_SCORES)
     ]
     if len(with_scores) < MIN_RATINGS_FOR_SCORES:
         return None
@@ -151,11 +159,18 @@ def mutual_no_shows(ratings: list[Rating]) -> set[int]:
     treated as mutual: the reported student gets the 2 points (residual risk,
     decided by BWL 3; a free case there would let a real no-show escape by
     rating normally afterwards)."""
-    reporters: dict[int, set[int]] = {}
+    # Mutual means: A reported B AND B reported A in the same booking. Two
+    # reporters alone are not enough, an invalid report of an outsider would
+    # otherwise turn a real no-show into a free case (code review, 29.11.2026).
+    reports: dict[int, set[tuple[int, int]]] = {}  # booking -> {(rater, rated)}
     for r in ratings:
-        if r.no_show:
-            reporters.setdefault(r.booking_id, set()).add(r.rater_id)
-    return {booking_id for booking_id, raters in reporters.items() if len(raters) >= 2}
+        if r.no_show and r.rater_id != r.rated_id:
+            reports.setdefault(r.booking_id, set()).add((r.rater_id, r.rated_id))
+    return {
+        booking_id
+        for booking_id, pairs in reports.items()
+        if any((rated, rater) in pairs for rater, rated in pairs)
+    }
 
 
 def status(

@@ -586,3 +586,49 @@ nutzt deshalb die einzige Stelle, an der die Annahme greift: Freifall und Sperre
 Moment, und der nächste gegenseitige No-Show kommt genau 120 Tage später.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-11-29: Code-Review vor dem Push: späte Meldungen, #4 und #6 (FR-15, FR-26, FR-28, FR-30)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> 2 und 3 stellen aus meiner Sicht kein Problem dar. 1 finde ich auch okay … er hat sich im vergangenen
+> Semester nicht fair ggü. anderen benommen und ist deswegen dann direkt im neuen Semester gesperrt, das
+> ist fair … Behebe 4 und 6, so wie von dir vorgeschlagen.
+
+**Was zurückkam:** Das Code-Review gab nach dem Einbau von Punkt 4 (Verfall) nicht frei, darum zuerst
+nicht gepusht. Drei wichtige Befunde haben eine gemeinsame Ursache: Ein No-Show-Punkt ist auf den
+Slot-Beginn datiert (Entscheid CS 1), kann aber bis 7 Tage nach der Session gemeldet werden, und
+`status` rechnet immer neu. Eine späte Meldung kann deshalb rückwirkend etwas ändern:
+1. Scheinbar verfallene Punkte zählen wieder. Beispiel: Am Tag 121 zeigt `status` 0, am Tag 125 kommt
+   eine Meldung für eine Session vom Tag 119, und die alten Punkte sind zurück.
+2. Ein anderer gegenseitiger No-Show wird zum Freifall.
+3. Eine Sperre beginnt (und endet) früher als im Moment, in dem sie ausgelöst wurde.
+
+Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
+- **#4:** `mutual_no_shows` zählte jede Buchung mit zwei verschiedenen Meldenden als gegenseitig. Eine
+  ungültige Meldung einer unbeteiligten Person hätte einen echten No-Show zum Freifall gemacht. Jetzt
+  heisst gegenseitig: A meldet B und B meldet A. Meldungen gegen sich selbst zählen nicht.
+- **#6:** `scores` prüfte nur, ob die Scores gesetzt sind. Ein ungeprüfter Datensatz mit `True`, 0 oder
+  9 hätte die öffentlichen Durchschnitte verfälscht. Jetzt dieselbe Prüfung (ganze Zahl 1–5) wie in
+  `validate_rating`.
+- Ergebnis: 86 Tests im Modul, 100 % (Zeilen und Zweige), gesamt 350 passed, ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- **Entscheid zu 1–3, so lassen:** Bei 2 und 3 sehe ich kein Problem. Zu 1: Die Punkte waren nie
+  wirklich verfallen, der neue No-Show (Tag 119) lag noch in den 120 Tagen und wurde nur später
+  gemeldet. Das Fehlverhalten gehört in den alten Zeitraum. Ist die Person deswegen direkt im neuen
+  Semester gesperrt, ist das fair gegenüber den anderen. Dazu kommt ein Hinweis für den Einbau:
+  `status` als vorläufig anzeigen, bis 7 Tage nach der letzten Session der Person vergangen sind.
+- **Festgehalten, nicht geändert:** Die beiden 120-Tage-Grenzen sind verschieden. Ein gegenseitiger
+  No-Show genau 120 Tage nach dem Freifall ist noch nicht frei («mehr als 120 Tage», CS 2), Punkte sind
+  genau nach 120 Tagen verfallen («genau nach 120 Tagen weg», CS 1). Das geht an die Gruppe, falls sie
+  es angleichen will.
+- Die Verfall-Tests kommen aus dem Vorschlag von CS 1, nicht aus dem heutigen FR-30. Das ist bewusst
+  so; es braucht noch das OK der Gruppe (siehe vorheriger Eintrag).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_

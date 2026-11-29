@@ -689,3 +689,33 @@ def test_fr30_free_mutual_no_show_does_not_keep_points_alive():
     points = [late(at(1, 11)), late(at(2, 11), booking_id=2), mutual(at(1, 2, 2027), 9)]
     assert status(points, at(1, 3, 2027), mutual_no_show_bookings={9}) == Status(2, None)
     assert status(points, at(2, 3, 2027), mutual_no_show_bookings={9}) == Status(0, None)
+
+
+# --- Code-Review vom 29.11. (#4, #6) ----------------------------------------
+
+
+def test_fr26_mutual_needs_each_participant_to_report_the_other():
+    """#4: Gegenseitig heisst: A meldet B UND B meldet A. Eine zusätzliche
+    (ungültige) Meldung einer unbeteiligten Person X darf einen echten No-Show
+    nicht zum Freifall machen."""
+    ratings = [
+        rating(rater=BOOKER, rated=OWNER, no_show=True),
+        rating(rater=OUTSIDER, rated=OWNER, no_show=True),
+    ]
+    assert mutual_no_shows(ratings) == set()
+
+
+def test_fr26_self_report_is_not_mutual():
+    """#4: Eine (ungültige) Meldung gegen sich selbst ist keine gegenseitige."""
+    assert mutual_no_shows([rating(rater=OWNER, rated=OWNER, no_show=True)]) == set()
+
+
+def test_fr15_scores_ignore_ratings_outside_1_to_5():
+    """#6: Ein ungeprüfter Datensatz (z.B. Migration) mit True, 0 oder 9 darf
+    die öffentlichen Durchschnitte nicht verfälschen; er zählt nicht mit."""
+    broken = Rating(
+        100, BOOKER, OWNER, END, punctuality=True, engagement=0, preparation=9, performance=4
+    )
+    assert scores([rating(), rating(), broken]) is None
+    result = scores([rating(p=5), rating(p=4), rating(p=3), broken])
+    assert result["punctuality"] == 4.0
