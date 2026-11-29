@@ -12,8 +12,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app.config import get_settings
 from app.main import app
-from app.services import rules
+from app.services import email, jobs, rules
 from domain.types import Reason
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import quarter_hour
@@ -126,3 +127,68 @@ def test_students_without_recent_points_are_not_even_looked_at(pair, db: Session
     assert rules.suspended_students(db, datetime.now(UTC)) == set()
     assert asked == []
     assert db.scalar(select(m.Point.student_id)) == ben_id
+
+
+def test_fr29_future_sessions_are_cancelled_without_points_and_everyone_is_told(
+    pair, db: Session, outbox: Outbox
+):
+    """FR-29: while suspended, the student's future bookings are cancelled without points for
+    the other student, and all are told by e-mail, the suspended student with the end date."""
+    anna, ben, ben_id = pair
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.test@student.unisg.ch", name="Carla Test")
+    bens_slot = publish(ben, 72)  # Ben's slot, booked by Carla
+    as_owner = carla.post("/api/bookings", json={"slot_id": bens_slot}).json()["id"]
+    annas_slot = publish(anna, 48)  # Anna's slot, booked by Ben
+    as_booker = ben.post("/api/bookings", json={"slot_id": annas_slot}).json()["id"]
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+
+    now = datetime.now(UTC)
+    assert jobs.suspension_cancellations(db, now, outbox) == {"suspension_cancellations": 2}
+    for booking_id in (as_owner, as_booker):
+        booking = db.get(m.Booking, booking_id)
+        db.refresh(booking)
+        assert booking.status == m.BookingStatus.CANCELLED
+        assert booking.cancel_reason == m.CancelReason.SUSPENSION
+    assert {p.student_id for p in db.scalars(select(m.Point))} == {ben_id}  # nobody else
+    assert db.get(m.Slot, bens_slot).deleted_at is not None  # withdrawn
+    assert db.get(m.Slot, annas_slot).deleted_at is None  # Anna's slot is free again
+    assert [s["booked"] for s in anna.get("/api/slots/mine").json() if s["id"] == annas_slot] == [
+        False
+    ]
+
+    mails = {}
+    for mail in outbox.mails:
+        mails.setdefault(mail.to, []).append(mail.text)
+    [to_anna] = mails["anna.muster@student.unisg.ch"]
+    [to_carla] = mails["carla.test@student.unisg.ch"]
+    assert len(mails[BEN]) == 2
+    until = rules.suspensions(db, now)[ben_id]
+    assert all(f"suspended until {email._when(until)}" in text for text in mails[BEN])
+    for text in (to_anna, to_carla):
+        assert "Ben Beispiel can no longer take part. Nobody gets points" in text
+        assert "suspend" not in text  # a suspension is nobody else's business
+    assert "slot is open again" in to_anna
+    assert "book another slot" in to_carla
+
+    assert jobs.suspension_cancellations(db, now, outbox)["suspension_cancellations"] == 0
+
+
+def test_fr29_a_session_that_has_started_is_left_alone(pair, db: Session, outbox: Outbox):
+    anna, ben, ben_id = pair
+    annas_slot = publish(anna, 48)
+    booking = ben.post("/api/bookings", json={"slot_id": annas_slot}).json()["id"]
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    db.get(m.Slot, annas_slot).start = datetime.now(UTC) - timedelta(minutes=10)
+    db.commit()
+    jobs.suspension_cancellations(db, datetime.now(UTC), outbox)
+    assert db.get(m.Booking, booking).status == m.BookingStatus.ACTIVE
+
+
+def test_fr29_runs_in_the_tick(client: TestClient):
+    secret = get_settings().tick_secret
+    counts = client.post("/internal/tick", headers={"X-Tick-Secret": secret}).json()
+    assert counts["suspension_cancellations"] == 0

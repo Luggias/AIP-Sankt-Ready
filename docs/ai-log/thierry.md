@@ -896,3 +896,14 @@ verschieben die Punkte darum in Python.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Offen bleibt FR-29: bestehende Buchungen einer
 gesperrten Person stornieren.
+
+**Nachtrag FR-29** (Prompt: «Erst FR-29 dazu», mit dem Wortlaut von FR-29):
+- `rules.suspensions(db, now)` liefert zusätzlich das Ende jeder Sperre; `suspended_students` nutzt sie.
+- Neuer Job im Tick, `suspension_cancellations`: storniert die künftigen Buchungen gesperrter Personen
+  (`CancelReason.SUSPENSION`, keine Punkte), zieht ihre Slots zurück, ein von ihnen gebuchter Slot wird wieder
+  frei. Mails an alle: die gesperrte Person mit dem Enddatum, die andere ohne Grund («can no longer take part»),
+  weil die Sperre niemanden sonst etwas angeht; mit dem Teams-Hinweis, falls nötig.
+- 3 Tests, auch gegen Postgres. Offen: die Absage im Kalender, sobald #14 in main ist.
+
+**Was ich geprüft oder korrigiert habe:** Den Wortlaut von FR-29 geliefert; entschieden, FR-29 noch in diesen PR
+zu nehmen.

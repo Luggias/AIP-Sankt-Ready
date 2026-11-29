@@ -35,25 +35,28 @@ def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> 
         )
 
 
-def suspended_students(db: Session, now: datetime) -> set[int]:
-    """FR-28, FR-29 (BWL 3): who is suspended right now, by BWL 3's status() for each student
-    with a recent point. Points come from late cancellations (FR-10, app/api/bookings.py) and,
-    once package G stores ratings, from no-show reports (FR-26); mutual reports follow option D.
-    """
+def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
+    """FR-28 (BWL 3): who is suspended right now, and until when, by BWL 3's status() for each
+    student with a recent point. Points come from late cancellations (FR-10, app/api/bookings.py)
+    and, once package G stores ratings, from no-show reports (FR-26); mutual reports follow
+    option D."""
     since = now - max(ratings_blacklist.SUSPENSION, ratings_blacklist.POINTS_EXPIRY)
     points = repositories.points_of_students_with_a_point_since(db, since)
     if not points:
-        return set()
+        return {}
     bookings = {p.booking_id for student in points.values() for p in student}
     mutual = ratings_blacklist.mutual_no_shows(repositories.no_show_ratings(db, bookings))
-    return {
-        student_id
-        for student_id, student_points in points.items()
-        if ratings_blacklist.status(
-            student_points, now, mutual_no_show_bookings=mutual
-        ).suspended_until
-        is not None
-    }
+    found = {}
+    for student_id, student_points in points.items():
+        status = ratings_blacklist.status(student_points, now, mutual_no_show_bookings=mutual)
+        if status.suspended_until is not None:
+            found[student_id] = status.suspended_until
+    return found
+
+
+def suspended_students(db: Session, now: datetime) -> set[int]:
+    """FR-28, FR-29: the students suspended right now (see suspensions)."""
+    return set(suspensions(db, now))
 
 
 _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
