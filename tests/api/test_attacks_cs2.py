@@ -4,9 +4,11 @@ was tried, kept as a regression test. Each test names the attack and the expecte
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter, ValidationError
 
 from app.config import get_settings
 from app.main import app
+from app.schemas import Language
 from app.services import rate_limit
 from app.services.cv import MAX_CV_BYTES, CvSuggestions, clean, get_cv_extractor
 from tests.api.conftest import PROFILE, Outbox, sign_up
@@ -28,8 +30,8 @@ def _fresh_limits():
 
 
 def test_a1_a_body_larger_than_its_content_length_is_cut_off(client: TestClient, fake):
-    """A1: the client declares a small body and sends more than 5 MB. The server counts the bytes
-    it reads, not the header, and stops at the limit."""
+    """A1: the client sends more than 5 MB as a stream, without a Content-Length. The server
+    counts the bytes it reads, not a header, and stops at the limit."""
     huge = PDF + b"x" * MAX_CV_BYTES
 
     def body():
@@ -72,6 +74,7 @@ def test_a3_faked_forwarded_entries_do_not_reset_the_upload_limit(
         {"semester": 99},
         {"tracks": ["admin"]},
         {"languages": ["<script>"]},
+        {"languages": ["xx", "zz"]},  # the right format, but no language (A10's hidden text)
     ],
 )
 def test_a4_values_a_prompt_injection_could_produce_are_dropped(injected):
@@ -79,6 +82,16 @@ def test_a4_values_a_prompt_injection_could_produce_are_dropped(injected):
     accepts. clean() keeps only allowed values, whatever the model said."""
     cleaned = clean(CvSuggestions(**injected))
     assert cleaned.is_empty()
+
+
+def test_a4_unknown_language_codes_are_refused_in_profile_and_search():
+    """A4 (review of PR #19 by CS 1): the profile and the search accept only the codes the form
+    offers, not just any two letters; "xx" used to pass the format check."""
+    language = TypeAdapter(Language)
+    assert language.validate_python("de") == "de"
+    for code in ("xx", "zz", "DE", "deu", "<script>"):
+        with pytest.raises(ValidationError):
+            language.validate_python(code)
 
 
 def test_a4_the_model_cannot_set_tiers():
