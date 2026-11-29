@@ -1,4 +1,5 @@
-"""Rating a session (CS 2, package G): FR-13, FR-14, FR-26, NFR-4.
+"""Rating a session and reading one's ratings (CS 2, package G): FR-13 to FR-16, FR-26, NFR-2,
+NFR-4.
 
 The rules are BWL 3's (domain/ratings_blacklist.py); this route only loads, checks and stores.
 A rating is written once and never changed or deleted (NFR-4): there is no PUT, PATCH or DELETE,
@@ -14,7 +15,7 @@ from app import repositories
 from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.schemas import RatingIn, RatingOut
+from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
 from domain import ratings_blacklist
 from domain import types as d
 
@@ -58,3 +59,28 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED) from None
     return RatingOut(booking_id=booking.id, no_show=rating.no_show)
+
+
+@router.get("/ratings/received")
+def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
+    """FR-15, FR-16, NFR-2: the ratings the logged-in student received, with performance and
+    feedback, and the public scores others see. There is no route for anyone else's ratings:
+    others only ever see the scores (PersonOut.scores)."""
+    rows = repositories.received_with_sessions(db, user.id)
+    return ReceivedOut(
+        scores=ratings_blacklist.scores([r for r, _ in rows]),
+        ratings=[
+            ReceivedRatingOut(
+                session_start=slot.start,
+                format=slot.format,
+                submitted_at=r.submitted,
+                no_show=r.no_show,
+                punctuality=r.punctuality,
+                engagement=r.engagement,
+                preparation=r.preparation,
+                performance=r.performance,
+                feedback=r.feedback,
+            )
+            for r, slot in rows
+        ],
+    )

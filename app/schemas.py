@@ -389,6 +389,29 @@ class RatingOut(BaseModel):
     no_show: bool
 
 
+Scores = dict[str, float]  # FR-15: punctuality, engagement, preparation (averages)
+
+
+class ReceivedRatingOut(BaseModel):
+    """FR-16: one rating the student received, with everything in it. Only the rated student
+    gets these; the rater is not named [assumption CS 2], the session is."""
+
+    session_start: datetime
+    format: Format
+    submitted_at: datetime
+    no_show: bool
+    punctuality: int | None
+    engagement: int | None
+    preparation: int | None
+    performance: int | None  # FR-16: private
+    feedback: str  # FR-16: private
+
+
+class ReceivedOut(BaseModel):
+    scores: Scores | None  # FR-15: what others see; None below 3 ratings with scores
+    ratings: list[ReceivedRatingOut]  # newest session first
+
+
 class AgreeIn(BaseModel):
     version: AwareDatetime
 

@@ -274,3 +274,35 @@ def test_nfr4_a_rating_can_be_neither_changed_nor_deleted(pair, db: Session, met
     assert response.status_code == 404
     (stored,) = repositories.ratings_of_booking(db, booking)
     assert stored.punctuality == 5
+
+
+# FR-16: performance and feedback only for the rated student.
+
+
+def test_fr16_the_rated_student_sees_everything_of_their_ratings(pair, db: Session):
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert (
+        rate(
+            ben, booking, **{**GOOD, "feedback": "Clear structure, work on the numbers."}
+        ).status_code
+        == 201
+    )
+
+    got = anna.get("/api/ratings/received").json()
+
+    assert got["scores"] is None  # FR-15: fewer than 3 ratings
+    (one,) = got["ratings"]
+    assert one["performance"] == 2
+    assert one["feedback"] == "Clear structure, work on the numbers."
+    assert one["format"] == "technical"
+    assert "rater_id" not in one and "rater" not in one  # [assumption CS 2]
+    assert ben.get("/api/ratings/received").json() == {"scores": None, "ratings": []}
+
+
+def test_fr16_a_no_show_is_listed_without_scores(pair, db: Session):
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(anna, booking, no_show=True).status_code == 201
+    (one,) = ben.get("/api/ratings/received").json()["ratings"]
+    assert one["no_show"] and one["performance"] is None and one["feedback"] == ""

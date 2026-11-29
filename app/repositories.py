@@ -168,3 +168,16 @@ def points_of(db: Session, student_id: int) -> list[d.Point]:
         select(m.Point).where(m.Point.student_id == student_id).order_by(m.Point.at, m.Point.id)
     )
     return [to_domain_point(r) for r in rows]
+
+
+def received_with_sessions(db: Session, student_id: int) -> list[tuple[d.Rating, Slot]]:
+    """FR-16: the ratings the student received, each with the slot of its session, newest
+    session first. Only for the student themselves: performance and feedback are private."""
+    rows = db.execute(
+        select(m.Rating, Slot)
+        .join(Booking, Booking.id == m.Rating.booking_id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(m.Rating.rated_id == student_id)
+        .order_by(Slot.start.desc(), m.Rating.id.desc())
+    ).all()
+    return [(to_domain_rating(rating), slot) for rating, slot in rows]
