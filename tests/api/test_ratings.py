@@ -393,3 +393,32 @@ def test_fr16_a_rating_is_revealed_after_the_answer_or_after_7_days(pair, db: Se
     got = anna.get("/api/ratings/received").json()
     assert len(got["ratings"]) == 3
     assert got["scores"] == {"punctuality": 5.0, "engagement": 4.0, "preparation": 3.0}
+
+
+# FR-13: the overview asks both to rate, from the start until 7 days after the end.
+
+
+def overview_entry(client: TestClient, booking_id: int) -> dict:
+    got = client.get("/api/overview").json()
+    (entry,) = [e for e in got["upcoming"] + got["past"] if e["id"] == booking_id]
+    return entry
+
+
+def test_fr13_the_overview_asks_both_to_rate_until_they_did(pair, db: Session):
+    anna, ben, *_ = pair
+    upcoming = ben.post("/api/bookings", json={"slot_id": publish(anna, 30)}).json()["id"]
+    done = session(db, anna, ben, timedelta(hours=2))
+    assert overview_entry(ben, upcoming)["rating"] is None  # not started yet
+    assert overview_entry(ben, done)["rating"] == overview_entry(anna, done)["rating"] == "open"
+
+    assert rate(ben, done, **GOOD).status_code == 201
+    assert overview_entry(ben, done)["rating"] == "done"
+    assert overview_entry(anna, done)["rating"] == "open"
+
+
+def test_fr13_a_running_session_can_be_rated_and_an_old_one_not(pair, db: Session):
+    anna, ben, *_ = pair
+    running = session(db, anna, ben, timedelta(minutes=20))
+    old = session(db, anna, ben, timedelta(days=7, hours=1, minutes=1))
+    assert overview_entry(ben, running)["rating"] == "open"
+    assert overview_entry(ben, old)["rating"] is None

@@ -26,6 +26,7 @@ from app.models import (
     CancelReason,
     Point,
     Profile,
+    Rating,
     SetupAgreement,
     Slot,
     User,
@@ -34,6 +35,7 @@ from app.repositories import is_booked, to_domain_slot
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
 from app.services import rate_limit, rules
 from app.services.email import EmailSender, Mail, booking_cancelled_mail, get_email_sender
+from domain.ratings_blacklist import RATING_WINDOW
 from domain.types import Reason
 
 log = logging.getLogger(__name__)
@@ -207,6 +209,11 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
 
+    mine = set(  # FR-13: the sessions I rated already
+        db.scalars(
+            select(Rating.booking_id).where(Rating.booking_id.in_(ids), Rating.rater_id == user.id)
+        )
+    )
     partners = {o.student_id if b.booker_id == user.id else bo.student_id for b, _, bo, o in rows}
     scores = rules.public_scores(db, partners, now)  # FR-15
 
@@ -226,11 +233,20 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             partner=person(partner, scores.get(partner.student_id)),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
+            rating=_rating_state(booking.id in mine, slot, now),
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     return OverviewOut(upcoming=upcoming, past=past)
+
+
+def _rating_state(rated: bool, slot: Slot, now) -> str | None:
+    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating."""
+    if rated:
+        return "done"
+    end = slot.start + timedelta(minutes=slot.duration_minutes)
+    return "open" if slot.start <= now <= end + RATING_WINDOW else None
 
 
 def _setup_state(setup: BookingSetup | None, agreed: set[int], me: int, partner: int) -> str:

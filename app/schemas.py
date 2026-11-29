@@ -297,6 +297,9 @@ class BookingOut(BaseModel):
     # FR-12: both must agree by then, or the session is cancelled. None once both agreed, after
     # the deadline, and for bookings made less than 24 h before the start (no deadline).
     agree_by: datetime | None = None
+    # FR-13: "open" (I can rate the session now: from its start until 7 days after its end),
+    # "done" (I rated it), None (not started yet, or the 7 days are over)
+    rating: str | None = None
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
