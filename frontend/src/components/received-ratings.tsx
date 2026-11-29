@@ -1,3 +1,5 @@
+import { Link } from "react-router"
+
 import { ScoreLine } from "@/components/app-shell"
 import { errorMessage } from "@/lib/auth"
 import { type ReceivedRating, SCORE_FIELDS, useReceived } from "@/lib/ratings"
@@ -58,7 +60,12 @@ function RatingItem({ rating }: { rating: ReceivedRating }) {
         {label(rating.format)}, {formatDay(rating.session_start)}
       </p>
       {rating.no_show ? (
-        <p className="font-medium">Reported as a no-show (2 blacklist points).</p>
+        <p className="font-medium">
+          Reported as a no-show.{" "}
+          <Link to="/blacklist" className="font-normal underline underline-offset-4">
+            See whether it counts
+          </Link>
+        </p>
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4">

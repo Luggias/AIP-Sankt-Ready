@@ -8,13 +8,13 @@ is BWL 3's status(), via rules.status_of.
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Point, Profile, Slot
+from app.models import Booking, BookingStatus, Point, Profile, Rating, Slot
 from app.schemas import BlacklistOut, PointOut
 from app.services import rules
 from domain import ratings_blacklist
@@ -40,11 +40,13 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
     ).all()
     reports = repositories.no_show_ratings(db, {p.booking_id for p, *_ in rows})
     mutual = ratings_blacklist.mutual_no_shows(reports)
+    counted = rules.counted_points([repositories.to_domain_point(p) for p, *_ in rows], mutual)
     history = [
         PointOut(
             at=point.at,
             reason=point.reason,
             points=POINTS[point.reason],
+            counted=counted[repositories.to_domain_point(point)],
             mutual=point.booking_id in mutual,
             session_start=slot.start,
             format=slot.format,
@@ -62,14 +64,19 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
 
 
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
-    """The end of the rating window of the student's last session that has started and can
-    still be reported as a no-show; None if there is none."""
+    """The end of the rating window of the student's last started session that can still be
+    reported as a no-show: not once both participants rated it, since each rates once (FR-14).
+    None if there is none."""
+    both_rated = (
+        select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
+    )
     rows = db.execute(
         select(Slot.start, Slot.duration_minutes)
         .join(Booking, Booking.slot_id == Slot.id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
             or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
+            Booking.id.not_in(both_rated),
             Slot.start <= now,
             Slot.start > now - ratings_blacklist.RATING_WINDOW - timedelta(hours=3),
         )

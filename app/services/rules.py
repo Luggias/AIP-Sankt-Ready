@@ -19,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Profile, Slot
+from domain.types import Booking, Gpa, Point, Profile, Slot
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -61,6 +61,20 @@ def status_of(db: Session, student_id: int, now: datetime) -> ratings_blacklist.
     reports = repositories.no_show_ratings(db, {p.booking_id for p in points})
     mutual = ratings_blacklist.mutual_no_shows(reports)
     return ratings_blacklist.status(points, now, mutual_no_show_bookings=mutual)
+
+
+def counted_points(points: list[Point], mutual: set[int]) -> dict[Point, int]:
+    """FR-27: how many points each point added when it came, as BWL 3's status() counts them:
+    0 for the free mutual no-show (option D) and for a point during a suspension. Asked of
+    status() itself, with and without the point at its own time, so the page never follows
+    rules of its own (code review of package G)."""
+    order = sorted(set(points), key=lambda p: (p.at, p.booking_id, p.reason.value))
+    counted = {}
+    for i, point in enumerate(order):
+        before = ratings_blacklist.status(order[:i], point.at, mutual_no_show_bookings=mutual)
+        after = ratings_blacklist.status(order[: i + 1], point.at, mutual_no_show_bookings=mutual)
+        counted[point] = max(after.points - before.points, 0)
+    return counted
 
 
 def public_scores(db: Session, student_ids, now: datetime) -> dict[int, dict[str, float] | None]:

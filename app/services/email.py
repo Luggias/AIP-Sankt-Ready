@@ -221,8 +221,7 @@ def suspension_lifted_mail(to: str, blacklist_link: str) -> Mail:
         subject="Your suspension has ended",
         text=(
             "Hello,\n\n"
-            "your suspension has ended. You can book and publish slots again,\n"
-            "and your points start again from 0.\n\n"
+            "your suspension has ended. You can book and publish slots again.\n\n"
             f"Your points: {blacklist_link}\n\n"
             "Sankt Ready"
         ),

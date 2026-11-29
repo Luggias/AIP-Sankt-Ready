@@ -53,6 +53,7 @@ export interface BlacklistPoint {
   at: string
   reason: Reason
   points: number
+  counted: number // what it added (BWL 3's status): 0 for the free mutual no-show and during a suspension
   mutual: boolean
   session_start: string
   format: Format

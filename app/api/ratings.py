@@ -55,10 +55,20 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         repositories.add_point(db, point)
     try:
         db.commit()
-    except IntegrityError:  # FR-14: the same student sent it twice at the same moment
+    except IntegrityError as error:
         db.rollback()
+        if not _is_double_rating(error):  # e.g. a foreign key: a real error, not the student's
+            raise
+        # FR-14: the same student sent it twice at the same moment
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED) from None
     return RatingOut(booking_id=booking.id, no_show=rating.no_show)
+
+
+def _is_double_rating(error: IntegrityError) -> bool:
+    """The unique constraint of one rating per rater and booking: named in the Postgres error,
+    by its columns in the SQLite one."""
+    text = str(error.orig)
+    return "uq_ratings_booking_rater" in text or "ratings.booking_id, ratings.rater_id" in text
 
 
 @router.get("/ratings/received")

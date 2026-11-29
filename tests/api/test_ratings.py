@@ -91,7 +91,8 @@ def test_fr26_a_no_show_gives_the_other_two_points_dated_at_the_start(pair, db: 
 
 def test_fr26_rating_and_point_are_stored_together_or_not_at_all(pair, db: Session, monkeypatch):
     """If the point cannot be stored (here: a student that does not exist, so the foreign key
-    fails at the commit), the no-show rating is not stored either."""
+    fails at the commit), the no-show rating is not stored either. That is a server error, not
+    "already rated" (code review of package G)."""
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(days=1))
     real = ratings_blacklist.point_from_rating
@@ -100,7 +101,8 @@ def test_fr26_rating_and_point_are_stored_together_or_not_at_all(pair, db: Sessi
         return dataclasses.replace(real(rating, booking), student_id=999_999)
 
     monkeypatch.setattr("app.api.ratings.ratings_blacklist.point_from_rating", to_nobody)
-    assert rate(anna, booking, no_show=True).status_code == 409
+    anna_500 = TestClient(app, raise_server_exceptions=False, cookies=anna.cookies)
+    assert rate(anna_500, booking, no_show=True).status_code == 500
     db.expire_all()
     assert db.scalar(select(m.Rating)) is None
     assert db.scalar(select(m.Point)) is None

@@ -35,7 +35,7 @@ export function BlacklistPage() {
             {data.suspended_until ? (
               <p role="status" className="rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
                 You are suspended until {formatMoment(data.suspended_until)}. Until then you cannot book or publish
-                slots. You get an e-mail when it ends; your points then start again from 0.
+                slots. You get an e-mail when it ends.
               </p>
             ) : (
               <p className="text-muted-foreground">
@@ -80,13 +80,18 @@ function PointItem({ point }: { point: BlacklistPoint }) {
         <p className="text-sm text-muted-foreground">
           {label(point.format)} with {point.partner}, {formatDay(point.session_start)}
         </p>
-        {point.mutual && (
-          <p className="text-sm text-muted-foreground">
-            You both reported each other. The first time in 120 days counts for neither of you.
-          </p>
-        )}
+        {note(point) && <p className="text-sm text-muted-foreground">{note(point)}</p>}
       </div>
-      <p className="shrink-0 text-sm font-medium tabular-nums">+{point.points}</p>
+      <p className="shrink-0 text-sm font-medium tabular-nums">+{point.counted}</p>
     </li>
   )
+}
+
+/** Why a point counts differently from its usual 1 or 2 (BWL 3's status decides, the server says). */
+function note(point: BlacklistPoint): string | null {
+  if (point.mutual && point.counted === 0)
+    return "You both reported each other. The first time in 120 days counts for neither of you."
+  if (point.mutual) return "You both reported each other, but not for the first time in 120 days, so it counts."
+  if (point.counted === 0) return "It came during your suspension and does not count."
+  return null
 }

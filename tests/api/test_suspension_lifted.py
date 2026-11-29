@@ -50,6 +50,7 @@ def test_fr27_one_mail_when_the_suspension_ends(pair, db: Session, outbox: Outbo
     (mail,) = lifted_mails(outbox)
     assert mail.to == BEN
     assert f"{get_settings().app_base_url.rstrip('/')}/blacklist" in mail.text
+    assert "from 0" not in mail.text  # not true when a late report ended it early
 
     assert tick(db, outbox) == {"suspension_lifted_mails": 0}  # only once
     assert len(lifted_mails(outbox)) == 1
@@ -106,7 +107,8 @@ def test_fr27_a_failed_mail_is_logged_and_not_sent_again(pair, db: Session, outb
         def send(self, mail):
             raise OSError("relay down")
 
-    assert jobs.suspension_lifted(db, datetime.now(UTC), Broken()) == {"suspension_lifted_mails": 1}
+    sent = jobs.suspension_lifted(db, datetime.now(UTC), Broken())
+    assert sent == {"suspension_lifted_mails": 0}  # counted only when sent
     assert tick(db, outbox) == {"suspension_lifted_mails": 0}
 
 

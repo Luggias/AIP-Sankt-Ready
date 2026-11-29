@@ -9,6 +9,7 @@ from datetime import datetime
 from functools import partial
 
 from sqlalchemy import delete, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.setup import has_teams_meeting
@@ -231,7 +232,11 @@ def suspension_lifted(db: Session, now: datetime, mailer: EmailSender) -> dict[s
             db.add(SuspensionNotice(student_id=student_id, until=end))
         elif notice.lifted_mail_at is not None or notice.until != end:
             notice.until, notice.lifted_mail_at = end, None  # a new or recomputed suspension
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # another tick noted the same student a moment ago: the next tick
+        db.rollback()  # sees both and goes on (code review of package G)
+        return counts
 
     for student_id, notice in notices.items():
         if student_id in until or notice.lifted_mail_at is not None:
@@ -253,7 +258,8 @@ def suspension_lifted(db: Session, now: datetime, mailer: EmailSender) -> dict[s
         link = f"{get_settings().app_base_url.rstrip('/')}/blacklist"
         try:
             mailer.send(suspension_lifted_mail(email, link))
-        except Exception:
+        except Exception:  # not sent again, like the other mails of the tick
             log.exception("Sending the end of the suspension to student %s failed", student_id)
+            continue
         counts["suspension_lifted_mails"] += 1
     return counts

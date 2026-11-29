@@ -8,9 +8,10 @@ from sqlalchemy.orm import Session
 
 import app.models as m
 from app.main import app
+from domain.types import Reason
 from tests.api.conftest import Outbox, sign_up
-from tests.api.test_ratings import BEN, CARLA, rate, session
-from tests.api.test_suspension import book_and_cancel_late, move_points_back
+from tests.api.test_ratings import BEN, CARLA, GOOD, rate, session
+from tests.api.test_suspension import book_and_cancel_late, move_points_back, publish
 
 
 @pytest.fixture
@@ -80,7 +81,7 @@ def test_fr26_a_mutual_no_show_is_marked_and_free(pair, db: Session):
         got = client.get("/api/blacklist").json()
         assert got["points"] == 0
         (point,) = got["history"]
-        assert point["mutual"] is True
+        assert (point["mutual"], point["points"], point["counted"]) == (True, 2, 0)
 
 
 def test_the_points_are_provisional_while_a_session_can_still_be_reported(pair, db: Session):
@@ -99,3 +100,41 @@ def test_fr27_a_third_student_sees_only_their_own_points(pair, outbox: Outbox, d
     sign_up(carla, outbox, CARLA, name="Carla Muster")
     assert carla.get("/api/blacklist").json()["history"] == []
     assert anna.get("/api/blacklist").json()["history"] == []
+
+
+def test_fr26_only_the_first_mutual_no_show_in_120_days_is_free(pair, db: Session):
+    """Option D: a second mutual no-show within 120 days counts (code review of package G)."""
+    anna, ben = pair
+    for started in (timedelta(days=3), timedelta(hours=2)):
+        booking = session(db, anna, ben, started)
+        assert rate(anna, booking, no_show=True).status_code == 201
+        assert rate(ben, booking, no_show=True).status_code == 201
+    got = ben.get("/api/blacklist").json()
+    assert got["points"] == 2
+    newer, older = got["history"]
+    assert (older["mutual"], older["counted"]) == (True, 0)
+    assert (newer["mutual"], newer["counted"]) == (True, 2)
+
+
+def test_fr28_points_during_a_suspension_count_for_nothing(pair, db: Session):
+    anna, ben = pair
+    booked = ben.post("/api/bookings", json={"slot_id": publish(anna, 30)}).json()["id"]
+    for hours in (3, 5, 7, 9):  # suspended with the fourth point
+        book_and_cancel_late(anna, ben, hours)
+    # A fifth point now, during the suspension (from a session booked before it).
+    student = db.get(m.Booking, booked).booker_id
+    now = datetime.now(UTC)
+    db.add(m.Point(student_id=student, reason=Reason.LATE_CANCELLATION, booking_id=booked, at=now))
+    db.commit()
+    got = ben.get("/api/blacklist").json()
+    assert got["points"] == 4
+    assert [p["counted"] for p in got["history"]] == [0, 1, 1, 1, 1]  # newest first
+
+
+def test_nothing_is_provisional_once_both_rated(pair, db: Session):
+    anna, ben = pair
+    booking = session(db, anna, ben, timedelta(days=2))
+    assert rate(ben, booking, **GOOD).status_code == 201
+    assert ben.get("/api/blacklist").json()["provisional_until"] is not None  # Anna may report
+    assert rate(anna, booking, **GOOD).status_code == 201
+    assert ben.get("/api/blacklist").json()["provisional_until"] is None

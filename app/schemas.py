@@ -424,7 +424,10 @@ class PointOut(BaseModel):
     at: datetime  # late cancellation: when cancelled; no-show: the start of the session
     reason: Reason
     points: int  # 1 for a late cancellation, 2 for a no-show (domain.types.POINTS)
-    mutual: bool  # no-show reported by both: the first in 120 days is free (option D)
+    # What it added when it came (status() of BWL 3): 0 for the free mutual no-show (option D)
+    # and for a point during a suspension; otherwise ``points``
+    counted: int
+    mutual: bool  # no-show reported by both; only the first in 120 days is free (option D)
     session_start: datetime
     format: Format
     partner: str  # the other student's name
