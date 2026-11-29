@@ -131,6 +131,16 @@ def test_both_join_the_same_session_and_the_slot_owner_is_host(session, db: Sess
         assert "beispiel" not in client.post(token_url(booking), json={}).text.lower()
 
 
+def test_the_call_does_not_wait_for_both_to_agree(session, db: Session):
+    """On purpose (review of PR #23 by CS 2): agreeing is closed after the start, so waiting for it
+    could lock the call for good after a late change. Anna proposed, Ben has not agreed yet."""
+    anna, ben, booking = session
+    proposed = anna.put(setup_url(booking), json=CALL).json()
+    assert (proposed["agreed_by_me"], proposed["agreed_by_partner"]) == (True, False)
+    starts_in(db, booking, 5)
+    assert ben.post(token_url(booking), json={"accept_notice": True}).status_code == 200
+
+
 def test_the_notice_on_zoom_is_accepted_once(session, db: Session):
     anna, _, booking = session
     anna.put(setup_url(booking), json=CALL)

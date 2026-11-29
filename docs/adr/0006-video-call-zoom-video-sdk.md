@@ -93,6 +93,10 @@ fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
    - Nur die zwei Teilnehmenden einer aktiven Buchung bekommen ein Token.
    - Keine der beiden Personen ist gesperrt (FR-28).
    - Nur von 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende.
+   - **Nicht** geprüft wird, ob beide dem Setup zugestimmt haben (FR-12), mit Absicht (Review PR #23 durch
+     CS 2): Zustimmen geht nur bis zum Beginn. Würde der Call darauf warten, sperrte eine Änderung kurz vor
+     Beginn ihn endgültig. Sessions, die mehr als 24 Stunden im Voraus gebucht sind, storniert FR-12 ohnehin,
+     wenn nicht beide zugestimmt haben; die Session-Seite zeigt, wer noch zustimmen muss.
 4. Das Backend signiert dann ein JWT mit dem SDK-Secret (HS256):
    - `tpc`: der Name der Session, zufällig und pro Buchung fest (in der Datenbank), damit ihn niemand erraten
      kann.
@@ -139,6 +143,14 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   Session-Seite, `frontend/call.html` mit `src/pages/call.tsx`.
 - Ohne `ZOOM_SDK_KEY` und `ZOOM_SDK_SECRET` bietet das Setup den Call nicht an (lokal und in der CI).
 - Lokal getestet: Setup mit Call speichern, Hinweis, Vorschau, Beitritt, Verlassen zurück zur Session-Seite.
+- Styles (Review PR #23 durch CS 2): Unsere globalen Styles liegen in Cascade-Layern, die des Toolkits nicht,
+  also gewinnt das Toolkit, wo beide etwas setzen. Gemessen am 29.11.2026 (berechnete Styles aller
+  Toolkit-Elemente mit und ohne unser CSS, in Vorschau, Call und Chat): Nur die Farbe des Fokus-Rings und die
+  Hand als Mauszeiger auf Auswahlfeldern kamen durch. `src/call.css` setzt beide im Toolkit zurück; danach
+  unterscheidet sich nur noch der Titel.
+- Migrationen (Review PR #23 durch CS 2): Diese und die Kalender-Migration aus #14 hängen am selben Stand.
+  Der PR, der später gemergt wird, hängt seine an die des anderen; `tests/db/test_migrations.py` schlägt
+  sonst an, weil es zwei Heads gibt.
 - Titel im Call: Das Toolkit zeigt den Namen der Zoom-Session. Der bleibt zufällig, weil lokale Datenbanken
   und die echte dasselbe Zoom-Konto nutzen und Buchungsnummern sich wiederholen; mit einer Nummer als Name
   landeten Buchung 1 lokal und Buchung 1 live im selben Call. Statt des Namens zeigt `src/call.css` «Mock

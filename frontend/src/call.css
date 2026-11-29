@@ -10,3 +10,14 @@
 #uikit-header-session-info::after {
   content: var(--call-title, "");
 }
+
+/* Our global styles (index.css) sit in cascade layers, the toolkit's are unlayered, so the toolkit
+   wins wherever both set a property. Measured on 29.11.2026 (computed styles of every toolkit
+   element with and without index.css: preview, call, chat): only two of our rules reach it, the
+   focus ring colour (`outline-ring/50` on *) and the hand cursor on its selects. Both are set back
+   to the browser's default inside the toolkit; :where() keeps the specificity at zero, so every
+   rule of the toolkit itself still wins (review of PR #23 by CS 2). */
+:where(.zoom-ui-toolkit-root, .zoom-ui-toolkit-root *) {
+  outline-color: revert;
+  cursor: revert;
+}

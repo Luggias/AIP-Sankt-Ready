@@ -973,3 +973,18 @@ Luggias als Reviewer hinterlegen.»
 
 **Was ich geprüft oder korrigiert habe:** Zwei Personen im selben Call, Bild, Ton und Wiederverbinden selbst
 getestet; die Zoom-Keys selbst in Azure gesetzt. Entschieden, den PR erst nach der fertigen Umsetzung zu öffnen.
+
+## 2026-11-29: Review von CS 2 im Videocall eingebaut (Branch `cs1/zoom-plan`, PR #23)
+
+**Prompt:** «Setzt die Punkte in PR 23 um»
+
+**Was zurückkam:**
+- **Migrationen:** Test `tests/db/test_migrations.py`, der genau einen Head verlangt. Mit der Kalender-Migration
+  aus #14 dazu schlägt er an (nachgeprüft). Wer später gemergt wird, hängt seine Migration an die andere.
+- **Zustimmung beider:** bewusst nicht abgewartet, im ADR und in `call.py` begründet und mit einem Test
+  festgehalten. Zustimmen geht nur bis zum Beginn; eine Änderung kurz davor würde den Call sonst sperren.
+- **Styles:** gemessen statt vermutet. Berechnete Styles aller Toolkit-Elemente mit und ohne unser CSS, in
+  Vorschau, Call und Chat: Nur Fokus-Farbe und Mauszeiger auf Auswahlfeldern kamen durch, weil unser CSS in
+  Cascade-Layern liegt. `call.css` setzt beide im Toolkit zurück; danach unterscheidet sich nur der Titel.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden, dass der Call nicht auf die Zustimmung beider wartet.

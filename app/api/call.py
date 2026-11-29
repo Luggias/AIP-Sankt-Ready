@@ -4,6 +4,11 @@ Only the two students of an active booking whose setup chose the video call get 
 from 10 minutes before the start until 30 minutes after the planned end, and not while suspended
 (FR-28). The slot owner is host. Before the first call, each student accepts once the notice on
 what Zoom receives (NFR-5); the page shows it, the server checks it.
+
+The call does not wait until both agreed to the setup (FR-12), on purpose (review of PR #23 by
+CS 2): agreeing is closed once the session starts, so a change shortly before the start would lock
+the call for good. Sessions booked more than 24 h ahead are cancelled anyway without both
+agreements; the status on the session page shows who still has to agree.
 """
 
 from fastapi import APIRouter, HTTPException, status
