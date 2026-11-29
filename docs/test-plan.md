@@ -41,7 +41,7 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-3b | CS 2 | `test_fr3b_tiers_come_from_the_internship_firms`, `test_fr3b_tier_counts_cannot_be_typed_in`, `tests/domain/test_firms.py` | ✅ |
 | FR-4 | CS 1 | `tests/api/test_slots_bookings.py`, `test_fr4_*` (10 Tests): veröffentlichen und eigene Liste, Dauer je Format, genau ein Format, laufende Slots, Regeln für Beginn und Dauer, Zeit ohne Zeitzone abgelehnt, keine Überschneidung, löschen nur frei und nur durch die Besitzerin | ✅ |
 | FR-5, 6 | BWL 1 | M-1 bis M-20 (PR #1) | ⏳ Merge |
-| FR-7, 10, 12 | BWL 2 | B-1 bis B-4 | ⏳ |
+| FR-7, 10, 12, Teil 29 | BWL 2 | B-1 bis B-4 und Grenzfälle, `tests/domain/test_booking_rules.py` (18 Tests, inkl. kurzfristige Buchung aus Session 2) | ✅ |
 | FR-10 (Stornieren in der App) | CS 1 | `tests/api/test_cancel.py`: Punkt weniger als 24 h vorher, genau 24 h gratis, nach dem Beginn 409, Slot frei bzw. zurückgezogen, Mail und eigene Mail-Limits; `tests/db/test_nfr3_concurrency.py`: gleichzeitiges Stornieren durch beide auf Postgres | ✅ |
 | FR-11 (Videocall, Erweiterung, ADR-0006) | CS 1 | `tests/api/test_call.py` (15 Tests): Call als vollständiges Setup, nur online und ohne Link, ohne Zoom-Keys nicht angeboten; Token nur für die zwei Teilnehmenden einer aktiven Buchung, im Zeitfenster (10 min vorher bis 30 min nach dem Ende, Grenzen getestet), nicht gesperrt (FR-28); Host ist die Besitzerin des Slots; Hinweis zu Zoom einmal; Token nach den Regeln von Zoom. Zwei Personen, Bild, Ton und Wiederverbinden von Hand (CS 1, 28.11.2026) | ✅ |
 | FR-8, 9 | CS 2 | – | ⏳ Paket H |
@@ -57,11 +57,11 @@ Coverage misst dort also etwas tiefer (Review PR #6, CS 1). Mit #5 und #8 lag si
 | FR-27 | CS 2 | – | ⏳ Paket G |
 | NFR-1 | CS 1 | `test_nfr1_every_protected_route_answers_401_without_login`, `test_the_public_allowlist_is_exactly_what_we_expect` | ✅ |
 | NFR-2 | BWL 3 / CS 2 | – | ⏳ Paket G |
-| NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Requests ⏳ | ✅ / ⏳ |
+| NFR-3 | BWL 2 / CS 1 | `test_nfr3_only_one_active_booking_per_slot` (Schema); 20 gleichzeitige Buchungen gegen Postgres in `tests/db/test_nfr3_concurrency.py` (genau eine gewinnt) | ✅ |
 | NFR-4 | BWL 3 | `test_rating_scores_must_be_1_to_5`, `test_user_with_history_cannot_be_hard_deleted`; API ⏳ | ✅ / ⏳ |
 | NFR-5 | CS 1, CS 2 | gitleaks in der CI; `test_app_refuses_to_start_without_secret`; CV nur über EU-Profil und EU-Region: `test_nfr5_only_eu_profiles_in_eu_regions`, `test_nfr5_the_app_refuses_to_start_outside_the_eu`; Videocall nur mit `geo_regions` DE,NL: `test_token_follows_zoom_rules` | ✅ |
 | Angriffe (Abschnitt 6) | CS 2 | `tests/api/test_attacks_cs2.py` (12 Tests, A1–A7: Upload, IP-Fälschung, Prompt Injection, XSS, CSRF, Mass Assignment); Protokoll in `docs/threat-model.md` | ✅ |
-| NFR-7, 8 | CS 1 / BWL 2 | Lasttest, Systemtest | ⏳ |
+| NFR-7, 8 | CS 1 / BWL 2 | Skripte `tests/manual/nfr7_load.py` (Locust, 50 Personen, p95) und `tests/manual/nfr8_mail_latency.py` (Zeiten aus dem Log von Brevo); Protokoll `docs/reviews/nfr7-nfr8-systemtest.md`; Lauf auf Azure ausstehend | ⏳ |
 
 ## Testfälle (Auszug für den Report, Vorlage Tabelle 5)
 

@@ -20,6 +20,7 @@ Test mail with the configured backend (e.g. Brevo, with the key in your local .e
 import base64
 import logging
 import smtplib
+import ssl
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -93,7 +94,10 @@ class SmtpSender:
     def send(self, mail: Mail) -> None:
         with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
             if self.starttls:
-                smtp.starttls()
+                # With a context, so the certificate and the host name are checked; without one,
+                # smtplib checks neither, and the login below would go to whoever sits in between
+                # (review of PR #14 by CS 2).
+                smtp.starttls(context=ssl.create_default_context())
             if self.user:
                 smtp.login(self.user, self.password)
             smtp.send_message(mime_message(self.sender, mail, self.reply_to))

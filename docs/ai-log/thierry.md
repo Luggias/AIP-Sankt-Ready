@@ -1119,6 +1119,29 @@ gesperrten Person stornieren.
 **Was ich geprüft oder korrigiert habe:** Den Wortlaut von FR-29 geliefert; entschieden, FR-29 noch in diesen PR
 zu nehmen.
 
+## 2026-11-29: Lasttest und Mail-Zeiten vorbereitet (NFR-7, NFR-8, Branch `cs1/system-tests`)
+
+**Prompt:** «Bereite den NFR-7 und NFR-8 vor»
+
+**Was zurückkam:**
+- `tests/manual/nfr7_load.py`: Lasttest mit Locust (über `uvx`, keine neue Abhängigkeit). 50 simulierte
+  Studierende loggen sich ein und klicken alle 1 bis 5 Sekunden durch Übersicht, Suche, eigene Slots, Profil und
+  Startseite, optional Slot veröffentlichen und löschen. Keine Mails, kein CV, keine Buchungen. Urteil am Ende:
+  p95 unter 2 s und höchstens 1 % Fehler.
+- `tests/manual/nfr8_mail_latency.py`: löst Reset-, Buchungs- und Storno-Mails aus und liest die Zeiten aus dem
+  Log von Brevo (angenommen, zugestellt). Lokal mit `--mailpit`.
+- Ablauf im Runbook (Testkonten über Plus-Adressen, `minReplicas 1`, Befehle), Vorlage fürs Protokoll in
+  `docs/reviews/nfr7-nfr8-systemtest.md`, Testplan nachgeführt (NFR-3 ist mit dem Test der gleichzeitigen
+  Buchungen erledigt).
+- Lokal ausprobiert: 20 Personen, 293 Requests, p95 120 ms, keine Fehler; Mail-Zeiten über Mailpit.
+
+**Fehler / Debugging:** Das Mail-Skript zählte zuerst die Reset-Mail des vorherigen Laufs als Buchungsmail,
+weil sie im Fenster von 5 Sekunden für Uhrzeitunterschiede lag. Jetzt merkt es sich vor jedem Auslösen die
+vorhandenen Mails und wertet nur neue aus. Auf `main` gibt es die Buchungsmail noch nicht (kommt mit #14); das
+Skript meldet sie korrekt als fehlend.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Ausführen auf Azure mache ich selbst.
+
 **Nachtrag 29.11.2026, nach dem Merge von #23:** `main` in den Kalender gemergt. Die erste Kalender-Migration
 (`c3d81f5a92e7`) hängt jetzt an der des Videocalls (`c3e8a1f05b92`), wie in der Review von #23 vereinbart; gegen
 Postgres von der Zoom-Migration aus hoch und wieder runter geprüft. In `save_setup` zählt ein Setup mit Videocall
@@ -1159,3 +1182,35 @@ grösser wird.
 **Nachtrag:** Beim Schreiben der Anleitung für das Brevo-SMTP-Relay gefunden: Über SMTP fehlten der Name «Sankt
 Ready» im Absender und `Reply-To` (über die API sind beide gesetzt). Nach der Umstellung wären Antworten an
 `noreply` gegangen. Behoben in `mime_message` und `SmtpSender`, mit Test.
+
+## 2026-11-29: Dritte Review von CS 2 im Kalender, Zeitzonen und Mail-Limits (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «14 hat neuen comment»
+
+**Was zurückkam:**
+- Blocker (Punkt 1): Die Grenzen für RRULEs gelten jetzt für alle Komponenten mit Regeln, auch für `STANDARD` und
+  `DAYLIGHT` in einer `VTIMEZONE`, und die Zeitzonen werden zuerst geprüft, weil schon das Lesen von `DTSTART`
+  eines Termins ihre Regeln ausrechnet. Nachgemessen: `from_ical` selbst ist schnell (0,02 s), teuer wird erst das
+  Umrechnen der Zeit. Zeitzonen zählen bis 100 Jahre nach den vier Wochen. Die Prüfung von `FREQ` steht jetzt im
+  `try`, `COUNT=-99999999999` gibt eine Meldung statt 500, und ein negatives `COUNT` kann die Summe nicht mehr
+  senken.
+- Punkt 2: In `icalendar` 7.3.2 nachgelesen: `cache_timezone_component` läuft schon beim Parsen und behält die
+  erste Zeitzone pro Namen. Jeder Kalender wird jetzt unter einer Sperre mit leerem Zwischenspeicher gelesen, der
+  danach wieder geleert wird (`tzp.use`, öffentliche Schnittstelle). Damit hinterlässt auch ein abgelehnter
+  Kalender keine Zeitzone.
+- Punkt 3: `starttls(context=ssl.create_default_context())`.
+- Punkte 4 und 5: Mails zu Sessions zusammen höchstens 200 pro Tag (80 bleiben für Registrierung und Reset), dazu
+  ein Limit pro Paar aus Absender und Postfach (10 Einladungen, 5 Absagen); die Limits pro Postfach sind dafür
+  höher (50, 15). Dieselbe Lücke wie bei den Einladungen gab es bei den Absagen, darum dort gleich.
+- Punkt 6: Der Tick lädt die Einstellungen nach dem Abruf gesperrt neu und speichert nur, wenn noch derselbe Link
+  verbunden ist.
+- Kleinere Punkte: `_settings` fängt die gleichzeitige zweite Zeile ab (Savepoint), Vorschläge überlappen sich
+  nicht mehr, der Feed-Link bleibt nach einer Änderung auf der Seite stehen, `DTSTAMP` in UTC, die 20 Sekunden
+  gelten auch fürs Verbinden und die Header.
+- Punkt 7 (Einladungen ein- und ausschalten) noch nicht: Dafür muss pro Buchung und Person gespeichert werden, ob
+  eine Einladung ging (Migration). CS 2 hat ihn als Issue nach dem Merge angeboten.
+- 15 neue Tests; jeder davon scheitert mit dem alten Code (geprüft, indem ich die alten Dateien kurz
+  zurückgesetzt habe). 544 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben.
+

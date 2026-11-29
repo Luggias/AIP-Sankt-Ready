@@ -427,3 +427,111 @@ def test_thousands_of_extra_dates_count_as_well():
 def test_real_calendars_are_still_read(rule):
     """Ordinary series, and long ones that end early (COUNT, UNTIL), stay well under the limit."""
     parse_busy(ics(rule), NOW, END)
+
+
+# --- Review of PR #14 by CS 2, third round --------------------------------------------------
+
+
+def zone(tzid: str, offset: str, rule: str = "FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU") -> str:
+    """A time zone as the calendar defines it, with one rule (Outlook writes it like this)."""
+    return (
+        f"BEGIN:VTIMEZONE\r\nTZID:{tzid}\r\nBEGIN:STANDARD\r\nDTSTART:16010101T030000\r\n"
+        f"TZOFFSETFROM:{offset}\r\nTZOFFSETTO:{offset}\r\nRRULE:{rule}\r\nEND:STANDARD\r\n"
+        "END:VTIMEZONE\r\n"
+    )
+
+
+def ics_in_zone(zone_text: str, *events: str) -> bytes:
+    return ics(*events).replace(b"PRODID:test\r\n", f"PRODID:test\r\n{zone_text}".encode())
+
+
+def test_a_time_zone_that_repeats_hourly_since_1500_is_refused_at_once():
+    """The rules of a time zone are expanded when a time in it is converted, from their DTSTART
+    on; they count towards the limit like the rules of events (blocker of the third round)."""
+    evil = zone("Evil", "+0100", "FREQ=HOURLY").replace("16010101", "15000101")
+    started = busy.clock.monotonic()
+    with pytest.raises(busy.SourceError, match="repeat too often"):
+        parse_busy(
+            ics_in_zone(
+                evil, "DTSTART;TZID=Evil:20261202T140000\r\nDTEND;TZID=Evil:20261202T150000\r\n"
+            ),
+            NOW,
+            END,
+        )
+    assert busy.clock.monotonic() - started < 1
+
+
+def test_a_time_zone_that_repeats_every_minute_is_refused():
+    with pytest.raises(busy.SourceError, match="every minute"):
+        parse_busy(
+            ics_in_zone(
+                zone("Evil", "+0100", "FREQ=MINUTELY"),
+                "DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n",
+            ),
+            NOW,
+            END,
+        )
+
+
+def test_each_calendar_uses_its_own_time_zones():
+    """The library caches a calendar's time zone for the whole process under its name and kept
+    the first one: the second calendar's 14:00 was read with the first calendar's offset."""
+    name = "W. Europe Standard Time"
+    event = f"DTSTART;TZID={name}:20261202T140000\r\nDTEND;TZID={name}:20261202T150000\r\n"
+    first = parse_busy(ics_in_zone(zone(name, "+0100"), event), NOW, END)
+    second = parse_busy(ics_in_zone(zone(name, "+0300"), event), NOW, END)
+    assert first == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
+    assert second == [(utc(2026, 12, 2, 11), utc(2026, 12, 2, 12))]
+
+
+def test_a_refused_calendar_leaves_no_time_zone_behind():
+    """A time zone read from a refused calendar must not be used for the next one: without a
+    definition of its own, the Windows name means Europe/Paris. A name no other test uses, since
+    the old cache kept the first definition it saw."""
+    name = "Romance Standard Time"
+    event = f"DTSTART;TZID={name}:20261202T140000\r\nDTEND;TZID={name}:20261202T150000\r\n"
+    with pytest.raises(busy.SourceError):
+        parse_busy(
+            ics_in_zone(zone(name, "+0500", "FREQ=HOURLY"), event, "RRULE:FREQ=SECONDLY\r\n"),
+            NOW,
+            END,
+        )
+    assert parse_busy(ics(event), NOW, END) == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
+
+
+@pytest.mark.parametrize("count", ["-99999999999", "abc"])
+def test_a_broken_rule_is_a_message_not_a_500(count):
+    with pytest.raises(busy.SourceError, match="does not lead to a calendar"):
+        parse_busy(
+            ics(
+                "DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n"
+                f"RRULE:FREQ=DAILY;COUNT={count}\r\n"
+            ),
+            NOW,
+            END,
+        )
+
+
+def test_fr33_overlapping_windows_on_one_day_give_no_proposal_twice():
+    """Two windows on Tuesday, 14-17 and 15-18: each start once, none overlapping another."""
+    second = Window(weekday=1, earliest=time(15), latest=time(18))
+    starts = proposals([TUESDAY, second], 60, NOW, [], days=0)
+    assert starts == [zurich(2026, 12, 1, h) for h in (14, 15, 16, 17)]
+
+
+def test_fetch_waits_for_the_server_only_as_long_as_is_left(web, monkeypatch):
+    """The 20 seconds also hold for connecting and the headers: each hop gets at most half of
+    what is left, and a redirect after the time is up is not followed."""
+    timeouts: list[float] = []
+    now = iter([0, 0, 15, 25])  # the deadline is set at 0; hops start at 0, 15 and 25 s
+    monkeypatch.setattr(busy.clock, "monotonic", lambda: next(now))
+
+    @contextmanager
+    def open_(url, address, timeout):
+        timeouts.append(timeout)
+        yield FakeResponse(302, location="https://calendar.example.com/next.ics")
+
+    monkeypatch.setattr(busy, "_open", open_)
+    with pytest.raises(busy.SourceError, match="too slow"):
+        busy.fetch("https://calendar.example.com/a.ics")
+    assert timeouts == [10, 2.5]  # min(10, 20 / 2), then (20 - 15) / 2

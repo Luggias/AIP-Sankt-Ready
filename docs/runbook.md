@@ -191,7 +191,7 @@ az containerapp update -g rg-sanktready -n ca-sanktready --image <vorheriges Ima
 ```
 Hat die neue Version eine Migration mitgebracht, vorher prüfen, ob die alte Version mit dem neuen Schema läuft.
 
-**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück:
+**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück (Ablauf des Lasttests im Abschnitt «Lasttest und Mail-Zeiten»):
 ```bash
 az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 1
 az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
@@ -217,6 +217,54 @@ infra/azure-setup.sh rotate-db-password   # neues Admin-Passwort, nach db-admin-
 **Secrets wechseln:**
 - Neuer Wert: `az containerapp secret set …`, danach `az containerapp revision restart …`.
 - Bei `tick-secret` auch den Job anpassen: `az containerapp job secret set …`.
+
+## Lasttest und Mail-Zeiten (NFR-7, NFR-8)
+
+Beide laufen gegen die echte App auf `sanktready.ch`, vom eigenen Rechner aus. Ergebnisse ins Protokoll
+`docs/reviews/nfr7-nfr8-systemtest.md`.
+
+**Vorbereitung (einmal):**
+1. **Testkonten:** drei Konten über das normale Onboarding, mit Plus-Adressen des eigenen HSG-Postfachs
+   (`vorname.nachname+lt1@student.unisg.ch`, `+lt2`, `+lt3`; die Bestätigungsmails landen im eigenen
+   Postfach). Alle mit demselben Passwort, nur für diesen Test. Profil so, dass die Suchen im Skript etwas
+   finden (Consulting, Deutsch und Englisch); jedes Konto veröffentlicht zwei, drei Slots.
+2. Locust braucht nichts im Projekt: `uvx --from locust==2.47.0 locust` lädt es beim ersten Aufruf.
+
+**NFR-7, Lasttest** (50 Personen gleichzeitig, p95 unter 2 Sekunden):
+1. Kaltstart vermeiden: `az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 1`, dann
+   prüfen, dass die neue Revision läuft (Befehl unter «Deployment»).
+2. Im Repo, in zsh:
+   ```bash
+   export LOAD_ACCOUNTS="vorname.nachname+lt1@student.unisg.ch,vorname.nachname+lt2@student.unisg.ch,vorname.nachname+lt3@student.unisg.ch"
+   read -s "LOAD_PASSWORD?Password of the test accounts: "; export LOAD_PASSWORD
+   export LOAD_WRITES=1
+   uvx --from locust==2.47.0 locust -f tests/manual/nfr7_load.py --host https://sanktready.ch --headless -u 50 -r 5 -t 5m --csv nfr7 --html nfr7.html
+   ```
+   50 simulierte Studierende, 5 neue pro Sekunde, 5 Minuten. Jede loggt sich einmal ein und klickt dann alle
+   1 bis 5 Sekunden: Übersicht, Suche, eigene Slots, eigenes Profil, Startseite; mit `LOAD_WRITES=1` dazu
+   Slot veröffentlichen und gleich wieder löschen. Keine Mails, kein CV-Upload, keine Buchungen (die prüft
+   NFR-3). Am Ende steht «NFR-7: … passed» oder «FAILED», der Exit-Code ist 1 bei p95 ≥ 2 s oder mehr als
+   1 % Fehlern.
+3. Während des Laufs: Portal → Container App → Metrics, CPU und Arbeitsspeicher notieren.
+4. Danach `--min-replicas 0` und `nfr7.html` sowie `nfr7_stats.csv` zum Protokoll legen.
+5. Reicht 0.25 vCPU nicht: einmal mit 0.5 vCPU / 1 GiB wiederholen
+   (`az containerapp update … --cpu 0.5 --memory 1Gi`), beide Ergebnisse ins Protokoll, danach zurück.
+
+**NFR-8, Mail-Zeiten** (Mails innerhalb von 2 Minuten): erst, wenn #14 deployt ist. Vorher gibt es die Mail
+nach einer Buchung (FR-8) noch nicht. Am besten auch erst nach der Umstellung auf das SMTP-Relay von Brevo
+(`docs/calendar.md`, Offen, Punkt 1), damit die Messung den Weg misst, den die Mails dann nehmen.
+```bash
+export NFR8_ACCOUNTS="vorname.nachname+lt1@student.unisg.ch,vorname.nachname+lt2@student.unisg.ch"
+PYTHONPATH=. uv run python tests/manual/nfr8_mail_latency.py https://sanktready.ch reset --rounds 3
+PYTHONPATH=. uv run python tests/manual/nfr8_mail_latency.py https://sanktready.ch booking --rounds 3
+```
+- Misst pro Mail die Zeit vom Request bis Brevo sie angenommen hat und bis der Mailserver der HSG sie
+  angenommen hat (Ereignisse `requests` und `delivered` im Log von Brevo; der API-Key kommt aus der `.env`).
+- `booking`: Konto 2 bucht einen Slot von Konto 1 in 30 Tagen und storniert ihn gleich wieder, ohne Punkt;
+  gemessen werden die zwei Buchungsmails und die Storno-Mail. Danach wird der Slot gelöscht.
+- Grenzen: höchstens 3 Reset-Mails pro Adresse und Stunde; ein Lauf `booking` mit 3 Runden sind 9 Mails.
+- Mails aus dem Tick-Job (Erinnerung und Storno nach FR-12, FR-29) kommen bewusst bis zu 10 Minuten später
+  (ein Tick alle 10 Minuten) und gehören nicht zu dieser Messung.
 
 ## Bedrock für den CV-Upload (CS 2)
 

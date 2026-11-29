@@ -53,28 +53,48 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
-- **Mail-Limits:** Buchungs- und Setup-Mails höchstens 20 pro Postfach und 40 pro auslösende Person und Tag;
-  Storno-Mails 5 und 10 (Review von FR-10). Mails an die auslösende Person selbst zählen nur für ihr Postfach.
+- **Mail-Limits:** Buchungs- und Setup-Mails höchstens 10 von derselben Person an dasselbe Postfach, 50 pro
+  Postfach und 40 pro auslösende Person und Tag; Storno-Mails 5, 15 und 10 (Review von FR-10). Das Limit pro Paar
+  sorgt dafür, dass eine Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbraucht, die
+  die andere Person von allen anderen bekommt (Review PR #14, CS 2, dritte Runde). Mails an die auslösende
+  Person selbst zählen nur für ihr Postfach. Alle Mails zu Sessions zusammen höchstens 200 pro Tag, damit von
+  den 280 Mails am Tag immer 80 für Registrierung und neues Passwort bleiben (gleiche Review).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
   anderen nicht auf.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
-  20 Sekunden für alles zusammen, 5 MB.
+  20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten auch fürs Verbinden und Warten auf die Header:
+  Jede Weiterleitung wartet höchstens halb so lange, wie noch übrig ist (Review PR #14, CS 2, dritte Runde);
+  nur die DNS-Abfrage hat das Timeout des Resolvers.
 - **DNS-Rebinding** (Review PR #14, CS 2): Die Verbindung geht an die geprüfte Adresse, der Name steht nur im
   Host-Header und für TLS (SNI, Prüfung des Zertifikats). Ein DNS-Server, der beim zweiten Mal eine interne
   Adresse nennt (z. B. den Metadaten-Dienst von Azure), wird gar nicht mehr gefragt. IPv4 zuerst, weil Azure
   Container Apps über IPv4 hinausgehen.
-- **Lesen der Datei** (Review PR #14, CS 2, zwei Runden): Termine, die sich jede Sekunde oder Minute wiederholen,
+- **Lesen der Datei** (Review PR #14, CS 2, drei Runden): Termine, die sich jede Sekunde oder Minute wiederholen,
   lehnt die App vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier
   Wochen). Ebenso einen Kalender, dessen Serien von ihrem Beginn bis zum Ende der vier Wochen zusammen mehr als
   100 000 Mal vorkämen, geschätzt aus der Regel (Periode aus `FREQ` und `INTERVAL`, mal die Werte der BY-Regeln,
   begrenzt durch `COUNT` und `UNTIL`, dazu die Einzeldaten in `RDATE`). Der Grund: Die Bibliothek rechnet jede
   Wiederholung ab `DTSTART` aus, bevor der erste Termin der vier Wochen kommt; ein Termin `FREQ=HOURLY` ab Jahr 1
   brauchte 16 Sekunden, auch `FREQ=DAILY;BYHOUR=…;BYMINUTE=…` (jede Minute) kam an der ersten Prüfung vorbei.
-  Echte Serien bleiben weit darunter (täglich seit 1990: rund 13 000, 0,2 s). Danach werden Wiederholungen
+  Echte Serien bleiben weit darunter (täglich seit 1990: rund 13 000, 0,2 s). Dieselben Grenzen gelten für die
+  Regeln der Zeitzonen, die ein Kalender selbst definiert (`VTIMEZONE`): Die Bibliothek rechnet sie aus, sobald
+  sie eine Zeit umrechnet, eine Zeitzone `FREQ=HOURLY` ab 1500 kam sonst an allen Prüfungen vorbei (dritte
+  Runde). Gezählt werden sie bis 100 Jahre nach den vier Wochen, weil auch ein Termin weit in der Zukunft seine
+  Zeit umrechnet; die Zeitzone von Outlook ab 1601 sind rund 2 × 525. Danach werden Wiederholungen
   einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
+- **Eigene Zeitzonen** (Review PR #14, CS 2, dritte Runde): Die Bibliothek merkt sich die Zeitzonen eines
+  Kalenders für den ganzen Prozess unter ihrem Namen und behält die erste. Ein Kalender mit
+  `TZID:W. Europe Standard Time` (so exportiert Outlook) und falschem Offset verschob so die belegten Zeiten
+  aller, die danach gelesen wurden. Jetzt wird jeder Kalender für sich gelesen, mit leerem Zwischenspeicher,
+  der danach wieder geleert wird (über `tzp.use`, die öffentliche Schnittstelle dafür). Kalender werden darum
+  nacheinander gelesen, nicht gleichzeitig; das Abrufen läuft weiter parallel.
+- **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
+  20 Sekunden. Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
+  derselbe Link verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten
+  Zeiten zurück.
 - **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro
   Tick. Der Rest kommt im nächsten Tick dran, die ältesten zuerst; Kalender, die beim letzten Mal nicht
   lesbar waren, zuletzt.

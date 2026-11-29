@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Response, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
@@ -85,10 +86,18 @@ class InvitationsIn(BaseModel):
 
 
 def _settings(db, student_id: int) -> CalendarSettings:
+    """The student's settings, created on first use. Two requests at the same moment (a double
+    click on "Create my calendar link") both found none; the second insert failed with a 500
+    (review of PR #14 by CS 2). Now it takes the row the first one wrote."""
     settings = calendar.settings_of(db, student_id)
-    if settings is None:
-        settings = CalendarSettings(student_id=student_id, invitations=True)
-        db.add(settings)
+    if settings is not None:
+        return settings
+    try:
+        with db.begin_nested():
+            settings = CalendarSettings(student_id=student_id, invitations=True)
+            db.add(settings)
+    except IntegrityError:
+        settings = db.get(CalendarSettings, student_id, populate_existing=True)
     return settings
 
 

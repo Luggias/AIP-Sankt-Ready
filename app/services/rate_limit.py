@@ -150,15 +150,24 @@ cv_by_ip = RateLimiter(60, HOUR)
 cv_by_ip_day = RateLimiter(80, DAY)
 cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
 
-# Cancellation mails (FR-10). Cancelling early costs nothing, so booking and cancelling again and
-# again could flood an inbox. Own counters, not mails_by_account: otherwise someone could use up
-# another student's limit and block their reset mails (review of FR-10).
-cancel_mails_by_recipient = RateLimiter(5, DAY)
+# Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
+# cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
+# up another student's limit and block their reset mails (review of FR-10). All of them together
+# stay below mails_total, so sign-up and reset mails always have 80 a day left (review of PR #14).
+session_mails_total = RateLimiter(200, DAY)
+
+# Per kind, three limits (review of PR #14 by CS 2, third round): per recipient and sender, so one
+# partner who saves the setup again and again cannot use up the mails another student gets from
+# everyone else; per recipient, so several accounts together cannot flood one inbox; per sender.
+# Cancellation mails (FR-10): booking and cancelling early again and again.
+cancel_mails_by_pair = RateLimiter(5, DAY)
+cancel_mails_by_recipient = RateLimiter(15, DAY)
 cancel_mails_by_sender = RateLimiter(10, DAY)
 
 # Calendar invitations (FR-36, FR-37): after a booking and every setup change both students get
-# the updated entry. Limits like the cancellation mails, a bit higher for normal back and forth.
-invitation_mails_by_recipient = RateLimiter(20, DAY)
+# the updated entry. A bit higher, for normal back and forth.
+invitation_mails_by_pair = RateLimiter(10, DAY)
+invitation_mails_by_recipient = RateLimiter(50, DAY)
 invitation_mails_by_sender = RateLimiter(40, DAY)
 
 # Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
@@ -179,8 +188,11 @@ ALL = [
     mails_by_account,
     mails_by_ip,
     mails_total,
+    session_mails_total,
+    cancel_mails_by_pair,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
+    invitation_mails_by_pair,
     invitation_mails_by_recipient,
     invitation_mails_by_sender,
     calendar_connects_by_student,
