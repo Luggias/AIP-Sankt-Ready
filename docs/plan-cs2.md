@@ -102,7 +102,8 @@ PR #7 gemergt 25.11.2026, Korrektur des Semesters in PR #15 gemergt 25.11.2026.
 - [x] Tests: Validierung mit Beispiel-Antworten (ohne echten API-Aufruf), 5-MB-Grenze, falscher Dateityp,
   nachgebautes Bedrock über HTTP; echter Aufruf mit einem erfundenen CV am 25.11.2026
 - [ ] Golden Set: 3–5 erfundene Muster-CVs für die Qualität (Note des falschen Studiengangs gesehen)
-- [ ] **Sequenzdiagramm CV-Upload** (Browser → API → LLM → Validierung → Formular) für Abschnitt 3
+- [x] **Sequenzdiagramm CV-Upload** (Browser → API → LLM → Validierung → Formular) für Abschnitt 3:
+  `docs/cv-upload-sequence.md` (Mermaid)
 - [x] Mit der Gruppe geklärt (Session 2): `anthropic` ja, Bedrock in der EU, Budget 100 $
   - **Modell:** Sonnet 4.6; das neue AWS-Konto hat nur «reduced quotas», Sonnet 5.5 ist beim Support
     angefragt (Wechsel nur über `CV_MODEL`)
