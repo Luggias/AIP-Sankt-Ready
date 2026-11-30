@@ -289,3 +289,12 @@ Browsertest übrig geblieben war, nicht am Code.
 
 **Gelernt:** Ein Review, der meine Annahmen kennt, bestätigt sie. Und Tests prüfen nur, was gebaut ist: Die
 Lücke in FR-13 fand erst das Lesen der Anforderung.
+
+**Zweite Runde der unabhängigen Reviews (30.11.2026):** Der Code-Review fand, dass meine 24-h-Regel auch die
+Besitzerin des Slots daran hinderte, einen Last-Minute-Bucher zu melden, und dass der No-Show-Schalter erst
+nach einem Neuladen frei wurde. Der Security-Review zeigte zwei Umgehungen der 24-h-Regel (Lücke zwischen zwei
+Ticks; Setup kurz vor Beginn ändern) und die Rückrechnung einzelner Scores über die Anzahl. Ich habe beide
+Umgehungen mit seinem Test nachgestellt, bevor ich sie weitergab. Daraus wurde die Regel «No-Show nur mit
+beidseitig vereinbartem Setup» (deckt alle drei Angriffe; die Tests des Agenten schlagen jetzt fehl, wie sie
+sollen). Gelernt: Eine Zeitgrenze war ein Stellvertreter für das, worauf es ankommt (gab es einen Ort, an den
+man kommen konnte?); die Umgehungen fanden sich genau dort, wo der Stellvertreter und die Sache auseinanderlaufen.

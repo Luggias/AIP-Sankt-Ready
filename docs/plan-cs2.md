@@ -134,12 +134,15 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   eine schlechte Bewertung lesen und mit einer schlechten beantworten. Bewertungen sind nicht anonym:
   Die Session verrät, von wem sie stammen (die frühere Annahme «nicht genannt» ist gestrichen).
 - [x] Unabhängige Reviews vor dem PR (Regel seit 30.11.2026: `/code-review` und `/security-review` je
-  in einer eigenen Instanz): No-Show nur bei Buchung ≥ 24 h vor Beginn (A12 im Threat Model), Grund für
+  in einer eigenen Instanz): No-Show nur mit beidseitig vereinbartem Setup (A12 im Threat Model; eine erste
+  24-h-Regel liess sich umgehen), Grund für
   Punkte mit 0, Anzahl Bewertungen bei den Scores, Punkte-Hinweis und erhaltenes Feedback in der
   Übersicht (FR-17), Bestätigung vor einer No-Show-Meldung
 - [ ] **Offen, eigener PR mit BWL 3:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback
   points per target track». `Rating` hat dafür kein Feld; Vorschlag: pro Track einige Punkte zum Abhaken.
-- [ ] **Vorschlag an BWL 3:** die 24-h-Regel für No-Shows in `validate_rating` übernehmen
+- [ ] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen
+- [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
+  vereinbarte Setup gilt weiter), damit niemand einer No-Show-Meldung durch eine Änderung kurz vorher entgeht
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)
