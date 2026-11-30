@@ -1,7 +1,8 @@
 """suspension notices (package G, FR-27)
 
 The mail «Your suspension has ended» goes once per suspension: the tick remembers who it saw
-suspended, until when, when it sent the mail, and how often sending it failed. Generated with autogenerate, then tidied.
+suspended, until when, when it sent the mail, and how often and when sending it last
+failed. Generated with autogenerate, then tidied.
 
 Revision ID: 8f523a1619bf
 Revises: c3e8a1f05b92
@@ -27,6 +28,7 @@ def upgrade() -> None:
         sa.Column("until", sa.DateTime(timezone=True), nullable=False),
         sa.Column("lifted_mail_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("lifted_mail_tries", sa.SmallInteger(), server_default="0", nullable=False),
+        sa.Column("lifted_mail_tried_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(
             ["student_id"],
             ["users.id"],

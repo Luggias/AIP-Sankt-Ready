@@ -322,3 +322,12 @@ ist kein Loch: Die gesperrte Abfrage prüft die Grenze nochmals, die erste Prüf
 
 **Gelernt:** Wo zwei Ticks gleichzeitig laufen können, muss die Sperre so lange halten wie die Sache, die nur
 einmal passieren darf; hier also bis die Mail draussen ist, nicht nur bis zur Markierung.
+
+**Unabhängige Reviews der Umsetzung (30.11.2026):** Beide fanden denselben Fehler von mir: Hinter dem neuen
+`return counts` stand noch die alte Schleife (markieren vor dem Senden). Mein Skript zum Ersetzen hatte beim
+ersten `return counts` geschnitten, und das war das eingerückte im frühen Ausstieg. Ruff meldet toten Code nicht.
+Beide fanden ausserdem, dass drei Versuche im Abstand eines Ticks (10 Minuten) alle in denselben Ausfall von
+Brevo fallen können. Jetzt: höchstens 3 Versuche, frühestens 6 h nach dem letzten (`lifted_mail_tried_at`),
+mit `skip_locked`, und eine eigene Fehlermeldung im Log, wenn aufgegeben wird. Die Migration `8f523a1619bf` ist
+im selben PR geändert; wer sie lokal schon hatte, muss die Datenbank neu aufsetzen. **Gelernt:** Nach einem
+Ersetzen per Skript das Ergebnis ansehen, nicht nur die Tests: Toter Code lässt jeden Test grün.

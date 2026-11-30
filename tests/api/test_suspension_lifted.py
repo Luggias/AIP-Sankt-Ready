@@ -102,35 +102,42 @@ class Broken:
         raise OSError("relay down")
 
 
-def test_fr27_a_failed_mail_is_sent_in_the_next_tick(pair, db: Session, outbox: Outbox):
+def lift(db: Session, mailer, later: timedelta = timedelta()) -> dict[str, int]:
+    return jobs.suspension_lifted(db, datetime.now(UTC) + later, mailer)
+
+
+AFTER = jobs.LIFTED_MAIL_RETRY_AFTER
+
+
+def test_fr27_a_failed_mail_is_sent_again_later(pair, db: Session, outbox: Outbox):
     """Review of PR #28 by CS 1: the blacklist page promises the mail, so a failed one is not
-    marked as sent and comes with the next tick."""
+    marked as sent and is tried again, after LIFTED_MAIL_RETRY_AFTER (independent reviews: not
+    in the next ticks, which one outage of the mail service would all fail)."""
     anna, ben = pair
     suspend_ben(anna, ben)
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
 
-    assert jobs.suspension_lifted(db, datetime.now(UTC), Broken()) == {
-        "suspension_lifted_mails": 0  # counted only when sent
-    }
+    assert lift(db, Broken()) == {"suspension_lifted_mails": 0}  # counted only when sent
     notice = db.scalar(select(m.SuspensionNotice))
     db.refresh(notice)
     assert (notice.lifted_mail_at, notice.lifted_mail_tries) == (None, 1)
 
-    assert tick(db, outbox) == {"suspension_lifted_mails": 1}
+    assert lift(db, outbox, AFTER - timedelta(minutes=10)) == {"suspension_lifted_mails": 0}
+    assert lift(db, outbox, AFTER) == {"suspension_lifted_mails": 1}
     assert len(lifted_mails(outbox)) == 1
-    assert tick(db, outbox) == {"suspension_lifted_mails": 0}  # and then only once
+    assert lift(db, outbox, 2 * AFTER) == {"suspension_lifted_mails": 0}  # and then only once
 
 
 def test_fr27_at_most_three_tries(pair, db: Session, outbox: Outbox):
-    """A mail that fails again and again (e.g. a bad address) is not tried in every tick."""
+    """A mail that fails again and again (e.g. a bad address) is given up after three tries."""
     anna, ben = pair
     suspend_ben(anna, ben)
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
-    for _ in range(jobs.MAX_LIFTED_MAIL_TRIES):
-        jobs.suspension_lifted(db, datetime.now(UTC), Broken())
-    assert tick(db, outbox) == {"suspension_lifted_mails": 0}
+    for i in range(jobs.MAX_LIFTED_MAIL_TRIES):
+        lift(db, Broken(), i * AFTER)
+    assert lift(db, outbox, 10 * AFTER) == {"suspension_lifted_mails": 0}
     assert lifted_mails(outbox) == []
 
 
@@ -139,8 +146,8 @@ def test_fr27_a_new_suspension_gets_its_tries_back(pair, db: Session, outbox: Ou
     suspend_ben(anna, ben)
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
-    for _ in range(jobs.MAX_LIFTED_MAIL_TRIES):
-        jobs.suspension_lifted(db, datetime.now(UTC), Broken())
+    for i in range(jobs.MAX_LIFTED_MAIL_TRIES):
+        lift(db, Broken(), i * AFTER)
 
     suspend_ben(anna, ben, first_hour=11)  # suspended again
     tick(db, outbox)
