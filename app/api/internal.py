@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from app.auth import public
 from app.config import get_settings
 from app.db import DbSession, utcnow
-from app.services import jobs
+from app.services import jobs, rules
 from app.services.email import EmailSender, get_email_sender
 
 router = APIRouter(tags=["internal"], include_in_schema=False)
@@ -25,8 +25,11 @@ def tick(
     if not secrets.compare_digest(x_tick_secret.encode(), get_settings().tick_secret.encode()):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tick secret.")
     now = utcnow()
+    counts = jobs.delete_expired(db, now) | jobs.setup_deadlines(db, now, mailer)
+    # Computed once for both jobs (review of PR #28 by CS 1); neither of them adds points.
+    until = rules.suspensions(db, now)
     return (
-        jobs.delete_expired(db, now)
-        | jobs.setup_deadlines(db, now, mailer)
-        | jobs.suspension_cancellations(db, now, mailer)  # FR-29
+        counts
+        | jobs.suspension_cancellations(db, now, mailer, until)  # FR-29
+        | jobs.suspension_lifted(db, now, mailer, until)  # FR-27
     )
