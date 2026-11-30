@@ -51,10 +51,13 @@ def test_fr26_no_no_show_when_the_video_call_could_not_run(session, db: Session,
     nobody can be reported (ratings.no_show_allowed)."""
     anna, ben, booking = session
     agree_on_the_call(anna, ben, booking)
-    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "")  # both, as Settings allows only
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
     started_20_minutes_ago(db, booking)
     response = ben.post(f"/api/bookings/{booking}/rating", json={"no_show": True})
     assert response.status_code == 422
+    assert "video call in Sankt Ready was not available" in response.json()["detail"]
+    assert anna.get("/api/blacklist").json()["provisional_until"] is None
     assert db.scalar(select(m.Point)) is None
     (entry,) = ben.get("/api/overview").json()["upcoming"]  # started, not ended: still upcoming
     assert entry["no_show_from"] is None

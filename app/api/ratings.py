@@ -34,6 +34,10 @@ NO_AGREED_SETUP = (
     "A no-show can only be reported when you both agreed on the setup. You can still rate the "
     "session."
 )
+NO_VIDEO_CALL = (
+    "A no-show cannot be reported: the video call in Sankt Ready was not available. You can "
+    "still rate the session."
+)
 
 
 def no_show_allowed(
@@ -41,7 +45,8 @@ def no_show_allowed(
 ) -> bool:
     """FR-26 with the rule above: both participants agreed to the current setup, and it was
     possible to attend it (a video call in the app needs the Zoom keys, security review). The
-    only place of the rule: the route, the overview and the blacklist page all ask here."""
+    route, the overview (no_show_from) and the blacklist page (provisional_until) all ask here.
+    The keys are those of now, not of the session time (A12 in docs/threat-model.md)."""
     if not {owner_id, booker_id} <= set(agreed):
         return False
     return not (setup is not None and setup.video_call and not get_settings().video_call_enabled)
@@ -70,7 +75,8 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if body.no_show and not no_show_allowed(
         slot.owner_id, booking.booker_id, domain_booking.agreed, setup
     ):
-        errors.append(NO_AGREED_SETUP)
+        both = {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed)
+        errors.append(NO_VIDEO_CALL if both else NO_AGREED_SETUP)
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
