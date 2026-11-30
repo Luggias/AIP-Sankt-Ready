@@ -237,3 +237,15 @@ hielt, kaputt war der Test.
 
 **Gelernt:** «Genau einmal» gibt es bei Mails nicht. Wer die Markierung vor dem Versand speichert,
 verliert im Fehlerfall eine Mail, schickt aber nie zwei. Für eine Erinnerung ist das die richtige Seite.
+
+**Nachtrag, unabhängige Reviews (Code und Security, je eigene Instanz):** Gefunden und behoben:
+Erinnerungen zählten auf kein Mail-Limit (zwei Konten mit vielen Sessions hätten das Brevo-Budget für
+Registrierung und Reset aufbrauchen können); Text aus dem Setup konnte eine falsche Zeile «Session page:»
+vor den echten Link setzen; die Punkte-Regel klang wie eine Bedingung, obwohl in den letzten 24 h jedes
+Storno einen Punkt kostet; kein Test prüfte, dass die Erinnerung im echten Tick und nach FR-12 läuft.
+Wichtigster Befund für mich: Meine Frage an mich selbst («keine Erinnerung bei Buchung unter 24 h, die
+Buchungsmail ist ja frisch») beruhte auf einer falschen Annahme. Auf `main` gibt es noch keine
+Buchungsmail, sie kommt erst mit #14. Der PR wird darum erst nach #14 gemergt. Ein Versuch, kurzfristige
+Buchungen in SQL zu filtern, scheiterte an der Datumsrechnung des eigenen UTC-Typs; gefiltert wird in
+Python vor der Sperre. Sechs absichtliche Fehler (Tick-Zeile weg, falsche Reihenfolge, Text, Zitat,
+Budget, Sperre) fängt jetzt je mindestens ein Test.

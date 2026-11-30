@@ -230,11 +230,11 @@ def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario
     class Overlapping(Session):
         found = False
 
-        def scalars(self, *args, **kwargs):
+        def execute(self, *args, **kwargs):
             if self.found:
-                return super().scalars(*args, **kwargs)
+                return super().execute(*args, **kwargs)
             self.found = True  # the first query: the due bookings
-            result = super().scalars(*args, **kwargs).all()
+            result = super().execute(*args, **kwargs).all()
             barrier.wait()
             return SimpleNamespace(all=lambda: result)
 

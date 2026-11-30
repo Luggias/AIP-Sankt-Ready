@@ -28,7 +28,7 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import rules
+from app.services import rate_limit, rules
 from app.services.email import (
     EmailSender,
     Mail,
@@ -131,17 +131,20 @@ REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
 def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
     """FR-9: both students of an active session get one reminder within the 24 h before its start.
     Runs after setup_deadlines in the tick, so a session that FR-12 cancels at the same moment gets
-    no reminder. A booking made less than 24 h before the start gets none: its booking mail is
-    still fresh (package H, decided 30.11.2026). If the tick was down, the reminder comes late
-    rather than not at all, as long as the session has not started.
+    no reminder. A booking made less than 24 h before the start gets none (package H, decided
+    30.11.2026): it relies on the booking mail of FR-8, which comes with CS 1's #14, so this
+    should not ship before #14. If the tick was down, the reminder comes late rather than not at
+    all, as long as the session has not started.
 
     Exactly once: the booking is locked and ``reminded_at`` committed before the mails go out, so
-    a tick that runs twice at the same moment sends nothing twice. A mail that fails is logged and
-    not sent again (at most once, like the setup reminder of FR-12).
+    a tick that runs twice at the same moment sends nothing twice. A mail that fails, or is over
+    the mail budget (_Budgeted), is logged and not sent again (at most once, like the setup
+    reminder of FR-12). Accepted: the lock is not held while sending, so a cancellation in those
+    seconds can reach the partner just before the reminder.
     """
     counts = {"session_reminders": 0}
     due = (
-        select(Booking.id)
+        select(Booking.id, Booking.created_at, Slot.start)
         .join(Slot, Slot.id == Booking.slot_id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
@@ -150,7 +153,12 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
             Slot.start <= now + REMIND_SESSION_BEFORE,
         )
     )
-    for booking_id in db.scalars(due).all():
+    # Booked shortly before the start: never due, so not locked in every tick (code review of
+    # package H). Compared here, not in SQL: date arithmetic differs between Postgres and SQLite.
+    ids = [
+        i for i, booked, start in db.execute(due).all() if start - booked >= REMIND_SESSION_BEFORE
+    ]
+    for booking_id in ids:
         row = db.execute(
             select(Booking, Slot)
             .join(Slot, Slot.id == Booking.slot_id)
@@ -168,17 +176,32 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
         if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
             db.rollback()  # booked shortly before the start: no reminder
             continue
+        plan = _plan(db, booking, slot)  # read under the lock (security review of package H)
         booking.reminded_at = now
         db.commit()
-        _tell_both(
-            db,
-            mailer,
-            booking,
-            slot,
-            partial(_reminder, plan=_plan(db, booking, slot), booking_id=booking.id),
-        )
+        reminder = partial(_reminder, plan=plan, booking_id=booking.id)
+        _tell_both(db, _Budgeted(mailer, booking.id), booking, slot, reminder)
         counts["session_reminders"] += 1
     return counts
+
+
+class _Budgeted:
+    """FR-9 mails count towards Brevo's daily budget (mails_total) and take at most their own
+    share of it (reminder_mails_total), so many sessions cannot use up the mails for sign-up,
+    reset and cancellations (security review of package H). Beyond it a reminder is skipped and
+    logged; the booking stays marked, like a failed mail."""
+
+    def __init__(self, mailer: EmailSender, booking_id: int) -> None:
+        self.mailer = mailer
+        self.booking_id = booking_id
+
+    def send(self, mail: Mail) -> None:
+        if not rate_limit.try_hit_all(
+            (rate_limit.mails_total, "all"), (rate_limit.reminder_mails_total, "all")
+        ):
+            log.warning("Mail limit reached; no reminder for booking %s", self.booking_id)
+            return
+        self.mailer.send(mail)
 
 
 def _plan(db: Session, booking: Booking, slot: Slot) -> SessionPlan:

@@ -12,6 +12,7 @@ Test mail with the configured backend (e.g. Brevo, with the key in your local .e
 
 import logging
 import smtplib
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -214,30 +215,51 @@ class SessionPlan:
     preparation: str = ""
 
 
-def _where(plan: SessionPlan) -> str:
+def _quoted(text: str, one_line: bool = False) -> str:
+    """User text in a mail, marked as such (security review of package H): control and bidi
+    characters removed, every line behind "> ", so it cannot pose as a line of Sankt Ready (a
+    fake "Session page:" link). ``one_line`` joins the lines first (focus, place)."""
+    lines = text.splitlines() if not one_line else [" ".join(text.split())]
+    clean = (
+        "".join(c for c in line if unicodedata.category(c) not in ("Cc", "Cf")) for line in lines
+    )
+    return "\n".join(f"> {line}".rstrip() for line in clean)
+
+
+def _setup_block(plan: SessionPlan) -> str:
+    """FR-9: what both agreed to, after the links of Sankt Ready. Only an agreed setup (FR-12)."""
     if not plan.agreed:
         return (
-            "You have not both agreed on the setup yet. Agree on it, or change it, on the\n"
+            "The setup is not agreed by both of you yet: agree on it, or change it, on the\n"
             "session page.\n"
         )
     if plan.video_call:
-        lines = ["Online, in the video call of Sankt Ready. Join it from the session page."]
-    elif plan.online:
-        lines = [f"Online: {plan.location}"]
+        where = (
+            "Online, in the video call of Sankt Ready. Join it from the session page; it\n"
+            "opens 10 minutes before the start.\n"
+        )
     else:
-        lines = [f"In person: {plan.location}"]
+        where = ("Online, link:" if plan.online else "In person, place:") + "\n"
+        where += _quoted(plan.location, one_line=True) + "\n"
+    parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
     if plan.focus:
-        lines.append(f"Focus: {plan.focus}")
+        parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
     if plan.preparation:
-        lines.append(f"Preparation: {plan.preparation}")
-    return "\n".join(lines) + "\n"
+        parts.append("Preparation:\n" + _quoted(plan.preparation) + "\n")
+    return "".join(parts)
+
+
+# With package G a no-show can only be reported for a setup both agreed to.
+NO_SHOW_LINE = "Not coming without cancelling can be reported as a no-show: 2 points.\n"
 
 
 def session_reminder_mail(
     to: str, partner: str, start: datetime, plan: SessionPlan, link: str
 ) -> Mail:
-    """FR-9: about 24 h before the start, to each of the two. Not sent for a booking made less
-    than 24 h before the start: its booking mail is still fresh (package H, decided 30.11.2026)."""
+    """FR-9: within the 24 h before the start, to each of the two. A booking made less than 24 h
+    before the start gets none (package H, decided 30.11.2026): it relies on the booking mail of
+    FR-8, which comes with CS 1's #14. Cancelling now always costs a point (FR-10), so the mail
+    says so plainly, as the session page does."""
     kind = FORMAT_NAMES.get(plan.format, plan.format)
     return Mail(
         to=to,
@@ -246,11 +268,11 @@ def session_reminder_mail(
             "Hello,\n\n"
             f"your {plan.minutes}-minute {kind} session with {partner} starts on\n"
             f"{_when(start)} (Zurich time).\n\n"
-            f"{_where(plan)}\n"
             f"Session page: {link}\n\n"
-            "If you cannot come, cancel it there as soon as you can, so that\n"
-            f"{partner} knows. Cancelling less than 24 hours before the start gives\n"
-            "1 blacklist point.\n\n"
+            f"{_setup_block(plan)}\n"
+            "If you cannot come, cancel on the session page, so that your partner knows.\n"
+            "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point.\n"
+            f"{NO_SHOW_LINE if plan.agreed else ''}\n"
             "Sankt Ready"
         ),
     )

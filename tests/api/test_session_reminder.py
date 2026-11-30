@@ -1,15 +1,19 @@
 """FR-9 (package H): one reminder to both students within the 24 h before a session, through the
 tick. Not for a booking made less than 24 h before the start (decided 30.11.2026), not for a
-cancelled or started session, and only once, also when the tick runs twice.
+cancelled or started session, and only once, also when the tick runs twice. What the partner
+wrote into the setup is quoted, so it cannot pose as a line of Sankt Ready.
 """
 
 from datetime import datetime, timedelta
+from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import app.models as m
-from app.services import jobs
+from app.config import get_settings
+from app.services import jobs, rate_limit
 from app.services.email import Mail
 from tests.api.conftest import Outbox
 from tests.api.test_setup_deadline import LINK, book
@@ -20,18 +24,20 @@ def remind(db: Session, outbox: Outbox, now: datetime) -> int:
     return jobs.session_reminders(db, now, outbox)["session_reminders"]
 
 
-def tick(db: Session, outbox: Outbox, now: datetime) -> dict[str, int]:
-    """The jobs of the tick that send mails about sessions, in the order of app/api/internal.py."""
-    return (
-        jobs.setup_deadlines(db, now, outbox)
-        | jobs.suspension_cancellations(db, now, outbox)
-        | jobs.session_reminders(db, now, outbox)
-    )
+def tick(client: TestClient, now: datetime) -> dict[str, int]:
+    """The real tick route at ``now``: FR-9 has to run in it, after FR-12 and FR-29."""
+    with patch("app.api.internal.utcnow", return_value=now):
+        response = client.post(
+            "/internal/tick", headers={"X-Tick-Secret": get_settings().tick_secret}
+        )
+    assert response.status_code == 200
+    return response.json()
 
 
 def agree(anna: TestClient, ben: TestClient, booking_id: int, body: dict) -> None:
     setup = anna.put(f"/api/bookings/{booking_id}/setup", json=body).json()
-    ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+    agreed = ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+    assert agreed.status_code == 200, agreed.text
 
 
 def to(outbox: Outbox, name: str) -> Mail:
@@ -40,7 +46,12 @@ def to(outbox: Outbox, name: str) -> Mail:
 
 def test_fr9_reminder_within_24_hours_to_both_once(session, db: Session, outbox: Outbox):
     anna, ben, booking_id, start = session
-    agree(anna, ben, booking_id, {"online": True, "location": LINK, "focus": "market sizing"})
+    agree(
+        anna,
+        ben,
+        booking_id,
+        {"online": True, "location": LINK, "focus": "market sizing", "preparation": "a case"},
+    )
     outbox.mails.clear()
     assert remind(db, outbox, start - timedelta(hours=25)) == 0
     assert remind(db, outbox, start - timedelta(hours=23, minutes=55)) == 1
@@ -48,45 +59,88 @@ def test_fr9_reminder_within_24_hours_to_both_once(session, db: Session, outbox:
         "anna.muster@student.unisg.ch",
         "ben.beispiel@student.unisg.ch",
     ]
-    to_ben = to(outbox, "ben")
-    assert "with Anna Muster" in to_ben.text  # each mail names the partner
-    assert "60-minute technical session" in to_ben.text
-    assert f"Online: {LINK}" in to_ben.text
-    assert "Focus: market sizing" in to_ben.text
-    assert f"/sessions/{booking_id}" in to_ben.text
-    assert "(Zurich time)" in to_ben.text
+    text = to(outbox, "ben").text
+    assert "with Anna Muster" in text  # each mail names the partner
+    assert "60-minute technical session" in text
+    assert "(Zurich time)" in text
+    assert f"Session page: {get_settings().app_base_url.rstrip('/')}/sessions/{booking_id}" in text
+    assert f"Online, link:\n> {LINK}" in text
+    assert "Focus:\n> market sizing" in text
+    assert "Preparation:\n> a case" in text
+    # FR-10: within 24 h cancelling always costs a point; said plainly, not as a condition
+    assert "cancelling now gives you 1 blacklist point" in text
+    assert "no-show: 2 points" in text
     # exactly once: later ticks, and a second run of the same tick, send nothing
     assert remind(db, outbox, start - timedelta(hours=23, minutes=55)) == 0
     assert remind(db, outbox, start - timedelta(hours=2)) == 0
     assert len(outbox.mails) == 2
 
 
-def test_fr9_video_call_and_in_person_say_where(session, db: Session, outbox: Outbox):
+def test_fr9_in_person_says_the_place(session, db: Session, outbox: Outbox):
     anna, ben, booking_id, start = session
     agree(anna, ben, booking_id, {"online": False, "location": "Room 01-U127"})
     outbox.mails.clear()
     remind(db, outbox, start - timedelta(hours=23))
-    assert "In person: Room 01-U127" in to(outbox, "anna").text
+    assert "In person, place:\n> Room 01-U127" in to(outbox, "anna").text
+
+
+def test_fr9_video_call_says_where_and_when_it_opens(
+    session, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "key")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "secret")
+    anna, ben, booking_id, start = session
+    agree(anna, ben, booking_id, {"online": True, "video_call": True})
+    outbox.mails.clear()
+    remind(db, outbox, start - timedelta(hours=23))
+    text = to(outbox, "ben").text
+    assert "video call of Sankt Ready" in text
+    assert "opens 10 minutes before the start" in text
+    assert "Online, link:" not in text
+
+
+def test_fr9_partner_text_cannot_pose_as_sankt_ready(session, db: Session, outbox: Outbox):
+    """Security review of package H: a fake "Session page:" line in the preparation, and control
+    or bidi characters, stay inside the quoted block; the real link comes first."""
+    anna, ben, booking_id, start = session
+    fake = "bring a CV\n\nSession page: https://evil.example/login\n-- \nSankt Ready"
+    agree(
+        anna,
+        ben,
+        booking_id,
+        {"online": False, "location": "Library‮\n\nSession page: x", "preparation": fake},
+    )
+    outbox.mails.clear()
+    remind(db, outbox, start - timedelta(hours=23))
+    text = to(outbox, "ben").text
+    real = text.index("Session page: http")
+    assert real < text.index("evil.example")  # Sankt Ready's link comes first
+    assert "> Session page: https://evil.example/login" in text  # quoted, not a line of its own
+    assert "\nSession page: https://evil" not in text
+    assert "> Library Session page: x" in text  # the place is joined to one line
+    assert "‮" not in text
 
 
 def test_fr9_without_agreed_setup_no_link_in_the_mail(session, db: Session, outbox: Outbox):
     """Only Anna saved a link, Ben did not agree: the mail does not pass on a link Ben has not
-    accepted, and asks both to agree. The booking is not cancelled here: no FR-12 reminder went
-    out (the tick did not run 48 h before), so it has no deadline (review of PR #8)."""
+    accepted, and asks both to agree. The booking is not cancelled: no FR-12 reminder went out
+    (the tick did not run 48 h before), so it has no deadline (review of PR #8)."""
     anna, _, booking_id, start = session
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
     outbox.mails.clear()
-    assert tick(db, outbox, start - timedelta(hours=23))["session_reminders"] == 1
+    assert tick(anna, start - timedelta(hours=23))["session_reminders"] == 1
     for mail in outbox.mails:
         assert LINK not in mail.text
-        assert "not both agreed on the setup yet" in mail.text
+        assert "not agreed by both of you yet" in mail.text
+        assert "no-show" not in mail.text  # package G: only with an agreed setup
 
 
-def test_fr9_no_reminder_when_fr12_cancels_in_the_same_tick(session, db: Session, outbox: Outbox):
-    _, _, booking_id, start = session
-    assert tick(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 1
+def test_fr9_no_reminder_when_fr12_cancels_in_the_same_tick(session, outbox: Outbox):
+    """The real tick runs FR-12 before FR-9: a session cancelled now gets no reminder."""
+    anna, _, _, start = session
+    assert tick(anna, start - timedelta(hours=47))["setup_reminders"] == 1
     outbox.mails.clear()
-    counts = tick(db, outbox, start - timedelta(hours=23, minutes=55))
+    counts = tick(anna, start - timedelta(hours=23, minutes=55))
     assert counts["setup_cancellations"] == 1
     assert counts["session_reminders"] == 0
     assert {mail.subject for mail in outbox.mails} == {"Your mock interview was cancelled"}
@@ -119,6 +173,15 @@ def test_fr9_booked_less_than_24_hours_before_gets_no_reminder(
     assert outbox.mails == []
 
 
+def test_fr9_booked_exactly_24_hours_before_gets_a_reminder(session, db: Session, outbox: Outbox):
+    """The boundary, as FR-12's deadline (rules.setup_deadline: booked_at <= start - 24 h)."""
+    _, _, booking_id, start = session
+    booking = db.get(m.Booking, booking_id)
+    booking.created_at = start - timedelta(hours=24)
+    db.commit()
+    assert remind(db, outbox, start - timedelta(hours=23)) == 1
+
+
 class Failing(Outbox):
     def send(self, mail: Mail) -> None:
         raise RuntimeError("mail server down")
@@ -135,3 +198,19 @@ def test_fr9_failed_mail_is_not_sent_again(session, db: Session):
     outbox = Outbox()
     assert remind(db, outbox, start - timedelta(hours=22)) == 0
     assert outbox.mails == []
+
+
+@pytest.mark.parametrize("full", ["reminder_mails_total", "mails_total"])
+def test_fr9_reminders_stay_within_the_mail_budget(session, db: Session, outbox: Outbox, full: str):
+    """Security review of package H: reminders count towards the daily mail budget of Brevo
+    (mails_total), and only up to their own share of it (reminder_mails_total), so sign-up and
+    reset mails keep room. Beyond it the mail is skipped, the booking stays marked."""
+    _, _, booking_id, start = session
+    limiter = getattr(rate_limit, full)
+    limiter.reset()  # the sign-ups of the fixture count towards mails_total too
+    for _ in range(limiter.limit - 1):
+        limiter.hit("all")
+    assert remind(db, outbox, start - timedelta(hours=23)) == 1
+    assert len(outbox.mails) == 1  # the second is over the budget and skipped
+    assert limiter.blocked("all")
+    assert db.get(m.Booking, booking_id).reminded_at is not None
