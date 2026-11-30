@@ -90,9 +90,31 @@ def _check_host(url: str) -> Address:
     except (OSError, UnicodeError):  # UnicodeError: a host label over 63 characters (review)
         raise SourceError("The calendar server was not found. Check the link.") from None
     addresses = {ipaddress.ip_address(info[4][0]) for info in infos}
-    if not addresses or not all(a.is_global for a in addresses):
+    if not addresses or not all(_public(a) for a in addresses):
         raise SourceError("This calendar link cannot be read.")
     return min(addresses, key=lambda a: (a.version, str(a)))
+
+
+# Azure's platform address (WireServer), reachable from every VM (seventh round)
+AZURE_PLATFORM = ipaddress.ip_address("168.63.129.16")
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+COMPATIBLE = ipaddress.ip_network("::/96")  # IPv4-compatible, deprecated (::7f00:1 is 127.0.0.1)
+
+
+def _public(address: Address) -> bool:
+    """A public address, also for IPv6 forms that carry an IPv4 address: mapped (::ffff:a.b.c.d),
+    NAT64 (64:ff9b::a.b.c.d), 6to4 and IPv4-compatible (seventh round)."""
+    if address == AZURE_PLATFORM or not address.is_global:
+        return False
+    if address.version == 6:
+        if address in COMPATIBLE:
+            return False
+        embedded = address.ipv4_mapped or address.sixtofour
+        if address in NAT64:
+            embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+        if embedded is not None:
+            return _public(embedded)
+    return True
 
 
 def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, str]]:
@@ -110,8 +132,15 @@ def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, s
     return target, headers, {"sni_hostname": parts.hostname}
 
 
-FETCH_LIMIT = 4  # fetches at a time, each holds up to 5 MB in the web server (sixth round)
-_FETCHES = threading.BoundedSemaphore(FETCH_LIMIT)
+# Fetches at a time, each holds up to 5 MB in the web server (sixth round): 3 for the pages and
+# 1 for the tick, so tries from the pages never stop the tick (seventh round).
+FETCHES = {"page": threading.BoundedSemaphore(3), "tick": threading.BoundedSemaphore(1)}
+
+
+class FetchBusy(Busy):
+    """No fetch was free: nothing was loaded, so a try from the pages does not count."""
+
+
 _TLS = ssl.create_default_context(cafile=certifi.where())  # as httpx did
 REDIRECTS = {301, 302, 303, 307, 308}
 
@@ -141,7 +170,12 @@ class _DeadlineStream(httpcore.NetworkStream):
         return left if timeout is None else min(timeout, left)
 
     def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
-        return self._stream.read(max_bytes, self._left(timeout))
+        data = self._stream.read(max_bytes, self._left(timeout))
+        if not data and clock.monotonic() >= self._deadline:
+            # The watchdog shut the socket: for an answer without a length that would read as
+            # its end, and a calendar cut off there could be stored (seventh round).
+            raise httpcore.ReadTimeout("The time for the calendar is up.")
+        return data
 
     def write(self, buffer: bytes, timeout: float | None = None) -> None:
         self._stream.write(buffer, self._left(timeout))
@@ -151,7 +185,11 @@ class _DeadlineStream(httpcore.NetworkStream):
         self._stream.close()
 
     def start_tls(self, ssl_context, server_hostname=None, timeout=None):
-        self._stream = self._stream.start_tls(ssl_context, server_hostname, self._left(timeout))
+        try:
+            self._stream = self._stream.start_tls(ssl_context, server_hostname, self._left(timeout))
+        except BaseException:  # httpcore then closes only the inner stream: no watchdog left
+            self._watchdog.cancel()
+            raise
         return self
 
     def get_extra_info(self, info: str):
@@ -213,12 +251,14 @@ def _open(url: str, address: Address, deadline: float):
         yield _Response(response)
 
 
-def fetch(url: str) -> bytes:
+def fetch(url: str, user: str = "page") -> bytes:
     """GET the published calendar, within the fence described above. Every failure becomes a
     SourceError with a message for the student, never a 500 (review of the calendar). At most
-    FETCH_LIMIT at a time; Busy if none is free within a second."""
-    if not _FETCHES.acquire(timeout=1):
-        raise Busy("Too many calendars are being read right now. Try again in a minute.")
+    FETCHES at a time, for ``user`` "page" or "tick"; FetchBusy if none is free within a
+    second."""
+    slot = FETCHES[user]
+    if not slot.acquire(timeout=1):
+        raise FetchBusy("Too many calendars are being read right now. Try again in a minute.")
     try:
         return _fetch(url)
     except SourceError:
@@ -231,7 +271,7 @@ def fetch(url: str) -> bytes:
         log.warning("Reading a calendar link failed: %s", type(error).__name__)
         raise SourceError("This calendar link cannot be read. Check the link.") from None
     finally:
-        _FETCHES.release()
+        slot.release()
 
 
 def _remaining(deadline: float) -> float:
@@ -334,7 +374,7 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
     db.commit()  # no transaction stays open while the link is read
     busy: list[Interval] | None = None
     try:
-        busy = parse_busy(fetch(url), now, now + HORIZON, "tick")
+        busy = parse_busy(fetch(url, "tick"), now, now + HORIZON, "tick")
     except ics_parse.Busy:  # not the calendar's fault: read later, no error on its page
         raise
     except SourceError as error:

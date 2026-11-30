@@ -222,3 +222,25 @@ def test_a_weighted_hit_counts_twice_or_not_at_all():
     assert not rate_limit.try_hit_all((limiter, "a", 2))  # 2 + 2 > 3, nothing counted
     assert rate_limit.try_hit_all((limiter, "a"))
     assert limiter.blocked("a")
+
+
+# --- Seventh round --------------------------------------------------------------------------
+
+
+def test_a_cancellation_shortly_before_that_removes_an_entry_still_reaches_the_partner():
+    """Before, removal came first: with the 40 removals of the day used up by others, the
+    partner got nothing (urgent + removal + full cap)."""
+    for _ in range(rate_limit.removal_mails_total.limit):
+        rate_limit.removal_mails_total.hit("all")
+    mail = Mail(to=ANNA_MAIL, subject="Your mock interview was cancelled", text="...")
+    assert session_mail.send(
+        Mailer(), mail, sender=BEN, kind="cancel", booking_id=1, urgent=True, removal=True
+    )
+
+
+def test_removals_count_on_the_student_who_causes_them():
+    """So two or three accounts cannot use up the 40 removals of the day for everyone."""
+    mailer = Mailer()
+    sent = [cancel(mailer, BEN, removal=True, to=f"s{i}@x.ch") for i in range(20)]
+    assert sent.count(True) == rate_limit.removal_mails_by_sender.limit == 15
+    assert cancel(mailer, CARLA, removal=True)  # the others still have theirs

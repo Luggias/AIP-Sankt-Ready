@@ -229,6 +229,43 @@ def start_fork_server() -> None:
         os.environ.update(saved)
 
 
+_FORK_SERVER_LOCK = threading.Lock()
+
+
+def _fork_server_down() -> bool:
+    """Whether the fork server has died (Linux, from /proc; elsewhere assumed alive). Read
+    without waiting for it: multiprocessing does that itself when it starts a new one."""
+    pid = getattr(multiprocessing.forkserver._forkserver, "_forkserver_pid", None)
+    if pid is None or not sys.platform.startswith("linux"):
+        return False  # not started yet (app/main.py does that), or not Linux
+    try:
+        with open(f"/proc/{pid}/stat") as file:
+            state = file.read().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return True
+    return state in ("Z", "X")
+
+
+def ensure_fork_server() -> None:
+    """Before each process: a fork server that died is started again without the secrets, not
+    by multiprocessing with the full environment (seventh round: after a kill -9 the new one and
+    its processes showed SECRET_KEY). Only then is the environment changed for a moment. The app
+    reads its settings once at the start (app/config.py); a library that read the environment in
+    that very moment would miss the removed variables, which only happens after such a crash."""
+    with _FORK_SERVER_LOCK:
+        if _fork_server_down():
+            start_fork_server()
+
+
+def slot_free(user: str) -> bool:
+    """Whether a process for ``user`` is free right now; a hint, not a reservation."""
+    slot = SLOTS[user]
+    if not slot.acquire(blocking=False):
+        return False
+    slot.release()
+    return True
+
+
 def _fence() -> None:
     """In the process, before the calendar is read (fifth and sixth round): no environment, at
     most MEMORY_BYTES of address space and CPU_SECONDS of processor time, a lower priority than
@@ -291,6 +328,7 @@ def parse_isolated(
             process = _CONTEXT.Process(
                 target=_child, args=(sender, ics, start, end, limits()), daemon=True
             )
+            ensure_fork_server()
             process.start()
             sender.close()  # only the child writes; EOF if it dies
             if not receiver.poll(HARD_SECONDS):

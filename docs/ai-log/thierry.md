@@ -1321,3 +1321,23 @@ Danach: «Fixe bitte alle Punkte in diesem PR, nicht danach oder als Issue».
   40 Outlook-Serien brauchen dort 4,4 s, darum 8 s zum Lesen statt 5 (Abbruch nach 11 s).
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Siebte Review von CS 2 im Kalender, letzte Lücken (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der siebten Review von CS 2 (keine Blocker, drei wichtige Punkte, sechs kleinere).
+Wie in der sechsten Runde verlangt: alles in diesem PR.
+
+**Was zurückkam:**
+- Der Tick hat einen eigenen Abruf (3 für die Seiten, 1 für den Tick). Vorher stoppten 4 Verbindungen von
+  Seiten das Lesen aller Kalender.
+- Ein Versuch, der den Link geladen hat, zählt jetzt immer. Ist der Prozess schon vor dem Abruf besetzt, wird
+  nichts geladen und der Versuch zählt nicht (`FetchBusy`).
+- Absagen unter 48 h gehen vor der Prüfung als Entfernung und zählen nur auf die Person, die storniert.
+  Entfernungen zählen zusätzlich 15 pro Person.
+- Kleinere Punkte: leeres Lesen nach der Frist ist ein Timeout; der Watchdog wird nach einem gescheiterten
+  TLS-Handshake aufgeräumt; NAT64, 6to4, IPv4-kompatible Adressen und 168.63.129.16 gelten nicht als
+  öffentlich; ein abgestürzter Fork-Server startet wieder ohne Geheimnisse; `calendar_resends_by_student`
+  steht auf 15; die Mails des Ticks (FR-12, FR-29) zählen jetzt auf die Tageslimits, die Erinnerung von
+  FR-12 erst markiert, wenn beide Mails Platz haben.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.

@@ -178,6 +178,9 @@ cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 use
 # cannot be repeated for free.
 session_mails_total = RateLimiter(160, DAY)
 removal_mails_total = RateLimiter(40, DAY)
+# And per student who causes them (seventh round): otherwise 2 or 3 accounts that gather sessions
+# for a few days and then turn invitations off use up the 40 for everyone, every day.
+removal_mails_by_sender = RateLimiter(15, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
 # account can cause at most a fifth of session_mails_total. A mail that brings a calendar entry
 # counts twice here (fifth round), since its removal later counts on no limit of the student.
@@ -201,7 +204,7 @@ invitation_mails_by_recipient = RateLimiter(50, DAY)
 
 # Turning invitations on again sends the entries of the sessions already booked (FR-36): at most
 # this many a day, and like every mail a student causes on session_mails_by_sender (fifth round).
-calendar_resends_by_student = RateLimiter(20, DAY)
+calendar_resends_by_student = RateLimiter(15, DAY)  # each counts 2 of the 30 anyway
 
 # Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
 # 40 seconds. Without a limit one student could tie up the app or use it against another server
@@ -223,6 +226,7 @@ ALL = [
     mails_total,
     session_mails_total,
     removal_mails_total,
+    removal_mails_by_sender,
     session_mails_by_sender,
     cancel_mails_by_pair,
     cancel_mails_by_recipient,

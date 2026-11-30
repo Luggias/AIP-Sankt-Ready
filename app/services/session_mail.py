@@ -11,13 +11,15 @@ limits of one student or pair: otherwise a session booked and cancelled again an
 the calendar for good, since the invitation had passed and the cancellation did not (fourth
 round). The mail that brought the entry (``entry``) counts twice on the student's limit instead
 (fifth round). Removals have a daily cap of their own (removal_mails_total): entries gathered over
-many days and removed at once must not use up the mails for sign-up and reset (sixth round).
+many days and removed at once must not use up the mails for sign-up and reset (sixth round); and
+one per student who causes them (removal_mails_by_sender), so a few accounts cannot use up the
+cap for everyone (seventh round).
 
 A cancellation less than 48 hours before the start (``urgent``) must reach the partner (review
-of PR #13, CS 1): the limits of the recipient's inbox and of the pair do not hold it back. It
-still counts on the student's own limit and the daily cap, since between 24 and 48 hours it
-costs no point and could be repeated (sixth round). One that costs a point (``always``) only
-counts on mails_total.
+of PR #13, CS 1), also when it removes an entry: only mails_total and the canceller's own limit
+apply, no limit that others can use up (seventh round). It counts on the canceller's limit since
+between 24 and 48 hours it costs no point and could be repeated (sixth round). One that costs a
+point (``always``) only counts on mails_total.
 
 Beyond a limit a mail is skipped and the action stands; a failed mail is only logged, since the
 booking or change is already saved and the pages show it.
@@ -69,14 +71,17 @@ def send(
     checks: list = [(rate_limit.mails_total, "all")]
     if always:  # costs a point: must reach the partner
         pass
+    elif urgent:  # before removal: also with an entry, only limits of the canceller (see the top)
+        checks.append((rate_limit.session_mails_by_sender, str(sender)))
     elif removal:
         checks.append((rate_limit.removal_mails_total, "all"))
+        checks.append((rate_limit.removal_mails_by_sender, str(sender)))
     else:
         checks.append((rate_limit.session_mails_total, "all"))
         checks.append((rate_limit.session_mails_by_sender, str(sender), 2 if entry else 1))
         if kind == "resend":
             checks.append((rate_limit.calendar_resends_by_student, str(sender)))
-        elif not urgent:
+        else:
             by_pair, by_recipient, to_others = LIMITS[kind]
             checks.append((by_pair, f"{mail.to.lower()} {sender}"))
             checks.append((by_recipient, mail.to))

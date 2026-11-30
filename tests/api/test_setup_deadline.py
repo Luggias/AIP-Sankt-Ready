@@ -173,3 +173,38 @@ def test_fr12_a_failed_mail_does_not_stop_the_job(session, db: Session):
 
     assert jobs.setup_deadlines(db, start - timedelta(hours=23), Broken())["setup_cancellations"]
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+
+
+def test_fr12_the_reminder_waits_when_the_session_mails_of_the_day_are_used_up(
+    session, db: Session, outbox: Outbox
+):
+    """Review of PR #14 by CS 2, seventh round: these mails went out without any limit. Now
+    both are counted before the booking is marked; over the cap the next tick tries again, and
+    without a reminder nothing is cancelled."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    for _ in range(rate_limit.session_mails_total.limit):
+        rate_limit.session_mails_total.hit("all")
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    assert outbox.mails == []
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 0
+    rate_limit.session_mails_total.reset()
+    assert run(db, outbox, start - timedelta(hours=46))["setup_reminders"] == 1
+    assert len(outbox.mails) == 2
+
+
+def test_fr12_a_cancellation_over_the_caps_stands_without_mails(
+    session, db: Session, outbox: Outbox
+):
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    remind(db, outbox, start)
+    for limiter in (rate_limit.session_mails_total, rate_limit.removal_mails_total):
+        for _ in range(limiter.limit):
+            limiter.hit("all")
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+    assert outbox.mails == []  # the overview shows it

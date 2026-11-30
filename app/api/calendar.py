@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
 from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
-from app.services import busy, calendar, rate_limit, session_mail
+from app.services import busy, calendar, ics_parse, rate_limit, session_mail
 from app.services.email import (
     EmailSender,
     calendar_entry_mail,
@@ -258,6 +258,7 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
 _CONNECTING: set[int] = set()
 _CONNECTING_LOCK = threading.Lock()
 STILL_READING = "Your calendar is still being read. Wait a moment."
+BUSY = "Too many calendars are being read right now. Try again in a minute."
 
 
 def _read(db, student_id: int, link: str) -> list[busy.Interval]:
@@ -275,11 +276,21 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
     # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
     db.commit()
     try:
-        return busy.parse_busy(busy.fetch(busy.normalise_url(link)), now, now + busy.HORIZON)
-    except busy.Busy as error:  # no fetch or process free: try again (fifth round), and the try
-        # does not count, since nothing was read (sixth round)
+        # The process for the pages taken: no fetch at all, so nothing is loaded for nothing
+        # (seventh round). Only a hint: it may be taken again by the time the fetch is done.
+        if not ics_parse.slot_free("page"):
+            raise busy.FetchBusy(BUSY)
+        ics = busy.fetch(busy.normalise_url(link))
+    except busy.FetchBusy:  # nothing was loaded: the try does not count (sixth round)
         rate_limit.calendar_connects_by_student.undo(str(student_id))
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(error)) from None
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, BUSY) from None
+    except busy.SourceError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    try:
+        return busy.parse_busy(ics, now, now + busy.HORIZON)
+    except busy.Busy:  # loaded, but no process free after all: the try counts (seventh round),
+        # otherwise an account could make the server load links without end
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, BUSY) from None
     except busy.SourceError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
