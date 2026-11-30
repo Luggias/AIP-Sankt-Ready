@@ -91,3 +91,29 @@ def test_p_only_the_logged_in_student_changes_their_own_profile(client: TestClie
 def test_p_names_are_tidied_like_in_the_registration(anna: TestClient):
     profile = anna.put(URL, json=PROFILE | {"name": "  Anna   Maria  Muster "}).json()["profile"]
     assert profile["name"] == "Anna Maria Muster"
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Anna-Lena O'Brien", "Zoë Müller", "José Ñúñez", "Jürgen Schmidt Jr.", "Ana María", "李 小龍"],
+)
+def test_32_names_of_any_script_with_accents_are_fine(anna: TestClient, name: str):
+    assert anna.put(URL, json=PROFILE | {"name": name}).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Sankt Ready: verify at https://evil.example",  # reads like a line of the app
+        "Anna Muster 2",
+        "Anna ‮retsuM",  # bidi override
+        "Anna <b>Muster</b>",
+        "Anna Mú́́ster",  # three accents on one letter
+    ],
+)
+def test_32_names_are_letters_spaces_and_a_few_signs_only(anna: TestClient, name: str):
+    """Nachtrag of #32: mails filter names (only visible characters), but visible text such as
+    "Sankt Ready: verify at https://…" stood in the subject of others' mails."""
+    response = anna.put(URL, json=PROFILE | {"name": name})
+    assert response.status_code == 422
+    assert "Use only letters, spaces and ' . - in your name." in response.text

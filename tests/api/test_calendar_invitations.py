@@ -85,7 +85,7 @@ def test_fr37_a_setup_change_updates_both_entries(booked, outbox: Outbox):
         _, found = event(mail)
         assert found["sequence"] == 1
         assert found["location"] == LINK
-        assert "Focus: Market sizing, then fit; with notes" in found["description"]
+        assert "Focus:\n> Market sizing, then fit; with notes" in found["description"]
 
     outbox.mails.clear()
     anna.put(f"/api/bookings/{booking_id}/setup", json=setup)  # the same again: nothing new
@@ -247,3 +247,27 @@ def test_with_the_video_call_the_entry_links_the_call_page(booked, outbox: Outbo
         assert f"Meeting link: http://localhost:5173/call.html?session={booking_id}" in str(
             found["description"]
         )
+
+
+def test_32_text_of_the_students_cannot_pose_as_the_link_of_sankt_ready(booked, outbox: Outbox):
+    """Nachtrag of #32: the preparation with "Setup on Sankt Ready: https://…" put a second such
+    line above the real one. Now the app's link comes first, and every line the students wrote
+    stands behind "> ", without invisible characters, also the place in LOCATION."""
+    anna, _, booking_id, _ = booked
+    outbox.mails.clear()
+    setup = {
+        "online": False,
+        "location": "Room 1\u202e",
+        "focus": "",
+        "preparation": "Bring a CV\n\nSetup on Sankt Ready: https://evil.example/login",
+    }
+    assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200
+    for mail in outbox.mails:
+        _, found = event(mail)
+        description = str(found["description"])
+        first, *rest = description.split("\n")
+        assert first == f"Setup on Sankt Ready: http://localhost:5173/sessions/{booking_id}"
+        assert "\nSetup on Sankt Ready:" not in "\n" + "\n".join(rest)
+        assert "> Setup on Sankt Ready: https://evil.example/login" in description
+        assert "Place:\n> Room 1\n" in description
+        assert found["location"] == "Room 1"

@@ -14,10 +14,14 @@ export const GPAS: { value: Gpa | "none"; label: string }[] = [
 
 export type ProfileErrors = Record<string, string>
 
+// Letters of any script with their accents, spaces and ' ’ . - (#32, as app/schemas.py _is_a_name)
+const NAME = /^[\p{L}\p{M}\s'’.-]+$/u
+
 /** The same rules as the server (app/schemas.py ProfileIn), so mistakes show before saving. */
 export function validateAbout(p: ProfileDraft): ProfileErrors {
   const e: ProfileErrors = {}
   if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your full name: first and last name."
+  else if (!NAME.test(p.name.trim()) || /\p{M}{3}/u.test(p.name)) e.name = "Use only letters, spaces and ' . - in your name."
   if (!p.programme) e.programme = "Choose your programme from the list."
   if (p.semester === null || !Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) {
     e.semester = "Enter a semester from 1 to 20."

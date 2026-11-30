@@ -5,13 +5,15 @@ was tried, kept as a regression test. Each test names the attack and the expecte
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.orm import Session
 
+import app.models as m
 from app.config import get_settings
 from app.main import app
 from app.schemas import Language
 from app.services import rate_limit
 from app.services.cv import MAX_CV_BYTES, CvSuggestions, clean, get_cv_extractor
-from tests.api.conftest import PROFILE, Outbox, sign_up
+from tests.api.conftest import PROFILE, Outbox, register, sign_up
 from tests.api.test_cv import GOOD, HEADERS, PDF, URL, FakeExtractor
 
 
@@ -101,12 +103,20 @@ def test_a4_the_model_cannot_set_tiers():
     assert "internships_tier1" not in clean(CvSuggestions()).model_dump()
 
 
-def test_a5_html_in_a_name_stays_text(client: TestClient, outbox: Outbox):
-    """A5: a name with HTML, from a CV or typed in. It is stored and returned as plain text; the
-    frontend renders it with React (no raw HTML anywhere), mails are plain text."""
+def test_a5_html_in_a_name_stays_text(client: TestClient, outbox: Outbox, db: Session):
+    """A5: a name with HTML, from a CV or typed in. #32: typing it is refused (only letters and
+    ' . -). A name stored before that rule is returned as plain text; the frontend renders it with
+    React (no raw HTML anywhere), mails are plain text."""
     name = '<img src=x onerror="alert(1)"> Muster'
-    me = sign_up(client, outbox, name=name)
-    assert me["profile"]["name"] == name
+    assert (
+        register(
+            client, "anna.muster@student.unisg.ch", profile=PROFILE | {"name": name}
+        ).status_code
+        == 422
+    )
+    me = sign_up(client, outbox)
+    db.get(m.Profile, me["id"]).name = name  # stored before #32
+    db.commit()
     response = client.get("/api/me")
     assert response.headers["content-type"].startswith("application/json")
     assert response.json()["profile"]["name"] == name

@@ -299,7 +299,7 @@ _BLANK = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
 QUOTE_WIDTH = 72
 
 
-def _visible(line: str) -> str:
+def visible_text(line: str) -> str:
     """One line of user text as it is shown: no control, bidi or blank characters, at most two
     combining marks in a row (no text that spills over its neighbours), and every run of spaces,
     also non-breaking ones, as one space (no padding that pushes text onto a line of its own)."""
@@ -314,7 +314,7 @@ def _visible(line: str) -> str:
     return " ".join("".join(kept).split())
 
 
-def _quoted(text: str, one_line: bool = False) -> str:
+def quoted(text: str, one_line: bool = False) -> str:
     """User text in a mail, marked as such (security review of package H): every line behind "> ",
     so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines with
     spaces are wrapped here, each part behind "> ", so a mail app that wraps them does not start
@@ -327,7 +327,7 @@ def _quoted(text: str, one_line: bool = False) -> str:
         # A link (no spaces) stays whole on its line, or mail apps link only its first part
         # (review of #31 by CS 1); text with spaces is still wrapped.
         parts = textwrap.wrap(
-            _visible(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
+            visible_text(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
         )
         out += [f"> {part}" for part in parts] or [">"]
     return "\n".join(out)
@@ -336,7 +336,7 @@ def _quoted(text: str, one_line: bool = False) -> str:
 def visible_name(name: str) -> str:
     """A student's name in a mail: one line, only visible characters (second round of the
     reviews of package H; the profile allows more)."""
-    return _visible(name)[:120] or "your partner"
+    return visible_text(name)[:120] or "your partner"
 
 
 def _setup_block(plan: SessionPlan) -> str:
@@ -353,13 +353,13 @@ def _setup_block(plan: SessionPlan) -> str:
         )
     else:
         where = ("Online, link:" if plan.online else "In person, place:") + "\n"
-        place = _quoted(plan.location, one_line=True) if _visible(plan.location) else "> -"
+        place = quoted(plan.location, one_line=True) if visible_text(plan.location) else "> -"
         where += place + "\n"
     parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
     if plan.focus:
-        parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
+        parts.append("Focus:\n" + quoted(plan.focus, one_line=True) + "\n")
     if plan.preparation:
-        parts.append("Preparation:\n" + _quoted(plan.preparation) + "\n")
+        parts.append("Preparation:\n" + quoted(plan.preparation) + "\n")
     return "".join(parts)
 
 
@@ -720,7 +720,7 @@ def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> M
             "Hello,\n\n"
             "Sankt Ready has not read your connected calendar successfully since\n"
             f"{_when(since)} (Zurich time). The last reason was:\n\n"
-            f"{_quoted(reason, one_line=True)}\n\n"
+            f"{quoted(reason, one_line=True)}\n\n"
             "Until it works again, Sankt Ready uses your busy times from that day: new\n"
             "appointments are missing, so proposed slots and the note when someone books\n"
             "you can be wrong.\n\n"

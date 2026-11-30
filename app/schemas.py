@@ -1,6 +1,7 @@
 """Request and response bodies of the API (Pydantic)."""
 
 import re
+import unicodedata
 from datetime import datetime
 from typing import Annotated
 
@@ -51,6 +52,23 @@ HsgEmail = Annotated[str, Field(max_length=254)]
 Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)]
 
 
+# A name shows in mails to others, also in their subject, and in calendar entries (#32, from the
+# review of package H, part 2): letters of any script with their accents, spaces and ' ’ . - only.
+# Mails filter names already (email.visible_name); this keeps out text that reads like a message
+# of the app, e.g. "Sankt Ready: verify at https://…".
+_NAME_SIGNS = set(" '’.-")
+
+
+def _is_a_name(name: str) -> bool:
+    marks = 0  # at most two accents in a row: no text that spills over its neighbours
+    for c in name:
+        category = unicodedata.category(c)
+        marks = marks + 1 if category[0] == "M" else 0
+        if not (category[0] in "LM" or c in _NAME_SIGNS) or marks > 2:
+            return False
+    return True
+
+
 class _ProfileFields(BaseModel):
     """FR-3, FR-3a, FR-3b and the optional target firms.
 
@@ -89,7 +107,10 @@ class ProfileIn(_ProfileFields):
     def _full_name(cls, value: str) -> str:
         if len(value.split()) < 2:
             raise ValueError("Enter your full name: first and last name.")
-        return " ".join(value.split())
+        name = " ".join(value.split())
+        if not _is_a_name(name):
+            raise ValueError("Use only letters, spaces and ' . - in your name.")
+        return name
 
     @field_validator("programme")
     @classmethod
