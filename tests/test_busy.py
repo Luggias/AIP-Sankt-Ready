@@ -951,6 +951,9 @@ def test_a_zone_with_the_same_days_but_another_hour_is_not_taken_for_a_known_one
     assert b"VTIMEZONE" not in ics_parse.prepare(ics_in_zone(athens))
 
 
+PLACEHOLDER = "placeholder-not-a-key"
+
+
 def test_the_fork_server_starts_without_the_secrets(monkeypatch):
     seen: list[dict] = []
     monkeypatch.setattr(
@@ -958,13 +961,13 @@ def test_the_fork_server_starts_without_the_secrets(monkeypatch):
         "ensure_running",
         lambda: seen.append(dict(os.environ)),
     )
-    monkeypatch.setenv("SECRET_KEY", "s3cr3t-0123456789")
+    monkeypatch.setenv("SECRET_KEY", PLACEHOLDER)
     monkeypatch.setenv("PATH", "/usr/bin")
     ics_parse.start_fork_server()
     [environment] = seen
     assert "SECRET_KEY" not in environment and "DATABASE_URL" not in environment
     assert environment["PATH"] == "/usr/bin"
-    assert os.environ["SECRET_KEY"] == "s3cr3t-0123456789"  # the web server keeps its own
+    assert os.environ["SECRET_KEY"] == PLACEHOLDER  # the web server keeps its own
     assert environment[ics_parse.IN_FORK_SERVER] == "1"
     assert ics_parse.IN_FORK_SERVER not in os.environ
     monkeypatch.setenv(ics_parse.IN_FORK_SERVER, "1")  # inside the fork server: nothing starts
