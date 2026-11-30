@@ -10,6 +10,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StrictInt,
     StringConstraints,
     field_validator,
     model_validator,
@@ -18,7 +19,7 @@ from pydantic import (
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
-from domain.types import DURATIONS, Format, Gpa, Track
+from domain.types import DURATIONS, Format, Gpa, Reason, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
 _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
@@ -211,6 +212,10 @@ class PersonOut(BaseModel):
     tracks: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
+    # FR-15: averages of punctuality, engagement and preparation; None below 3 ratings, and
+    # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
+    scores: dict[str, float] | None = None
+    ratings_count: int | None = None  # FR-15: how many ratings the scores come from
 
 
 class SlotOut(BaseModel):
@@ -295,6 +300,14 @@ class BookingOut(BaseModel):
     # FR-12: both must agree by then, or the session is cancelled. None once both agreed, after
     # the deadline, and for bookings made less than 24 h before the start (no deadline).
     agree_by: datetime | None = None
+    # FR-13: "open" (I can rate the session now: from its start until 7 days after its end),
+    # "done" (I rated it), None (not started yet, or the 7 days are over)
+    rating: str | None = None
+    # FR-26 in the form: a no-show can be reported from then on; None if never (no setup both
+    # agreed to, or a video call that could not run; ratings.no_show_allowed)
+    no_show_from: datetime | None = None
+    # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
+    received: "ReceivedRatingOut | None" = None
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -366,6 +379,83 @@ class CancelOut(BaseModel):
     points: int
 
 
+MAX_FEEDBACK = 2000  # characters of written feedback (FR-16)
+
+
+class RatingIn(BaseModel):
+    """FR-13, FR-26: four scores 1-5 and feedback, or a no-show without either. The range is
+    checked by BWL 3's validate_rating, so its messages reach the student; strict ints only, so
+    True or "5" are not read as numbers. Who is rated follows from the booking (extra fields are
+    refused)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    no_show: bool = False
+    punctuality: StrictInt | None = None
+    engagement: StrictInt | None = None
+    preparation: StrictInt | None = None
+    performance: StrictInt | None = None  # FR-16: only the rated student sees it
+    feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
+
+
+class RatingOut(BaseModel):
+    booking_id: int
+    no_show: bool
+
+
+Scores = dict[str, float]  # FR-15: punctuality, engagement, preparation (averages)
+
+
+class ReceivedRatingOut(BaseModel):
+    """FR-16: one rating the student received, with everything in it. Only the rated student
+    gets these; the rater is not named [assumption CS 2], the session is."""
+
+    session_start: datetime
+    format: Format
+    submitted_at: datetime
+    no_show: bool
+    punctuality: int | None
+    engagement: int | None
+    preparation: int | None
+    performance: int | None  # FR-16: private
+    feedback: str  # FR-16: private
+
+
+class ReceivedOut(BaseModel):
+    scores: Scores | None  # FR-15: what others see; None below 3 ratings with scores
+    ratings: list[ReceivedRatingOut]  # newest session first
+
+
+class PointOut(BaseModel):
+    """FR-27: one blacklist point with its session."""
+
+    at: datetime  # late cancellation: when cancelled; no-show: the start of the session
+    reason: Reason
+    points: int  # 1 for a late cancellation, 2 for a no-show (domain.types.POINTS)
+    # What it added when it came (status() of BWL 3): 0 for the free mutual no-show (option D)
+    # and for a point during a suspension; otherwise ``points``
+    counted: int
+    # Why ``counted`` is 0: "suspension" (came during one) or "free_mutual" (the student's own
+    # free mutual no-show in 120 days); None when it counted
+    not_counted_because: str | None
+    mutual: bool  # no-show reported by both; only the first in 120 days is free (option D)
+    session_start: datetime
+    format: Format
+    partner: str  # the other student's name
+
+
+class BlacklistOut(BaseModel):
+    """FR-27, FR-28: the current points (after FR-30 expiry), the end of a suspension, and every
+    point received, newest first."""
+
+    points: int
+    suspended_until: datetime | None
+    # BWL 3: a no-show can be reported until 7 days after a session and is dated at its start,
+    # so the points may still change until then.
+    provisional_until: datetime | None
+    history: list[PointOut]
+
+
 class AgreeIn(BaseModel):
     version: AwareDatetime
 
@@ -385,3 +475,8 @@ class CallTokenOut(BaseModel):
 class OverviewOut(BaseModel):
     upcoming: list[BookingOut]
     past: list[BookingOut]
+    points: int = 0  # FR-27: current blacklist points, for a notice with a link to the page
+    suspended_until: datetime | None = None  # FR-28
+
+
+BookingOut.model_rebuild()  # BookingOut.received refers to ReceivedRatingOut, defined later

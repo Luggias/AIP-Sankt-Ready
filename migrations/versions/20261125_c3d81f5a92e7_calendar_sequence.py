@@ -4,7 +4,7 @@ Calendar invitations by mail carry a SEQUENCE; every change or cancellation send
 Written by hand.
 
 Revision ID: c3d81f5a92e7
-Revises: c3e8a1f05b92 (re-chained after #23, review of PR #23 by CS 2)
+Revises: 8f523a1619bf (re-chained after #23 and #28, which were merged first)
 Create Date: 2026-11-25 18:00:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c3d81f5a92e7"
-down_revision: str | Sequence[str] | None = "c3e8a1f05b92"  # after the video call (#23)
+down_revision: str | Sequence[str] | None = "8f523a1619bf"  # after #23 and #28 (merged first)
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

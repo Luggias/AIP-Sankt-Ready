@@ -8,11 +8,12 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 import app.models as m
-from app.models import Booking, BookingStatus, Profile, Slot
+from app.models import Booking, BookingStatus, Profile, SetupAgreement, Slot
 from domain import types as d
+from domain.ratings_blacklist import RATING_WINDOW
 
 
 def is_booked(db: Session, slot_id: int) -> bool:
@@ -64,11 +65,7 @@ def points_of_students_with_a_point_since(db: Session, since: datetime) -> dict[
     recent = select(m.Point.student_id).where(m.Point.at >= since).distinct()
     points: dict[int, list[d.Point]] = defaultdict(list)
     for row in db.scalars(select(m.Point).where(m.Point.student_id.in_(recent))):
-        points[row.student_id].append(
-            d.Point(
-                student_id=row.student_id, reason=row.reason, booking_id=row.booking_id, at=row.at
-            )
-        )
+        points[row.student_id].append(to_domain_point(row))
     return dict(points)
 
 
@@ -77,13 +74,135 @@ def no_show_ratings(db: Session, booking_ids: Iterable[int]) -> list[d.Rating]:
     rows = db.scalars(
         select(m.Rating).where(m.Rating.booking_id.in_(list(booking_ids)), m.Rating.no_show)
     )
-    return [
-        d.Rating(
-            booking_id=r.booking_id,
-            rater_id=r.rater_id,
-            rated_id=r.rated_id,
-            submitted=r.submitted_at,
-            no_show=True,
+    return [to_domain_rating(r) for r in rows]
+
+
+# Package G (CS 2): ratings and points. Nothing here commits: the rating API stores a rating and
+# its no-show point in one transaction (FR-14, FR-26). There is no update or delete (NFR-4).
+
+
+def to_domain_booking(db: Session, booking: Booking, slot: Slot) -> d.Booking:
+    """For validate_rating and point_from_rating; ``slot`` is the booking's slot."""
+    agreed = db.scalars(
+        select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id)
+    )
+    return d.Booking(
+        booking_id=booking.id,
+        slot=to_domain_slot(slot, booked=booking.status == BookingStatus.ACTIVE),
+        booker_id=booking.booker_id,
+        agreed=frozenset(agreed),
+        booked_at=booking.created_at,
+    )
+
+
+def to_domain_rating(row: m.Rating) -> d.Rating:
+    return d.Rating(
+        booking_id=row.booking_id,
+        rater_id=row.rater_id,
+        rated_id=row.rated_id,
+        submitted=row.submitted_at,
+        no_show=row.no_show,
+        punctuality=row.punctuality,
+        engagement=row.engagement,
+        preparation=row.preparation,
+        performance=row.performance,
+        feedback=row.feedback,
+    )
+
+
+def to_domain_point(row: m.Point) -> d.Point:
+    return d.Point(
+        student_id=row.student_id, reason=row.reason, booking_id=row.booking_id, at=row.at
+    )
+
+
+def add_rating(db: Session, rating: d.Rating) -> None:
+    db.add(
+        m.Rating(
+            booking_id=rating.booking_id,
+            rater_id=rating.rater_id,
+            rated_id=rating.rated_id,
+            submitted_at=rating.submitted,
+            no_show=rating.no_show,
+            punctuality=rating.punctuality,
+            engagement=rating.engagement,
+            preparation=rating.preparation,
+            performance=rating.performance,
+            feedback=rating.feedback,
         )
-        for r in rows
+    )
+
+
+def add_point(db: Session, point: d.Point) -> None:
+    db.add(
+        m.Point(
+            student_id=point.student_id,
+            reason=point.reason,
+            booking_id=point.booking_id,
+            at=point.at,
+        )
+    )
+
+
+def ratings_of_booking(db: Session, booking_id: int) -> list[d.Rating]:
+    """FR-14: the ratings already given for this booking (``existing`` of validate_rating)."""
+    rows = db.scalars(
+        select(m.Rating).where(m.Rating.booking_id == booking_id).order_by(m.Rating.id)
+    )
+    return [to_domain_rating(r) for r in rows]
+
+
+def _revealed_received(
+    db: Session, student_ids: list[int], now: datetime
+) -> list[tuple[d.Rating, Slot]]:
+    """The ratings these students received that are revealed (FR-16, review of package G): a
+    rating counts and can be read once the rated student has rated that session as well, or
+    once the 7 days for rating it are over. Before that, the rated student could see it and
+    answer a bad rating with a bad one. One query; newest session first."""
+    answer = aliased(m.Rating)
+    rows = db.execute(
+        select(m.Rating, Slot, answer.id)
+        .join(Booking, Booking.id == m.Rating.booking_id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .outerjoin(
+            answer,
+            (answer.booking_id == m.Rating.booking_id) & (answer.rater_id == m.Rating.rated_id),
+        )
+        .where(m.Rating.rated_id.in_(student_ids))
+        .order_by(Slot.start.desc(), m.Rating.id.desc())
+    ).all()
+    return [
+        (to_domain_rating(rating), slot)
+        for rating, slot, answered in rows
+        if answered is not None
+        or now > slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
     ]
+
+
+def ratings_received(
+    db: Session, student_ids: Iterable[int], now: datetime
+) -> dict[int, list[d.Rating]]:
+    """FR-15: the revealed ratings each of these students received, in one query (the search
+    asks for all its hits at once). Every student asked for is a key, also without ratings."""
+    ids = list(student_ids)
+    received: dict[int, list[d.Rating]] = {i: [] for i in ids}
+    for rating, _ in _revealed_received(db, ids, now):
+        received[rating.rated_id].append(rating)
+    return received
+
+
+def points_of(db: Session, student_id: int) -> list[d.Point]:
+    """FR-27: every point of one student, oldest first; which still count is status()'s call."""
+    rows = db.scalars(
+        select(m.Point).where(m.Point.student_id == student_id).order_by(m.Point.at, m.Point.id)
+    )
+    return [to_domain_point(r) for r in rows]
+
+
+def received_with_sessions(
+    db: Session, student_id: int, now: datetime
+) -> list[tuple[d.Rating, Slot]]:
+    """FR-16: the revealed ratings the student received, each with the slot of its session,
+    newest session first. Only for the student themselves: performance and feedback are
+    private."""
+    return _revealed_received(db, [student_id], now)
