@@ -95,3 +95,21 @@ def test_several_limits_count_all_or_nothing():
         assert not try_hit_all((per_inbox, "anna"), (per_sender, "ben"))
     assert len(per_inbox._hits["anna"]) == 1  # the three refused requests were not counted
     assert per_inbox.try_hit("anna")  # the same limiter on its own still works
+
+
+def test_sign_up_and_reset_mails_have_80_of_their_own(client: TestClient, outbox: Outbox):
+    """Review of PR #14 by CS 2, eighth round: they need no account, so without a cap of their
+    own they could use up the day's mails, and not even a cancellation shortly before a session
+    went out. Now they stop at 80, and mails about sessions do not stop them."""
+    from app.services import rate_limit
+
+    for _ in range(rate_limit.mails_total.limit):  # the sessions used up the whole day
+        rate_limit.mails_total.hit("all")
+    assert register(client, "new.student@student.unisg.ch").status_code == 202
+    rate_limit.account_mails_total.reset()
+    for _ in range(rate_limit.account_mails_total.limit):
+        rate_limit.account_mails_total.hit("all")
+    assert register(client, "other.student@student.unisg.ch").status_code == 503
+    assert rate_limit.account_mails_total.limit == 80
+    sessions = rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit
+    assert sessions + rate_limit.account_mails_total.limit == rate_limit.mails_total.limit

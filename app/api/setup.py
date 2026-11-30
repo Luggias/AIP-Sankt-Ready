@@ -120,8 +120,11 @@ def _free_cancel_until(slot: Slot) -> datetime | None:
 
 
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
-    """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by)."""
+    """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by). Not
+    once it is too late for the reminder that was not sent (rules.REMIND_AT_LEAST)."""
     deadline = rules.setup_deadline(booking.created_at, slot.start)
+    if deadline and booking.setup_reminded_at is None and now > deadline - rules.REMIND_AT_LEAST:
+        return None
     return deadline if deadline and not both_agreed and now < deadline else None
 
 

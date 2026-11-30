@@ -15,6 +15,10 @@ many days and removed at once must not use up the mails for sign-up and reset (s
 one per student who causes them (removal_mails_by_sender), so a few accounts cannot use up the
 cap for everyone (seventh round).
 
+Over the caps for removals, a cancellation to the partner still goes out, without the part that
+removes the entry: only the removal is lost, not the message (eighth round). A removal alone (the
+student's own, or after turning invitations off) has nothing else to say and is skipped.
+
 A cancellation less than 48 hours before the start (``urgent``) must reach the partner (review
 of PR #13, CS 1), also when it removes an entry: only mails_total and the canceller's own limit
 apply, no limit that others can use up (seventh round). It counts on the canceller's limit since
@@ -26,6 +30,7 @@ booking or change is already saved and the pages show it.
 """
 
 import logging
+from dataclasses import replace
 from typing import Literal
 
 from app.services import rate_limit
@@ -69,13 +74,23 @@ def send(
     All limits are checked and counted in one step (try_hit_all): mails at the same moment cannot
     all pass, and a refused mail counts towards none of them."""
     checks: list = [(rate_limit.mails_total, "all")]
+    if removal and not (always or urgent):
+        removal_checks = [
+            (rate_limit.mails_total, "all"),
+            (rate_limit.removal_mails_total, "all"),
+            (rate_limit.removal_mails_by_sender, str(sender)),
+        ]
+        if rate_limit.try_hit_all(*removal_checks):
+            return _deliver(mailer, mail, booking_id)
+        if own or kind != "cancel":
+            log.warning("Removal limit reached; no %s mail for booking %s", kind, booking_id)
+            return False
+        log.warning("Removal limit reached; cancellation of booking %s goes without it", booking_id)
+        mail = replace(mail, calendar=None)
     if always:  # costs a point: must reach the partner
         pass
     elif urgent:  # before removal: also with an entry, only limits of the canceller (see the top)
         checks.append((rate_limit.session_mails_by_sender, str(sender)))
-    elif removal:
-        checks.append((rate_limit.removal_mails_total, "all"))
-        checks.append((rate_limit.removal_mails_by_sender, str(sender)))
     else:
         checks.append((rate_limit.session_mails_total, "all"))
         checks.append((rate_limit.session_mails_by_sender, str(sender), 2 if entry else 1))
@@ -90,6 +105,10 @@ def send(
     if not rate_limit.try_hit_all(*checks):
         log.warning("Mail limit reached; no %s mail for booking %s", kind, booking_id)
         return False
+    return _deliver(mailer, mail, booking_id)
+
+
+def _deliver(mailer: EmailSender, mail: Mail, booking_id: int) -> bool:
     try:
         mailer.send(mail)
     except Exception:

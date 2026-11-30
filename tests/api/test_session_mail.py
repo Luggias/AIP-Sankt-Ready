@@ -7,7 +7,7 @@ import ssl
 import pytest
 
 from app.services import email, rate_limit, session_mail
-from app.services.email import Mail
+from app.services.email import CalendarPart, Mail
 
 ANNA, BEN, CARLA = 1, 2, 3
 ANNA_MAIL = "anna.muster@student.unisg.ch"
@@ -95,8 +95,16 @@ def test_starttls_checks_the_certificate_and_the_host_name(monkeypatch):
 # --- Fourth round ---------------------------------------------------------------------------
 
 
+REMOVAL = CalendarPart(method="CANCEL", ics="BEGIN:VCALENDAR\r\nMETHOD:CANCEL\r\nEND:VCALENDAR\r\n")
+
+
+def removals(mailer: Mailer) -> int:
+    return sum(mail.calendar is not None for mail in mailer.mails)
+
+
 def cancel(mailer: Mailer, sender: int, removal: bool, to: str = ANNA_MAIL) -> bool:
-    mail = Mail(to=to, subject="Your mock interview was cancelled", text="...")
+    calendar = REMOVAL if removal else None
+    mail = Mail(to=to, subject="Your mock interview was cancelled", text="...", calendar=calendar)
     return session_mail.send(
         mailer, mail, sender=sender, kind="cancel", booking_id=sender, removal=removal
     )
@@ -182,8 +190,11 @@ def test_removals_gathered_over_days_stop_at_their_own_cap():
     """Entries collected over two weeks, removed in one day, must not use up the day's mails
     (sixth round)."""
     mailer = Mailer()
-    removed = [cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch") for i in range(100)]
-    assert removed.count(True) == rate_limit.removal_mails_total.limit == 40
+    for i in range(60):
+        assert cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch")
+    # Eighth round: over the cap the cancellation still goes, only without the removal.
+    assert removals(mailer) == rate_limit.removal_mails_total.limit == 40
+    assert len(mailer.mails) == 60
     assert invite(mailer, BEN)  # the other session mails are not touched
 
 
@@ -241,6 +252,26 @@ def test_a_cancellation_shortly_before_that_removes_an_entry_still_reaches_the_p
 def test_removals_count_on_the_student_who_causes_them():
     """So two or three accounts cannot use up the 40 removals of the day for everyone."""
     mailer = Mailer()
-    sent = [cancel(mailer, BEN, removal=True, to=f"s{i}@x.ch") for i in range(20)]
-    assert sent.count(True) == rate_limit.removal_mails_by_sender.limit == 15
+    for i in range(20):
+        cancel(mailer, BEN, removal=True, to=f"s{i}@x.ch")
+    assert removals(mailer) == rate_limit.removal_mails_by_sender.limit == 15
     assert cancel(mailer, CARLA, removal=True)  # the others still have theirs
+    assert mailer.mails[-1].calendar is not None
+
+
+# --- Eighth round ---------------------------------------------------------------------------
+
+
+def test_a_removal_alone_is_skipped_over_the_cap_a_cancellation_goes_without_it():
+    """The own removal and the one after turning invitations off have nothing else to say."""
+    for _ in range(rate_limit.removal_mails_total.limit):
+        rate_limit.removal_mails_total.hit("all")
+    mailer = Mailer()
+    own = Mail(to=ANNA_MAIL, subject="You cancelled", text="...", calendar=REMOVAL)
+    assert not session_mail.send(
+        mailer, own, sender=ANNA, kind="cancel", booking_id=1, own=True, removal=True
+    )
+    assert not resend(mailer, ANNA, 1, removal=True)
+    assert cancel(mailer, BEN, removal=True)
+    [mail] = mailer.mails
+    assert mail.calendar is None and mail.to == ANNA_MAIL

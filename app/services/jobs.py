@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 
@@ -125,6 +126,9 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             _tell_both(db, mailer, booking, slot, setup_cancelled_mail, remove_entry=True)
             counts["setup_cancellations"] += 1
         elif decision == SetupStatus.REMIND and booking.setup_reminded_at is None:
+            if now > slot.start - rules.CANCEL_BEFORE - rules.REMIND_AT_LEAST:
+                db.rollback()  # too late for a reminder: no deadline either (rules.py)
+                continue
             # Both mails counted before the booking is marked (review of PR #14 by CS 2, seventh
             # round): over the limit, it stays unmarked and the next tick tries again. Without a
             # reminder there is no cancellation either (see above).
@@ -227,10 +231,27 @@ def _tell_about_suspension(
                 teams=teams,
                 calendar=removal,
             )
+        mail = _system_mail(mail, booking.id)
         try:
             mailer.send(mail)
         except Exception:
             log.exception("Sending %r for booking %s failed", mail.subject, booking.id)
+
+
+def _system_mail(mail: Mail, booking_id: int) -> Mail:
+    """A cancellation by the tick (FR-12, FR-29), at most one per booking: it always goes out and
+    counts on mails_total, like a cancellation that costs a point (review of PR #14 by CS 2,
+    eighth round). Its calendar part, which removes the entry, only while removal_mails_total has
+    room; otherwise the mail goes without it, so at least the message arrives."""
+    if (
+        mail.calendar is not None
+        and mail.calendar.method == "CANCEL"
+        and not rate_limit.removal_mails_total.try_hit("all")
+    ):
+        log.warning("Removal limit reached; booking %s is cancelled without it", booking_id)
+        mail = replace(mail, calendar=None)
+    rate_limit.mails_total.hit("all")
+    return mail
 
 
 def _tell_both(
@@ -246,11 +267,8 @@ def _tell_both(
     does not stop the other jobs: the booking is already decided, and the overview shows it.
     ``remove_entry``: the mail also removes the calendar entry of the booking (FR-37).
 
-    Each mail counts towards the daily caps like the mails of the pages (review of PR #14 by
-    CS 2, seventh round; before, these went out without any limit, and 30 sessions without an
-    agreed setup were 120 mails): one that removes an entry on removal_mails_total, any other on
-    session_mails_total. Over a cap it is skipped and logged; the pages show the cancellation.
-    ``counted``: the caller counted the mails already (the reminder of FR-12)."""
+    ``counted``: the caller counted the mails already (the reminder of FR-12, review of PR #14 by
+    CS 2, seventh round). Otherwise it is a cancellation by the tick (FR-12): see _system_mail."""
     pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
@@ -261,13 +279,8 @@ def _tell_both(
             mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
         else:
             mail = template(email, name, slot.start)
-        removes = mail.calendar is not None and mail.calendar.method == "CANCEL"
-        cap = rate_limit.removal_mails_total if removes else rate_limit.session_mails_total
-        if not counted and not rate_limit.try_hit_all(
-            (rate_limit.mails_total, "all"), (cap, "all")
-        ):
-            log.warning("Mail limit reached; no %r for booking %s", mail.subject, booking.id)
-            continue
+        if not counted:
+            mail = _system_mail(mail, booking.id)
         try:
             mailer.send(mail)
         except Exception:
@@ -302,6 +315,8 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
 
 
 _SYNCING = threading.Lock()
+_LAST_SECONDS: dict[int, float] = {}  # how long each calendar took in the last tick
+SLOW = 5.0  # seconds; an honest feed answers and is read within 2
 
 
 def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int]) -> dict[str, int]:
@@ -320,11 +335,16 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             CalendarSettings.student_id,
         )
     ).all()
+    # Calendars that failed come last (above), and so do those that took long last time, if they
+    # worked: a few slow ones must not hold up all the others (eighth round). In memory: after a
+    # restart every calendar counts as quick once.
+    due.sort(key=lambda s: (s.source_error is not None, _LAST_SECONDS.get(s.student_id, 0) > SLOW))
     stop_at = time.monotonic() + budget
     for index, settings in enumerate(due):
         if time.monotonic() > stop_at:
             counts["calendars_postponed"] = len(due) - index
             break
+        began = time.monotonic()
         try:
             busy.sync(db, settings, now)
         except busy.Busy:  # the tick's own fetch or process is not available (a process that
@@ -337,6 +357,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             log.exception("Reading the calendar of student %s failed", settings.student_id)
             continue
         counts["calendars_synced"] += 1
+        _LAST_SECONDS[settings.student_id] = time.monotonic() - began
     return counts
 
 

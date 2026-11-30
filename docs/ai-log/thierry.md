@@ -1341,3 +1341,23 @@ Wie in der sechsten Runde verlangt: alles in diesem PR.
   FR-12 erst markiert, wenn beide Mails Platz haben.
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Achte Review von CS 2 im Kalender, ehrliche Fälle an den neuen Limits (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der achten Review von CS 2 (zwei wichtige Punkte, mit denen er freigibt, sieben
+kleinere). Alles in diesem PR, wie in der sechsten Runde verlangt.
+
+**Was zurückkam:**
+- Die Erinnerung von FR-12 geht nur bis 12 h vor der Frist raus; ohne Erinnerung gilt keine Frist, auch nicht
+  auf den Seiten (`agree_by`). Vorher konnte eine wegen der Limits verspätete Erinnerung 10 Minuten vor dem
+  Storno kommen.
+- Über dem Limit für Entfernungen geht eine Absage an die Partnerin ohne den Kalenderteil statt gar nicht. Die
+  Absagen des Ticks (FR-12, FR-29) gehen immer und zählen nur auf `mails_total`.
+- Kleinere Punkte: eigenes Limit von 80 für Registrierung und Reset (160 + 40 + 80 = 280), im Tick 10 s für
+  einen Abruf und langsame Kalender zuletzt, nach einem Abruf bis 12 s auf den Prozess warten, SIIT gesperrt,
+  der tote 6to4-Zweig weg, Docstrings zu `_follow_setting` und zum Fork-Server, der Rest zum Fork-Server als
+  Zeile im Threat Model.
+- Ein Test besetzte den Prozess für zehn Versuche, die nun je 12 s warteten; der volle Lauf dauerte fast
+  3 Minuten. Der Test nimmt jetzt drei Versuche und eine kurze Wartezeit.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.

@@ -157,6 +157,11 @@ mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: ans
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
+# Sign-up, confirmation and reset mails together (review of PR #14 by CS 2, eighth round): they need
+# no account (100 per hour and IP, made-up addresses), and without a cap of their own they could
+# use up mails_total, so not even a cancellation shortly before a session went out. With 160 + 40
+# for sessions this is the 280; these mails are held back by this cap, not by mails_total.
+account_mails_total = RateLimiter(80, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -224,6 +229,7 @@ ALL = [
     mails_by_account,
     mails_by_ip,
     mails_total,
+    account_mails_total,
     session_mails_total,
     removal_mails_total,
     removal_mails_by_sender,

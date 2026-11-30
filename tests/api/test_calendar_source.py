@@ -508,6 +508,8 @@ def test_a_try_that_loaded_the_link_counts_also_when_no_process_is_free(anna, se
     from app.services import ics_parse
 
     tries = rate_limit.calendar_connects_by_student
+    monkeypatch.setattr(tries, "limit", 3)  # three tries are enough to see it
+    monkeypatch.setattr(ics_parse, "HARD_SECONDS", 0)  # each waits 1 s for the process, not 12
     page = ics_parse.SLOTS["page"]
     monkeypatch.setattr(ics_parse, "slot_free", lambda user: True)  # free when looked at
     assert page.acquire(timeout=1)  # taken by the time the link is loaded
@@ -534,3 +536,45 @@ def test_no_link_is_loaded_while_the_process_is_taken(anna, server):
     assert {a.status_code for a in answers} == {429}
     assert server.urls == []
     assert connect(anna).status_code == 200
+
+
+# --- Eighth round ---------------------------------------------------------------------------
+
+
+def test_a_loaded_calendar_waits_for_the_process_instead_of_failing_after_a_second(anna, server):
+    """Three fetches, one process: the two that loaded later lost their try after 1 s."""
+    import threading
+
+    from app.services import ics_parse
+
+    page = ics_parse.SLOTS["page"]
+    assert page.acquire(timeout=1)
+    threading.Timer(2, page.release).start()  # the other read ends after 2 s
+    from unittest import mock
+
+    with mock.patch.object(ics_parse, "slot_free", lambda user: True):
+        assert connect(anna).status_code == 200
+
+
+def test_the_tick_takes_calendars_that_were_slow_last(
+    booked,  # noqa: F811
+    server,
+    db: Session,
+    monkeypatch,
+):
+    """A calendar that took 25 s last time comes after the quick ones (eighth round); and the
+    tick gives a fetch 10 s, not 20."""
+    from app.services import jobs as jobs_module
+
+    anna, ben, *_ = booked
+    for client in (anna, ben):
+        assert connect(client).status_code == 200
+    rows = list(db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)))
+    later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
+    first, second = (r.student_id for r in rows)
+    order: list[int] = []
+    monkeypatch.setattr(busy, "sync", lambda db, settings, now: order.append(settings.student_id))
+    monkeypatch.setattr(jobs_module, "_LAST_SECONDS", {first: 25.0})  # nothing from other tests
+    jobs.sync_calendars(db, later)
+    assert order == [second, first]
+    assert busy.TICK_FETCH_SECONDS == 10 < busy.FETCH_SECONDS
