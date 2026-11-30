@@ -213,3 +213,27 @@ Console; ich habe es korrigiert.
 
 **Gelernt:** Eine Zeitgrenze schützt nur dort, wo der Code nachschaut. Ein Befund, der im Diff echt
 aussieht, braucht einen Test, bevor er in eine Review kommt.
+
+---
+
+## 2026-11-30: Paket H, FR-9 Erinnerung 24 h vor der Session
+
+**Prompt (gekürzt):** > Paket H mit den Mails, die nicht vom Kalender abhängen.
+
+**Was zurückkam:** Zuerst eine Prüfung des Pakets: Die Buchungsmail FR-8 und die Kalender-Mail hängen an
+#14 und #24, die `app/services/email.py` umbauen; «Not you? Ignore this e-mail» stand schon in allen
+Mails zu Konto und Passwort. Übrig blieben FR-9 und «jede Mail genau einmal». Danach der Job
+`session_reminders` mit der Spalte `reminded_at`, der Mail `session_reminder_mail` und 10 Tests.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden: Wer weniger als 24 h vor dem Start bucht, bekommt
+keine Erinnerung, die Buchungsmail ist noch frisch. Ort und Link stehen nur in der Mail, wenn beide dem
+Setup zugestimmt haben, sonst schickt die App einen Link weiter, den die andere Person nie gesehen hat.
+Die Tests absichtlich gebrochen: ohne die 24-h-Regel und ohne die Markierung fallen 3 durch, ohne
+Zeilensperre fällt der Postgres-Test mit zwei gleichzeitigen Ticks durch (4 statt 2 Mails).
+
+**Fehler / Debugging:** Der Postgres-Test schlug zuerst fehl, weil mein Test-Wrapper jede
+`scalars()`-Abfrage ersetzte, nicht nur die erste. Der zweite Tick meldete dabei schon 0: Die Sperre
+hielt, kaputt war der Test.
+
+**Gelernt:** «Genau einmal» gibt es bei Mails nicht. Wer die Markierung vor dem Versand speichert,
+verliert im Fehlerfall eine Mail, schickt aber nie zwei. Für eine Erinnerung ist das die richtige Seite.

@@ -191,6 +191,71 @@ def setup_cancelled_mail(to: str, partner: str, start: datetime) -> Mail:
     )
 
 
+FORMAT_NAMES = {
+    "case_study": "case study",
+    "technical": "technical",
+    "personal_fit": "personal fit",
+}
+
+
+@dataclass(frozen=True)
+class SessionPlan:
+    """What the reminder of FR-9 says about the session. ``agreed``: both agreed to the current
+    setup (FR-12). Only then is the place or link in the mail: nobody is sent a link that the
+    other has not seen and accepted."""
+
+    format: str
+    minutes: int
+    agreed: bool
+    online: bool = True
+    video_call: bool = False
+    location: str = ""
+    focus: str = ""
+    preparation: str = ""
+
+
+def _where(plan: SessionPlan) -> str:
+    if not plan.agreed:
+        return (
+            "You have not both agreed on the setup yet. Agree on it, or change it, on the\n"
+            "session page.\n"
+        )
+    if plan.video_call:
+        lines = ["Online, in the video call of Sankt Ready. Join it from the session page."]
+    elif plan.online:
+        lines = [f"Online: {plan.location}"]
+    else:
+        lines = [f"In person: {plan.location}"]
+    if plan.focus:
+        lines.append(f"Focus: {plan.focus}")
+    if plan.preparation:
+        lines.append(f"Preparation: {plan.preparation}")
+    return "\n".join(lines) + "\n"
+
+
+def session_reminder_mail(
+    to: str, partner: str, start: datetime, plan: SessionPlan, link: str
+) -> Mail:
+    """FR-9: about 24 h before the start, to each of the two. Not sent for a booking made less
+    than 24 h before the start: its booking mail is still fresh (package H, decided 30.11.2026)."""
+    kind = FORMAT_NAMES.get(plan.format, plan.format)
+    return Mail(
+        to=to,
+        subject=f"Reminder: your mock interview on {_when(start)}",
+        text=(
+            "Hello,\n\n"
+            f"your {plan.minutes}-minute {kind} session with {partner} starts on\n"
+            f"{_when(start)} (Zurich time).\n\n"
+            f"{_where(plan)}\n"
+            f"Session page: {link}\n\n"
+            "If you cannot come, cancel it there as soon as you can, so that\n"
+            f"{partner} knows. Cancelling less than 24 hours before the start gives\n"
+            "1 blacklist point.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
 # Sankt Ready cannot remove a Teams meeting from a calendar (no Graph rights, calendar spike).
 TEAMS_MEETING_STAYS = (
     "The Teams meeting for this session stays in your calendar. If you created it, cancel it in "

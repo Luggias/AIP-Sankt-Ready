@@ -29,4 +29,6 @@ def tick(
         jobs.delete_expired(db, now)
         | jobs.setup_deadlines(db, now, mailer)
         | jobs.suspension_cancellations(db, now, mailer)  # FR-29
+        # FR-9: after the two above, so a session they cancel now gets no reminder
+        | jobs.session_reminders(db, now, mailer)
     )

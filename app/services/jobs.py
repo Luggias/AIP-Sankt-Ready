@@ -5,7 +5,8 @@ Every job must be safe to run twice or late: it only looks at the current state 
 
 import logging
 from collections.abc import Callable
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 from functools import partial
 
 from sqlalchemy import delete, or_, select
@@ -31,7 +32,9 @@ from app.services import rules
 from app.services.email import (
     EmailSender,
     Mail,
+    SessionPlan,
     partner_suspended_mail,
+    session_reminder_mail,
     setup_cancelled_mail,
     setup_reminder_mail,
     suspended_cancelled_mail,
@@ -120,6 +123,89 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
         else:
             db.rollback()  # release the lock
     return counts
+
+
+REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
+
+
+def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """FR-9: both students of an active session get one reminder within the 24 h before its start.
+    Runs after setup_deadlines in the tick, so a session that FR-12 cancels at the same moment gets
+    no reminder. A booking made less than 24 h before the start gets none: its booking mail is
+    still fresh (package H, decided 30.11.2026). If the tick was down, the reminder comes late
+    rather than not at all, as long as the session has not started.
+
+    Exactly once: the booking is locked and ``reminded_at`` committed before the mails go out, so
+    a tick that runs twice at the same moment sends nothing twice. A mail that fails is logged and
+    not sent again (at most once, like the setup reminder of FR-12).
+    """
+    counts = {"session_reminders": 0}
+    due = (
+        select(Booking.id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            Booking.reminded_at.is_(None),
+            Slot.start > now,
+            Slot.start <= now + REMIND_SESSION_BEFORE,
+        )
+    )
+    for booking_id in db.scalars(due).all():
+        row = db.execute(
+            select(Booking, Slot)
+            .join(Slot, Slot.id == Booking.slot_id)
+            .where(
+                Booking.id == booking_id,
+                Booking.status == BookingStatus.ACTIVE,
+                Booking.reminded_at.is_(None),
+            )
+            .with_for_update(of=Booking)
+        ).first()
+        if row is None:  # cancelled or reminded in the meantime
+            db.rollback()
+            continue
+        booking, slot = row
+        if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
+            db.rollback()  # booked shortly before the start: no reminder
+            continue
+        booking.reminded_at = now
+        db.commit()
+        _tell_both(
+            db,
+            mailer,
+            booking,
+            slot,
+            partial(_reminder, plan=_plan(db, booking, slot), booking_id=booking.id),
+        )
+        counts["session_reminders"] += 1
+    return counts
+
+
+def _plan(db: Session, booking: Booking, slot: Slot) -> SessionPlan:
+    setup = db.get(BookingSetup, booking.id)
+    agreed = set(
+        db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
+    )
+    plan = SessionPlan(
+        format=slot.format.value,
+        minutes=slot.duration_minutes,
+        agreed=setup is not None and {booking.booker_id, slot.owner_id} <= agreed,
+    )
+    if not plan.agreed or setup is None:
+        return plan
+    return replace(
+        plan,
+        online=setup.online,
+        video_call=setup.video_call,
+        location=setup.location.strip(),
+        focus=setup.focus.strip(),
+        preparation=setup.preparation.strip(),
+    )
+
+
+def _reminder(to: str, partner: str, start: datetime, plan: SessionPlan, booking_id: int) -> Mail:
+    link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking_id}"
+    return session_reminder_mail(to, partner, start, plan, link)
 
 
 def suspension_cancellations(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:

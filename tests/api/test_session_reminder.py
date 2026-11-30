@@ -1,0 +1,137 @@
+"""FR-9 (package H): one reminder to both students within the 24 h before a session, through the
+tick. Not for a booking made less than 24 h before the start (decided 30.11.2026), not for a
+cancelled or started session, and only once, also when the tick runs twice.
+"""
+
+from datetime import datetime, timedelta
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.services import jobs
+from app.services.email import Mail
+from tests.api.conftest import Outbox
+from tests.api.test_setup_deadline import LINK, book
+from tests.api.test_setup_deadline import session as session  # noqa: F401  (fixture)
+
+
+def remind(db: Session, outbox: Outbox, now: datetime) -> int:
+    return jobs.session_reminders(db, now, outbox)["session_reminders"]
+
+
+def tick(db: Session, outbox: Outbox, now: datetime) -> dict[str, int]:
+    """The jobs of the tick that send mails about sessions, in the order of app/api/internal.py."""
+    return (
+        jobs.setup_deadlines(db, now, outbox)
+        | jobs.suspension_cancellations(db, now, outbox)
+        | jobs.session_reminders(db, now, outbox)
+    )
+
+
+def agree(anna: TestClient, ben: TestClient, booking_id: int, body: dict) -> None:
+    setup = anna.put(f"/api/bookings/{booking_id}/setup", json=body).json()
+    ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+
+
+def to(outbox: Outbox, name: str) -> Mail:
+    return next(mail for mail in outbox.mails if mail.to.startswith(name))
+
+
+def test_fr9_reminder_within_24_hours_to_both_once(session, db: Session, outbox: Outbox):
+    anna, ben, booking_id, start = session
+    agree(anna, ben, booking_id, {"online": True, "location": LINK, "focus": "market sizing"})
+    outbox.mails.clear()
+    assert remind(db, outbox, start - timedelta(hours=25)) == 0
+    assert remind(db, outbox, start - timedelta(hours=23, minutes=55)) == 1
+    assert sorted(mail.to for mail in outbox.mails) == [
+        "anna.muster@student.unisg.ch",
+        "ben.beispiel@student.unisg.ch",
+    ]
+    to_ben = to(outbox, "ben")
+    assert "with Anna Muster" in to_ben.text  # each mail names the partner
+    assert "60-minute technical session" in to_ben.text
+    assert f"Online: {LINK}" in to_ben.text
+    assert "Focus: market sizing" in to_ben.text
+    assert f"/sessions/{booking_id}" in to_ben.text
+    assert "(Zurich time)" in to_ben.text
+    # exactly once: later ticks, and a second run of the same tick, send nothing
+    assert remind(db, outbox, start - timedelta(hours=23, minutes=55)) == 0
+    assert remind(db, outbox, start - timedelta(hours=2)) == 0
+    assert len(outbox.mails) == 2
+
+
+def test_fr9_video_call_and_in_person_say_where(session, db: Session, outbox: Outbox):
+    anna, ben, booking_id, start = session
+    agree(anna, ben, booking_id, {"online": False, "location": "Room 01-U127"})
+    outbox.mails.clear()
+    remind(db, outbox, start - timedelta(hours=23))
+    assert "In person: Room 01-U127" in to(outbox, "anna").text
+
+
+def test_fr9_without_agreed_setup_no_link_in_the_mail(session, db: Session, outbox: Outbox):
+    """Only Anna saved a link, Ben did not agree: the mail does not pass on a link Ben has not
+    accepted, and asks both to agree. The booking is not cancelled here: no FR-12 reminder went
+    out (the tick did not run 48 h before), so it has no deadline (review of PR #8)."""
+    anna, _, booking_id, start = session
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    outbox.mails.clear()
+    assert tick(db, outbox, start - timedelta(hours=23))["session_reminders"] == 1
+    for mail in outbox.mails:
+        assert LINK not in mail.text
+        assert "not both agreed on the setup yet" in mail.text
+
+
+def test_fr9_no_reminder_when_fr12_cancels_in_the_same_tick(session, db: Session, outbox: Outbox):
+    _, _, booking_id, start = session
+    assert tick(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 1
+    outbox.mails.clear()
+    counts = tick(db, outbox, start - timedelta(hours=23, minutes=55))
+    assert counts["setup_cancellations"] == 1
+    assert counts["session_reminders"] == 0
+    assert {mail.subject for mail in outbox.mails} == {"Your mock interview was cancelled"}
+
+
+def test_fr9_cancelled_session_gets_no_reminder(session, db: Session, outbox: Outbox):
+    anna, _, booking_id, start = session
+    assert anna.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+    outbox.mails.clear()
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    assert outbox.mails == []
+
+
+def test_fr9_started_session_gets_no_reminder(session, db: Session, outbox: Outbox):
+    """The tick was down for a whole day: once the session started, a reminder is too late."""
+    _, _, _, start = session
+    assert remind(db, outbox, start + timedelta(minutes=5)) == 0
+
+
+def test_fr9_late_tick_still_reminds_before_the_start(session, db: Session, outbox: Outbox):
+    _, _, _, start = session
+    assert remind(db, outbox, start - timedelta(hours=3)) == 1
+
+
+def test_fr9_booked_less_than_24_hours_before_gets_no_reminder(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    _, _, start = book(client, outbox, timedelta(hours=20))
+    assert remind(db, outbox, start - timedelta(hours=19)) == 0
+    assert outbox.mails == []
+
+
+class Failing(Outbox):
+    def send(self, mail: Mail) -> None:
+        raise RuntimeError("mail server down")
+
+
+def test_fr9_failed_mail_is_not_sent_again(session, db: Session):
+    """At most once: the booking is marked before sending, so a failed mail does not come back in
+    every tick (nor twice when it worked for one of the two)."""
+    _, _, booking_id, start = session
+    assert remind(db, Failing(), start - timedelta(hours=23)) == 1
+    booking = db.get(m.Booking, booking_id)
+    db.refresh(booking)
+    assert booking.reminded_at is not None
+    outbox = Outbox()
+    assert remind(db, outbox, start - timedelta(hours=22)) == 0
+    assert outbox.mails == []
