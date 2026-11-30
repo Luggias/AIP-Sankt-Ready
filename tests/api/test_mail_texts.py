@@ -42,13 +42,18 @@ def test_fr8_both_get_the_confirmation_right_away(client: TestClient, outbox: Ou
     assert sorted(mail.to for mail in mails) == ["anna.muster@student.unisg.ch", BEN]
     ben, anna = to(mails, BEN), to(mails, "anna.muster@student.unisg.ch")
     assert ben.subject == "Booked: mock interview with Anna Muster"
-    assert "you booked a 45-minute personal fit session with Anna Muster on" in ben.text
+    assert "you booked a 45-minute personal fit session with Anna Muster on" in " ".join(
+        ben.text.split()
+    )
     assert anna.subject == "Ben Beispiel booked your slot"
-    assert "Ben Beispiel booked your slot: a 45-minute personal fit session on" in anna.text
+    assert "Ben Beispiel booked your slot: a 45-minute personal fit session on" in " ".join(
+        anna.text.split()
+    )
     for mail in mails:
         assert f"/sessions/{booking_id}" in mail.text
         assert "Please agree by" in mail.text  # FR-12 applies: booked 5 days ahead
-        assert "Until\n24 hours before the start this is free" in mail.text  # FR-10
+        assert "Cancelling is free until" in " ".join(mail.text.split())  # FR-10, actual time
+        assert all(len(line) <= 72 for line in mail.text.splitlines()[2:]), mail.text
 
 
 def test_fr8_no_deadline_in_the_confirmation_when_fr12_does_not_apply(
@@ -58,6 +63,33 @@ def test_fr8_no_deadline_in_the_confirmation_when_fr12_does_not_apply(
     _, mails = publish_and_book(client, outbox, timedelta(hours=20))
     assert len(mails) == 2
     assert all("Please agree by" not in mail.text for mail in mails)
+    # and there is no free window: cancelling costs a point right away (FR-10)
+    flat = [" ".join(mail.text.split()) for mail in mails]  # wrapped at 72, wherever
+    assert all("cancelling now gives you 1 blacklist point" in text for text in flat)
+    assert all("is free until" not in text for text in flat)
+
+
+def test_fr8_the_name_is_filtered_in_the_calendar_invitation_too(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    """#32: the invitation in the same mail (SUMMARY, alarm) shows the name next to the subject;
+    calendar.entry filters it once for mails, invitations and the feed."""
+    sign_up(client, outbox)
+    profile = db.query(m.Profile).one()
+    profile.name = "Anna\u202e Muster\u200b"
+    db.commit()
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(days=5))
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    outbox.mails.clear()
+    ben.post("/api/bookings", json={"slot_id": slot["id"]})
+    mail = to(outbox.mails, BEN)
+    assert mail.calendar is not None
+    ics = mail.calendar.ics
+    assert "Mock interview with Anna Muster" in ics
+    assert all(c not in ics + mail.subject + mail.text for c in "\u202e\u200b")
 
 
 def test_session_mails_show_only_visible_characters_of_the_name():
@@ -156,3 +188,43 @@ def test_calendar_mail_runs_in_the_tick(client: TestClient):
     secret = get_settings().tick_secret
     counts = client.post("/internal/tick", headers={"X-Tick-Secret": secret}).json()
     assert counts["calendar_failing_mails"] == 0
+
+
+def test_calendar_mails_have_a_daily_cap_of_their_own(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Security review of package H, part 2: an outage of one provider fails every calendar at
+    once; at most calendar_mails_total of these mails a day, the rest waits."""
+    settings = failing_calendar(db, client, outbox)
+    cap = rate_limit.calendar_mails_total
+    cap.reset()
+    for _ in range(cap.limit):
+        cap.hit("all")
+    assert failing_mails(db, outbox) == 0
+    db.refresh(settings)
+    assert settings.source_failing_mailed_at is None
+
+
+def test_calendar_mails_leave_room_for_mails_that_are_not_tried_again(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Code review of package H, part 2: like FR-9, the KEEP_FOR_OTHERS session mails stay free."""
+    failing_calendar(db, client, outbox)
+    total = rate_limit.session_mails_total
+    total.reset()
+    for _ in range(total.limit - jobs.KEEP_FOR_OTHERS):
+        total.hit("all")
+    assert failing_mails(db, outbox) == 0
+    total.reset()
+    assert failing_mails(db, outbox) == 1
+
+
+def test_calendar_mail_marks_the_failure_not_the_tick(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Code review of package H, part 2: the mark is the failure's last good read, so a good
+    read stored later by another tick starts a new failure, whatever the tick's time was."""
+    settings = failing_calendar(db, client, outbox)
+    assert failing_mails(db, outbox) == 1
+    db.refresh(settings)
+    assert settings.source_failing_mailed_at == settings.source_synced_at

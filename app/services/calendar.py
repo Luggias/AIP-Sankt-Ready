@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
-from app.services.email import CalendarPart
+from app.services.email import CalendarPart, visible_name
 from domain.types import Format
 
 FEED_PAST = timedelta(days=14)
@@ -86,7 +86,8 @@ def entry(db: Session, booking: Booking, slot: Slot, student_id: int) -> Session
         start=slot.start,
         minutes=slot.duration_minutes,
         format=slot.format,
-        partner=partner.name if partner else "your partner",
+        # only visible characters, also in the invitation and the feed (package H, #32)
+        partner=visible_name(partner.name) if partner else "your partner",
         online=setup.online if setup else slot.online,
         location=location,
         focus=setup.focus if setup else "",

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Protocol
 
 import httpx
@@ -218,7 +218,7 @@ def _when(start: datetime) -> str:
 
 def setup_reminder_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
     """FR-12: 48 h before the start, the setup is not agreed by both yet."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject="Agree on the setup of your mock interview",
@@ -238,7 +238,7 @@ def setup_cancelled_mail(
     to: str, partner: str, start: datetime, calendar: CalendarPart | None = None
 ) -> Mail:
     """FR-12: 24 h before the start, the setup was still not agreed by both."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         calendar=calendar,
         to=to,
@@ -310,7 +310,7 @@ def _quoted(text: str, one_line: bool = False) -> str:
     return "\n".join(out)
 
 
-def _name(name: str) -> str:
+def visible_name(name: str) -> str:
     """A student's name in a mail: one line, only visible characters (second round of the
     reviews of package H; the profile allows more)."""
     return _visible(name)[:120] or "your partner"
@@ -360,7 +360,7 @@ def session_reminder_mail(
             f"your {plan.minutes}-minute {kind} session starts on {_when(start)}\n"
             "(Zurich time).\n\n"
             f"Session page: {link}\n"
-            f"Your partner: {_name(partner)}\n\n"
+            f"Your partner: {visible_name(partner)}\n\n"
             f"{_setup_block(plan)}\n"
             "If you cannot come, cancel on the session page, so that your partner knows.\n"
             "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point.\n"
@@ -382,7 +382,7 @@ def suspended_cancelled_mail(
 ) -> Mail:
     """FR-29: to the suspended student, one per cancelled session, with the end of the
     suspension. ``calendar``: removes the entry (FR-37)."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         calendar=calendar,
@@ -422,7 +422,7 @@ def partner_suspended_mail(
     """FR-29: to the other student. It does not say why: a suspension is nobody else's business,
     only that the session does not take place and gives no points. ``slot_open``: the mail goes
     to the owner of the slot, which can be booked again."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     after = (
         "Your slot is open again, so someone else can book it.\n"
         if slot_open
@@ -455,7 +455,7 @@ def booking_cancelled_mail(
     """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
     slot, which can be booked again. ``teams``: the setup has a Teams link, whose meeting stays in
     the calendar (review of the Teams button, CS 1)."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     after = (
         "Your slot is open again, so someone else can book it.\n"
         if slot_open
@@ -478,7 +478,7 @@ def booking_cancelled_mail(
 
 def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
     """FR-10, FR-37: the one who cancelled gets the cancellation for their own calendar."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject="You cancelled your mock interview",
@@ -495,7 +495,7 @@ def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: Calenda
 def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
     """FR-36: invitations by e-mail are on again; the entry of a session booked in the meantime
     (review of PR #14 by CS 2, third round)."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject=f"In your calendar: mock interview with {partner}",
@@ -514,7 +514,7 @@ def calendar_entry_removed_mail(
 ) -> Mail:
     """FR-36: invitations by e-mail are off, the feed shows the sessions; the entry from the
     invitation leaves the calendar, so the session is not in it twice."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject=f"Moved to your calendar feed: mock interview with {partner}",
@@ -546,12 +546,14 @@ def booked_mail(
     minutes: int | None = None,
     format: str | None = None,
     agree_by: datetime | None = None,
+    free_until: datetime | None = None,
+    now: datetime | None = None,
 ) -> Mail:
     """FR-8, FR-36: the confirmation to both right after a booking, with the calendar invitation.
     NFR-8: it goes out in book() itself, not through the tick (review of PR #5). It says what
     comes next: agree on the setup (with the FR-12 deadline while it applies), and what cancelling
     costs (FR-10: free until 24 h before the start, then 1 point)."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     kind = FORMAT_NAMES.get(format or "", format or "")
     session = f"{minutes}-minute {kind} session".replace("  ", " ") if minutes else "session"
     if booker:
@@ -560,27 +562,41 @@ def booked_mail(
     else:
         subject = f"{partner} booked your slot"
         first = f"{partner} booked your slot: a {session} on {_when(start)} (Zurich time)."
-    deadline = (
-        f"Please agree by {_when(agree_by)} (Zurich time). Otherwise the session is cancelled\n"
-        "automatically, without points for anyone.\n\n"
-        if agree_by
-        else ""
+    # FR-10 with the actual time (rules.free_cancel_until); booked less than 24 h ahead, there is
+    # no free window at all (code review of package H, part 2).
+    if free_until is not None and now is not None and free_until <= now:
+        cost = "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point."
+    elif free_until is not None:
+        cost = (
+            f"Cancelling is free until {_when(free_until)} (Zurich time); after that it gives "
+            "you 1 blacklist point."
+        )
+    else:
+        cost = "Until 24 hours before the start this is free; later it gives you 1 point."
+    paragraphs = [
+        f"{first} {_where_in_calendar(calendar)}",
+        "Next, agree on the setup (online or in person, focus, preparation) on the session page:",
+    ]
+    after = []
+    if agree_by:
+        after.append(
+            f"Please agree by {_when(agree_by)} (Zurich time). Otherwise the session is "
+            "cancelled automatically, without points for anyone."
+        )
+    after.append(
+        f"If you cannot come, cancel on the session page, so that your partner knows. {cost}"
     )
+    wrap = partial(textwrap.fill, width=72)
     return Mail(
         to=to,
         subject=subject,
         calendar=calendar,
         text=(
             "Hello,\n\n"
-            f"{first}\n"
-            f"{_where_in_calendar(calendar)}\n\n"
-            "Next, agree on the setup (online or in person, focus, preparation) on the\n"
-            "session page:\n\n"
-            f"{link}\n\n"
-            f"{deadline}"
-            "If you cannot come, cancel on the session page, so that your partner knows. Until\n"
-            "24 hours before the start this is free; later it gives you 1 blacklist point.\n\n"
-            "Sankt Ready"
+            + "\n\n".join(map(wrap, paragraphs))
+            + f"\n\n{link}\n\n"  # not wrapped: a link must stay in one piece
+            + "\n\n".join(map(wrap, after))
+            + "\n\nSankt Ready"
         ),
     )
 
@@ -601,7 +617,7 @@ def setup_changed_mail(
     calendar entry. The partner is asked to check and agree (the spot CS 2 had marked in
     save_setup), with the FR-12 deadline while it applies. A ``draft`` (no link or place yet)
     cannot be agreed to, so the partner is asked to complete it instead."""
-    partner = _name(partner)  # only visible characters (package H, #32)
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     done = "proposed a setup for" if first else "changed the setup of"
     if by_me:
         subject = "Your calendar entry was updated"
@@ -652,7 +668,7 @@ def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> M
         subject="Your calendar could not be read",
         text=(
             "Hello,\n\n"
-            "Sankt Ready has not been able to read your connected calendar since\n"
+            "Sankt Ready has not read your connected calendar successfully since\n"
             f"{_when(since)} (Zurich time). The last reason was:\n\n"
             f"{_quoted(reason, one_line=True)}\n\n"
             "Until it works again, Sankt Ready uses your busy times from that day: new\n"

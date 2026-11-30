@@ -493,3 +493,13 @@ Wortlaut (Bericht als PDF) war nicht im Repo; der Text folgt dem Plan und der Ab
 
 **Gelernt:** Eine Prüfung, die unter der Sperre nur wiederholt, was die Abfrage schon filtert, fängt kein
 Einzeltest; sie gehört in einen Test mit zwei gleichzeitigen Läufen.
+
+**Unabhängige Reviews zu Teil 2 (30.11.2026):** Beide fanden, dass die Kalender-Mail kein eigenes Limit hatte:
+Fällt ein Anbieter aus, hätte ein Tick alle 160 Session-Mails verbraucht, und Buchungsbestätigungen wären an
+dem Tag weggefallen. Jetzt höchstens 20 pro Tag und nur, solange 40 Session-Mails übrig sind. Dazu: Die
+Storno-Regel in der Bestätigung war für Buchungen unter 24 h falsch («bis 24 h vorher gratis», obwohl es
+keinen freien Zeitraum gab), jetzt mit der konkreten Zeit oder «kostet jetzt einen Punkt»; der Name wird
+einmal in `calendar.entry` gefiltert, damit auch Einladung und Feed sauber sind; die Markierung speichert den
+Ausfall statt die Zeit des Ticks. Ein Test, der jede Zeile auf 72 Zeichen prüft, zeigte, dass Umbrüche von
+Hand bei wechselnden Namen und Daten nicht halten; der Text wird jetzt mit `textwrap` umbrochen, nur der
+Link nicht. Alle fünf neuen Regeln schlagen als Mutation fehl.

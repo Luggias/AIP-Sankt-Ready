@@ -182,6 +182,10 @@ reminder_mails_by_pair = RateLimiter(6, DAY)
 # account that books the slots of many students would get around the pair limit. Keyed on the
 # booker only, so nobody can use up someone else's share.
 reminder_mails_by_booker = RateLimiter(6, DAY)
+# Package H: the mail when a connected calendar has not been read for 24 h is a session mail too,
+# at most 20 a day: an outage of one provider fails every calendar at once (security review of
+# package H, part 2). Over it, the next tick tries again.
+calendar_mails_total = RateLimiter(20, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -258,6 +262,7 @@ ALL = [
     reminder_mails_total,
     reminder_mails_by_pair,
     reminder_mails_by_booker,
+    calendar_mails_total,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
     invitation_mails_by_pair,

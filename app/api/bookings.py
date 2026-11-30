@@ -109,6 +109,8 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             minutes=slot.duration_minutes,
             format=slot.format.value,
             agree_by=deadline,
+            free_until=rules.free_cancel_until(slot.start),
+            now=now,
         )
         sent = session_mail.send(
             mailer,
