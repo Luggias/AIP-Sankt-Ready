@@ -57,6 +57,9 @@ HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 FETCH_SECONDS = 20  # all hops together, also connecting, TLS and headers (_DeadlineStream)
+# In the tick less: real feeds answer within 2 s, and every second here is taken from the other
+# calendars of the tick (review of PR #14 by CS 2, eighth round). Connecting keeps the 20.
+TICK_FETCH_SECONDS = 10
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
@@ -96,6 +99,7 @@ def _check_host(url: str) -> Address:
 AZURE_PLATFORM = ipaddress.ip_address("168.63.129.16")
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 COMPATIBLE = ipaddress.ip_network("::/96")  # IPv4-compatible, deprecated (::7f00:1 is 127.0.0.1)
+SIIT = ipaddress.ip_network("::ffff:0:0:0/96")  # IPv4-translated (::ffff:0:7f00:1, eighth round)
 
 
 def _public(address: Address) -> bool:
@@ -104,9 +108,9 @@ def _public(address: Address) -> bool:
     if address == AZURE_PLATFORM or not address.is_global:
         return False
     if address.version == 6:
-        if address in COMPATIBLE:
+        if address in COMPATIBLE or address in SIIT:
             return False
-        embedded = address.ipv4_mapped or address.sixtofour
+        embedded = address.ipv4_mapped  # 6to4 (2002::/16) is not global for Python already
         if address in NAT64:
             embedded = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
         if embedded is not None:
@@ -257,7 +261,7 @@ def fetch(url: str, user: str = "page") -> bytes:
     if not slot.acquire(timeout=1):
         raise FetchBusy("Too many calendars are being read right now. Try again in a minute.")
     try:
-        return _fetch(url)
+        return _fetch(url, TICK_FETCH_SECONDS if user == "tick" else FETCH_SECONDS)
     except SourceError:
         raise
     except (httpcore.TimeoutException, TimeoutError):
@@ -278,11 +282,11 @@ def _remaining(deadline: float) -> float:
     return left
 
 
-def _fetch(url: str) -> bytes:
+def _fetch(url: str, seconds: float) -> bytes:
     """The 20 seconds hold for all hops together, also for connecting, the TLS handshake and
     the headers (review of PR #14 by CS 2, third and sixth round): every hop ends at the same
     deadline (_DeadlineStream). Only the DNS lookup has its own timeout, the resolver's."""
-    deadline = clock.monotonic() + FETCH_SECONDS
+    deadline = clock.monotonic() + seconds
     for _ in range(MAX_REDIRECTS + 1):
         address = _check_host(url)
         _remaining(deadline)  # no new hop once the time is up
@@ -353,11 +357,13 @@ def _body(response, deadline: float) -> bytes:
     return bytes(body)
 
 
-def parse_busy(ics: bytes, start: datetime, end: datetime, user: str = "page") -> list[Interval]:
+def parse_busy(
+    ics: bytes, start: datetime, end: datetime, user: str = "page", wait: float | None = None
+) -> list[Interval]:
     """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
     read in a process of its own within the limits of app/services/ics_parse.py. ``user``: "page"
     or "tick" (ics_parse.SLOTS); ics_parse.Busy when no process is free."""
-    return ics_parse.parse_isolated(ics, start, end, user)
+    return ics_parse.parse_isolated(ics, start, end, user, wait)
 
 
 def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:

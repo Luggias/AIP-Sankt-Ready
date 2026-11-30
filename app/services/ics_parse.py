@@ -209,11 +209,11 @@ IN_FORK_SERVER = "SANKT_READY_FORK_SERVER"  # set in its environment only
 
 def start_fork_server() -> None:
     """Start the fork server now, without the secrets in its environment: it and every process
-    it forks inherit it. Called once by app/main.py while the web server starts and has no other
-    threads, so changing the environment for a moment is safe. Never at the import of this
-    module: the fork server imports it too and would start another one, and so on. Should the
-    fork server die, multiprocessing starts it again with the full environment; the process
-    clears it before reading (_fence). In the fork server itself (it imports the main module,
+    it forks inherit it. Called by app/main.py while the web server starts and has no other
+    threads, and by ensure_fork_server after a crash, in the middle of operation (see there).
+    Never at the import of this module: the fork server imports it too and would start another
+    one, and so on. The process also clears its environment before reading (_fence). In the fork
+    server itself (it imports the main module,
     which may import app.main) nothing happens: that would start one fork server after another."""
     if os.environ.get(IN_FORK_SERVER):
         return
@@ -312,14 +312,14 @@ def check_size(ics: bytes) -> None:
 
 
 def parse_isolated(
-    ics: bytes, start: datetime, end: datetime, user: str = "page"
+    ics: bytes, start: datetime, end: datetime, user: str = "page", wait: float | None = None
 ) -> list[Interval]:
     """``parse`` in a process of its own, ended after HARD_SECONDS (see the top). ``user``:
     "page" or "tick", each with a process of its own (SLOTS); Busy if it is taken for longer
-    than WAIT_SECONDS."""
+    than ``wait`` (WAIT_SECONDS by default)."""
     check_size(ics)
     slot = SLOTS[user]
-    if not slot.acquire(timeout=WAIT_SECONDS):
+    if not slot.acquire(timeout=WAIT_SECONDS if wait is None else wait):
         raise Busy("Too many calendars are being read right now. Try again in a minute.")
     try:
         receiver, sender = _CONTEXT.Pipe(duplex=False)

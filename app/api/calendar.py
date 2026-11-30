@@ -149,9 +149,9 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
 
     One mail per session. Each booking is locked, checked to be still active and marked before
     its mail goes out, like a cancellation, so the two cannot overwrite each other (fourth
-    round). The invitations count on a limit of their own (calendar_resends_by_student), not on
-    the one of the booking mails; removals of an entry are never held back by a limit of one
-    student. A mail that is not sent takes its mark back."""
+    round). The invitations count on the student's limit and calendar_resends_by_student, the
+    removals on removal_mails_total and removal_mails_by_sender (session_mail.py). A mail that is
+    not sent takes its mark back."""
     wanted = calendar.wants_invitations(db, student_id)
     if wanted == wanted_before:
         return
@@ -285,7 +285,9 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
     except busy.SourceError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     try:
-        return busy.parse_busy(ics, now, now + busy.HORIZON)
+        # Loaded: wait for the process as long as it can take, not 1 s (eighth round: three
+        # fetches at once, one process, two lost their try)
+        return busy.parse_busy(ics, now, now + busy.HORIZON, wait=ics_parse.HARD_SECONDS + 1)
     except busy.Busy:  # loaded, but no process free after all: the try counts (seventh round),
         # otherwise an account could make the server load links without end
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, BUSY) from None

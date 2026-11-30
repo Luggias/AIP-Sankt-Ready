@@ -1015,7 +1015,14 @@ def test_a_failed_tls_handshake_leaves_no_watchdog():
 
 @pytest.mark.parametrize(
     "address",
-    ["64:ff9b::a9fe:a9fe", "::7f00:1", "168.63.129.16", "::ffff:7f00:1", "2002:7f00:1::1"],
+    [
+        "64:ff9b::a9fe:a9fe",
+        "::7f00:1",
+        "168.63.129.16",
+        "::ffff:7f00:1",
+        "2002:7f00:1::1",
+        "::ffff:0:7f00:1",  # SIIT (eighth round)
+    ],
 )
 def test_addresses_that_lead_into_the_own_network_in_disguise_are_refused(address):
     """NAT64 of the metadata service, IPv4-compatible loopback, Azure's WireServer, mapped and
@@ -1037,3 +1044,19 @@ def test_a_dead_fork_server_is_started_again_without_the_secrets(monkeypatch):
     monkeypatch.setattr(ics_parse, "_fork_server_down", lambda: True)
     ics_parse.ensure_fork_server()
     assert started == [1]
+
+
+def test_the_tick_gives_a_fetch_10_seconds(web, monkeypatch):
+    """Eighth round: every second of a slow feed is taken from the other calendars of the tick."""
+    deadlines: list[float] = []
+    monkeypatch.setattr(busy.clock, "monotonic", lambda: 100.0)
+
+    @contextmanager
+    def open_(url, address, deadline):
+        deadlines.append(deadline)
+        yield FakeResponse(body=b"BEGIN:VCALENDAR")
+
+    monkeypatch.setattr(busy, "_open", open_)
+    busy.fetch("https://calendar.example.com/a.ics", "tick")
+    busy.fetch("https://calendar.example.com/a.ics")
+    assert deadlines == [110.0, 120.0]

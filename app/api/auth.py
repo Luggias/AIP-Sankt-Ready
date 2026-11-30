@@ -72,7 +72,7 @@ def _check_mail_limits(request: Request, email: str) -> bool:
     own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
     if own or rate_limit.mails_by_ip.blocked(ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS)
-    if rate_limit.mails_total.blocked("all"):
+    if rate_limit.account_mails_total.blocked("all"):  # their own 80 (rate_limit.py)
         log.error("Daily mail budget used up; no more mails until tomorrow")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
     return not rate_limit.mails_by_account.blocked(email)
@@ -91,6 +91,7 @@ def _send(request: Request, mailer: EmailSender, mail: Mail) -> None:
     rate_limit.mails_by_account.hit(mail.to)
     rate_limit.mails_by_ip.hit(ip)
     rate_limit.mails_total.hit("all")
+    rate_limit.account_mails_total.hit("all")
 
 
 def me_out(user: User, profile: Profile | None) -> MeOut:

@@ -71,16 +71,26 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     kein Limit, das andere ausschöpfen können (siebte Runde). Auf die 30 zählt sie, weil sie zwischen 24 und
     48 Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde). Kostet sie einen Punkt (unter
     24 Stunden), geht sie immer raus (nur die 280 gelten).
-  - Die Mails des Ticks (Erinnerung und Storno von FR-12, Storno wegen Sperre von FR-29) zählen jetzt ebenfalls
-    auf die 160 oder, wenn sie einen Eintrag entfernen, auf die 40 (siebte Runde; vorher ohne jedes Limit).
-    Die Erinnerung von FR-12 wird erst markiert, wenn beide Mails Platz haben, sonst versucht es der nächste
-    Tick; ohne Erinnerung gibt es auch kein Storno. Ein Storno über den Limits gilt trotzdem und steht auf
-    den Seiten.
+  - Die Erinnerung von FR-12 zählt auf die 160 und wird erst markiert, wenn beide Mails Platz haben, sonst
+    versucht es der nächste Tick (siebte Runde; vorher ohne jedes Limit). Später als 12 Stunden vor der Frist
+    geht sie nicht mehr raus, und ohne Erinnerung gilt keine Frist: Die Session bleibt, und die Seiten zeigen
+    keine Frist mehr (achte Runde; sonst kam die Erinnerung 10 Minuten vor dem Storno). Das schadet nicht,
+    denn ohne vereinbartes Setup gibt es auch keinen No-Show.
+  - Die Absagen des Ticks (Storno von FR-12, Storno wegen Sperre von FR-29) gibt es höchstens einmal pro
+    Buchung. Sie gehen immer raus und zählen nur auf die 280, wie eine Absage mit Punkt (achte Runde).
+  - Ist das Limit für Entfernungen voll, geht eine Absage an die Partnerin trotzdem raus, nur ohne den Teil,
+    der den Eintrag entfernt: Verloren geht dann nur die Entfernung, nicht die Nachricht (achte Runde). Das
+    gilt für Absagen von Personen und des Ticks. Eine Entfernung allein (die eigene, oder nach dem
+    Ausschalten der Einladungen) hat sonst nichts zu sagen und fällt weg.
+  - Registrierung, Bestätigung und neues Passwort haben ein eigenes Limit von 80 pro Tag und hängen nicht
+    an den 280 (achte Runde): Sie brauchen kein Konto, und ohne eigenes Limit konnten sie den Tag füllen,
+    sodass nicht einmal eine Absage kurz vor einer Session rausging. 160 + 40 + 80 = 280.
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
   anderen nicht auf. Ist gerade kein Abruf frei oder der Prozess zum Lesen besetzt, kommt 429, bevor
-  etwas geladen wird, und der Versuch zählt nicht (sechste Runde). Wird der Prozess erst nach dem Abruf
+  etwas geladen wird, und der Versuch zählt nicht (sechste Runde). Nach einem Abruf wartet der Versuch bis
+  zu 12 Sekunden auf den Prozess, nicht 1 (achte Runde). Wird der Prozess erst nach dem Abruf
   besetzt, zählt der Versuch (siebte Runde): Sonst liesse ein Konto den Server beliebig oft Links laden.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
@@ -89,12 +99,16 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Netzwerk-Backend: Jedes Lesen und Schreiben wartet höchstens, was von den 20 Sekunden übrig ist, und ein
   Watchdog schliesst den Socket zur Frist, auch mitten im TLS-Handshake. Vorher begrenzte die App nur jedes
   einzelne Lesen; ein Server, der seine Header Byte für Byte schickte, hielt den Abruf über 45 Sekunden offen
-  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Höchstens 3 Abrufe
+  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Im Tick sind es 10
+  statt 20 Sekunden, und Kalender, die beim letzten Mal länger als 5 Sekunden brauchten, kommen nach den
+  schnellen (achte Runde): Echte Feeds antworten in unter 2 Sekunden, und jede Sekunde fehlt den anderen
+  Kalendern des Ticks. Höchstens 3 Abrufe
   für die Seiten und einer für den Tick laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält; Versuche
   der Seiten halten so den Tick nie auf (siebte Runde). Ein leeres Lesen nach der Frist gilt als Timeout,
   nicht als Ende der Antwort, damit kein abgeschnittener Kalender gespeichert wird. Als öffentlich gilt auch
   keine IPv6-Adresse, die eine interne IPv4-Adresse trägt (NAT64, 6to4, `::ffff:…`, `::7f00:1`), und nicht
-  die Plattform-Adresse von Azure (168.63.129.16).
+  die Plattform-Adresse von Azure (168.63.129.16); auch nicht die Form `::ffff:0:a.b.c.d` (SIIT, achte
+  Runde).
 - **Gepackte Antworten** (fünfte Runde): httpx bat um gzip und entpackte jedes Stück ganz, bevor die 5 MB
   geprüft wurden; 64 KiB einer gzip-Bombe wurden 67 MB, im Webserver selbst. Jetzt bittet die App um eine
   ungepackte Antwort (`Accept-Encoding: identity`). Packt ein Server trotzdem (gzip, deflate), entpackt sie
