@@ -15,7 +15,7 @@ from app import repositories
 from app.api.slots import LONGEST
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Point, Profile, Rating, Slot
+from app.models import Booking, BookingStatus, Point, Profile, Rating, SetupAgreement, Slot
 from app.schemas import BlacklistOut, PointOut
 from app.services import rules
 from domain import ratings_blacklist
@@ -67,10 +67,15 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
 
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
     """The end of the rating window of the student's last started session that can still be
-    reported as a no-show: not once both participants rated it, since each rates once (FR-14).
-    None if there is none."""
+    reported as a no-show: both agreed to the setup (ratings.no_show_allowed), and not both have
+    rated it yet, since each rates once (FR-14). None if there is none."""
     both_rated = (
         select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
+    )
+    both_agreed = (
+        select(SetupAgreement.booking_id)
+        .group_by(SetupAgreement.booking_id)
+        .having(func.count(SetupAgreement.student_id) >= 2)
     )
     rows = db.execute(
         select(Slot.start, Slot.duration_minutes)
@@ -79,6 +84,7 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
             Booking.status == BookingStatus.ACTIVE,
             or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
             Booking.id.not_in(both_rated),
+            Booking.id.in_(both_agreed),
             Slot.start <= now,
             Slot.start > now - ratings_blacklist.RATING_WINDOW - LONGEST,
         )

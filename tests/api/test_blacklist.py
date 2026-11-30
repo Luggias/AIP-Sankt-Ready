@@ -138,3 +138,10 @@ def test_nothing_is_provisional_once_both_rated(pair, db: Session):
     assert ben.get("/api/blacklist").json()["provisional_until"] is not None  # Anna may report
     assert rate(anna, booking, **GOOD).status_code == 201
     assert ben.get("/api/blacklist").json()["provisional_until"] is None
+
+
+def test_not_provisional_when_no_setup_was_agreed(pair, db: Session):
+    """Without a setup both agreed to, no no-show can come (A12), so nothing is provisional."""
+    anna, ben = pair
+    session(db, anna, ben, timedelta(days=2), agreed=False)
+    assert ben.get("/api/blacklist").json()["provisional_until"] is None

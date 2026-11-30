@@ -19,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Point, Profile, Slot
+from domain.types import Booking, Gpa, Point, Profile, Reason, Slot
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -78,7 +78,10 @@ def counted_points(points: list[Point], mutual: set[int]) -> dict[Point, tuple[i
         why = None
         if added == 0:
             suspended = before.suspended_until is not None and point.at < before.suspended_until
-            why = "suspension" if suspended else "free_mutual"
+            if suspended:
+                why = "suspension"
+            elif point.reason is Reason.NO_SHOW and point.booking_id in mutual:
+                why = "free_mutual"
         counted[point] = (added, why)
     return counted
 
@@ -92,9 +95,18 @@ def public_scores(
     (FR-16)."""
     received = repositories.ratings_received(db, student_ids, now)
     return {
-        sid: (ratings_blacklist.scores(ratings), sum(not r.no_show for r in ratings))
+        sid: (ratings_blacklist.scores(ratings), _with_scores(ratings))
         for sid, ratings in received.items()
     }
+
+
+def _with_scores(ratings) -> int:
+    """How many ratings the scores come from: not a no-show and the three public scores set,
+    like the ratings scores() uses (independent code review of package G)."""
+    return sum(
+        not r.no_show and all(getattr(r, f) is not None for f in ratings_blacklist.PUBLIC_SCORES)
+        for r in ratings
+    )
 
 
 def suspended_students(db: Session, now: datetime) -> set[int]:

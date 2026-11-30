@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react"
+import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, SessionTime } from "@/components/app-shell"
@@ -76,9 +76,16 @@ function RatingForm({
   const rate = useRate(bookingId)
   const [noShow, setNoShow] = useState(false)
   const [confirming, setConfirming] = useState(false) // a no-show costs 2 points: asked once more
-  // FR-26: from 15 minutes after the start; never for a session booked less than 24 hours ahead.
-  const [now] = useState(() => Date.now())
-  const noShowOpen = noShowFrom !== null && now >= Date.parse(noShowFrom)
+  // FR-26: from 15 minutes after the start, and only with a setup both agreed to. The page may be
+  // open before that moment, so it unlocks itself then (independent code review).
+  const [now, setNow] = useState(() => Date.now())
+  const opensAt = noShowFrom === null ? null : Date.parse(noShowFrom)
+  useEffect(() => {
+    if (opensAt === null || opensAt <= now) return
+    const timer = window.setTimeout(() => setNow(Date.now()), opensAt - now + 500)
+    return () => window.clearTimeout(timer)
+  }, [opensAt, now])
+  const noShowOpen = opensAt !== null && now >= opensAt
   const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({})
   const [feedback, setFeedback] = useState("")
   const [missing, setMissing] = useState(false)
@@ -128,7 +135,7 @@ function RatingForm({
           <span className="font-medium">{partner} did not show up</span>
           <span className="text-sm text-muted-foreground">
             {noShowFrom === null
-              ? "Not possible for a session booked less than 24 hours before its start: there was no time to agree on a setup. You can still rate it."
+              ? "Only possible when you both agreed on the setup: without it, there was no agreed place or link to come to. You can still rate the session."
               : !noShowOpen
                 ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
                 : `${partner} gets 2 blacklist points; there are no scores or feedback.`}

@@ -43,15 +43,18 @@ def pair(client: TestClient, outbox: Outbox):
 
 
 def session(
-    db: Session, anna: TestClient, ben: TestClient, started: timedelta, ahead=timedelta(days=2)
+    db: Session, anna: TestClient, ben: TestClient, started: timedelta, agreed: bool = True
 ) -> int:
-    """Ben books a slot of Anna, which is then moved so it started ``started`` ago (60 min) and
-    was booked ``ahead`` of its start (a no-show needs 24 hours, NO_SHOW_MIN_NOTICE)."""
+    """Ben books a slot of Anna, which is then moved so it started ``started`` ago (60 min).
+    ``agreed``: both agreed to a setup, which a no-show report needs (ratings.no_show_allowed)."""
     booking_id = ben.post("/api/bookings", json={"slot_id": publish(anna, 3)}).json()["id"]
     booking = db.get(m.Booking, booking_id)
     slot = db.get(m.Slot, booking.slot_id)
     slot.start = datetime.now(UTC) - started
-    booking.created_at = slot.start - ahead
+    if agreed:
+        db.add(m.BookingSetup(booking_id=booking_id, online=True, location="https://zoom.us/j/1"))
+        for student in (booking.booker_id, slot.owner_id):
+            db.add(m.SetupAgreement(booking_id=booking_id, student_id=student))
     db.commit()
     return booking_id
 
@@ -431,35 +434,63 @@ def test_fr13_a_running_session_can_be_rated_and_an_old_one_not(pair, db: Sessio
     assert overview_entry(ben, old)["rating"] is None
 
 
-# Security review of package G: a booking made shortly before the start allows no no-show report.
+# Security reviews of package G (A12): a no-show needs a setup both agreed to.
 
 
-def test_fr26_no_no_show_for_a_session_booked_less_than_24_hours_ahead(pair, db: Session):
-    """Ben books Anna's slot 1 minute before it starts, so no setup was agreed and Anna could
-    not attend; two such reports would suspend her at no cost to Ben."""
-    anna, ben, anna_id, _ = pair
-    booking = session(db, anna, ben, timedelta(hours=1), ahead=timedelta(minutes=1))
-    response = rate(ben, booking, no_show=True)
-    assert response.status_code == 422
-    assert response.json()["detail"].startswith("A no-show cannot be reported for a session")
+def test_fr26_no_no_show_without_an_agreed_setup(pair, db: Session):
+    """Ben books Anna's slot shortly before it starts and no setup is agreed: Anna had nowhere
+    to come to. Two such reports would have suspended her at no cost to Ben."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=1), agreed=False)
+    for reporter in (ben, anna):  # the same for both sides
+        response = rate(reporter, booking, no_show=True)
+        assert response.status_code == 422
+        assert response.json()["detail"].startswith("A no-show can only be reported when you both")
     assert db.scalar(select(m.Point)) is None
     assert rate(ben, booking, **GOOD).status_code == 201  # rating it normally still works
 
 
-def test_fr26_24_hours_ahead_is_enough(pair, db: Session):
+def test_fr26_no_no_show_after_a_change_of_the_setup_shortly_before(pair, db: Session):
+    """Both agreed; Ben changes the link just before the start, so Anna's agreement is gone and
+    she had the old link only. Ben cannot report her (independent security review)."""
     anna, ben, *_ = pair
-    booking = session(db, anna, ben, timedelta(hours=1), ahead=timedelta(hours=24))
-    assert rate(ben, booking, no_show=True).status_code == 201
+    booking = ben.post("/api/bookings", json={"slot_id": publish(anna, 3)}).json()["id"]
+    body = {"focus": "", "online": True, "location": "https://zoom.us/j/1", "preparation": ""}
+    version = anna.put(f"/api/bookings/{booking}/setup", json=body).json()["version"]
+    assert (
+        ben.post(f"/api/bookings/{booking}/setup/agree", json={"version": version}).status_code
+        == 200
+    )
+    assert (
+        ben.put(
+            f"/api/bookings/{booking}/setup", json={**body, "location": "https://zoom.us/j/2"}
+        ).status_code
+        == 200
+    )
+    slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
+    slot.start = datetime.now(UTC) - timedelta(hours=1)
+    db.commit()
+    assert rate(ben, booking, no_show=True).status_code == 422
+    assert db.scalar(select(m.Point)) is None
+
+
+def test_fr26_a_double_no_show_after_a_rating_is_409_not_422(pair, db: Session):
+    """Code review: a second submit stays 409 also when the setup rule would refuse it too."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=1), agreed=False)
+    assert rate(ben, booking, **GOOD).status_code == 201
+    response = rate(ben, booking, no_show=True)
+    assert response.status_code == 409
 
 
 def test_the_overview_says_from_when_a_no_show_can_be_reported(pair, db: Session):
     anna, ben, *_ = pair
-    early = session(db, anna, ben, timedelta(hours=2))
-    late = session(db, anna, ben, timedelta(hours=2), ahead=timedelta(hours=1))
-    start = db.get(m.Slot, db.get(m.Booking, early).slot_id).start
-    shown = datetime.fromisoformat(overview_entry(ben, early)["no_show_from"])
+    agreed = session(db, anna, ben, timedelta(hours=2))
+    not_agreed = session(db, anna, ben, timedelta(hours=2), agreed=False)
+    start = db.get(m.Slot, db.get(m.Booking, agreed).slot_id).start
+    shown = datetime.fromisoformat(overview_entry(ben, agreed)["no_show_from"])
     assert shown == start + timedelta(minutes=15)
-    assert overview_entry(ben, late)["no_show_from"] is None
+    assert overview_entry(ben, not_agreed)["no_show_from"] is None
 
 
 # FR-17, FR-15, FR-27 in the overview (additions after the review of package G).
