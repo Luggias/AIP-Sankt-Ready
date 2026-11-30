@@ -210,3 +210,21 @@ def test_without_zoom_keys_there_is_no_token(session, db: Session, monkeypatch):
 
 def test_the_call_needs_a_login(client: TestClient):
     assert client.post(token_url(1), json={}).status_code == 401
+
+
+def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):
+    """The overview shows "Join" while the call is open, so it gets the same window as the session
+    page (10 minutes before the start until 30 minutes after the end)."""
+    anna, _, booking = session
+    entry = anna.get("/api/overview").json()["upcoming"][0]
+    assert entry["video_call"] is False  # nothing agreed yet: no call
+    anna.put(setup_url(booking), json=CALL)
+    entry = anna.get("/api/overview").json()["upcoming"][0]
+    start = datetime.fromisoformat(entry["start"])
+    assert entry["video_call"] is True
+    assert datetime.fromisoformat(entry["call_opens_at"]) == start - timedelta(minutes=10)
+    end = start + timedelta(minutes=entry["duration_minutes"] + 30)
+    assert datetime.fromisoformat(entry["call_closes_at"]) == end
+    in_person = CALL | {"online": False, "video_call": False, "location": "Room 1"}
+    anna.put(setup_url(booking), json=in_person)
+    assert anna.get("/api/overview").json()["upcoming"][0]["video_call"] is False

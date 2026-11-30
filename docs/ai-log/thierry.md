@@ -1361,3 +1361,27 @@ kleinere). Alles in diesem PR, wie in der sechsten Runde verlangt.
   3 Minuten. Der Test nimmt jetzt drei Versuche und eine kurze Wartezeit.
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Videocall nach eigenem Test, eigene Vorschau (Branch `cs1/call-ui`)
+
+**Prompt (gekürzt):** Online soll Zoom vorgewählt sein; «Join» in der Übersicht und gut sichtbar auf der
+Session-Seite ab 10 Minuten vorher; keine Zwischenseite «check your camera»; die Vorschau von Zoom sieht
+schlimm aus, gibt es etwas von Zoom oder bauen wir sie selbst; Vollbild. Danach: «Eigene Vorschau».
+
+**Was zurückkam:**
+- Zoom als Vorauswahl, Join-Block zuoberst auf Übersicht und Session-Seite, keine Zwischenseite, Call über
+  die ganze Fläche, Vollbild-Knopf.
+- Zur Vorschau: Es war schon Zooms eigene (UI Toolkit); das helle Theme machte sie schlechter. Eigene Vorschau,
+  danach Beitritt ohne die Vorschau des Toolkits und die Wahl über `getClient` gesetzt.
+- Im Test von CS 1 zeigte die erste Fassung (mit den Vorschau-Spuren des Video SDK) kein Kamerabild, obwohl der
+  Browser Zugriff hatte. Ursache: zwei Starts der Kamera kurz nacheinander, und ein Fehler des Mikrofons
+  blendete auch das Bild aus. Neu mit `getUserMedia`, Starts der Reihe nach, getrennten Meldungen.
+- Danach: Vollbild-Knopf kaum sichtbar (über dem Toolkit), und der Call nahm das Standardmikrofon, die Kamera
+  aus. Ursache: `getClient` des Toolkits gibt den Client nur mit `debug` heraus. Jetzt eigene Leiste im
+  Vollbild; Geräte im `localStorage` des Toolkits, `debug: true` für die Kamera, Debug-Hinweise per CSS weg.
+- Unterwegs gefunden: Das CSS des Toolkits überschreibt unsere Styles, darum lädt es erst beim Beitritt; das
+  Toolkit braucht einen Container mit fester Höhe.
+
+**Was ich geprüft oder korrigiert habe:** In Chrome mit echter Kamera und echtem Mikrofon getestet: Kamerabild
+in der Vorschau, gewähltes Mikrofon und Kamera im Call, Vollbild mit eigener Leiste und Esc. Zweimal
+zurückgemeldet (kein Kamerabild; Mikrofon und Kamera kamen nicht an), beides behoben.

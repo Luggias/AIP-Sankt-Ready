@@ -21,3 +21,15 @@
   outline-color: revert;
   cursor: revert;
 }
+
+/* Full screen (pages/call.tsx): the stage fills the screen; the toolkit sizes itself to it. */
+.call-stage:fullscreen {
+  background: #111;
+  padding: 0;
+}
+
+/* With debug (pages/call.tsx: only to get Zoom's client) the toolkit adds a tracking id and
+   "(WebRTC)" in red to the header; not for the students. Same pinned version as above. */
+.zoom-ui-toolkit-root .text-red-500 {
+  display: none;
+}

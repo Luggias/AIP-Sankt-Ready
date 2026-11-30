@@ -32,7 +32,7 @@ from app.models import (
 )
 from app.repositories import is_booked, received_with_sessions, to_domain_slot
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
-from app.services import calendar, rules, session_mail
+from app.services import calendar, rules, session_mail, video_call
 from app.services.email import (
     EmailSender,
     booked_mail,
@@ -238,6 +238,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         mine_to_book = booking.booker_id == user.id
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
+        opens, closes = video_call.window(slot.start, slot.duration_minutes)
         both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
         entry = BookingOut(
             id=booking.id,
@@ -245,6 +246,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             format=slot.format,
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
+            video_call=bool(setup and setup.online and setup.video_call),
+            call_opens_at=opens,
+            call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
             partner=person(partner, *public.get(partner.student_id, (None, None))),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),

@@ -156,6 +156,50 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   landeten Buchung 1 lokal und Buchung 1 live im selben Call. Statt des Namens zeigt `src/call.css` «Mock
   interview with <Vorname>».
 
+**Rückmeldung CS 1 nach eigenem Test (30.11.2026), umgesetzt:**
+- **Vorauswahl:** «Online» heisst bei einem neuen Setup jetzt «Video call in Sankt Ready», nicht «Meeting link».
+  Wer von «In person» zurück auf «Online» wechselt und noch keinen Link hat, landet wieder beim Call.
+- **Join gut sichtbar:** Ab 10 Minuten vor Beginn steht zuoberst auf der Übersicht und auf der Session-Seite
+  ein farbiger Block «Your call with <Vorname> is open» mit grossem «Join the call»
+  (`src/components/join-call.tsx`), dazu ein Knopf im Eintrag der Übersicht. Die Übersicht bekommt dafür
+  `video_call`, `call_opens_at` und `call_closes_at` pro Session (Test in `tests/api/test_call.py`).
+- **Keine Zwischenseite:** Wer den Hinweis zu Zoom schon akzeptiert hat, kommt direkt zur Vorschau.
+- **Eigene Vorschau** (`src/components/call-preview.tsx`): Die Vorschau des Toolkits passte nicht zur App.
+  Zoom bietet keine andere an; das helle Theme des Toolkits machte in der Vorschau nur die Auswahlfelder
+  unlesbar. Unsere nutzt die Bordmittel des Browsers (`getUserMedia` fürs Bild, ein `AudioContext` für den
+  Pegel): Kamerabild, Pegel des Mikrofons, Wahl von Kamera und Mikrofon, beide ein- und ausschaltbar. Vor
+  «Join» geht nichts an Zoom. Danach tritt das Toolkit ohne seine Vorschau bei, und `applyChoice` setzt die
+  Wahl über den Client des Toolkits (`getClient`): die Kamera gleich, das Mikrofon, sobald der Ton verbunden
+  ist. Die Geräte-IDs sind die des Browsers, dieselben, die Zoom verwendet. Den Ton verbindet das Toolkit mit
+  einer eigenen Frage («Join audio?»), weil Browser Ton erst nach einem Klick starten. Das CSS des Toolkits
+  lädt erst beim Beitritt: Es liegt ausserhalb unserer Cascade-Layer und hätte die Vorschau umgestylt.
+  Die erste Fassung mit den Vorschau-Spuren des Video SDK zeigte im Test von CS 1 kein Bild: Die Kamera
+  startete zweimal kurz nacheinander (zuerst ohne Gerät, dann mit dem gefundenen), und ein Fehler des
+  Mikrofons blendete auch das Bild aus. Jetzt hält jede Änderung die alte Aufnahme an, bevor die neue
+  beginnt, und Kamera und Mikrofon haben je eine eigene Meldung mit dem Grund (z. B. von einer anderen App
+  belegt).
+- **Ganze Fläche und Vollbild:** Der Call füllt das Fenster; «Full screen» schaltet ihn in den Vollbildmodus
+  des Browsers, «Exit full screen» oder Esc zurück (nicht auf dem iPhone, Safari hat dort keine Fullscreen
+  API). Das Toolkit braucht einen Container mit fester Höhe; mit Flexbox allein blieb sein Inhalt 300 px hoch.
+  Im Vollbild steht «Exit full screen» in einer eigenen Leiste über dem Call: Über dem Call lag der Knopf auf
+  dem Ansicht-Symbol des Toolkits und war kaum zu sehen (Test CS 1). Die beiden Knöpfe erzwingen ihr Aussehen
+  (`!` von Tailwind), weil das CSS des Toolkits nach dem Beitritt Knöpfe zurücksetzt.
+- **Gewählte Geräte und Kamera an:** Im Test von CS 1 nahm der Call das Standardmikrofon und begann mit
+  ausgeschalteter Kamera. Grund: Das Toolkit gibt Zooms Client (`getClient`) nur im Debug-Modus heraus; ohne
+  ihn kam die Wahl der Vorschau nie an. Jetzt:
+  - Die Vorschau legt Kamera und Mikrofon dort ab, wo das Toolkit seine eigene Wahl speichert
+    (`localStorage`, `activeCameraDeviceId` und `activeMicrophoneDeviceId` mit Namen; im Code des Toolkits
+    2.6.0-1 gefunden, nach einem Update prüfen). Das Toolkit tritt damit direkt mit diesen Geräten bei.
+  - `debug: true` beim Beitritt, nur für `getClient`: `applyChoice` schaltet damit die Kamera ein und stellt
+    das Mikrofon stumm oder nicht, sobald der Ton verbunden ist (zweimal pro Sekunde nachgesehen). Zooms
+    Funktionen melden Fehler als Rückgabewert; jeder wird geprüft und gemeldet («Video call: … failed»).
+  - Der Debug-Modus schreibt mehr in die Konsole und zeigt im Kopf des Calls eine Tracking-ID und
+    «(WebRTC)» in Rot; `src/call.css` blendet beide aus. Die Option `audio.muteEntry`, die das Toolkit kennt,
+    steht nicht in seinen Typen und bleibt darum ungenutzt.
+- **Getestet:** Kamera, Mikrofon und Vollbild von CS 1 in Chrome mit echten Geräten (30.11.2026); im
+  eingebauten Browser ohne Geräte: Vorschau, Ein- und Ausschalten, Beitritt, Höhe des Calls, Join-Blöcke,
+  Vorauswahl.
+
 ## Stand der offenen Punkte (28.11.2026)
 
 1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Offen: Zooms DPA ablegen und

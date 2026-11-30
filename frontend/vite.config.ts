@@ -19,6 +19,7 @@ export default defineConfig({
   },
   server: {
     // FastAPI runs on :8000 (uvicorn app.main:app --reload); same-origin cookies via proxy.
-    proxy: { '/api': 'http://localhost:8000' },
+    // SANKT_API: another port, when :8000 is taken (e.g. a second checkout running at the same time)
+    proxy: { '/api': process.env.SANKT_API ?? 'http://localhost:8000' },
   },
 })

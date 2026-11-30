@@ -72,6 +72,9 @@ export interface Session {
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
   rating: "open" | "done" | null
+  video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
+  call_opens_at: string | null // 10 minutes before the start
+  call_closes_at: string | null // 30 minutes after the planned end
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
