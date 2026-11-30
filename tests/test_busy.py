@@ -895,16 +895,20 @@ class _Plain(busy.httpcore.NetworkStream):
         return self._sock if info == "socket" else None
 
 
-def test_at_most_four_fetches_at_a_time(web):
-    """Each holds up to 5 MB in the web server (sixth round)."""
-    for _ in range(busy.FETCH_LIMIT):
-        assert busy._FETCHES.acquire(timeout=1)
+def test_at_most_three_fetches_for_the_pages_and_one_for_the_tick(web):
+    """Each holds up to 5 MB in the web server (sixth round); tries from the pages never take
+    the tick's (seventh round: four connects at the tick stopped every calendar)."""
+    pages = busy.FETCHES["page"]
+    for _ in range(3):
+        assert pages.acquire(timeout=1)
     try:
-        with pytest.raises(busy.Busy):
+        with pytest.raises(busy.FetchBusy):
             busy.fetch("https://calendar.example.com/a.ics")
+        web.pages["https://calendar.example.com/a.ics"] = FakeResponse(body=b"BEGIN:VCALENDAR")
+        assert busy.fetch("https://calendar.example.com/a.ics", "tick") == b"BEGIN:VCALENDAR"
     finally:
-        for _ in range(busy.FETCH_LIMIT):
-            busy._FETCHES.release()
+        for _ in range(3):
+            pages.release()
 
 
 # --- Sixth round: the parser ------------------------------------------------------------------
@@ -973,3 +977,63 @@ def test_the_fork_server_starts_without_the_secrets(monkeypatch):
     monkeypatch.setenv(ics_parse.IN_FORK_SERVER, "1")  # inside the fork server: nothing starts
     ics_parse.start_fork_server()
     assert len(seen) == 1
+
+
+# --- Seventh round ------------------------------------------------------------------------------
+
+
+def test_a_body_cut_by_the_watchdog_is_not_taken_for_its_end():
+    """Without a length the end of the connection ends the body; a calendar cut there could be
+    stored. After the deadline an empty read is a timeout."""
+
+    class Blocking(_Plain):  # waits without a timeout, so only the watchdog ends the read
+        def read(self, max_bytes, timeout=None):
+            return super().read(max_bytes, None)
+
+    ours, theirs = socket.socketpair()
+    with theirs:
+        stream = busy._DeadlineStream(Blocking(ours), busy.clock.monotonic() + 0.3)
+        with pytest.raises(busy.httpcore.ReadTimeout):
+            stream.read(1024, 5)
+        stream.close()
+
+
+def test_a_failed_tls_handshake_leaves_no_watchdog():
+    class Failing(_Plain):
+        def start_tls(self, *args, **kwargs):
+            raise busy.httpcore.ConnectError("wrong host name")
+
+    ours, theirs = socket.socketpair()
+    with theirs:
+        stream = busy._DeadlineStream(Failing(ours), busy.clock.monotonic() + 30)
+        with pytest.raises(busy.httpcore.ConnectError):
+            stream.start_tls(None, "calendar.example.com", 5)
+        stream._watchdog.join(1)
+        assert not stream._watchdog.is_alive()
+        ours.close()
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["64:ff9b::a9fe:a9fe", "::7f00:1", "168.63.129.16", "::ffff:7f00:1", "2002:7f00:1::1"],
+)
+def test_addresses_that_lead_into_the_own_network_in_disguise_are_refused(address):
+    """NAT64 of the metadata service, IPv4-compatible loopback, Azure's WireServer, mapped and
+    6to4 forms of internal addresses (seventh round)."""
+    assert not busy._public(ipaddress.ip_address(address))
+
+
+def test_public_addresses_stay_public():
+    for address in ("93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946", "64:ff9b::5db8:d822"):
+        assert busy._public(ipaddress.ip_address(address))
+
+
+def test_a_dead_fork_server_is_started_again_without_the_secrets(monkeypatch):
+    started: list[int] = []
+    monkeypatch.setattr(ics_parse, "start_fork_server", lambda: started.append(1))
+    monkeypatch.setattr(ics_parse, "_fork_server_down", lambda: False)
+    ics_parse.ensure_fork_server()
+    assert started == []
+    monkeypatch.setattr(ics_parse, "_fork_server_down", lambda: True)
+    ics_parse.ensure_fork_server()
+    assert started == [1]

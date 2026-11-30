@@ -57,7 +57,9 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Einträge aus zwei Wochen an einem Tag entfernen lässt.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
-    Einladung durchkam und die Absage nicht (vierte Runde). Nur die 40 pro Tag gelten.
+    Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
+    Person, die sie auslöst (siebte Runde): Sonst brauchten 2 oder 3 Konten, die über ein paar Tage
+    Sessions sammeln und dann die Einladungen ausschalten, die 40 für alle auf.
   - Die 30 reichen für etwa 3 bis 4 Sessions pro Tag: Buchen kostet 4 (je ein Eintrag für beide), jedes
     Speichern des Setups 2 (Update an beide). Darüber fällt eine Mail still weg, auch die Bestätigung an die
     Partnerin (FR-8) oder die Bitte um Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei
@@ -65,13 +67,21 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   - Wer die Einladungen einschaltet, bekommt höchstens 15 Einträge pro Tag erneut (je 2 auf die 30); bei mehr
     kommenden Sessions folgen die anderen nicht von selbst, sie stehen im Feed.
   - Eine Absage weniger als 48 Stunden vorher geht am Limit des Postfachs und des Paars vorbei (Review PR #13,
-    CS 1). Zwischen 24 und 48 Stunden kostet sie aber keinen Punkt und liesse sich beliebig wiederholen; sie
-    zählt darum auf die 30 der Person, die storniert, und auf die 160 (sechste Runde). Kostet sie einen Punkt
-    (unter 24 Stunden), geht sie immer raus (nur die 280 gelten).
+    CS 1), auch wenn sie einen Eintrag entfernt: Es gelten nur die 280 und die 30 der Person, die storniert,
+    kein Limit, das andere ausschöpfen können (siebte Runde). Auf die 30 zählt sie, weil sie zwischen 24 und
+    48 Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde). Kostet sie einen Punkt (unter
+    24 Stunden), geht sie immer raus (nur die 280 gelten).
+  - Die Mails des Ticks (Erinnerung und Storno von FR-12, Storno wegen Sperre von FR-29) zählen jetzt ebenfalls
+    auf die 160 oder, wenn sie einen Eintrag entfernen, auf die 40 (siebte Runde; vorher ohne jedes Limit).
+    Die Erinnerung von FR-12 wird erst markiert, wenn beide Mails Platz haben, sonst versucht es der nächste
+    Tick; ohne Erinnerung gibt es auch kein Storno. Ein Storno über den Limits gilt trotzdem und steht auf
+    den Seiten.
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
-  anderen nicht auf. Ist gerade kein Abruf oder Prozess frei (429), zählt der Versuch nicht (sechste Runde).
+  anderen nicht auf. Ist gerade kein Abruf frei oder der Prozess zum Lesen besetzt, kommt 429, bevor
+  etwas geladen wird, und der Versuch zählt nicht (sechste Runde). Wird der Prozess erst nach dem Abruf
+  besetzt, zählt der Versuch (siebte Runde): Sonst liesse ein Konto den Server beliebig oft Links laden.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
   20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten für alles: Verbinden, TLS, Header, Body
@@ -79,8 +89,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Netzwerk-Backend: Jedes Lesen und Schreiben wartet höchstens, was von den 20 Sekunden übrig ist, und ein
   Watchdog schliesst den Socket zur Frist, auch mitten im TLS-Handshake. Vorher begrenzte die App nur jedes
   einzelne Lesen; ein Server, der seine Header Byte für Byte schickte, hielt den Abruf über 45 Sekunden offen
-  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Höchstens 4 Abrufe
-  laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält.
+  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Höchstens 3 Abrufe
+  für die Seiten und einer für den Tick laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält; Versuche
+  der Seiten halten so den Tick nie auf (siebte Runde). Ein leeres Lesen nach der Frist gilt als Timeout,
+  nicht als Ende der Antwort, damit kein abgeschnittener Kalender gespeichert wird. Als öffentlich gilt auch
+  keine IPv6-Adresse, die eine interne IPv4-Adresse trägt (NAT64, 6to4, `::ffff:…`, `::7f00:1`), und nicht
+  die Plattform-Adresse von Azure (168.63.129.16).
 - **Gepackte Antworten** (fünfte Runde): httpx bat um gzip und entpackte jedes Stück ganz, bevor die 5 MB
   geprüft wurden; 64 KiB einer gzip-Bombe wurden 67 MB, im Webserver selbst. Jetzt bittet die App um eine
   ungepackte Antwort (`Accept-Encoding: identity`). Packt ein Server trotzdem (gzip, deflate), entpackt sie
@@ -117,9 +131,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Hauptmodul (uvicorn) einmal geladen hat; ein Prozess startet so in wenigen Millisekunden. Keine
   Geheimnisse: `app/main.py` startet den Fork-Server beim Start ohne `SECRET_KEY`, `DATABASE_URL` und die
   Mail-Schlüssel in seiner Umgebung (sechste Runde), und der Prozess leert seine Umgebung zusätzlich, bevor er
-  liest. Stirbt der Fork-Server, startet `multiprocessing` ihn mit der vollen Umgebung neu; dann gilt nur
-  noch das Leeren im Prozess. Im Fork-Server selbst startet kein weiterer (eine Markierung in seiner
-  Umgebung), sonst startete einer den nächsten.
+  liest. Stirbt der Fork-Server, startet die App ihn vor dem nächsten Prozess wieder ohne diese Variablen
+  (siebte Runde; vorher startete `multiprocessing` ihn mit der vollen Umgebung, und `ps -wwwE` zeigte sie).
+  Im Fork-Server selbst startet kein weiterer (eine Markierung in seiner Umgebung), sonst startete einer den
+  nächsten.
 - **Speicher und Container** (fünfte Runde): Die App läuft mit 0,5 GiB, uvicorn im selben Container. Ein
   Kalender von 5 MB konnte beim Lesen über 1 GB belegen (eine Zeile `CATEGORIES:` nur aus Kommas: 1,3 GB,
   gemessen von CS 2), und 4 Prozesse mit je 1 GB hätten den Container gesprengt; der Kernel hätte dann auch

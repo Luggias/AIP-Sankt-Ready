@@ -32,7 +32,7 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import busy, calendar, rules
+from app.services import busy, calendar, rate_limit, rules
 from app.services.email import (
     EmailSender,
     Mail,
@@ -125,10 +125,22 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             _tell_both(db, mailer, booking, slot, setup_cancelled_mail, remove_entry=True)
             counts["setup_cancellations"] += 1
         elif decision == SetupStatus.REMIND and booking.setup_reminded_at is None:
+            # Both mails counted before the booking is marked (review of PR #14 by CS 2, seventh
+            # round): over the limit, it stays unmarked and the next tick tries again. Without a
+            # reminder there is no cancellation either (see above).
+            if not rate_limit.try_hit_all(
+                (rate_limit.mails_total, "all", 2), (rate_limit.session_mails_total, "all", 2)
+            ):
+                db.rollback()
+                log.warning(
+                    "Mail limit reached; setup reminder for booking %s postponed", booking_id
+                )
+                continue
             booking.setup_reminded_at = now
             db.commit()
             link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
-            _tell_both(db, mailer, booking, slot, partial(setup_reminder_mail, link=link))
+            reminder = partial(setup_reminder_mail, link=link)
+            _tell_both(db, mailer, booking, slot, reminder, counted=True)
             counts["setup_reminders"] += 1
         else:
             db.rollback()  # release the lock
@@ -228,10 +240,17 @@ def _tell_both(
     slot: Slot,
     template: Callable[..., Mail],
     remove_entry: bool = False,
+    counted: bool = False,
 ) -> None:
     """One mail to each student, from ``template(to, partner, start)``. A failed mail is logged and
     does not stop the other jobs: the booking is already decided, and the overview shows it.
-    ``remove_entry``: the mail also removes the calendar entry of the booking (FR-37)."""
+    ``remove_entry``: the mail also removes the calendar entry of the booking (FR-37).
+
+    Each mail counts towards the daily caps like the mails of the pages (review of PR #14 by
+    CS 2, seventh round; before, these went out without any limit, and 30 sessions without an
+    agreed setup were 120 mails): one that removes an entry on removal_mails_total, any other on
+    session_mails_total. Over a cap it is skipped and logged; the pages show the cancellation.
+    ``counted``: the caller counted the mails already (the reminder of FR-12)."""
     pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
@@ -242,6 +261,13 @@ def _tell_both(
             mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
         else:
             mail = template(email, name, slot.start)
+        removes = mail.calendar is not None and mail.calendar.method == "CANCEL"
+        cap = rate_limit.removal_mails_total if removes else rate_limit.session_mails_total
+        if not counted and not rate_limit.try_hit_all(
+            (rate_limit.mails_total, "all"), (cap, "all")
+        ):
+            log.warning("Mail limit reached; no %r for booking %s", mail.subject, booking.id)
+            continue
         try:
             mailer.send(mail)
         except Exception:
@@ -301,7 +327,8 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             break
         try:
             busy.sync(db, settings, now)
-        except busy.Busy:  # the tick's process is taken (a second tick): the rest comes later
+        except busy.Busy:  # the tick's own fetch or process is not available (a process that
+            # could not start): the rest comes later
             db.rollback()
             counts["calendars_postponed"] = len(due) - index
             break

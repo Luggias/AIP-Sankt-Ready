@@ -40,7 +40,7 @@ def server(monkeypatch):
         error: str | None = None
         urls: list[str] = []
 
-    def fetch(url):
+    def fetch(url, user="page"):
         Server.urls.append(url)
         if Server.error:
             raise busy.SourceError(Server.error)
@@ -322,12 +322,12 @@ def test_a_tick_does_not_write_back_what_the_student_changed_while_it_read(
     later = settings.source_synced_at + timedelta(minutes=10)
     server.body = ics_with((soon, soon + timedelta(hours=1)))
 
-    def fetch_while_the_student_acts(url):
+    def fetch_while_the_student_acts(url, user="page"):
         if change == "disconnect":
             assert anna.delete("/api/calendar/source").status_code == 204
         else:
             server.body = ics_with()
-            monkeypatch.setattr(busy, "fetch", lambda _: ics_with())
+            monkeypatch.setattr(busy, "fetch", lambda url, user="page": ics_with())
             body = {"url": "https://calendar.example.com/new.ics", "consent": True}
             assert anna.put("/api/calendar/source", json=body).status_code == 200
         return ics_with((soon, soon + timedelta(hours=1)))
@@ -367,7 +367,7 @@ def test_connect_holds_no_transaction_while_the_link_is_read(anna, server, engin
     event.listen(engine, "rollback", lambda conn: open_ and open_.pop())
     seen = []
 
-    def fetch(url):
+    def fetch(url, user="page"):
         seen.append(len(open_))
         return ics_with()
 
@@ -386,7 +386,7 @@ def test_one_student_reads_one_calendar_at_a_time(anna, server, monkeypatch):
         tries.append(key)
         return try_hit(key)
 
-    def fetch(url):
+    def fetch(url, user="page"):
         answers.append(connect(anna))  # the same student again, while the first is read
         return ics_with()
 
@@ -439,13 +439,13 @@ def test_a_busy_answer_does_not_cost_a_try(anna, server, monkeypatch):
     """Nothing was read, so the try is given back."""
     tries = rate_limit.calendar_connects_by_student
 
-    def busy_now(url):
-        raise busy.Busy("Too many calendars are being read right now. Try again in a minute.")
+    def busy_now(url, user="page"):
+        raise busy.FetchBusy("Too many calendars are being read right now. Try again in a minute.")
 
     monkeypatch.setattr(busy, "fetch", busy_now)
     for _ in range(tries.limit + 2):
         assert connect(anna).status_code == 429
-    monkeypatch.setattr(busy, "fetch", lambda url: ics_with())
+    monkeypatch.setattr(busy, "fetch", lambda url, user="page": ics_with())
     assert connect(anna).status_code == 200  # all ten tries still there
 
 
@@ -455,10 +455,62 @@ def test_two_ticks_at_once_read_the_calendars_once(anna, server, db: Session, mo
     later = settings.source_synced_at + timedelta(minutes=10)
     inner = []
 
-    def fetch_while_a_second_tick_runs(url):
+    def fetch_while_a_second_tick_runs(url, user="page"):
         inner.append(jobs.sync_calendars(db, later))
         return ics_with()
 
     monkeypatch.setattr(busy, "fetch", fetch_while_a_second_tick_runs)
     assert jobs.sync_calendars(db, later)["calendars_synced"] == 1
     assert inner == [{"calendars_synced": 0, "calendars_postponed": 0}]
+
+
+# --- Seventh round --------------------------------------------------------------------------
+
+
+def test_connects_from_the_pages_do_not_stop_the_tick(anna, server, db: Session):
+    """The tick has a fetch of its own: with all three of the pages taken it still reads."""
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+    pages = busy.FETCHES["page"]
+    for _ in range(3):
+        assert pages.acquire(timeout=1)
+    try:
+        assert jobs.sync_calendars(db, later)["calendars_synced"] == 1
+    finally:
+        for _ in range(3):
+            pages.release()
+
+
+def test_a_try_that_loaded_the_link_counts_also_when_no_process_is_free(anna, server, monkeypatch):
+    """Seventh round: given back after a full fetch, every account could make the server load
+    links without end while the process was taken."""
+    from app.services import ics_parse
+
+    tries = rate_limit.calendar_connects_by_student
+    page = ics_parse.SLOTS["page"]
+    monkeypatch.setattr(ics_parse, "slot_free", lambda user: True)  # free when looked at
+    assert page.acquire(timeout=1)  # taken by the time the link is loaded
+    try:
+        answers = [connect(anna) for _ in range(tries.limit)]
+    finally:
+        page.release()
+    assert {a.status_code for a in answers} == {429}
+    assert len(server.urls) == tries.limit  # each loaded the link
+    assert connect(anna).json()["detail"].startswith("Too many tries")
+
+
+def test_no_link_is_loaded_while_the_process_is_taken(anna, server):
+    """The free process is looked at before the fetch: nothing is loaded for nothing, and the
+    try does not count."""
+    from app.services import ics_parse
+
+    page = ics_parse.SLOTS["page"]
+    assert page.acquire(timeout=1)
+    try:
+        answers = [connect(anna) for _ in range(rate_limit.calendar_connects_by_student.limit + 2)]
+    finally:
+        page.release()
+    assert {a.status_code for a in answers} == {429}
+    assert server.urls == []
+    assert connect(anna).status_code == 200
