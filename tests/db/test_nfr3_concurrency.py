@@ -267,3 +267,56 @@ def test_fr27_two_ticks_at_the_same_moment_send_the_end_of_a_suspension_once(eng
             db.execute(delete(m.SuspensionNotice).where(m.SuspensionNotice.student_id == user_id))
             db.execute(delete(m.User).where(m.User.id == user_id))
             db.commit()
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario):
+    """FR-9, package H: the tick may run twice at the same moment (two job runs). Both find the
+    booking due, but it is locked and ``reminded_at`` checked again under the lock, so only one
+    sends the two mails. Each run waits at a barrier after finding the due bookings, so the two
+    really overlap; without the lock both would send (checked by removing with_for_update)."""
+    from app.services import jobs
+
+    [booker] = scenario.clients
+    booking = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()
+    with Session(engine) as db:
+        start = db.get(m.Slot, scenario.slot_id).start
+    barrier = threading.Barrier(2, timeout=30)
+
+    class Overlapping(Session):
+        found = False
+
+        def execute(self, *args, **kwargs):
+            if self.found:
+                return super().execute(*args, **kwargs)
+            self.found = True  # the first query: the due bookings
+            result = super().execute(*args, **kwargs).all()
+            barrier.wait()
+            return SimpleNamespace(all=lambda: result)
+
+    mails: list = []
+    counts: list[int | str] = []
+    lock = threading.Lock()
+
+    def run() -> None:
+        try:
+            with Overlapping(engine) as db:
+                outbox = SimpleNamespace(send=mails.append)
+                result: int | str = jobs.session_reminders(db, start - timedelta(hours=23), outbox)[
+                    "session_reminders"
+                ]
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            barrier.abort()
+            result = f"{type(error).__name__}: {error}"
+        with lock:
+            counts.append(result)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(counts, key=str) == [0, 1], counts
+    assert len(mails) == 2  # one to each student, not four
+    with Session(engine) as db:
+        assert db.get(m.Booking, booking["id"]).reminded_at is not None

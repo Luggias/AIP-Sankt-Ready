@@ -155,18 +155,27 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   kann sie nicht, Begründung in `tests/api/test_ratings.py`); Ablauf Buchung → No-Show → Punkt → Sperre
 
 ### H: E-Mails · Branch `cs2/emails` · FR-8, FR-9; Mails zu FR-12 und FR-29; NFR-8
-- [ ] Texte der bestehenden Mails überarbeiten (`app/services/email.py`), inklusive
-  «Not you? Ignore this e-mail» (Befund PR #3)
+- [x] «Not you? Ignore this e-mail» (Befund PR #3): steht schon in allen drei Mails zu Konto und
+  Passwort (`confirmation_mail`, `already_registered_mail`, `password_reset_mail`); die übrigen
+  Texte prüfe ich nach #14, das sie umbaut
 - [ ] FR-8: Bestätigung an beide bei einer Buchung; **NFR-8: innerhalb von 2 Minuten** → direkt
   beim Buchen senden, nicht über den 10-Minuten-Tick. Systemtest prüft die Zeitstempel beider Mails.
-- [ ] FR-9: Erinnerung 24 h vor der Session über den Tick-Job
+- [x] FR-9: Erinnerung 24 h vor der Session über den Tick-Job (`jobs.session_reminders`, Spalte
+  `bookings.reminded_at`): an beide, mit Ort, Link, Fokus und Vorbereitung nur bei vereinbartem
+  Setup; keine Erinnerung bei einer Buchung unter 24 h vor dem Start [Entscheid Lukas, 30.11.2026];
+  läuft nach `setup_deadlines`, damit eine Session, die FR-12 gerade storniert, keine bekommt.
+  Nach #14 gemergt (#31): Eine kurzfristige Buchung hat die Buchungsmail von FR-8. Reviews:
+  Mail-Budget auf `session_mails_total` mit Platz für Einladungen und FR-12, Limits pro Paar und
+  buchender Person, Text der anderen Person als Zitat, Test im echten Tick
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [ ] FR-36 (CS 1): Einladungen mit `.ics` baut CS 1 in #14 (`booked_mail`, auch die Buchungsmail FR-8);
   Setup-Mails mit Frist FR-12 ebenfalls in #14. Mein Teil: Texte prüfen, sobald #14 gemergt ist
 - [ ] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist; Hinweis in der Übersicht und
   `CalendarOut.failing` dafür baut CS 1 in #24
-- [ ] Jede Mail genau einmal (gesendet-Markierung in der DB, weil der Tick doppelt laufen kann)
+- [ ] Jede Mail genau einmal (gesendet-Markierung in der DB, weil der Tick doppelt laufen kann):
+  für FR-9 erledigt (Markierung unter Zeilensperre vor dem Versand, also höchstens einmal; Test
+  mit zwei gleichzeitigen Ticks auf Postgres). FR-12 macht es schon so; offen ist die Kalender-Mail
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1)
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3

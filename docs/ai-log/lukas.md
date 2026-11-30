@@ -388,3 +388,90 @@ Registrierung, nicht erst ab dem Klick; das Semester kommt ohne Studienbeginn do
 vergleicht mit dem Formular und hat einen Schritt «Take over». Die Registrierung und das Semester habe ich im
 Code nachgesehen (`auth.py`, `cv.py`), bevor ich den Text geändert habe. **Gelernt:** Ein Diagramm für den
 Bericht ist eine Behauptung über den Code; jedes Wort wie «einmal» oder «sicher» braucht eine Stelle im Code.
+
+## 2026-11-30: Paket H, FR-9 Erinnerung 24 h vor der Session
+
+**Prompt (gekürzt):** > Paket H mit den Mails, die nicht vom Kalender abhängen.
+
+**Was zurückkam:** Zuerst eine Prüfung des Pakets: Die Buchungsmail FR-8 und die Kalender-Mail hängen an
+#14 und #24, die `app/services/email.py` umbauen; «Not you? Ignore this e-mail» stand schon in allen
+Mails zu Konto und Passwort. Übrig blieben FR-9 und «jede Mail genau einmal». Danach der Job
+`session_reminders` mit der Spalte `reminded_at`, der Mail `session_reminder_mail` und 10 Tests.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden: Wer weniger als 24 h vor dem Start bucht, bekommt
+keine Erinnerung, die Buchungsmail ist noch frisch. Ort und Link stehen nur in der Mail, wenn beide dem
+Setup zugestimmt haben, sonst schickt die App einen Link weiter, den die andere Person nie gesehen hat.
+Die Tests absichtlich gebrochen: ohne die 24-h-Regel und ohne die Markierung fallen 3 durch, ohne
+Zeilensperre fällt der Postgres-Test mit zwei gleichzeitigen Ticks durch (4 statt 2 Mails).
+
+**Fehler / Debugging:** Der Postgres-Test schlug zuerst fehl, weil mein Test-Wrapper jede
+`scalars()`-Abfrage ersetzte, nicht nur die erste. Der zweite Tick meldete dabei schon 0: Die Sperre
+hielt, kaputt war der Test.
+
+**Gelernt:** «Genau einmal» gibt es bei Mails nicht. Wer die Markierung vor dem Versand speichert,
+verliert im Fehlerfall eine Mail, schickt aber nie zwei. Für eine Erinnerung ist das die richtige Seite.
+
+**Nachtrag, unabhängige Reviews (Code und Security, je eigene Instanz):** Gefunden und behoben:
+Erinnerungen zählten auf kein Mail-Limit (zwei Konten mit vielen Sessions hätten das Brevo-Budget für
+Registrierung und Reset aufbrauchen können); Text aus dem Setup konnte eine falsche Zeile «Session page:»
+vor den echten Link setzen; die Punkte-Regel klang wie eine Bedingung, obwohl in den letzten 24 h jedes
+Storno einen Punkt kostet; kein Test prüfte, dass die Erinnerung im echten Tick und nach FR-12 läuft.
+Wichtigster Befund für mich: Claude Code hatte mich gefragt, ob kurzfristige Buchungen eine Erinnerung
+bekommen, mit der Begründung, sie hätten «gerade die Buchungsmail» erhalten. Ich habe «nein» gewählt, doch
+die Begründung stimmte nicht. Auf `main` gibt es noch keine
+Buchungsmail, sie kommt erst mit #14. Der PR wird darum erst nach #14 gemergt. Ein Versuch, kurzfristige
+Buchungen in SQL zu filtern, scheiterte an der Datumsrechnung des eigenen UTC-Typs; gefiltert wird in
+Python vor der Sperre. Sechs absichtliche Fehler (Tick-Zeile weg, falsche Reihenfolge, Text, Zitat,
+Budget, Sperre) fängt jetzt je mindestens ein Test.
+
+**Zweite Runde der unabhängigen Reviews zu Paket H (30.11.2026, vor dem PR):** Beide Instanzen fanden, dass eine
+Erinnerung über dem Mail-Budget verloren ging: Die Buchung war schon markiert. Mit 2 bis 3 Konten, die sich
+gegenseitig buchen, oder ohne Konto über Registrierungen liessen sich so alle Erinnerungen eines Tages
+unterdrücken. Jetzt werden beide Mails vor dem Markieren zusammen gezählt (`try_hit_all` mit Gewichten, wörtlich
+aus #14 übernommen, damit der Merge dort nichts zu lösen hat), höchstens 5 pro Person und Tag (nach zwei automatischen Security-Reviews: 3 Sessions pro Paar, weil ein Limit pro Person von jemand anderem aufgebraucht werden kann, und 5 pro buchender Person, weil ein Konto sonst über viele Paare an der Paargrenze vorbeikommt), sonst wartet die
+Erinnerung auf den nächsten Tick. Dazu: der Name der anderen Person gefiltert und auf einer eigenen Zeile,
+Zitate bei 72 Zeichen umbrochen, und vor jeder Mail wird die Buchung neu gelesen. Jeder neue Test schlägt gegen
+eine absichtlich kaputte Version fehl. **Fehler:** Die Code-Review-Instanz hat mit einer Kopie gearbeitet, deren
+`.git` noch auf meinen Worktree zeigte, und dabei kurz dessen HEAD verschoben; sie hat es selbst zurückgesetzt,
+ich habe den Stand danach geprüft (sauber auf `f1f3a9a`). **Gelernt:** «Höchstens einmal» heisst: ein Fehler beim
+Senden wird nicht wiederholt. Ein Limit, das morgen wieder Platz hat, ist kein Fehler beim Senden.
+
+### 30.11.2026: Review von #14 (Kalender, CS 1), Runden 7 bis 9, und #31 nach dem Merge
+
+**Prompt (gekürzt):** > Thierry hat #14 wieder kommentiert, bitte reviewe. – Approve #14, erstelle auch das
+> Issue. – #14 ist gemerged, fahre mit #31 fort.
+
+**Was zurückkam:** Pro Runde je ein unabhängiger `/code-review` (high) und `/security-review`, dazu eigene
+Stichproben. Runde 7: keine Blocker mehr, aber `undo` gab den Versuch auch nach einem vollen Abruf zurück, der
+Tick konnte von Seiten-Abrufen ausgehungert werden, und Absagen 24 bis 48 h vorher mit Eintrag hingen an einem
+Limit, das andere ausschöpfen konnten (Regression). Runde 8: eine verspätete Erinnerung von FR-12 und Absagen,
+die über den Limits ganz wegfielen. Runde 9: nur noch Punkte zum Mail-Budget über alle Pakete, keiner
+schlechter als `main`; gesammelt in #32, #14 freigegeben. Danach `main` in #31 gemergt: neun Konflikte, die
+Migration auf den neuen Kopf, die Erinnerungen zählen auch auf `session_mails_total`, `counted=True`.
+
+**Was ich geprüft oder korrigiert habe:** Die Zweige in `session_mail.send` und die Rückgabe des Versuchs in
+`connect` selbst gelesen, gzip und BOM selbst nachgemessen. Bei Runde 8 den Befund «nie erinnert, also nie
+storniert» mit #28 abgewogen: Ohne vereinbartes Setup gibt es keinen No-Show, also schadet eine fehlende Frist
+niemandem. Entscheid von mir nach Runde 9: freigeben und den Rest ins Issue, statt eine zehnte Runde.
+
+**Fehler / Debugging:** Beim Mutationstest nach dem Merge ersetzte mein Skript das erste `counted=True` in
+`jobs.py`, und das war Thierrys Erinnerung von FR-12, nicht meine. Der Test blieb grün, und ich hielt das zuerst
+für eine Lücke im Test. Mit der Mutation an der richtigen Stelle schlägt er fehl.
+
+**Gelernt:** Eine Mutation per Suchen und Ersetzen braucht eine Stelle, die genau einmal vorkommt, sonst testet
+man den Code eines anderen.
+
+**Unabhängige Reviews nach dem Merge (30.11.2026):** Der Code-Review fand den Merge korrekt und keine wichtigen
+Fehler, aber FR-9 teilt sich jetzt die 160 Session-Mails mit Einladungen und Erinnerungen zu FR-12, die nicht
+wiederholt werden. Der Security-Review fand, dass Erinnerungen nicht auf die 30 der buchenden Person zählten
+(4 statt 6 Konten füllen die 160) und dass 6 Konten alle 60 Erinnerungen eines Tages aufbrauchen. Umgesetzt:
+Erinnerung nur, solange 40 Session-Mails übrig sind; auf die 30 der buchenden Person; 3 statt 5 Sessions pro
+buchender Person; keine Erinnerung nach einer Sperre im selben Tick. Jede der drei Regeln schlägt als Mutation
+fehl. Nicht in meinem PR: Erinnerungen zu FR-12 (Code von CS 1) haben kein Limit pro Konto; das gehört zu #32.
+
+**Review von CS 1 zu #31 (30.11.2026):** Thierry hatte schon um 15:24 eine Review geschrieben (lange Links in
+der Erinnerung werden bei 72 Zeichen zerschnitten, Mailprogramme verlinken dann nur den ersten Teil). Ich habe
+sie übersehen, weil ich danach nur die Kommentare zu #14 und die Reviews meiner unabhängigen Instanzen
+gelesen habe; erst seine zweite Review um 18:02 hat es gezeigt. Behoben mit `break_long_words=False` und
+einem Test mit einem Teams-Link; ohne die Änderung schlägt er fehl. **Gelernt:** Vor jedem Push und jeder
+Bitte um Review alle Reviews auf dem PR lesen, nicht nur die Kommentare.

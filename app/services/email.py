@@ -21,6 +21,8 @@ import base64
 import logging
 import smtplib
 import ssl
+import textwrap
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -245,6 +247,127 @@ def setup_cancelled_mail(
             "because you did not both agree on the setup 24 hours before the start.\n"
             "Nobody gets points for this.\n\n"
             "You can book or publish a new slot at any time.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+FORMAT_NAMES = {
+    "case_study": "case study",
+    "technical": "technical",
+    "personal_fit": "personal fit",
+}
+
+
+@dataclass(frozen=True)
+class SessionPlan:
+    """What the reminder of FR-9 says about the session. ``agreed``: both agreed to the current
+    setup (FR-12). Only then is the place or link in the mail: nobody is sent a link that the
+    other has not seen and accepted."""
+
+    format: str
+    minutes: int
+    agreed: bool
+    online: bool = True
+    video_call: bool = False
+    location: str = ""
+    focus: str = ""
+    preparation: str = ""
+
+
+# Characters that show nothing, beyond the categories Cc and Cf: Hangul fillers and the blank
+# Braille pattern (independent reviews of package H, second round).
+_BLANK = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
+QUOTE_WIDTH = 72
+
+
+def _visible(line: str) -> str:
+    """One line of user text as it is shown: no control, bidi or blank characters, at most two
+    combining marks in a row (no text that spills over its neighbours), and every run of spaces,
+    also non-breaking ones, as one space (no padding that pushes text onto a line of its own)."""
+    kept, marks = [], 0
+    for c in line:
+        category = unicodedata.category(c)
+        if category in ("Cc", "Cf") or c in _BLANK:
+            continue
+        marks = marks + 1 if category in ("Mn", "Me") else 0
+        if marks <= 2:
+            kept.append(c)
+    return " ".join("".join(kept).split())
+
+
+def _quoted(text: str, one_line: bool = False) -> str:
+    """User text in a mail, marked as such (security review of package H): every line behind "> ",
+    so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines are
+    wrapped here, each part behind "> ", so a mail app that wraps them does not start a line
+    without it (second round). ``one_line`` joins the lines first (focus, place)."""
+    lines = [" ".join(text.split())] if one_line else text.splitlines()
+    out = []
+    for line in lines:
+        # A link (no spaces) stays whole on its line, or mail apps link only its first part
+        # (review of #31 by CS 1); text with spaces is still wrapped.
+        parts = textwrap.wrap(
+            _visible(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
+        )
+        out += [f"> {part}" for part in parts] or [">"]
+    return "\n".join(out)
+
+
+def _name(name: str) -> str:
+    """A student's name in a mail: one line, only visible characters (second round of the
+    reviews of package H; the profile allows more)."""
+    return _visible(name)[:120] or "your partner"
+
+
+def _setup_block(plan: SessionPlan) -> str:
+    """FR-9: what both agreed to, after the links of Sankt Ready. Only an agreed setup (FR-12)."""
+    if not plan.agreed:
+        return (
+            "The setup is not agreed by both of you yet: agree on it, or change it, on the\n"
+            "session page.\n"
+        )
+    if plan.video_call:
+        where = (
+            "Online, in the video call of Sankt Ready. Join it from the session page; it\n"
+            "opens 10 minutes before the start.\n"
+        )
+    else:
+        where = ("Online, link:" if plan.online else "In person, place:") + "\n"
+        place = _quoted(plan.location, one_line=True) if _visible(plan.location) else "> -"
+        where += place + "\n"
+    parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
+    if plan.focus:
+        parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
+    if plan.preparation:
+        parts.append("Preparation:\n" + _quoted(plan.preparation) + "\n")
+    return "".join(parts)
+
+
+# With package G a no-show can only be reported for a setup both agreed to.
+NO_SHOW_LINE = "Not coming without cancelling can be reported as a no-show: 2 points.\n"
+
+
+def session_reminder_mail(
+    to: str, partner: str, start: datetime, plan: SessionPlan, link: str
+) -> Mail:
+    """FR-9: within the 24 h before the start, to each of the two. A booking made less than 24 h
+    before the start gets none (package H, decided 30.11.2026): it relies on the booking mail of
+    FR-8, which comes with CS 1's #14. Cancelling now always costs a point (FR-10), so the mail
+    says so plainly, as the session page does."""
+    kind = FORMAT_NAMES.get(plan.format, plan.format)
+    return Mail(
+        to=to,
+        subject=f"Reminder: your mock interview on {_when(start)}",
+        text=(
+            "Hello,\n\n"
+            f"your {plan.minutes}-minute {kind} session starts on {_when(start)}\n"
+            "(Zurich time).\n\n"
+            f"Session page: {link}\n"
+            f"Your partner: {_name(partner)}\n\n"
+            f"{_setup_block(plan)}\n"
+            "If you cannot come, cancel on the session page, so that your partner knows.\n"
+            "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point.\n"
+            f"{NO_SHOW_LINE if plan.agreed else ''}\n"
             "Sankt Ready"
         ),
     )
