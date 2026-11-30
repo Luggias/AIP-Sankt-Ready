@@ -550,19 +550,18 @@ def booked_mail(
     booker: bool,
     calendar: CalendarPart | None,
     *,
-    minutes: int | None = None,
-    format: str | None = None,
-    agree_by: datetime | None = None,
-    free_until: datetime | None = None,
-    now: datetime | None = None,
+    minutes: int,
+    format: str,
+    agree_by: datetime | None,
+    free_until: datetime,
+    now: datetime,
 ) -> Mail:
     """FR-8, FR-36: the confirmation to both right after a booking, with the calendar invitation.
     NFR-8: it goes out in book() itself, not through the tick (review of PR #5). It says what
     comes next: agree on the setup (with the FR-12 deadline while it applies), and what cancelling
     costs (FR-10: free until 24 h before the start, then 1 point)."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
-    kind = FORMAT_NAMES.get(format or "", format or "")
-    session = f"{minutes}-minute {kind} session".replace("  ", " ") if minutes else "session"
+    session = f"{minutes}-minute {FORMAT_NAMES.get(format, format)} session"
     if booker:
         subject = f"Booked: mock interview with {partner}"
         first = f"you booked a {session} with {partner} on {_when(start)} (Zurich time)."
@@ -571,15 +570,13 @@ def booked_mail(
         first = f"{partner} booked your slot: a {session} on {_when(start)} (Zurich time)."
     # FR-10 with the actual time (rules.free_cancel_until); booked less than 24 h ahead, there is
     # no free window at all (code review of package H, part 2).
-    if free_until is not None and now is not None and free_until <= now:
+    if free_until <= now:
         cost = "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point."
-    elif free_until is not None:
+    else:
         cost = (
             f"Cancelling is free until {_when(free_until)} (Zurich time); after that it gives "
             "you 1 blacklist point."
         )
-    else:
-        cost = "Until 24 hours before the start this is free; later it gives you 1 point."
     paragraphs = [
         f"{first} {_where_in_calendar(calendar)}",
         "Next, agree on the setup (online or in person, focus, preparation) on the session page:",
@@ -593,7 +590,8 @@ def booked_mail(
     after.append(
         f"If you cannot come, cancel on the session page, so that your partner knows. {cost}"
     )
-    wrap = partial(textwrap.fill, width=72)
+    # not at hyphens or inside words: double names and "45-minute" stay whole (review of #33)
+    wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
     return Mail(
         to=to,
         subject=subject,

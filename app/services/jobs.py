@@ -609,14 +609,20 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
     session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
     mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
     counts = {"calendar_failing_mails": 0}
-    due = select(CalendarSettings.student_id).where(
-        CalendarSettings.source_url.is_not(None),
-        CalendarSettings.source_error.is_not(None),
-        CalendarSettings.source_synced_at <= now - busy.FAILING_AFTER,
-        or_(
-            CalendarSettings.source_failing_mailed_at.is_(None),
-            CalendarSettings.source_failing_mailed_at != CalendarSettings.source_synced_at,
-        ),
+    due = (
+        select(CalendarSettings.student_id)
+        .where(
+            CalendarSettings.source_url.is_not(None),
+            CalendarSettings.source_error.is_not(None),
+            CalendarSettings.source_synced_at <= now - busy.FAILING_AFTER,
+            or_(
+                CalendarSettings.source_failing_mailed_at.is_(None),
+                CalendarSettings.source_failing_mailed_at != CalendarSettings.source_synced_at,
+            ),
+        )
+        .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
+            CalendarSettings.source_synced_at, CalendarSettings.student_id
+        )
     )
     postponed = 0
     for student_id in db.scalars(due).all():

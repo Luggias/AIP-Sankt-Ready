@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.main import app
 from app.services import jobs, rate_limit
-from app.services.email import booking_cancelled_mail, setup_reminder_mail
+from app.services.email import booked_mail, booking_cancelled_mail, setup_reminder_mail
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import quarter_hour
 
@@ -228,3 +228,54 @@ def test_calendar_mail_marks_the_failure_not_the_tick(
     assert failing_mails(db, outbox) == 1
     db.refresh(settings)
     assert settings.source_failing_mailed_at == settings.source_synced_at
+
+
+def test_fr8_double_names_are_not_cut_at_the_hyphen():
+    """Review of #33 by CS 1: the confirmation wraps at 72, but not at hyphens or inside words."""
+    start = datetime(2026, 12, 3, 13, 0, tzinfo=UTC)
+    mail = booked_mail(
+        "a@x.ch",
+        "Anna-Lena Müller-Lüdenscheidt",
+        start,
+        "https://x/sessions/1",
+        True,
+        None,
+        minutes=45,
+        format="personal_fit",
+        agree_by=None,
+        free_until=start - timedelta(hours=24),
+        now=start - timedelta(days=5),
+    )
+    words = mail.text.split()
+    assert "Müller-Lüdenscheidt" in words and "45-minute" in words
+    assert all(not line.endswith("-") for line in mail.text.splitlines())
+
+
+def test_calendar_mails_go_to_the_oldest_failures_first(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Review of #33 by CS 1: when the 20 a day run out, the oldest failures get the mail. Ben's
+    row is added second (later in the table) but has the older failure, so he must come first."""
+    failing_calendar(db, client, outbox, hours=25)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    ben_id = db.query(m.User).filter_by(email=BEN).one().id
+    now = datetime.now(UTC)
+    db.add(
+        m.CalendarSettings(
+            student_id=ben_id,
+            source_url="https://calendar.example/ben.ics",
+            source_connected_at=now - timedelta(days=5),
+            source_synced_at=now - timedelta(hours=50),
+            source_error="The calendar server is too slow. Try again later.",
+        )
+    )
+    db.commit()
+    outbox.mails.clear()
+    cap = rate_limit.calendar_mails_total
+    cap.reset()
+    for _ in range(cap.limit - 1):
+        cap.hit("all")
+    assert failing_mails(db, outbox) == 1
+    (mail,) = outbox.mails
+    assert mail.to == BEN

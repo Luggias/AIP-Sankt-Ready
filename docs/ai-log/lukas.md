@@ -510,3 +510,10 @@ sie übersehen, weil ich danach nur die Kommentare zu #14 und die Reviews meiner
 gelesen habe; erst seine zweite Review um 18:02 hat es gezeigt. Behoben mit `break_long_words=False` und
 einem Test mit einem Teams-Link; ohne die Änderung schlägt er fehl. **Gelernt:** Vor jedem Push und jeder
 Bitte um Review alle Reviews auf dem PR lesen, nicht nur die Kommentare.
+
+**Review von CS 1 zu #33 (30.11.2026):** Drei kleine Punkte: Die Bestätigung brach Doppelnamen und «45-minute» am
+Bindestrich um (`textwrap.fill` ohne `break_on_hyphens=False`); die neuen Parameter von `booked_mail` waren
+optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free until» genannt; bei mehr als 20
+Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
+auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
+ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
