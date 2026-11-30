@@ -1,3 +1,6 @@
 # False alarm in commit f1b5898 (PR #7): AWS_BEARER_TOKEN_BEDROCK= was empty and gitleaks took the
 # next line (BEDROCK_REGION=eu-north-1) as its value. No key was committed.
 f1b58983d6d8d1518a61eac4b027dac1ca497111:.env.example:generic-api-key:17
+# False alarm in commit 312f3fa (PR #14, sixth review round): the test value "s3cr3t-0123456789" in
+# test_the_fork_server_starts_without_the_secrets is a placeholder, no key. Replaced afterwards.
+312f3fa204464815f8918eb2ef4c86c670ca8364:tests/test_busy.py:generic-api-key:961
