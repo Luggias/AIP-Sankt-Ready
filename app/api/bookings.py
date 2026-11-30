@@ -184,7 +184,10 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
             kind="cancel",
             booking_id=booking.id,
             own=student == user.id,
-            always=soon and student == partner_id,
+            # A point: always; within 48 hours without one: past the partner's inbox limits, but
+            # on the canceller's own limit, since it can be repeated (sixth round)
+            always=points > 0 and student == partner_id,
+            urgent=soon and student == partner_id,
             removal=removal is not None,
         )
     return CancelOut(points=points)

@@ -7,6 +7,8 @@ import ipaddress
 import logging
 import os
 import socket
+import threading
+import zlib
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 
@@ -196,7 +198,7 @@ def web(monkeypatch):
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (Web.hosts[host], 443))]
 
     @contextmanager
-    def open_(url, address, timeout):
+    def open_(url, address, deadline):
         Web.asked.append(url)
         Web.connected.append(str(address))
         yield Web.pages[url]
@@ -251,14 +253,14 @@ def test_any_unexpected_error_while_fetching_becomes_a_message(web, monkeypatch,
     secret = "https://calendar.example.com/owa/calendar/s3cr3t-token/calendar.ics"
 
     def broken(*args, **kwargs):
-        raise busy.httpx.InvalidURL(f"bad {secret}")  # not an httpx.HTTPError
+        raise busy.httpcore.UnsupportedProtocol(f"bad {secret}")  # no network error
 
     monkeypatch.setattr(busy, "_open", broken)
     with caplog.at_level(logging.WARNING), pytest.raises(busy.SourceError, match="cannot be read"):
         busy.fetch(secret)
     # The link gives read access to the calendar: never in the logs (review of PR #14 by CS 2).
     assert "s3cr3t-token" not in caplog.text
-    assert "InvalidURL" in caplog.text
+    assert "UnsupportedProtocol" in caplog.text
 
 
 # --- Review of PR #14 by CS 2 --------------------------------------------------------------------
@@ -530,21 +532,21 @@ def test_fr33_overlapping_windows_on_one_day_give_no_proposal_twice():
 
 
 def test_fetch_waits_for_the_server_only_as_long_as_is_left(web, monkeypatch):
-    """The 20 seconds also hold for connecting and the headers: each hop gets at most half of
-    what is left, and a redirect after the time is up is not followed."""
-    timeouts: list[float] = []
+    """The 20 seconds hold for all hops together: each ends at the same deadline, and a redirect
+    after the time is up is not followed (third and sixth round)."""
+    deadlines: list[float] = []
     now = iter([0, 0, 15, 25])  # the deadline is set at 0; hops start at 0, 15 and 25 s
     monkeypatch.setattr(busy.clock, "monotonic", lambda: next(now))
 
     @contextmanager
-    def open_(url, address, timeout):
-        timeouts.append(timeout)
+    def open_(url, address, deadline):
+        deadlines.append(deadline)
         yield FakeResponse(302, location="https://calendar.example.com/next.ics")
 
     monkeypatch.setattr(busy, "_open", open_)
     with pytest.raises(busy.SourceError, match="too slow"):
         busy.fetch("https://calendar.example.com/a.ics")
-    assert timeouts == [10, 2.5]  # min(10, 20 / 2), then (20 - 15) / 2
+    assert deadlines == [20, 20]
 
 
 # --- Review of PR #14 by CS 2, fourth round -------------------------------------------------
@@ -653,20 +655,38 @@ def test_too_many_values_lines_or_components_are_refused(monkeypatch):
         ics_parse.check_size(ics(*["DTSTART:20261202T080000Z\r\n"] * 3))
     monkeypatch.setattr(ics_parse, "MAX_COMPONENTS", 2)
     with pytest.raises(busy.SourceError, match="too large"):
-        ics_parse.check_size(b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\n")
+        ics_parse.check_size(ics("", "", ""))
+    # In the process, after unfolding: also with parameters or folded (sixth round)
+    for begin in ("BEGIN;X=1:VEVENT", "BEGIN\r\n :VEVENT", "begin:vevent"):
+        sneaky = ics().replace(b"END:VCALENDAR", f"{begin}\r\nEND:VEVENT\r\n".encode() * 2)
+        with pytest.raises(busy.SourceError, match="too large"):
+            ics_parse.prepare(sneaky + b"END:VCALENDAR\r\n")
+    monkeypatch.setattr(ics_parse, "MAX_VALUES", 3)
+    single = "".join(f"EXDATE:2026120{d}T080000Z\r\n" for d in range(1, 5))  # 4 lines, 1 each
+    with pytest.raises(busy.SourceError, match="too large"):
+        ics_parse.prepare(ics(single))
+    with pytest.raises(busy.SourceError, match="too large"):  # commas in a parameter count too
+        ics_parse.prepare(ics("DTSTART;X-A=a,b,c,d,e:20261202T080000Z\r\n"))
 
 
 def test_the_process_drops_the_secrets_and_is_the_first_to_go(monkeypatch):
-    """It inherits the environment of the web server; and the kernel ends it before uvicorn."""
+    """It inherits the environment of the web server; and the kernel ends it before uvicorn.
+    Sixth round: a lower priority and a limit of processor time as well."""
     environ = {"SECRET_KEY": "s3cr3t", "DATABASE_URL": "postgresql://u:p@h/db"}
     monkeypatch.setattr(os, "environ", environ)
+    niced: list = []
+    monkeypatch.setattr(os, "nice", niced.append)
     limits: list = []
     import resource
 
     monkeypatch.setattr(resource, "setrlimit", lambda kind, value: limits.append((kind, value)))
     ics_parse._fence()
     assert environ == {}
-    assert limits == [(resource.RLIMIT_AS, (ics_parse.MEMORY_BYTES,) * 2)]
+    assert niced == [10]
+    assert limits == [
+        (resource.RLIMIT_AS, (ics_parse.MEMORY_BYTES,) * 2),
+        (resource.RLIMIT_CPU, (ics_parse.CPU_SECONDS, ics_parse.CPU_SECONDS + 1)),
+    ]
     # Two of them, uvicorn and the fork server (about 150 MB) fit in the container's 512 MiB.
     assert 2 * ics_parse.MEMORY_BYTES + 150 * 1024**2 < 512 * 1024**2
 
@@ -722,12 +742,8 @@ def test_a_gzip_bomb_is_never_unpacked_beyond_5_mb(web, monkeypatch):
             largest.append(len(out))
             return out
 
-        @property
-        def unconsumed_tail(self):
-            return self._inner.unconsumed_tail
-
-        def flush(self):
-            return self._inner.flush()
+        def __getattr__(self, name):  # eof, unused_data, unconsumed_tail, flush
+            return getattr(self._inner, name)
 
     monkeypatch.setattr(busy.zlib, "decompressobj", Watched)
     with pytest.raises(busy.SourceError, match="too large"):
@@ -765,3 +781,192 @@ def test_feed_tokens_are_hidden_in_the_access_log(caplog):
             access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", path, "1.1", 200)
     assert "Secret" not in caplog.text
     assert caplog.text.count("/api/feed/***") == 3
+
+
+# --- Sixth round: the fetch -------------------------------------------------------------------
+
+
+def test_nothing_may_follow_the_end_of_the_packed_data(web):
+    """zlib keeps whatever follows the end of a gzip stream, without limit and without output to
+    count: 32 bytes of calendar and then 50 MB took 2 GB and 10 s (sixth round)."""
+    packed = gzip.compress(b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+    cases = {
+        "garbage.ics": packed + b"x" * (6 * 1024 * 1024),  # in later chunks
+        "tail.ics": packed + b"x" * 10,  # in the same chunk
+        "two.ics": packed + packed,  # a second gzip member: refused, not cut off silently
+    }
+    for name, body in cases.items():
+        url = f"https://calendar.example.com/{name}"
+        web.pages[url] = FakeResponse(body=body, encoding="gzip", chunk=64 * 1024)
+        with pytest.raises(busy.SourceError, match="cannot read"):
+            busy.fetch(url)
+
+
+def test_broken_or_cut_off_packing_is_a_message(web):
+    raw_deflate = zlib.compressobj(wbits=-15)
+    cases = {
+        "raw.ics": (raw_deflate.compress(b"BEGIN:VCALENDAR") + raw_deflate.flush(), "deflate"),
+        "cut.ics": (gzip.compress(b"BEGIN:VCALENDAR" * 100)[:-10], "gzip"),
+    }
+    for name, (body, encoding) in cases.items():
+        url = f"https://calendar.example.com/{name}"
+        web.pages[url] = FakeResponse(body=body, encoding=encoding)
+        with pytest.raises(busy.SourceError, match="cannot read"):
+            busy.fetch(url)
+
+
+def test_the_bytes_sent_count_as_well(web):
+    """Also packed, more than 5 MB on the wire are refused (sixth round)."""
+    body = gzip.compress(os.urandom(6 * 1024 * 1024))  # does not shrink
+    web.pages["https://calendar.example.com/big.ics"] = FakeResponse(body=body, encoding="gzip")
+    with pytest.raises(busy.SourceError, match="too large"):
+        busy.fetch("https://calendar.example.com/big.ics")
+
+
+@pytest.fixture
+def trickle(monkeypatch):
+    """A real server on this machine that sends the start of its headers and then one byte at a
+    time, never finishing them (sixth round: fetch() still ran after 45 s)."""
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+    stop = threading.Event()
+
+    def serve():
+        conn, _ = server.accept()
+        with conn:
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nX-a: ")
+            while not stop.wait(0.1):
+                try:
+                    conn.sendall(b"a")
+                except OSError:
+                    return
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    monkeypatch.setattr(
+        busy, "pinned", lambda url, address: (f"http://127.0.0.1:{port}/a.ics", {"Host": "x"}, {})
+    )
+    yield
+    stop.set()
+    server.close()
+
+
+def test_headers_that_trickle_in_end_at_the_deadline(trickle):
+    """Ended by the time check or by the watchdog, whichever comes first; fetch() calls both
+    "too slow"."""
+    started = busy.clock.monotonic()
+    core = busy.httpcore
+    ended = (core.TimeoutException, core.NetworkError, core.ProtocolError)
+    with (
+        pytest.raises(ended),
+        busy._open(
+            "https://calendar.example.com/a.ics", ipaddress.ip_address("127.0.0.1"), started + 1
+        ),
+    ):
+        pass
+    assert busy.clock.monotonic() - started < 2
+
+
+def test_the_watchdog_shuts_a_blocked_read_at_the_deadline():
+    """Below the reads of httpcore (e.g. in the TLS handshake, which reads several times with
+    one timeout) the socket is shut down at the deadline."""
+    ours, theirs = socket.socketpair()
+    with theirs:
+        stream = busy._DeadlineStream(_Plain(ours), busy.clock.monotonic() + 0.5)
+        started = busy.clock.monotonic()
+        assert stream._stream.read(1024, None) == b""  # blocked without a timeout, then shut
+        assert busy.clock.monotonic() - started < 2
+        stream.close()
+
+
+class _Plain(busy.httpcore.NetworkStream):
+    def __init__(self, sock):
+        self._sock = sock
+
+    def read(self, max_bytes, timeout=None):
+        self._sock.settimeout(timeout)
+        return self._sock.recv(max_bytes)
+
+    def close(self):
+        self._sock.close()
+
+    def get_extra_info(self, info):
+        return self._sock if info == "socket" else None
+
+
+def test_at_most_four_fetches_at_a_time(web):
+    """Each holds up to 5 MB in the web server (sixth round)."""
+    for _ in range(busy.FETCH_LIMIT):
+        assert busy._FETCHES.acquire(timeout=1)
+    try:
+        with pytest.raises(busy.Busy):
+            busy.fetch("https://calendar.example.com/a.ics")
+    finally:
+        for _ in range(busy.FETCH_LIMIT):
+            busy._FETCHES.release()
+
+
+# --- Sixth round: the parser ------------------------------------------------------------------
+
+
+def test_a_calendar_that_starts_with_a_bom_is_read():
+    """Some exports from Windows (.NET, timetables) start with a byte order mark."""
+    event = "DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n"
+    assert parse_busy(b"\xef\xbb\xbf" + ics(event), NOW, END) == [
+        (utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))
+    ]
+
+
+def test_reminders_and_other_components_are_skipped_whole():
+    """A reminder (VALARM) in every event counted twice towards MAX_COMPONENTS and was parsed;
+    to-dos are not busy times at all (sixth round)."""
+    alarm = (
+        "BEGIN:VALARM\r\nTRIGGER:-PT15M\r\nACTION:DISPLAY\r\nDTSTART:20261202T000000Z\r\n"
+        "END:VALARM\r\n"
+    )
+    event = f"DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n{alarm}"
+    todo = "BEGIN:VTODO\r\nDTSTART:20261203T130000Z\r\nEND:VTODO\r\n"
+    raw = ics(event).replace(b"END:VCALENDAR", todo.encode() + b"END:VCALENDAR")
+    prepared = ics_parse.prepare(raw)
+    assert b"VALARM" not in prepared and b"VTODO" not in prepared
+    assert parse_busy(raw, NOW, END) == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
+    many = ics(*[event] * (ics_parse.MAX_COMPONENTS // 2 + 10))  # over the limit with alarms
+    ics_parse.check_size(many)  # only the events count
+    assert ics_parse.prepare(many).count(b"BEGIN:VEVENT") == ics_parse.MAX_COMPONENTS // 2 + 10
+
+
+def test_a_zone_with_the_same_days_but_another_hour_is_not_taken_for_a_known_one():
+    """Chisinau changes on the same Sundays as Athens, but an hour earlier: read by its own
+    rules, not as Europe/Athens (sixth round)."""
+    chisinau = (
+        "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n"
+        "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0300\r\nTZOFFSETTO:+0200\r\n"
+        "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n"
+        "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0300\r\n"
+        "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+    )
+    assert b"VTIMEZONE" in ics_parse.prepare(ics_in_zone(chisinau))  # kept, not replaced
+    athens = chisinau.replace("T030000", "T040000").replace("T020000", "T030000")
+    assert b"VTIMEZONE" not in ics_parse.prepare(ics_in_zone(athens))
+
+
+def test_the_fork_server_starts_without_the_secrets(monkeypatch):
+    seen: list[dict] = []
+    monkeypatch.setattr(
+        ics_parse.multiprocessing.forkserver,
+        "ensure_running",
+        lambda: seen.append(dict(os.environ)),
+    )
+    monkeypatch.setenv("SECRET_KEY", "s3cr3t-0123456789")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    ics_parse.start_fork_server()
+    [environment] = seen
+    assert "SECRET_KEY" not in environment and "DATABASE_URL" not in environment
+    assert environment["PATH"] == "/usr/bin"
+    assert os.environ["SECRET_KEY"] == "s3cr3t-0123456789"  # the web server keeps its own
+    assert environment[ics_parse.IN_FORK_SERVER] == "1"
+    assert ics_parse.IN_FORK_SERVER not in os.environ
+    monkeypatch.setenv(ics_parse.IN_FORK_SERVER, "1")  # inside the fork server: nothing starts
+    ics_parse.start_fork_server()
+    assert len(seen) == 1

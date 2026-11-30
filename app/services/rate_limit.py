@@ -75,6 +75,16 @@ class RateLimiter:
         arrive together all pass the check before any of them is counted."""
         return try_hit_all((self, key))
 
+    def undo(self, key: str) -> None:
+        """Take back the last hit of ``key``: the request it counted did not happen after all
+        (connecting a calendar while no process was free, sixth round)."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            if hits:
+                hits.pop()
+                if not hits:
+                    del self._hits[key]
+
     def reset(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:
@@ -160,18 +170,21 @@ cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 use
 
 # Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
 # cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
-# up another student's limit and block their reset mails (review of FR-10). All of them together
-# stay below mails_total, so sign-up and reset mails keep 80 a day (review of PR #14). Only a real
-# cancellation shortly before the session (session_mail.send, always=True) passes this cap; it
-# costs a point, so it cannot be repeated for free.
-session_mails_total = RateLimiter(200, DAY)
+# up another student's limit and block their reset mails (review of FR-10). Session mails and
+# removals of calendar entries together stay below mails_total, so sign-up and reset mails keep 80
+# a day (review of PR #14, sixth round: 160 + 40 = 200). Removals have a cap of their own, so
+# entries gathered over many days cannot use up the day's mails when they are removed at once.
+# Only a cancellation that costs a point (session_mail.send, always=True) passes both caps; it
+# cannot be repeated for free.
+session_mails_total = RateLimiter(160, DAY)
+removal_mails_total = RateLimiter(40, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
-# account can cause at most a tenth of session_mails_total, so it takes 10 accounts to use it up
-# (fifth round). A mail that brings a calendar entry counts twice, here and on
-# session_mails_total, and pays its removal ahead, which then counts on neither (session_mail.py).
-# About 5 bookings a day with invitations to both; beyond that a mail is skipped, also the
-# partner's confirmation (FR-8, docs/calendar.md).
-session_mails_by_sender = RateLimiter(20, DAY)
+# account can cause at most a fifth of session_mails_total. A mail that brings a calendar entry
+# counts twice here (fifth round), since its removal later counts on no limit of the student.
+# About 3 to 4 sessions a day with invitations to both and a setup saved twice (sixth round:
+# 30 instead of 20); beyond that a mail is skipped, also the partner's confirmation (FR-8,
+# docs/calendar.md).
+session_mails_by_sender = RateLimiter(30, DAY)
 
 # Per kind (review of PR #14 by CS 2, third round): per recipient and sender, so one partner who
 # saves the setup again and again cannot use up the mails another student gets from everyone else;
@@ -209,6 +222,7 @@ ALL = [
     mails_by_ip,
     mails_total,
     session_mails_total,
+    removal_mails_total,
     session_mails_by_sender,
     cancel_mails_by_pair,
     cancel_mails_by_recipient,

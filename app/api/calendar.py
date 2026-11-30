@@ -276,7 +276,9 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
     db.commit()
     try:
         return busy.parse_busy(busy.fetch(busy.normalise_url(link)), now, now + busy.HORIZON)
-    except busy.Busy as error:  # the process for the pages is taken: try again (fifth round)
+    except busy.Busy as error:  # no fetch or process free: try again (fifth round), and the try
+        # does not count, since nothing was read (sixth round)
+        rate_limit.calendar_connects_by_student.undo(str(student_id))
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(error)) from None
     except busy.SourceError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None

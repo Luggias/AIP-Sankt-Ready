@@ -4,6 +4,7 @@ Every job must be safe to run twice or late: it only looks at the current state 
 """
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -250,6 +251,20 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
     failed last time come last, so a few broken links cannot take the time of all the others.
     The tick runs the deadlines of FR-12 before this (app/api/internal.py)."""
     counts = {"calendars_synced": 0, "calendars_postponed": 0}
+    # One tick at a time reads calendars; a second one in the same moment leaves it to the first
+    # (sixth round). One replica, so a lock of the process is enough (infra/azure-setup.sh).
+    if not _SYNCING.acquire(blocking=False):
+        return counts
+    try:
+        return _sync_due(db, now, budget, counts)
+    finally:
+        _SYNCING.release()
+
+
+_SYNCING = threading.Lock()
+
+
+def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int]) -> dict[str, int]:
     due = db.scalars(
         select(CalendarSettings)
         .where(

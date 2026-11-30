@@ -102,14 +102,14 @@ def cancel(mailer: Mailer, sender: int, removal: bool, to: str = ANNA_MAIL) -> b
     )
 
 
-def test_one_student_causes_at_most_20_session_mails_a_day_also_to_themselves():
+def test_one_student_causes_at_most_30_session_mails_a_day_also_to_themselves():
     """Several accounts booking each other used up the cap for everyone; now one account can
-    use only a tenth of it."""
+    use only a fifth of it (fourth round, 30 since the sixth)."""
     mailer = Mailer()
-    for i in range(30):
+    for i in range(40):
         invite(mailer, BEN, to=f"student{i}@student.unisg.ch")
-    assert len(mailer.mails) == rate_limit.session_mails_by_sender.limit == 20
-    assert rate_limit.session_mails_by_sender.limit * 10 == rate_limit.session_mails_total.limit
+    assert len(mailer.mails) == rate_limit.session_mails_by_sender.limit == 30
+    assert rate_limit.session_mails_by_sender.limit * 5 <= rate_limit.session_mails_total.limit
 
 
 def test_removing_an_entry_is_not_held_back_by_the_limits_of_one_student():
@@ -156,12 +156,12 @@ def resend(mailer: Mailer, sender: int, i: int, removal: bool) -> bool:
     )
 
 
-def test_one_account_causes_at_most_20_session_mails_a_day_removals_included():
-    """CS 2's two loops together: turning invitations on and off, and booking and cancelling.
-    An entry counts twice and pays its removal, so one account causes at most 20 mails, and it
-    takes 10 accounts to use up the cap of 200."""
-    per_account = []
-    for account in range(10):
+def test_session_mails_and_removals_together_leave_80_for_sign_up_and_reset():
+    """CS 2's two loops, turning invitations on and off and booking and cancelling, by 20
+    accounts: an entry counts twice on the account, removals stop at their own cap, and sign-up
+    and reset keep their 80 (fifth and sixth round)."""
+    sent, first = 0, None
+    for account in range(20):
         mailer = Mailer()
         sender = 100 + account
         for i in range(30):  # turning on: an entry each, then off: its removal
@@ -170,17 +170,48 @@ def test_one_account_causes_at_most_20_session_mails_a_day_removals_included():
         for i in range(30):  # booking: an entry for the partner, then cancelling: its removal
             if entry(mailer, sender, 1000 * account + i):
                 cancel(mailer, sender, removal=True, to=f"student{1000 * account + i}@x.ch")
-        per_account.append(len(mailer.mails))
-    assert per_account == [20] * 10
-    assert rate_limit.session_mails_total.blocked("all")
-    # The removals of the entries that went out are paid already: they still go.
-    assert cancel(Mailer(), 999, removal=True)
+        sent += len(mailer.mails)
+        first = first if first is not None else len(mailer.mails)
+    assert first == 30  # 15 entries (30 on the limit) and their 15 removals
+    assert sent == rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit
+    assert rate_limit.mails_total.limit - sent >= 80
+    assert not rate_limit.mails_total.blocked("all")
+
+
+def test_removals_gathered_over_days_stop_at_their_own_cap():
+    """Entries collected over two weeks, removed in one day, must not use up the day's mails
+    (sixth round)."""
+    mailer = Mailer()
+    removed = [cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch") for i in range(100)]
+    assert removed.count(True) == rate_limit.removal_mails_total.limit == 40
+    assert invite(mailer, BEN)  # the other session mails are not touched
+
+
+def test_a_cancellation_shortly_before_reaches_the_partner_within_the_own_limit():
+    """Within 48 hours past the partner's inbox limit (review of PR #13); without a point it
+    still counts on the canceller's own limit, so it cannot be repeated without end (sixth
+    round). With a point it always goes."""
+    mailer = Mailer()
+    for _ in range(rate_limit.cancel_mails_by_recipient.limit):
+        rate_limit.cancel_mails_by_recipient.hit(ANNA_MAIL)
+
+    def late(urgent=False, always=False):
+        mail = Mail(to=ANNA_MAIL, subject="Your mock interview was cancelled", text="...")
+        return session_mail.send(
+            mailer, mail, sender=BEN, kind="cancel", booking_id=1, urgent=urgent, always=always
+        )
+
+    assert not late()  # Anna's inbox is at its limit
+    sent = [late(urgent=True) for _ in range(40)]
+    assert sent.count(True) == rate_limit.session_mails_by_sender.limit
+    assert late(always=True)
 
 
 def test_resent_entries_count_on_the_own_limit_and_pay_their_removal():
+    """15 a day with 30 on the limit (docs/calendar.md)."""
     mailer = Mailer()
     resent = [resend(mailer, ANNA, i, removal=False) for i in range(25)]
-    assert resent.count(True) == rate_limit.session_mails_by_sender.limit // 2 == 10
+    assert resent.count(True) == rate_limit.session_mails_by_sender.limit // 2 == 15
     assert not invite(mailer, ANNA)  # her own mails of the day are used up
     assert all(resend(mailer, ANNA, i, removal=True) for i in range(10))  # paid ahead
 

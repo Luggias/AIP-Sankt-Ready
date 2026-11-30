@@ -167,10 +167,10 @@ def test_fr10_booking_and_cancelling_again_and_again_does_not_flood_the_inbox(
     invitations = [m for m in to_anna if m.calendar and m.calendar.method == "REQUEST"]
     cancelled = [m for m in to_anna if "cancelled your session" in m.text]
     removals = [m for m in cancelled if m.calendar and m.calendar.method == "CANCEL"]
-    # Ben's 20 session mails a day: each booking brings Ben and Anna an entry, which counts twice
-    # since it pays its removal ahead (fifth round), so 5 bookings; the first one is in the
-    # fixture (its mails are not in the outbox).
-    assert len(invitations) == 4
+    # Ben's 30 session mails a day: each booking brings Ben and Anna an entry, which counts twice
+    # (fifth round), so 7 bookings; the first one is in the fixture (its mails are not in the
+    # outbox).
+    assert len(invitations) == rate_limit.session_mails_by_sender.limit // 4 - 1 == 6
     assert len(removals) == len(invitations) + 1  # each entry leaves the calendar again
     # Without an entry the cancellation is an ordinary mail of Ben's, and his are used up.
     assert cancelled == removals
@@ -239,3 +239,16 @@ def test_fr10_the_cancellation_mail_says_the_teams_meeting_stays(
     # The partner's mail; Ben gets his own calendar removal as well (FR-37).
     [mail] = [m for m in outbox.mails if m.to == ANNA]
     assert ("Teams meeting for this session stays" in mail.text) is teams
+
+
+def test_fr10_a_cancellation_that_costs_a_point_always_reaches_the_partner(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    """Sixth round: past every limit of the student, since it cannot be repeated for free."""
+    ben, booking_id, _ = book(client, outbox, timedelta(hours=5))
+    ben_id = db.scalar(select(m.User.id).where(m.User.email == BEN))
+    for _ in range(rate_limit.session_mails_by_sender.limit):
+        rate_limit.session_mails_by_sender.hit(str(ben_id))
+    outbox.mails.clear()
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").json() == {"points": 1}
+    assert ANNA in [mail.to for mail in outbox.mails]
