@@ -214,6 +214,20 @@ def suspended_cancelled_mail(to: str, partner: str, start: datetime, until: date
     )
 
 
+def suspension_lifted_mail(to: str, blacklist_link: str) -> Mail:
+    """FR-27: the suspension is over, once per suspension (jobs.suspension_lifted)."""
+    return Mail(
+        to=to,
+        subject="Your suspension has ended",
+        text=(
+            "Hello,\n\n"
+            "your suspension has ended. You can book and publish slots again.\n\n"
+            f"Your points: {blacklist_link}\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
 def partner_suspended_mail(
     to: str, partner: str, start: datetime, slot_open: bool, teams: bool = False
 ) -> Mail:

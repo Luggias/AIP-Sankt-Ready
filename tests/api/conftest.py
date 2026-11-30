@@ -36,7 +36,8 @@ def engine():
     )
     event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     Base.metadata.create_all(engine)
-    return engine
+    yield engine
+    engine.dispose()  # closes the in-memory database (no ResourceWarning at garbage collection)
 
 
 @pytest.fixture
