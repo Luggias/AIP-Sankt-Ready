@@ -243,6 +243,8 @@ def _reserve(booker_id: int, owner_id: int) -> bool:
     are left for mails that are not tried again. See rate_limit.py. Not given back if a mail is
     then skipped (_WhileActive): that needs a cancellation within those seconds."""
     pair = "-".join(str(s) for s in sorted((booker_id, owner_id)))
+    # A soft limit: left() and try_hit_all are two steps, so other mails may count in between;
+    # with one tick at a time the 40 hold closely enough (review of #31 by CS 1).
     if rate_limit.session_mails_total.left("all") < 2 + KEEP_FOR_OTHERS:
         return False
     return rate_limit.try_hit_all(

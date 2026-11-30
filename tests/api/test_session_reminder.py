@@ -337,6 +337,20 @@ def test_fr9_long_partner_text_is_wrapped_behind_the_quote_mark(
     assert "\nSession page: https://evil" not in text
 
 
+def test_fr9_a_long_meeting_link_stays_whole_on_one_line(session, db: Session, outbox: Outbox):
+    """Review of #31 by CS 1: a link has no spaces; cut at 72 characters, mail apps would link
+    only its first part (Teams links are about 200 characters, Zoom needs the whole pwd)."""
+    anna, ben, booking_id, start = session
+    teams = (
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NjQ1ZTJhYjEtYzZiNS00ZDA0LWE5YTQt"
+        "YjQ2ZjE0NzE5ZjNj%40thread.v2/0?context=%7b%22Tid%22%3a%22a7b3%22%7d"
+    )
+    agree(anna, ben, booking_id, {"online": True, "location": teams})
+    outbox.mails.clear()
+    remind(db, outbox, start - timedelta(hours=23))
+    assert f"Online, link:\n> {teams}\n" in to(outbox, "ben").text
+
+
 def test_fr9_the_partner_name_is_one_visible_line(session, db: Session, outbox: Outbox):
     """Second round: the name is not agreed to like the setup; only visible characters."""
     _, _, booking_id, start = session
