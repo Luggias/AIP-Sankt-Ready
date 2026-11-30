@@ -331,3 +331,28 @@ Brevo fallen können. Jetzt: höchstens 3 Versuche, frühestens 6 h nach dem let
 mit `skip_locked`, und eine eigene Fehlermeldung im Log, wenn aufgegeben wird. Die Migration `8f523a1619bf` ist
 im selben PR geändert; wer sie lokal schon hatte, muss die Datenbank neu aufsetzen. **Gelernt:** Nach einem
 Ersetzen per Skript das Ergebnis ansehen, nicht nur die Tests: Toter Code lässt jeden Test grün.
+
+### 30.11.2026: Review von #14 (Kalender, CS 1), Runden 5 und 6
+
+**Prompt (gekürzt):** > Prüfe, wo wir stehen. – Thierry hat auf #14 geantwortet, prüfe nochmals. – Bitte als
+> Review-Kommentar posten.
+
+**Was zurückkam:** Pro Runde je ein unabhängiger `/code-review` (high) und `/security-review`, dazu meine eigenen
+Messungen. Runde 5 (auf `65d9eff`): Die Blocker aus Runde 4 waren gelöst (30. Februar nach 8 s beendet, Outlook
+0,62 s), aber ein Kalender aus 5 MB Kommas belegte 1,3 GB bei einem Container mit 0,5 GiB, und eine gzip-Bombe
+entpackte 64 KiB zu 67 MB im Webprozess. Runde 6 (auf `89a6745`): beides behoben (49 MB, Bombe im ersten Chunk
+abgelehnt), dafür neu: Daten nach dem Ende des gzip-Stroms (50 MB Müll → 1,96 GB), Header, die Byte für Byte
+kommen und die 20 s umgehen, eine BOM, die seit dem neuen Filter abgelehnt wird, und Absagen 24–48 h vor Beginn,
+die alle Mail-Limits umgehen (aus #13).
+
+**Was ich geprüft oder korrigiert habe:** Die Zahlen zu Speicher, gzip und BOM selbst nachgemessen, bevor ich
+sie weitergab; die Containergrösse in `infra/azure-setup.sh` nachgesehen; beim Mail-Befund nachgesehen, dass er
+aus #13 stammt, und ihn deshalb als «älter als dieser PR» markiert. Die Slowloris-Messung habe ich nicht selbst
+wiederholt und das im Review so geschrieben.
+
+**Fehler / Debugging:** Die gzip-Bombe stand seit Runde 1 im Code; ich hatte sie übersehen und das im Review
+gesagt. Meine Probe-Skripte brachen mit dem neuen `forkserver` ab, weil ihnen `if __name__ == "__main__"`
+fehlte; das war mein Skript, nicht #14.
+
+**Gelernt:** Ein Fix für eine Klasse von Problemen (Zeit pro Lesevorgang, Grösse der Ausgabe) deckt oft nur die
+Hälfte ab: Pro Lesen begrenzt ist nicht pro Anfrage begrenzt, und die Ausgabe begrenzt ist nicht die Eingabe.
