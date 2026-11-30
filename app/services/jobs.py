@@ -44,6 +44,9 @@ from domain.booking_rules import SetupStatus
 
 log = logging.getLogger(__name__)
 
+# FR-27: tries of the mail «Your suspension has ended», one per tick (review of PR #28 by CS 1).
+MAX_LIFTED_MAIL_TRIES = 3
+
 
 def delete_expired(db: Session, now: datetime) -> dict[str, int]:
     """FR-23: profiles whose confirmation link was not clicked within 24 h are deleted.
@@ -125,7 +128,9 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     return counts
 
 
-def suspension_cancellations(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+def suspension_cancellations(
+    db: Session, now: datetime, mailer: EmailSender, until: dict[int, datetime] | None = None
+) -> dict[str, int]:
     """FR-29: the future sessions of a suspended student are cancelled, without points for anyone
     (CancelReason.SUSPENSION). Both are told: the suspended student with the end of the
     suspension, the other only that the session does not take place. A slot of the suspended
@@ -133,9 +138,12 @@ def suspension_cancellations(db: Session, now: datetime, mailer: EmailSender) ->
 
     Runs in every tick, so a suspension from a late cancellation (FR-10) reaches the bookings
     within 10 minutes. Each booking is locked while it is decided, like in setup_deadlines.
+    ``until``: rules.suspensions, computed once by the tick for this job and suspension_lifted
+    (review of PR #28 by CS 1).
     """
     counts = {"suspension_cancellations": 0}
-    until = rules.suspensions(db, now)
+    if until is None:
+        until = rules.suspensions(db, now)
     if not until:
         return counts
     due = (
@@ -215,28 +223,86 @@ def _tell_both(
             log.exception("Sending %r for booking %s failed", mail.subject, booking.id)
 
 
-def suspension_lifted(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+def suspension_lifted(
+    db: Session, now: datetime, mailer: EmailSender, until: dict[int, datetime] | None = None
+) -> dict[str, int]:
     """FR-27: when a suspension ends, the student gets one mail. Suspensions are computed, not
     stored (rules.suspensions), so each tick first notes who is suspended and until when
     (SuspensionNotice), then mails everyone noted who is no longer suspended. That also covers a
     suspension that ends early because a late report made a no-show mutual (option D), and a
     tick that did not run: the mail comes with the next one. A new suspension after one that
-    ended starts a new notice. Each notice is locked while its mail is decided, so two ticks
-    at the same moment send it once."""
+    ended starts a new notice.
+
+    The blacklist page promises this mail, so it is marked as sent only after it went out
+    (review of PR #28 by CS 1): a failed try comes back in the next tick, at most
+    MAX_LIFTED_MAIL_TRIES times. The notice stays locked while the mail is sent, so two ticks at
+    the same moment send it once. ``until``: as in suspension_cancellations."""
     counts = {"suspension_lifted_mails": 0}
-    until = rules.suspensions(db, now)
-    notices = {n.student_id: n for n in db.scalars(select(SuspensionNotice))}
+    if until is None:
+        until = rules.suspensions(db, now)
+    # Only the notices this tick needs, not every one ever sent (review of PR #28 by CS 1).
+    notices = {
+        n.student_id: n
+        for n in db.scalars(
+            select(SuspensionNotice).where(
+                or_(
+                    SuspensionNotice.lifted_mail_at.is_(None),
+                    SuspensionNotice.student_id.in_(until),
+                )
+            )
+        )
+    }
     for student_id, end in until.items():
         notice = notices.get(student_id)
         if notice is None:
             db.add(SuspensionNotice(student_id=student_id, until=end))
         elif notice.lifted_mail_at is not None or notice.until != end:
             notice.until, notice.lifted_mail_at = end, None  # a new or recomputed suspension
+            notice.lifted_mail_tries = 0
     try:
         db.commit()
     except IntegrityError:  # another tick noted the same student a moment ago: the next tick
         db.rollback()  # sees both and goes on (code review of package G)
         return counts
+
+    for student_id, notice in notices.items():
+        if (
+            student_id in until
+            or notice.lifted_mail_at is not None
+            or notice.lifted_mail_tries >= MAX_LIFTED_MAIL_TRIES
+        ):
+            continue
+        locked = db.scalar(
+            select(SuspensionNotice)
+            .where(
+                SuspensionNotice.student_id == student_id,
+                SuspensionNotice.lifted_mail_at.is_(None),
+                SuspensionNotice.lifted_mail_tries < MAX_LIFTED_MAIL_TRIES,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:  # sent by another tick in the meantime
+            db.rollback()
+            continue
+        email = db.scalar(select(User.email).where(User.id == student_id))
+        link = f"{get_settings().app_base_url.rstrip('/')}/blacklist"
+        try:
+            mailer.send(suspension_lifted_mail(email, link))
+        except Exception:
+            locked.lifted_mail_tries += 1
+            db.commit()  # releases the lock; the next tick tries again
+            log.exception(
+                "Sending the end of the suspension to student %s failed (try %s of %s)",
+                student_id,
+                locked.lifted_mail_tries,
+                MAX_LIFTED_MAIL_TRIES,
+            )
+            continue
+        locked.lifted_mail_at = now
+        db.commit()
+        counts["suspension_lifted_mails"] += 1
+    return counts
 
     for student_id, notice in notices.items():
         if student_id in until or notice.lifted_mail_at is not None:

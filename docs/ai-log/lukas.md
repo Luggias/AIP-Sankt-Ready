@@ -298,3 +298,27 @@ Umgehungen mit seinem Test nachgestellt, bevor ich sie weitergab. Daraus wurde d
 beidseitig vereinbartem Setup» (deckt alle drei Angriffe; die Tests des Agenten schlagen jetzt fehl, wie sie
 sollen). Gelernt: Eine Zeitgrenze war ein Stellvertreter für das, worauf es ankommt (gab es einen Ort, an den
 man kommen konnte?); die Umgehungen fanden sich genau dort, wo der Stellvertreter und die Sache auseinanderlaufen.
+
+### Nachtrag 30.11.2026: zweite Review von CS 1 zu #28
+
+**Prompt (gekürzt):** > Studiere die neue Review von Thierry. – Danach: > Ja, so umsetzen, mit 3 Versuchen.
+> Aurel bitte von dir.
+
+**Was zurückkam:** Sechs kleine Punkte von Thierry, alle am Code nachgeprüft und zutreffend: Die Mail «Sperre
+aufgehoben» war vor dem Senden als gesendet markiert; der 409 hing am Wortlaut einer Meldung von BWL 3; die
+Blacklist las Punkte zweimal; der Tick rechnete die Sperren zweimal; `_with_scores` kopierte `_is_score`;
+`not_counted_because` war ungetestet. Claude Code schlug für jeden Punkt eine Lösung vor, die ohne Absprache mit
+BWL 3 geht, und fragte, ob die Mail bei einem Fehler wiederholt werden soll.
+
+**Was ich geprüft oder korrigiert habe:** Entscheid von mir: «mindestens einmal» für diese Mail, weil die
+Blacklist-Seite sie verspricht, aber höchstens 3 Versuche (Spalte `lifted_mail_tries` in der Migration, die
+noch nicht auf `main` ist). Die Anzahl der Bewertungen fragt jetzt `scores()` selbst, Rating für Rating; der
+Vorschlag an Aurel, dass `scores()` die Anzahl mitliefert, geht separat. Jeder neue Test wurde gegen eine
+absichtlich kaputte Version laufen gelassen und schlug dort fehl; der Test mit zwei Ticks gleichzeitig läuft
+gegen Postgres und schlägt ohne `FOR UPDATE` fehl.
+
+**Fehler / Debugging:** Eine Mutation blieb grün (die Grenze der Versuche in der ersten Schleife entfernt). Das
+ist kein Loch: Die gesperrte Abfrage prüft die Grenze nochmals, die erste Prüfung spart nur eine Abfrage.
+
+**Gelernt:** Wo zwei Ticks gleichzeitig laufen können, muss die Sperre so lange halten wie die Sache, die nur
+einmal passieren darf; hier also bis die Mail draussen ist, nicht nur bis zur Markierung.

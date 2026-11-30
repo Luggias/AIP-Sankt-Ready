@@ -101,16 +101,12 @@ def public_scores(
 
 
 def _with_scores(ratings) -> int:
-    """How many ratings the scores come from: the same as scores() takes, not a no-show and
-    the three public scores whole numbers 1-5 (independent code reviews of package G)."""
-
-    def score(value) -> bool:  # as ratings_blacklist._is_score: True is no score
-        return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 5
-
-    return sum(
-        not r.no_show and all(score(getattr(r, f)) for f in ratings_blacklist.PUBLIC_SCORES)
-        for r in ratings
-    )
+    """How many ratings the scores come from. Asked of BWL 3's scores() itself, one rating at a
+    time (repeated up to the minimum it needs), so the number always follows its rule of which
+    ratings count, instead of a copy of it (review of PR #28 by CS 1). [Proposed to BWL 3:
+    scores() returns the number as well.]"""
+    need = ratings_blacklist.MIN_RATINGS_FOR_SCORES
+    return sum(ratings_blacklist.scores([r] * need) is not None for r in ratings)
 
 
 def suspended_students(db: Session, now: datetime) -> set[int]:

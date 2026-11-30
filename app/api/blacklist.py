@@ -2,7 +2,7 @@
 
 Read only: points come from late cancellations (FR-10, app/api/bookings.py) and no-show reports
 (FR-26, app/api/ratings.py) and are never changed or deleted (NFR-4). Whether they still count
-is BWL 3's status(), via rules.status_of.
+is BWL 3's status(), from the same points as the history.
 """
 
 from datetime import datetime, timedelta
@@ -38,7 +38,6 @@ router = APIRouter(tags=["blacklist"])
 def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
     """FR-27: only the student's own points; nobody sees anyone else's."""
     now = utcnow()
-    status = rules.status_of(db, user.id, now)
     booker, owner = aliased(Profile), aliased(Profile)
     rows = db.execute(
         select(Point, Slot, booker.name, owner.name)
@@ -51,7 +50,11 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
     ).all()
     reports = repositories.no_show_ratings(db, {p.booking_id for p, *_ in rows})
     mutual = ratings_blacklist.mutual_no_shows(reports)
-    counted = rules.counted_points([repositories.to_domain_point(p) for p, *_ in rows], mutual)
+    points = [repositories.to_domain_point(p) for p, *_ in rows]
+    # The status from the same points and reports as the history, read once, so the two always
+    # agree (review of PR #28 by CS 1); as rules.status_of, which reads them itself.
+    status = ratings_blacklist.status(points, now, mutual_no_show_bookings=mutual)
+    counted = rules.counted_points(points, mutual)
     history = [
         PointOut(
             at=point.at,

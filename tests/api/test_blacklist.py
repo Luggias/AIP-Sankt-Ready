@@ -82,6 +82,7 @@ def test_fr26_a_mutual_no_show_is_marked_and_free(pair, db: Session):
         assert got["points"] == 0
         (point,) = got["history"]
         assert (point["mutual"], point["points"], point["counted"]) == (True, 2, 0)
+        assert point["not_counted_because"] == "free_mutual"
 
 
 def test_the_points_are_provisional_while_a_session_can_still_be_reported(pair, db: Session):
@@ -129,6 +130,49 @@ def test_fr28_points_during_a_suspension_count_for_nothing(pair, db: Session):
     got = ben.get("/api/blacklist").json()
     assert got["points"] == 4
     assert [p["counted"] for p in got["history"]] == [0, 1, 1, 1, 1]  # newest first
+    assert [p["not_counted_because"] for p in got["history"]] == [
+        "suspension",
+        None,
+        None,
+        None,
+        None,
+    ]
+
+
+def test_fr26_a_mutual_no_show_during_a_suspension_keeps_the_free_case(pair, db: Session):
+    """Review of PR #28 by CS 1: status() checks the suspension first, so a mutual no-show during
+    a suspension counts for nothing because of the suspension, and Ben's free mutual no-show
+    (option D) is still open for the next one, after the suspension. The page says which."""
+    anna, ben = pair
+    during = session(db, anna, ben, timedelta(hours=3))
+    after = session(db, anna, ben, timedelta(hours=2))
+    for hours in (3, 5, 7, 9):  # Ben: four late cancellations, suspended for 120 days
+        book_and_cancel_late(anna, ben, hours)
+    for booking in (during, after):
+        assert rate(anna, booking, no_show=True).status_code == 201
+        assert rate(ben, booking, no_show=True).status_code == 201
+    # The cancellations 125 days ago: suspended until 5 days ago. The first mutual no-show 60
+    # days ago, during the suspension; the second 2 hours ago, after it.
+    now = datetime.now(UTC)
+    for point in db.query(m.Point):
+        if point.reason is Reason.LATE_CANCELLATION:
+            point.at = now - timedelta(days=125, minutes=point.id)
+        elif point.booking_id == during:
+            point.at = now - timedelta(days=60)
+    db.commit()
+
+    history = ben.get("/api/blacklist").json()["history"]  # newest first
+    assert [(p["reason"], p["counted"], p["not_counted_because"]) for p in history] == [
+        ("no_show", 0, "free_mutual"),  # after: the free case was still open
+        ("no_show", 0, "suspension"),  # during the suspension
+        *[("late_cancellation", 1, None)] * 4,
+    ]
+    # Anna was never suspended: her first mutual no-show is the free one, the second counts.
+    history = anna.get("/api/blacklist").json()["history"]
+    assert [(p["counted"], p["not_counted_because"]) for p in history] == [
+        (2, None),
+        (0, "free_mutual"),
+    ]
 
 
 def test_nothing_is_provisional_once_both_rated(pair, db: Session):

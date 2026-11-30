@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.config import get_settings
 from app.main import app
-from app.services import jobs
+from app.services import jobs, rules
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_ratings import BEN, rate, session
 from tests.api.test_suspension import book_and_cancel_late, move_points_back
@@ -97,19 +97,72 @@ def test_fr26_a_suspension_lifted_by_a_mutual_no_show_is_told(pair, db: Session,
     assert tick(db, outbox) == {"suspension_lifted_mails": 1}
 
 
-def test_fr27_a_failed_mail_is_logged_and_not_sent_again(pair, db: Session, outbox: Outbox):
+class Broken:
+    def send(self, mail):
+        raise OSError("relay down")
+
+
+def test_fr27_a_failed_mail_is_sent_in_the_next_tick(pair, db: Session, outbox: Outbox):
+    """Review of PR #28 by CS 1: the blacklist page promises the mail, so a failed one is not
+    marked as sent and comes with the next tick."""
     anna, ben = pair
     suspend_ben(anna, ben)
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
 
-    class Broken:
-        def send(self, mail):
-            raise OSError("relay down")
+    assert jobs.suspension_lifted(db, datetime.now(UTC), Broken()) == {
+        "suspension_lifted_mails": 0  # counted only when sent
+    }
+    notice = db.scalar(select(m.SuspensionNotice))
+    db.refresh(notice)
+    assert (notice.lifted_mail_at, notice.lifted_mail_tries) == (None, 1)
 
-    sent = jobs.suspension_lifted(db, datetime.now(UTC), Broken())
-    assert sent == {"suspension_lifted_mails": 0}  # counted only when sent
+    assert tick(db, outbox) == {"suspension_lifted_mails": 1}
+    assert len(lifted_mails(outbox)) == 1
+    assert tick(db, outbox) == {"suspension_lifted_mails": 0}  # and then only once
+
+
+def test_fr27_at_most_three_tries(pair, db: Session, outbox: Outbox):
+    """A mail that fails again and again (e.g. a bad address) is not tried in every tick."""
+    anna, ben = pair
+    suspend_ben(anna, ben)
+    tick(db, outbox)
+    move_points_back(db, timedelta(days=121))
+    for _ in range(jobs.MAX_LIFTED_MAIL_TRIES):
+        jobs.suspension_lifted(db, datetime.now(UTC), Broken())
     assert tick(db, outbox) == {"suspension_lifted_mails": 0}
+    assert lifted_mails(outbox) == []
+
+
+def test_fr27_a_new_suspension_gets_its_tries_back(pair, db: Session, outbox: Outbox):
+    anna, ben = pair
+    suspend_ben(anna, ben)
+    tick(db, outbox)
+    move_points_back(db, timedelta(days=121))
+    for _ in range(jobs.MAX_LIFTED_MAIL_TRIES):
+        jobs.suspension_lifted(db, datetime.now(UTC), Broken())
+
+    suspend_ben(anna, ben, first_hour=11)  # suspended again
+    tick(db, outbox)
+    move_points_back(db, timedelta(days=121))
+    assert tick(db, outbox) == {"suspension_lifted_mails": 1}
+
+
+def test_fr27_and_fr29_the_tick_computes_the_suspensions_once(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of PR #28 by CS 1: both jobs of the tick use the same suspensions."""
+    calls = []
+    real = rules.suspensions
+
+    def counted(db, now):
+        calls.append(now)
+        return real(db, now)
+
+    monkeypatch.setattr(rules, "suspensions", counted)
+    secret = get_settings().tick_secret
+    assert client.post("/internal/tick", headers={"X-Tick-Secret": secret}).status_code == 200
+    assert len(calls) == 1
 
 
 def test_fr27_runs_in_the_tick(client: TestClient):

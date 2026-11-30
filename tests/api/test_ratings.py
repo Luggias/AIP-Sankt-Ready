@@ -171,6 +171,21 @@ def test_fr14_only_once_per_student_and_session(pair, db: Session):
     assert stored.punctuality == 5  # the first rating stands (NFR-4)
 
 
+def test_fr14_409_does_not_depend_on_the_wording_of_bwl_3(pair, db: Session, monkeypatch):
+    """Review of PR #28 by CS 1: if BWL 3 rewords the message of validate_rating, a second
+    rating is still a 409, not a 422."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, booking, **GOOD).status_code == 201
+    real = ratings_blacklist.validate_rating
+
+    def reworded(*args):
+        return ["Already rated." if "already" in e else e for e in real(*args)]
+
+    monkeypatch.setattr(ratings_blacklist, "validate_rating", reworded)
+    assert rate(ben, booking, **GOOD).status_code == 409
+
+
 def test_fr14_two_requests_at_once_store_one_rating(pair, db: Session, monkeypatch):
     """Both pass validate_rating before either is stored; the unique constraint decides."""
     anna, ben, *_ = pair

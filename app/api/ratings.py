@@ -66,11 +66,12 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         **body.model_dump(),
     )
     domain_booking = repositories.to_domain_booking(db, booking, slot)
-    errors = ratings_blacklist.validate_rating(
-        rating, domain_booking, repositories.ratings_of_booking(db, booking.id)
-    )
-    if ALREADY_RATED in errors:  # FR-14: the answer to a second submit, whatever else is wrong
+    existing = repositories.ratings_of_booking(db, booking.id)
+    # FR-14: the answer to a second submit, whatever else is wrong. Checked here, not by the
+    # wording of validate_rating's message, which BWL 3 may change (review of PR #28 by CS 1).
+    if any(r.rater_id == user.id for r in existing):
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
+    errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
     setup = db.get(BookingSetup, booking.id)
     if body.no_show and not no_show_allowed(
         slot.owner_id, booking.booker_id, domain_booking.agreed, setup

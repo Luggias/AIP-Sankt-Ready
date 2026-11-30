@@ -73,3 +73,6 @@ class SuspensionNotice(Base):
     )
     until: Mapped[datetime] = tz_datetime()  # the end of the suspension last seen
     lifted_mail_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # None: not sent yet
+    # Failed tries of the mail (review of PR #28 by CS 1): it is sent again in the next tick, at
+    # most MAX_LIFTED_MAIL_TRIES times, so a bad address does not come back every 10 minutes.
+    lifted_mail_tries: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
