@@ -243,8 +243,9 @@ Erinnerungen zählten auf kein Mail-Limit (zwei Konten mit vielen Sessions hätt
 Registrierung und Reset aufbrauchen können); Text aus dem Setup konnte eine falsche Zeile «Session page:»
 vor den echten Link setzen; die Punkte-Regel klang wie eine Bedingung, obwohl in den letzten 24 h jedes
 Storno einen Punkt kostet; kein Test prüfte, dass die Erinnerung im echten Tick und nach FR-12 läuft.
-Wichtigster Befund für mich: Meine Frage an mich selbst («keine Erinnerung bei Buchung unter 24 h, die
-Buchungsmail ist ja frisch») beruhte auf einer falschen Annahme. Auf `main` gibt es noch keine
+Wichtigster Befund für mich: Claude Code hatte mich gefragt, ob kurzfristige Buchungen eine Erinnerung
+bekommen, mit der Begründung, sie hätten «gerade die Buchungsmail» erhalten. Ich habe «nein» gewählt, doch
+die Begründung stimmte nicht. Auf `main` gibt es noch keine
 Buchungsmail, sie kommt erst mit #14. Der PR wird darum erst nach #14 gemergt. Ein Versuch, kurzfristige
 Buchungen in SQL zu filtern, scheiterte an der Datumsrechnung des eigenen UTC-Typs; gefiltert wird in
 Python vor der Sperre. Sechs absichtliche Fehler (Tick-Zeile weg, falsche Reihenfolge, Text, Zitat,
