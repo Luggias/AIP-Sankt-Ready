@@ -10,7 +10,7 @@ from datetime import UTC, datetime, time, timedelta
 
 import pytest
 
-from app.services import busy
+from app.services import busy, ics_parse
 from app.services.busy import Window, normalise_url, parse_busy, proposals
 from domain.testing import utc, zurich
 
@@ -320,7 +320,7 @@ def test_events_that_repeat_every_second_or_minute_are_refused(freq):
 
 
 def test_a_calendar_with_too_many_busy_times_is_cut_off_quickly(monkeypatch):
-    monkeypatch.setattr(busy, "MAX_BUSY", 50)
+    monkeypatch.setattr(ics_parse, "MAX_BUSY", 50)
     found = parse_busy(
         ics("DTSTART:20261202T130000Z\r\nDTEND:20261202T133000Z\r\nRRULE:FREQ=HOURLY\r\n"),
         NOW,
@@ -332,7 +332,7 @@ def test_a_calendar_with_too_many_busy_times_is_cut_off_quickly(monkeypatch):
 
 def test_free_events_count_towards_the_limit_of_events(monkeypatch):
     """Free events are not stored, but expanding them takes time as well."""
-    monkeypatch.setattr(busy, "MAX_EVENTS", 30)
+    monkeypatch.setattr(ics_parse, "MAX_EVENTS", 30)
     found = parse_busy(
         ics(
             "DTSTART:20261202T000000Z\r\nDTEND:20261202T000100Z\r\nRRULE:FREQ=HOURLY\r\n"
@@ -346,7 +346,7 @@ def test_free_events_count_towards_the_limit_of_events(monkeypatch):
 
 
 def test_reading_a_calendar_stops_after_5_seconds(monkeypatch):
-    monkeypatch.setattr(busy, "PARSE_SECONDS", -1)
+    monkeypatch.setattr(ics_parse, "PARSE_SECONDS", -1)
     with pytest.raises(busy.SourceError, match="too long"):
         parse_busy(ics("DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\n"), NOW, END)
 
@@ -475,8 +475,9 @@ def test_a_time_zone_that_repeats_every_minute_is_refused():
 
 def test_each_calendar_uses_its_own_time_zones():
     """The library caches a calendar's time zone for the whole process under its name and kept
-    the first one: the second calendar's 14:00 was read with the first calendar's offset."""
-    name = "W. Europe Standard Time"
+    the first one: the second calendar's 14:00 was read with the first calendar's offset. Now
+    each calendar is read in a process of its own."""
+    name = "Sankt Ready Test Zone"
     event = f"DTSTART;TZID={name}:20261202T140000\r\nDTEND;TZID={name}:20261202T150000\r\n"
     first = parse_busy(ics_in_zone(zone(name, "+0100"), event), NOW, END)
     second = parse_busy(ics_in_zone(zone(name, "+0300"), event), NOW, END)
@@ -485,10 +486,8 @@ def test_each_calendar_uses_its_own_time_zones():
 
 
 def test_a_refused_calendar_leaves_no_time_zone_behind():
-    """A time zone read from a refused calendar must not be used for the next one: without a
-    definition of its own, the Windows name means Europe/Paris. A name no other test uses, since
-    the old cache kept the first definition it saw."""
-    name = "Romance Standard Time"
+    """A time zone read from a refused calendar must not be used for the next one."""
+    name = "Sankt Ready Leak Zone"
     event = f"DTSTART;TZID={name}:20261202T140000\r\nDTEND;TZID={name}:20261202T150000\r\n"
     with pytest.raises(busy.SourceError):
         parse_busy(
@@ -496,7 +495,8 @@ def test_a_refused_calendar_leaves_no_time_zone_behind():
             NOW,
             END,
         )
-    assert parse_busy(ics(event), NOW, END) == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
+    found = parse_busy(ics_in_zone(zone(name, "+0100"), event), NOW, END)
+    assert found == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
 
 
 @pytest.mark.parametrize("count", ["-99999999999", "abc"])
@@ -535,3 +535,75 @@ def test_fetch_waits_for_the_server_only_as_long_as_is_left(web, monkeypatch):
     with pytest.raises(busy.SourceError, match="too slow"):
         busy.fetch("https://calendar.example.com/a.ics")
     assert timeouts == [10, 2.5]  # min(10, 20 / 2), then (20 - 15) / 2
+
+
+# --- Review of PR #14 by CS 2, fourth round -------------------------------------------------
+
+
+def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
+    """30 February: the estimate counts periods, so it passed, and the library searched day by day
+    until the year 9999 without ever returning, so the 5 seconds never got a turn. The process of
+    its own is ended after HARD_SECONDS (here 1 second instead of 8)."""
+    monkeypatch.setattr(ics_parse, "HARD_SECONDS", 1)
+    never = (
+        "DTSTART:20261201T080000Z\r\nDTEND:20261201T090000Z\r\n"
+        "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30\r\n"
+    )
+    started = busy.clock.monotonic()
+    with pytest.raises(busy.SourceError, match="too long"):
+        parse_busy(ics(*[never] * 5), NOW, END)
+    assert busy.clock.monotonic() - started < 3
+
+
+def outlook_series(count: int, since: int) -> bytes:
+    """Weekly series at 08:00 in Outlook's own time zone (Windows name, rules from 1601)."""
+    name = "W. Europe Standard Time"
+    zone_text = (
+        f"BEGIN:VTIMEZONE\r\nTZID:{name}\r\n"
+        "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n"
+        "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10\r\nEND:STANDARD\r\n"
+        "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
+        "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+    )
+    events = [
+        f"DTSTART;TZID={name}:{since}0105T080000\r\nDTEND;TZID={name}:{since}0105T083000\r\n"
+        f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
+        for i in range(count)
+    ]
+    return ics_in_zone(zone_text, *events)
+
+
+def test_outlook_series_are_read_quickly_with_the_right_times():
+    """Outlook's own time zone made every series expensive: 40 weekly series since 2010 were
+    refused after 5 seconds. The Windows name is read as Europe/Berlin instead."""
+    started = busy.clock.monotonic()
+    found = parse_busy(outlook_series(40, 2010), NOW, END)
+    assert busy.clock.monotonic() - started < 2
+    # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
+    assert found[0] == (utc(2026, 12, 2, 7), utc(2026, 12, 2, 7, 30))
+    assert len(found) == 40 * 4  # each weekday 8 times in four weeks, 40 series over 5 days
+
+
+def test_fr33_no_proposal_after_the_known_busy_times():
+    """The busy times reach until now + 28 days; on day 28 a proposal after that time of day
+    ignored the calendar (fourth round)."""
+    every_day = [Window(weekday=d, earliest=time(8), latest=time(18)) for d in range(7)]
+    starts = proposals(every_day, 60, NOW, [], until=END)
+    assert starts and max(starts) + timedelta(hours=1) <= END
+
+
+def test_feed_tokens_are_hidden_in_the_access_log():
+    from app.main import HideFeedTokens
+
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/api/feed/Secret-Token_123.ics", "1.1", 200),
+        None,
+    )
+    assert HideFeedTokens().filter(record)
+    assert "Secret" not in record.getMessage()
+    assert "/api/feed/***" in record.getMessage()

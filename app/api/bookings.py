@@ -80,6 +80,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)
+    invited = calendar.claim_entries(db, booking, (user.id, slot.owner_id))
     try:
         db.commit()
     except IntegrityError:  # NFR-3: another booking won the race for this slot
@@ -93,7 +94,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
     for student in (user.id, slot.owner_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        invite = calendar.invitation(item, to) if calendar.wants_invitations(db, student) else None
+        invite = calendar.invitation(item, to) if student in invited else None
         mail = booked_mail(to, item.partner, slot.start, link, student == user.id, invite)
         sent = session_mail.send(
             mailer,
@@ -103,9 +104,8 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             booking_id=booking.id,
             own=student == user.id,
         )
-        if sent and invite:
-            calendar.set_entry(booking, student, True)
-    db.commit()
+        if invite and not sent:
+            calendar.release_entry(db, booking.id, student)
     return BookingOut(
         id=booking.id,
         start=slot.start,
@@ -184,6 +184,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
             booking_id=booking.id,
             own=student == user.id,
             always=soon and student == partner_id,
+            removal=removal is not None,
         )
     return CancelOut(points=points)
 

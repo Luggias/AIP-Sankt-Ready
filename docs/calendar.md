@@ -23,7 +23,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 | Teil | FR | Wie | Code |
 |---|---|---|---|
 | Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert: Update mit höherer `SEQUENCE`. Storno (durch eine Person oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
-| Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. | `app/api/calendar.py` |
+| Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde). Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`. | `app/api/calendar.py` |
 | Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Der Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen. | `app/services/busy.py`, `app/api/calendar.py` |
 
 **Seite:** `/calendar` in der Navigation; Warnung bei Konflikten auf «My slots».
@@ -37,18 +37,31 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 - **FR-38:** Eine belegte Zeit, die genau eine eigene Session ist (die angenommene Einladung), zählt nicht.
 - **FR-33:** Wöchentliche Fenster in Zürcher Zeit, dazu Format und Länge. Vorschläge im Raster der Länge,
   auf die Viertelstunde, ohne Überschneidung mit belegten Zeiten, eigenen Slots und eigenen Sessions; nach
-  einem Konflikt wird die nächste Viertelstunde versucht. Veröffentlicht wird über `POST /api/slots`, also
-  mit allen Regeln von FR-4.
+  einem Konflikt wird die nächste Viertelstunde versucht. Kein Vorschlag endet nach «jetzt + 28 Tage», denn
+  nur bis dann sind die belegten Zeiten bekannt (Review PR #14, CS 2, vierte Runde). Veröffentlicht wird über
+  `POST /api/slots`, also mit allen Regeln von FR-4.
 - **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, bekommt auf «My slots» einen dezenten
   Hinweis («Note: your calendar shows you busy then»). Keine Mail (Entscheid CS 1, 25.11.2026).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
-- **Mail-Limits:** Buchungs- und Setup-Mails höchstens 10 von derselben Person an dasselbe Postfach, 50 pro
-  Postfach und 40 pro auslösende Person und Tag; Storno-Mails 5, 15 und 10 (Review von FR-10). Das Limit pro Paar
-  sorgt dafür, dass eine Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbraucht, die
-  die andere Person von allen anderen bekommt (Review PR #14, CS 2, dritte Runde). Mails an die auslösende
-  Person selbst zählen nur für ihr Postfach. Alle Mails zu Sessions zusammen höchstens 200 pro Tag, damit von
-  den 280 Mails am Tag immer 80 für Registrierung und neues Passwort bleiben (gleiche Review).
+- **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte und vierte
+  Runde):
+  - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. So kann eine
+    Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
+    von allen anderen bekommt.
+  - Pro Postfach: 50 und 15. Pro auslösende Person: 20 Mails zu Sessions, auch die an sie selbst, davon
+    höchstens 10 Absagen an andere.
+  - Alle zusammen höchstens 200 pro Tag; von den 280 Mails am Tag bleiben so 80 für Registrierung und neues
+    Passwort. Mehrere Konten, die sich den ganzen Tag gegenseitig buchen und stornieren, bräuchten 5, um das
+    auszuschöpfen; mehr Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
+  - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars
+    auf, nur die Tagesgrenzen: Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für
+    immer im Kalender, weil die Einladung durchkam und die Absage nicht. Es gibt nie mehr solche Absagen als
+    Einladungen.
+  - Einladungen nach dem Einschalten (siehe Feed) haben ein eigenes Limit von 20 pro Tag, damit sie nicht die
+    Buchungsmails desselben Tages verbrauchen.
+  - Eine echte Absage weniger als 48 Stunden vorher geht immer raus (nur die 280 gelten); sie kostet einen
+    Punkt, lässt sich also nicht gratis wiederholen.
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
@@ -62,7 +75,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Host-Header und für TLS (SNI, Prüfung des Zertifikats). Ein DNS-Server, der beim zweiten Mal eine interne
   Adresse nennt (z. B. den Metadaten-Dienst von Azure), wird gar nicht mehr gefragt. IPv4 zuerst, weil Azure
   Container Apps über IPv4 hinausgehen.
-- **Lesen der Datei** (Review PR #14, CS 2, drei Runden): Termine, die sich jede Sekunde oder Minute wiederholen,
+- **Lesen der Datei** (Review PR #14, CS 2, vier Runden, `app/services/ics_parse.py`): Termine, die sich jede Sekunde oder Minute wiederholen,
   lehnt die App vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier
   Wochen). Ebenso einen Kalender, dessen Serien von ihrem Beginn bis zum Ende der vier Wochen zusammen mehr als
   100 000 Mal vorkämen, geschätzt aus der Regel (Periode aus `FREQ` und `INTERVAL`, mal die Werte der BY-Regeln,
@@ -75,14 +88,27 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Runde). Gezählt werden sie bis 100 Jahre nach den vier Wochen, weil auch ein Termin weit in der Zukunft seine
   Zeit umrechnet; die Zeitzone von Outlook ab 1601 sind rund 2 × 525. Danach werden Wiederholungen
   einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
-- **Eigene Zeitzonen** (Review PR #14, CS 2, dritte Runde): Die Bibliothek merkt sich die Zeitzonen eines
-  Kalenders für den ganzen Prozess unter ihrem Namen und behält die erste. Ein Kalender mit
-  `TZID:W. Europe Standard Time` (so exportiert Outlook) und falschem Offset verschob so die belegten Zeiten
-  aller, die danach gelesen wurden. Jetzt wird jeder Kalender für sich gelesen, mit leerem Zwischenspeicher,
-  der danach wieder geleert wird (über `tzp.use`, die öffentliche Schnittstelle dafür). Kalender werden darum
-  nacheinander gelesen, nicht gleichzeitig; das Abrufen läuft weiter parallel.
+- **Ein Prozess pro Kalender** (vierte Runde): Diese Prüfungen fangen nur, was sie kennen. Eine Regel, die nie
+  zutrifft (30. Februar, `BYYEARDAY=366`, `BYWEEKNO=53` …), kam durch, und die Bibliothek suchte Tag für Tag bis
+  ins Jahr 9999, ohne dazwischen ein Ergebnis zu liefern; die 5 Sekunden kamen so nie zum Zug (60 Termine:
+  90 s). Darum liest ein eigener Prozess jeden Kalender und wird nach 8 Sekunden beendet, was er auch gerade
+  tut; höchstens 4 laufen gleichzeitig, jeder mit höchstens 1 GB Speicher (unter Linux). Die Prozesse kommen
+  von einem Fork-Server (`multiprocessing`, `forkserver`), der das Modul einmal geladen hat; ein Prozess
+  startet so in wenigen Millisekunden.
+- **Eigene Zeitzonen** (dritte und vierte Runde): Die Bibliothek merkt sich die Zeitzonen eines Kalenders für
+  den ganzen Prozess unter ihrem Namen und behält die erste. Ein Kalender mit falschem Offset verschob so die
+  belegten Zeiten aller, die danach gelesen wurden. Jetzt hat jeder Kalender seinen eigenen Prozess und damit
+  seinen eigenen Zwischenspeicher.
+- **Zeitzonen von Outlook** (vierte Runde): Outlook schreibt seine Zeitzonen selbst, mit Windows-Namen
+  (`W. Europe Standard Time`) und Regeln ab 1601, und die Bibliothek rechnete diese Regeln für jede
+  Wiederholung einer Serie neu aus: 40 Wochenserien seit 2010 wurden nach 5 Sekunden abgelehnt (gemessen von
+  CS 2; mit der Zeitzone von Google oder Apple 0,4 s). Die Windows-Namen werden vor dem Lesen als die Zeitzone
+  nachgeschlagen, für die sie stehen (`WINDOWS_TO_OLSON` aus der Bibliothek, z. B. Europe/Berlin), und die
+  eigene Definition des Kalenders wird dann nicht verwendet. Derselbe Kalender braucht jetzt unter 1 s, mit
+  den richtigen Zeiten. Für die HSG mit Microsoft 365 ist das der Normalfall.
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
-  20 Sekunden. Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
+  20 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
+  offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
   derselbe Link verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten
   Zeiten zurück.
 - **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro

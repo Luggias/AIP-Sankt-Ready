@@ -153,22 +153,32 @@ cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 use
 # Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
 # cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
 # up another student's limit and block their reset mails (review of FR-10). All of them together
-# stay below mails_total, so sign-up and reset mails always have 80 a day left (review of PR #14).
+# stay below mails_total, so sign-up and reset mails keep 80 a day (review of PR #14). Only a real
+# cancellation shortly before the session (session_mail.send, always=True) passes this cap; it
+# costs a point, so it cannot be repeated for free.
 session_mails_total = RateLimiter(200, DAY)
+# Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
+# account can use at most a tenth of session_mails_total. Removals of a calendar entry are not
+# counted here (see session_mail.py); there are never more of them than invitations, so several
+# accounts that book and cancel each other all day need 5 of them to use up the cap.
+session_mails_by_sender = RateLimiter(20, DAY)
 
-# Per kind, three limits (review of PR #14 by CS 2, third round): per recipient and sender, so one
-# partner who saves the setup again and again cannot use up the mails another student gets from
-# everyone else; per recipient, so several accounts together cannot flood one inbox; per sender.
+# Per kind (review of PR #14 by CS 2, third round): per recipient and sender, so one partner who
+# saves the setup again and again cannot use up the mails another student gets from everyone else;
+# per recipient, so several accounts together cannot flood one inbox.
 # Cancellation mails (FR-10): booking and cancelling early again and again.
 cancel_mails_by_pair = RateLimiter(5, DAY)
 cancel_mails_by_recipient = RateLimiter(15, DAY)
-cancel_mails_by_sender = RateLimiter(10, DAY)
+cancel_mails_by_sender = RateLimiter(10, DAY)  # to others
 
 # Calendar invitations (FR-36, FR-37): after a booking and every setup change both students get
 # the updated entry. A bit higher, for normal back and forth.
 invitation_mails_by_pair = RateLimiter(10, DAY)
 invitation_mails_by_recipient = RateLimiter(50, DAY)
-invitation_mails_by_sender = RateLimiter(40, DAY)
+
+# Turning invitations on again sends the entries of the sessions already booked (FR-36): a limit of
+# its own, so it does not use up the booking mails of the same day (fourth round).
+calendar_resends_by_student = RateLimiter(20, DAY)
 
 # Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
 # 40 seconds. Without a limit one student could tie up the app or use it against another server
@@ -189,11 +199,12 @@ ALL = [
     mails_by_ip,
     mails_total,
     session_mails_total,
+    session_mails_by_sender,
     cancel_mails_by_pair,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
     invitation_mails_by_pair,
     invitation_mails_by_recipient,
-    invitation_mails_by_sender,
+    calendar_resends_by_student,
     calendar_connects_by_student,
 ]

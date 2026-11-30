@@ -1,5 +1,7 @@
 """FastAPI application: JSON API under /api, built frontend for everything else."""
 
+import logging
+import re
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -24,6 +26,24 @@ from app.auth import public, require_login
 from app.config import get_settings
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+FEED_PATH = re.compile(r"/api/feed/[^/?\s\"]+")
+
+
+class HideFeedTokens(logging.Filter):
+    """The feed link is the key to a student's sessions (names, times, meeting links), and uvicorn
+    logs the path of every request, which goes to the logs of Azure. The token is replaced
+    (review of PR #14 by CS 2, fourth round)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                FEED_PATH.sub("/api/feed/***", a) if isinstance(a, str) else a for a in record.args
+            )
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(HideFeedTokens())
 
 # (prefix, router); tests/api/test_access_control.py walks this list as well.
 ROUTERS = [

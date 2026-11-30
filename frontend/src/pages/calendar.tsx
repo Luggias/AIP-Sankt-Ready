@@ -235,7 +235,7 @@ function BusyTimes({ state }: { state: CalendarState }) {
             onChange={(e) => setConsent(e.target.checked)}
           />
           <span>
-            I agree that Sankt Ready reads when I am busy in the next four weeks, every 10 minutes, until I disconnect.
+            I agree that Sankt Ready reads when I am busy in the next four weeks, about every 10 minutes, until I disconnect.
             Disconnecting deletes the link and all busy times.
           </span>
         </label>

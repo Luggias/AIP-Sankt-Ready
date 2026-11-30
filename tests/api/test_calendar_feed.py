@@ -131,19 +131,20 @@ def test_turning_invitations_off_moves_booked_sessions_to_the_feed(booked, outbo
 def test_a_cancellation_removes_the_entry_also_after_invitations_were_turned_off(
     booked,  # noqa: F811
     outbox: Outbox,
+    monkeypatch,
 ):
-    """If the mail that moves the session to the feed was not sent (limit reached), the entry is
-    still in Ben's calendar: the cancellation removes it although his invitations are off."""
-    from app.services import rate_limit
+    """If the mail that moves the session to the feed was not sent (here: the mail server fails),
+    the entry is still in Ben's calendar: the cancellation removes it although his invitations
+    are off."""
+    from app.api import calendar as calendar_api
 
     anna, ben, booking_id, _ = booked
     ben.post("/api/calendar/feed")
-    for _ in range(rate_limit.invitation_mails_by_recipient.limit):
-        rate_limit.invitation_mails_by_recipient.hit(BEN)
-    outbox.mails.clear()
-    ben.put("/api/calendar/invitations", json={"invitations": False})
-    assert outbox.mails == []  # skipped: Ben's inbox is at the limit
+    with monkeypatch.context() as patch:
+        patch.setattr(calendar_api.session_mail, "send", lambda *args, **kwargs: False)
+        ben.put("/api/calendar/invitations", json={"invitations": False})
 
+    outbox.mails.clear()
     anna.post(f"/api/bookings/{booking_id}/cancel")
     [to_ben] = [m for m in outbox.mails if m.to == BEN]
     assert to_ben.calendar is not None and to_ben.calendar.method == "CANCEL"
@@ -177,3 +178,61 @@ def test_stopping_the_feed_invites_to_the_sessions_booked_meanwhile(booked, outb
     outbox.mails.clear()
     ben.delete("/api/calendar/feed")  # nothing changed: no mail again
     assert outbox.mails == []
+
+
+def test_the_entry_is_marked_before_the_invitation_goes_out(
+    client, outbox: Outbox, db, monkeypatch
+):
+    """A cancellation while the invitation is on its way must send the removal, so the booking
+    knows of the entry before the mail is sent (review of PR #14 by CS 2, fourth round)."""
+    from sqlalchemy import select
+
+    import app.models as m
+    from app.api import bookings
+    from tests.api.conftest import sign_up
+
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    from datetime import UTC, datetime, timedelta
+
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(minute=0, second=0, microsecond=0)
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    seen = []
+    send = bookings.session_mail.send
+
+    def look_then_send(*args, **kwargs):
+        db.expire_all()
+        booking = db.scalar(select(m.Booking))
+        seen.append((booking.owner_invited, booking.booker_invited))
+        return send(*args, **kwargs)
+
+    monkeypatch.setattr(bookings.session_mail, "send", look_then_send)
+    ben.post("/api/bookings", json={"slot_id": slot["id"]})
+    assert seen == [(True, True), (True, True)]
+
+
+def test_a_cancelled_session_gets_no_invitation_when_they_are_turned_on(
+    booked,  # noqa: F811
+    outbox: Outbox,
+    monkeypatch,
+):
+    """The sessions are listed first and then locked one by one; one cancelled in between is
+    skipped, not invited to (fourth round)."""
+    from app.services import calendar as calendar_service
+
+    anna, ben, booking_id, _ = booked
+    ben.post("/api/calendar/feed")
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    listed = calendar_service.upcoming
+
+    def list_then_cancel(db, student_id, now):
+        found = listed(db, student_id, now)
+        anna.post(f"/api/bookings/{booking_id}/cancel")
+        return found
+
+    monkeypatch.setattr(calendar_service, "upcoming", list_then_cancel)
+    outbox.mails.clear()
+    ben.put("/api/calendar/invitations", json={"invitations": True})
+    assert [m.subject for m in outbox.mails if m.to == BEN] == ["Your mock interview was cancelled"]

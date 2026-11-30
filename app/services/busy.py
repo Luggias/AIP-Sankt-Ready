@@ -21,42 +21,27 @@ that was checked, with the host name only for TLS and the Host header, so a DNS 
 answers differently the second time cannot redirect it into the own network (DNS rebinding,
 review of PR #14 by CS 2).
 
-Reading the file is fenced as well (review of PR #14 by CS 2, three rounds): rules repeating every
-second or minute are refused, and so is a calendar whose rules would repeat more than
-MAX_OCCURRENCES times from their start (estimated from the rule, before anything is expanded: the
-library computes every repetition from DTSTART on, so a yearly or hourly event starting in year 1
-took seconds before the first one came out). This holds for the rules of events and of the time
-zones a calendar defines (VTIMEZONE), which are expanded when a time is converted. Recurring events
-are then expanded one by one in time order, and reading stops after MAX_BUSY busy times, MAX_EVENTS
-events or 5 seconds.
-
-The library keeps the time zones a calendar defines in one cache for the whole process, under their
-name, and keeps the first one it saw: a calendar could change the times of every later calendar
-that uses the same name (often a Windows name like "W. Europe Standard Time"), or leave a time zone
-with a rule that is expensive to expand. Each calendar is therefore read alone, with an empty cache,
-which is emptied again afterwards.
+Reading the file runs in a process of its own, within the limits described in
+app/services/ics_parse.py (review of PR #14 by CS 2, four rounds).
 """
 
 import ipaddress
 import logging
 import socket
-import threading
 import time as clock
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-import recurring_ical_events
-from icalendar import Calendar
-from icalendar.timezone import tzp
-from icalendar.timezone.zoneinfo import ZONEINFO
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import AvailabilityWindow, Booking, BookingStatus, BusyTime, CalendarSettings, Slot
+from app.services import ics_parse
+from app.services.ics_parse import SourceError as SourceError  # callers catch busy.SourceError
 
 log = logging.getLogger(__name__)
 
@@ -65,49 +50,10 @@ HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 FETCH_SECONDS = 20  # all hops together; httpx's timeout is per connect and per read, not in all
-MAX_BUSY = 2000  # per student; a calendar with more in four weeks is cut off
-MAX_EVENTS = 20_000  # events looked at, busy or free; a calendar with more is cut off
-PARSE_SECONDS = 5
-FINE_FREQUENCIES = {"SECONDLY", "MINUTELY"}  # no real calendar repeats that often
-# All rules together, events from their start until the end of the four weeks, time zones until
-# ZONE_HORIZON after it (an event far in the future converts its time as well). Expanding costs
-# about a microsecond per repetition, so this is well under a second; a weekly meeting since 1990
-# is about 2000, a daily one since 1990 about 13 000, a time zone since 1601 (Outlook) 2 x 525.
-MAX_OCCURRENCES = 100_000
-ZONE_HORIZON = timedelta(days=100 * 365)
-ZONE_PARTS = {"STANDARD", "DAYLIGHT"}  # the rules inside a VTIMEZONE
-# The shortest length of each period, so the estimate is never too low.
-PERIOD_SECONDS = {
-    "SECONDLY": 1,
-    "MINUTELY": 60,
-    "HOURLY": 3600,
-    "DAILY": 86_400,
-    "WEEKLY": 7 * 86_400,
-    "MONTHLY": 28 * 86_400,
-    "YEARLY": 365 * 86_400,
-}
-# BY-rules that can add repetitions within one period (FREQ=DAILY;BYHOUR=0,…,23;BYMINUTE=0,…,59 is
-# every minute). Counting each of them as a factor overestimates rules where they only filter, which
-# errs on the safe side.
-BY_RULES = (
-    "BYSECOND",
-    "BYMINUTE",
-    "BYHOUR",
-    "BYDAY",
-    "BYMONTHDAY",
-    "BYYEARDAY",
-    "BYWEEKNO",
-    "BYMONTH",
-    "BYSETPOS",
-)
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
 Interval = tuple[datetime, datetime]
-
-
-class SourceError(Exception):
-    """A message for the student why the link cannot be used."""
 
 
 def normalise_url(url: str) -> str:
@@ -217,153 +163,10 @@ def _fetch(url: str) -> bytes:
     raise SourceError("The calendar link redirects too often.")
 
 
-def _aware(value: date | datetime) -> datetime:
-    """All-day dates and floating times are read in Zurich time, then turned into UTC."""
-    if not isinstance(value, datetime):
-        value = datetime.combine(value, time(0))
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=ZURICH)
-    return value.astimezone(UTC)
-
-
-def _is_free(event) -> bool:
-    if str(event.get("TRANSP", "OPAQUE")).upper() == "TRANSPARENT":
-        return True
-    if str(event.get("STATUS", "")).upper() == "CANCELLED":
-        return True
-    status = str(event.get("X-MICROSOFT-CDO-BUSYSTATUS", "")).upper()
-    return status in {"FREE", "WORKINGELSEWHERE"}
-
-
-def _rule_parts(calendar: Calendar) -> list:
-    """All components with rules, time zones first: reading the start of an event in a time zone
-    of the calendar already expands that time zone's rules."""
-    parts = [c for c in calendar.walk() if "RRULE" in c or "RDATE" in c]
-    return sorted(parts, key=lambda c: c.name not in ZONE_PARTS)
-
-
-def _rules(component) -> list:
-    rules = component.get("RRULE", [])
-    return rules if isinstance(rules, list) else [rules]
-
-
-def _repeats_too_often(calendar: Calendar) -> bool:
-    return any(
-        str(f).upper() in FINE_FREQUENCIES
-        for part in _rule_parts(calendar)
-        for rule in _rules(part)
-        for f in rule.get("FREQ", [])
-    )
-
-
-def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
-    """An upper bound of the repetitions the library computes, from each RRULE and RDATE."""
-    total = 0
-    for part in _rule_parts(calendar):
-        # Extra dates (RDATE) are expanded as well, one by one.
-        rdates = part.get("RDATE", [])
-        for rdate in rdates if isinstance(rdates, list) else [rdates]:
-            total += len(getattr(rdate, "dts", []))
-        if "DTSTART" not in part:
-            continue
-        begins = _aware(part.decoded("DTSTART"))
-        horizon = end + ZONE_HORIZON if part.name in ZONE_PARTS else end
-        for rule in _rules(part):
-            freq = str((rule.get("FREQ") or ["DAILY"])[0]).upper()
-            interval = max(int((rule.get("INTERVAL") or [1])[0] or 1), 1)
-            period = PERIOD_SECONDS.get(freq, 1) * interval
-            until = horizon
-            if rule.get("UNTIL"):
-                until = min(until, _aware(rule["UNTIL"][0]))
-            per_period = 1
-            for by in BY_RULES:
-                per_period *= max(len(rule.get(by) or []), 1)
-            periods = max((until - begins).total_seconds(), 0) // period + 1
-            count = periods * per_period
-            if rule.get("COUNT"):
-                count = min(count, max(int(rule["COUNT"][0]), 0))  # COUNT=-9 must not subtract
-            total += int(count)
-            if total > MAX_OCCURRENCES:
-                return total
-    return total
-
-
-_ONE_AT_A_TIME = threading.Lock()
-_ZONES = ZONEINFO()
-
-
-@contextmanager
-def _own_time_zones():
-    """Read one calendar with an empty time zone cache and empty it again afterwards (see the
-    top). Switching the provider is the library's way to empty it; it is the same provider."""
-    with _ONE_AT_A_TIME:
-        tzp.use(_ZONES)
-        try:
-            yield
-        finally:
-            tzp.use(_ZONES)
-
-
 def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
     """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
-    within the limits described at the top."""
-    with _own_time_zones():
-        return _parse_busy(ics, start, end)
-
-
-def _parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
-    try:
-        calendar = Calendar.from_ical(ics)
-    except Exception:  # the library raises many kinds of errors for broken files
-        raise SourceError("This link does not lead to a calendar (.ics).") from None
-    try:
-        fine = _repeats_too_often(calendar)
-        too_many = not fine and _estimated_occurrences(calendar, end) > MAX_OCCURRENCES
-    except Exception:  # a broken rule, DTSTART or UNTIL (COUNT=abc): no 500 (review)
-        raise SourceError("This link does not lead to a calendar (.ics).") from None
-    if fine:
-        raise SourceError("This calendar has events that repeat every minute or second.")
-    if too_many:
-        raise SourceError("This calendar has events that repeat too often to be read.")
-    try:
-        return _busy_between(calendar, start, end)
-    except SourceError:
-        raise
-    except Exception:
-        raise SourceError("This link does not lead to a calendar (.ics).") from None
-
-
-def _busy_between(calendar: Calendar, start: datetime, end: datetime) -> list[Interval]:
-    deadline = clock.monotonic() + PARSE_SECONDS
-    busy: list[Interval] = []
-    # after() expands one event at a time, in order of the start; between() would expand all
-    # of them first (2.4 million for one event that repeats every second).
-    for seen, event in enumerate(recurring_ical_events.of(calendar).after(start)):
-        if seen >= MAX_EVENTS or len(busy) >= MAX_BUSY:
-            break  # cut off, like a calendar with more than MAX_BUSY busy times
-        if clock.monotonic() > deadline:
-            raise SourceError("This calendar takes too long to read.")
-        if "DTSTART" not in event:
-            continue
-        if _aware(event.decoded("DTSTART")) >= end:
-            # In time order, so nothing later can start before ``end``. A day of margin, because
-            # all-day dates are sorted as floating times, not in Zurich time.
-            if _aware(event.decoded("DTSTART")) >= end + timedelta(days=1):
-                break
-            continue
-        if _is_free(event):
-            continue
-        begins = event.decoded("DTSTART")
-        if "DTEND" in event:
-            ends = event.decoded("DTEND")
-        elif "DURATION" in event:
-            ends = begins + event.decoded("DURATION")
-        else:  # RFC 5545: a date lasts one day, a date-time no time at all
-            ends = begins if isinstance(begins, datetime) else begins + timedelta(days=1)
-        begins, ends = max(_aware(begins), start), min(_aware(ends), end)
-        if ends > begins:
-            busy.append((begins, ends))
-    return sorted(busy)
+    read in a process of its own within the limits of app/services/ics_parse.py."""
+    return ics_parse.parse_isolated(ics, start, end)
 
 
 def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
@@ -449,12 +252,14 @@ def proposals(
     now: datetime,
     blocked: list[Interval],
     days: int = HORIZON.days,
+    until: datetime | None = None,
 ) -> list[datetime]:
     """FR-33: slot starts inside the windows of the next ``days`` days, one after the other
     (14:00, 15:00, ... for 60 minutes), on the quarter hour, in the future, and not overlapping
     anything in ``blocked`` (busy times, own slots, own sessions) or each other (two windows that
     overlap on the same weekday gave the same start twice: review of PR #14). After a conflict
-    the next quarter hour is tried, so a gap after a busy time is used."""
+    the next quarter hour is tried, so a gap after a busy time is used. Nothing ends after
+    ``until``, where the known busy times end (review of PR #14, fourth round)."""
     length = timedelta(minutes=minutes)
     today = now.astimezone(ZURICH).date()
     found: list[datetime] = []
@@ -469,6 +274,8 @@ def proposals(
             start = start.replace(minute=0) + timedelta(minutes=minute)
             while start + length <= latest:
                 utc_start = start.astimezone(UTC)
+                if until is not None and utc_start + length > until:
+                    break  # after the known busy times: on day 28 a busy time was ignored
                 if utc_start <= now or _overlaps(utc_start, utc_start + length, taken):
                     start += QUARTER  # try the next quarter hour, so no gap is missed
                     continue

@@ -162,8 +162,10 @@ def save_setup(
             setattr(setup, key, value)
         setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
+    claimed: list[int] = []
     if changed:
         booking.calendar_sequence += 1  # FR-37: the calendars take the new version
+        claimed = calendar.claim_entries(db, booking, (slot.owner_id, booking.booker_id))
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
@@ -173,12 +175,22 @@ def save_setup(
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
     db.commit()
     if changed:
-        _tell_both(db, mailer, booking, slot, user.id, first=first, draft=not complete(setup))
+        _tell_both(
+            db, mailer, booking, slot, user.id, first=first, draft=not complete(setup), new=claimed
+        )
     return _out(db, booking, slot, user.id)
 
 
 def _tell_both(
-    db, mailer: EmailSender, booking: Booking, slot: Slot, author: int, *, first: bool, draft: bool
+    db,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    author: int,
+    *,
+    first: bool,
+    draft: bool,
+    new: list[int],
 ) -> None:
     """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
     mail CS 2 had planned at this spot, review of PR #8), by the FR-12 deadline while it applies.
@@ -212,9 +224,8 @@ def _tell_both(
             booking_id=booking.id,
             own=student == author,
         )
-        if sent and invite:
-            calendar.set_entry(booking, student, True)
-    db.commit()
+        if student in new and not sent:  # ``new``: marked in save_setup (claim_entries)
+            calendar.release_entry(db, booking.id, student)
 
 
 @router.post("/bookings/{booking_id}/setup/agree")

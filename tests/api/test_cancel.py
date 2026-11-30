@@ -155,13 +155,24 @@ def test_fr10_the_session_page_warns_once_cancelling_gives_a_point(
 def test_fr10_booking_and_cancelling_again_and_again_does_not_flood_the_inbox(
     session, outbox: Outbox
 ):
+    """Review of PR #14 by CS 2, fourth round: every entry that reached Anna's calendar is removed
+    again (it stayed there for good when the cancellation hit a limit the invitation had not);
+    the number of mails stays bounded, because the invitations are limited."""
     anna, ben, booking_id, _ = session
     slot_id = anna.get("/api/slots/mine").json()[0]["id"]
-    for _ in range(7):
+    for _ in range(20):
         assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
         booking_id = ben.post("/api/bookings", json={"slot_id": slot_id}).json()["id"]
-    cancelled = [m for m in outbox.mails if m.to == ANNA and "cancelled your session" in m.text]
-    assert len(cancelled) == 5  # at most 5 cancellation mails from one partner a day
+    to_anna = [m for m in outbox.mails if m.to == ANNA]
+    invitations = [m for m in to_anna if m.calendar and m.calendar.method == "REQUEST"]
+    cancelled = [m for m in to_anna if "cancelled your session" in m.text]
+    removals = [m for m in cancelled if m.calendar and m.calendar.method == "CANCEL"]
+    # Ben's 20 session mails a day: 10 bookings with 2 mails each, the first one in the fixture
+    # (its mails are not in the outbox).
+    assert len(invitations) == 9
+    assert len(removals) == len(invitations) + 1  # each entry leaves the calendar again
+    # Without an entry the cancellation is an ordinary mail of Ben's, and his are used up.
+    assert cancelled == removals
 
 
 def test_fr10_cancellation_mails_do_not_use_up_the_limit_of_reset_mails(session, outbox: Outbox):
