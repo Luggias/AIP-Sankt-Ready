@@ -468,3 +468,28 @@ wiederholt werden. Der Security-Review fand, dass Erinnerungen nicht auf die 30 
 Erinnerung nur, solange 40 Session-Mails übrig sind; auf die 30 der buchenden Person; 3 statt 5 Sessions pro
 buchender Person; keine Erinnerung nach einer Sperre im selben Tick. Jede der drei Regeln schlägt als Mutation
 fehl. Nicht in meinem PR: Erinnerungen zu FR-12 (Code von CS 1) haben kein Limit pro Konto; das gehört zu #32.
+
+## 2026-11-30: Paket H, zweiter Teil (FR-8, NFR-8, Texte, Kalender-Mail)
+
+**Prompt (gekürzt):** > Ja, fahre mit diesen Sachen fort (FR-8 und NFR-8, Texte, Mail «Kalender seit 24 h
+> nicht lesbar», Brevo-DPA).
+
+**Was zurückkam:** Zuerst eine Bestandsaufnahme auf `main`: Die Buchungsmail aus #14 geht schon in `book()`
+raus (NFR-8), CS 1 hat die Messung auf Azure vorbereitet. Daraus: `booked_mail` als Bestätigung von FR-8
+(Dauer, Format, Frist von FR-12 nur wenn sie gilt, Storno-Regel), der gefilterte Name in jeder Mail zu einer
+Session (Punkt aus #32), und `calendar_failing_mails` mit einer Spalte, die den Versand pro Ausfall markiert.
+
+**Was ich geprüft oder korrigiert habe:** Die Storno-Regel im Text gegen `booking_rules.cancellation_points`
+geprüft (genau 24 h ist noch frei). Die Markierung so gebaut, dass `store()` von CS 1 unverändert bleibt: Eine
+neue Mail kommt, wenn `source_synced_at` neuer ist als die letzte Mail. Mutationen: Namensfilter, Budget,
+Frist in der Mail und der Tick fallen je durch einen Test; «schon gesagt» erst durch einen Postgres-Test mit
+zwei Ticks. Die Prüfung «noch nicht lesbar» unter der Sperre bleibt ohne Test (nur bei einem Rennen mit einem
+erfolgreichen Lesen, Folge: eine Mail zu viel).
+
+**Fehler / Debugging:** Der erste Test buchte eine Fallstudie mit 45 Minuten; die gibt es nur mit 90 (FR-4).
+Mein Skript für die Doku brach beim ersten Absatz ab, weil der Plan auf diesem Branch anders lautete als auf
+`main`; der Commit mit dem Code ging trotzdem durch, die Doku folgt im nächsten. Die Anforderung FR-8 im
+Wortlaut (Bericht als PDF) war nicht im Repo; der Text folgt dem Plan und der Absprache aus PR #5.
+
+**Gelernt:** Eine Prüfung, die unter der Sperre nur wiederholt, was die Abfrage schon filtert, fängt kein
+Einzeltest; sie gehört in einen Test mit zwei gleichzeitigen Läufen.
