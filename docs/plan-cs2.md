@@ -142,7 +142,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   points per target track». `Rating` hat dafür kein Feld; Vorschlag: pro Track einige Punkte zum Abhaken.
 - [ ] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen
 - [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
-  vereinbarte Setup gilt weiter), damit niemand einer No-Show-Meldung durch eine Änderung kurz vorher entgeht
+  vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
+  keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
+  No-Show gegen jemanden zulassen, der beigetreten ist (A12 im Threat Model)
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)

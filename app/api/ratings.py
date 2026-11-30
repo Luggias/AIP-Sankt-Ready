@@ -14,8 +14,9 @@ from sqlalchemy.exc import IntegrityError
 from app import repositories
 from app.api.setup import active_session
 from app.auth import CurrentUser
+from app.config import get_settings
 from app.db import DbSession, utcnow
-from app.models import Slot
+from app.models import BookingSetup, Slot
 from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
 from domain import ratings_blacklist
 from domain import types as d
@@ -35,9 +36,15 @@ NO_AGREED_SETUP = (
 )
 
 
-def no_show_allowed(booking: d.Booking) -> bool:
-    """FR-26 with the rule above: both participants agreed to the current setup."""
-    return {booking.booker_id, booking.slot.owner_id} <= booking.agreed
+def no_show_allowed(
+    owner_id: int, booker_id: int, agreed: set[int] | frozenset[int], setup: BookingSetup | None
+) -> bool:
+    """FR-26 with the rule above: both participants agreed to the current setup, and it was
+    possible to attend it (a video call in the app needs the Zoom keys, security review). The
+    only place of the rule: the route, the overview and the blacklist page all ask here."""
+    if not {owner_id, booker_id} <= set(agreed):
+        return False
+    return not (setup is not None and setup.video_call and not get_settings().video_call_enabled)
 
 
 @router.post("/bookings/{booking_id}/rating", status_code=status.HTTP_201_CREATED)
@@ -57,15 +64,15 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     errors = ratings_blacklist.validate_rating(
         rating, domain_booking, repositories.ratings_of_booking(db, booking.id)
     )
-    if body.no_show and not no_show_allowed(domain_booking) and ALREADY_RATED not in errors:
+    if ALREADY_RATED in errors:  # FR-14: the answer to a second submit, whatever else is wrong
+        raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
+    setup = db.get(BookingSetup, booking.id)
+    if body.no_show and not no_show_allowed(
+        slot.owner_id, booking.booker_id, domain_booking.agreed, setup
+    ):
         errors.append(NO_AGREED_SETUP)
     if errors:
-        code = (
-            status.HTTP_409_CONFLICT
-            if ALREADY_RATED in errors
-            else status.HTTP_422_UNPROCESSABLE_CONTENT
-        )
-        raise HTTPException(code, " ".join(errors))
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
     repositories.add_rating(db, rating)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)

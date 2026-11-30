@@ -15,7 +15,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.ratings import received_out
+from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
@@ -237,8 +237,14 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
             rating=_rating_state(booking.id in mine, slot, now),
-            # FR-26: from 15 minutes after the start, only with a setup both agreed to (ratings.py)
-            no_show_from=slot.start + NO_SHOW_DELAY if both else None,
+            # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
+            no_show_from=(
+                slot.start + NO_SHOW_DELAY
+                if no_show_allowed(
+                    slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup
+                )
+                else None
+            ),
             received=received_out(*received[booking.id]) if booking.id in received else None,
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now

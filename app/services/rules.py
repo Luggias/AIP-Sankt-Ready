@@ -101,10 +101,14 @@ def public_scores(
 
 
 def _with_scores(ratings) -> int:
-    """How many ratings the scores come from: not a no-show and the three public scores set,
-    like the ratings scores() uses (independent code review of package G)."""
+    """How many ratings the scores come from: the same as scores() takes, not a no-show and
+    the three public scores whole numbers 1-5 (independent code reviews of package G)."""
+
+    def score(value) -> bool:  # as ratings_blacklist._is_score: True is no score
+        return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 5
+
     return sum(
-        not r.no_show and all(getattr(r, f) is not None for f in ratings_blacklist.PUBLIC_SCORES)
+        not r.no_show and all(score(getattr(r, f)) for f in ratings_blacklist.PUBLIC_SCORES)
         for r in ratings
     )
 

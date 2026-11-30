@@ -70,7 +70,7 @@ export interface Session {
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
   rating: "open" | "done" | null
-  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to)
+  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
 

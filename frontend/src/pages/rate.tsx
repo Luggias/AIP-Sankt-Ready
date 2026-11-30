@@ -82,7 +82,8 @@ function RatingForm({
   const opensAt = noShowFrom === null ? null : Date.parse(noShowFrom)
   useEffect(() => {
     if (opensAt === null || opensAt <= now) return
-    const timer = window.setTimeout(() => setNow(Date.now()), opensAt - now + 500)
+    // Capped: browsers fire a longer timeout at once (more than about 24.8 days).
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(opensAt - now + 500, 2 ** 31 - 1))
     return () => window.clearTimeout(timer)
   }, [opensAt, now])
   const noShowOpen = opensAt !== null && now >= opensAt
@@ -135,7 +136,7 @@ function RatingForm({
           <span className="font-medium">{partner} did not show up</span>
           <span className="text-sm text-muted-foreground">
             {noShowFrom === null
-              ? "Only possible when you both agreed on the setup: without it, there was no agreed place or link to come to. You can still rate the session."
+              ? "Only possible when you both agreed on the setup and it could take place: without an agreed place or link, or when the video call in Sankt Ready was not available, there was nowhere to come to. You can still rate the session."
               : !noShowOpen
                 ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
                 : `${partner} gets 2 blacklist points; there are no scores or feedback.`}

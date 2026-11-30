@@ -470,7 +470,9 @@ def test_fr26_no_no_show_after_a_change_of_the_setup_shortly_before(pair, db: Se
     slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
     slot.start = datetime.now(UTC) - timedelta(hours=1)
     db.commit()
-    assert rate(ben, booking, no_show=True).status_code == 422
+    response = rate(ben, booking, no_show=True)
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("A no-show can only be reported when you both")
     assert db.scalar(select(m.Point)) is None
 
 
@@ -481,6 +483,7 @@ def test_fr26_a_double_no_show_after_a_rating_is_409_not_422(pair, db: Session):
     assert rate(ben, booking, **GOOD).status_code == 201
     response = rate(ben, booking, no_show=True)
     assert response.status_code == 409
+    assert response.json()["detail"] == "This session has already been rated by this student."
 
 
 def test_the_overview_says_from_when_a_no_show_can_be_reported(pair, db: Session):

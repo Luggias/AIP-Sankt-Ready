@@ -301,8 +301,8 @@ class BookingOut(BaseModel):
     # FR-13: "open" (I can rate the session now: from its start until 7 days after its end),
     # "done" (I rated it), None (not started yet, or the 7 days are over)
     rating: str | None = None
-    # FR-26 in the form: a no-show can be reported from then on; None if never (booked less than
-    # 24 h ahead, security review of package G)
+    # FR-26 in the form: a no-show can be reported from then on; None if never (no setup both
+    # agreed to, or a video call that could not run; ratings.no_show_allowed)
     no_show_from: datetime | None = None
     # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
     received: "ReceivedRatingOut | None" = None

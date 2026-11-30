@@ -12,10 +12,20 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
+from app.api.ratings import no_show_allowed
 from app.api.slots import LONGEST
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
-from app.models import Booking, BookingStatus, Point, Profile, Rating, SetupAgreement, Slot
+from app.models import (
+    Booking,
+    BookingSetup,
+    BookingStatus,
+    Point,
+    Profile,
+    Rating,
+    SetupAgreement,
+    Slot,
+)
 from app.schemas import BlacklistOut, PointOut
 from app.services import rules
 from domain import ratings_blacklist
@@ -67,31 +77,31 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
 
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
     """The end of the rating window of the student's last started session that can still be
-    reported as a no-show: both agreed to the setup (ratings.no_show_allowed), and not both have
-    rated it yet, since each rates once (FR-14). None if there is none."""
+    reported as a no-show (ratings.no_show_allowed) and that not both have rated yet, since each
+    rates once (FR-14). None if there is none."""
     both_rated = (
         select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
     )
-    both_agreed = (
-        select(SetupAgreement.booking_id)
-        .group_by(SetupAgreement.booking_id)
-        .having(func.count(SetupAgreement.student_id) >= 2)
-    )
     rows = db.execute(
-        select(Slot.start, Slot.duration_minutes)
-        .join(Booking, Booking.slot_id == Slot.id)
+        select(Booking, Slot, BookingSetup)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .outerjoin(BookingSetup, BookingSetup.booking_id == Booking.id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
             or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
             Booking.id.not_in(both_rated),
-            Booking.id.in_(both_agreed),
             Slot.start <= now,
             Slot.start > now - ratings_blacklist.RATING_WINDOW - LONGEST,
         )
     ).all()
+    agreed: dict[int, set[int]] = {}
+    ids = [booking.id for booking, *_ in rows]
+    for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
+        agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
     windows = [
-        start + timedelta(minutes=minutes) + ratings_blacklist.RATING_WINDOW
-        for start, minutes in rows
+        slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
+        for booking, slot, setup in rows
+        if no_show_allowed(slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup)
     ]
     open_ = [w for w in windows if w >= now]
     return max(open_) if open_ else None
