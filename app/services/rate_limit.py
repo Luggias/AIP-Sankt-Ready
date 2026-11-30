@@ -155,6 +155,10 @@ mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 # others (automated security review). Over a limit, the next tick tries again.
 reminder_mails_total = RateLimiter(100, DAY)
 reminder_mails_by_pair = RateLimiter(6, DAY)
+# And at most 5 sessions (10 mails) a day per booker, who causes them (second automated security
+# review): otherwise one account that books the slots of many different students would get
+# around the pair limit. Keyed on the booker only, so nobody can use up someone else's share.
+reminder_mails_by_booker = RateLimiter(10, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -187,6 +191,7 @@ ALL = [
     mails_total,
     reminder_mails_total,
     reminder_mails_by_pair,
+    reminder_mails_by_booker,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
 ]

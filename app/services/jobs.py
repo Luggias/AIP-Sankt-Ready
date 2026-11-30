@@ -196,14 +196,16 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
 
 def _reserve(booker_id: int, owner_id: int) -> bool:
     """The two FR-9 mails, counted together and all or nothing: towards Brevo's daily budget
-    (mails_total), the share of reminders in it (reminder_mails_total), and the reminders of this
-    pair of students (reminder_mails_by_pair). See rate_limit.py. Not given back if a mail is
+    (mails_total), the share of reminders in it (reminder_mails_total), the reminders of this
+    pair of students (reminder_mails_by_pair) and those of the booker, who causes them
+    (reminder_mails_by_booker). See rate_limit.py. Not given back if a mail is
     then skipped (_WhileActive): that needs a cancellation within those seconds."""
     pair = "-".join(str(s) for s in sorted((booker_id, owner_id)))
     return rate_limit.try_hit_all(
         (rate_limit.mails_total, "all", 2),
         (rate_limit.reminder_mails_total, "all", 2),
         (rate_limit.reminder_mails_by_pair, pair, 2),
+        (rate_limit.reminder_mails_by_booker, str(booker_id), 2),
     )
 
 

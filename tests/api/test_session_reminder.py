@@ -245,6 +245,18 @@ def test_fr9_at_most_three_sessions_per_pair_a_day(session, db: Session, outbox:
     assert outbox.mails == []
 
 
+def test_fr9_at_most_five_sessions_per_booker_a_day(session, db: Session, outbox: Outbox):
+    """Second automated security review: one account that books the slots of many students
+    cannot get around the pair limit. Only the booker's share counts; the owner's other
+    sessions are not touched (they are keyed on their own bookers)."""
+    _, _, booking_id, start = session
+    booker = str(db.get(m.Booking, booking_id).booker_id)
+    for _ in range(rate_limit.reminder_mails_by_booker.limit):
+        rate_limit.reminder_mails_by_booker.hit(booker)
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    assert outbox.mails == []
+
+
 def test_fr9_long_partner_text_is_wrapped_behind_the_quote_mark(
     session, db: Session, outbox: Outbox
 ):
