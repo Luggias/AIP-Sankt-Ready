@@ -223,14 +223,25 @@ def test_fr9_over_the_mail_budget_the_reminder_waits_for_the_next_tick(
     assert len(outbox.mails) == 2
 
 
-def test_fr9_at_most_five_reminders_per_student_a_day(session, db: Session, outbox: Outbox):
+def test_fr9_at_most_three_sessions_per_pair_a_day(session, db: Session, outbox: Outbox):
     """Second round of the reviews of package H: a few accounts that book each other cannot use
-    up the reminders of everyone else."""
+    up the reminders of everyone else. Per pair (automated security review): a pair that used up
+    its share does not touch the reminders of either student with someone else."""
     _, _, booking_id, start = session
     booking = db.get(m.Booking, booking_id)
-    for _ in range(rate_limit.reminder_mails_by_student.limit):
-        rate_limit.reminder_mails_by_student.hit(str(booking.booker_id))
-    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    owner = db.get(m.Slot, booking.slot_id).owner_id
+    pair = "-".join(str(s) for s in sorted((booking.booker_id, owner)))
+    other = f"{booking.booker_id}-999999"  # Ben with someone else
+    for _ in range(rate_limit.reminder_mails_by_pair.limit):
+        rate_limit.reminder_mails_by_pair.hit(other)
+    assert remind(db, outbox, start - timedelta(hours=23)) == 1  # not touched by the other pair
+    rate_limit.reminder_mails_by_pair.reset()
+    for _ in range(rate_limit.reminder_mails_by_pair.limit):
+        rate_limit.reminder_mails_by_pair.hit(pair)
+    booking.reminded_at = None
+    db.commit()
+    outbox.mails.clear()
+    assert remind(db, outbox, start - timedelta(hours=22)) == 0  # this pair's share is used up
     assert outbox.mails == []
 
 

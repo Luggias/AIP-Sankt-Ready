@@ -148,11 +148,13 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 # FR-9 reminders count towards mails_total too, but take at most this share of it, so sign-up
-# and reset mails keep room (security review of package H); and at most a few per student a day,
-# so a few accounts that book each other cannot use up the share of everyone else (second
-# round). A reminder over a limit is tried again in the next tick (jobs.session_reminders).
+# and reset mails keep room (security review of package H); and at most 3 sessions (6 mails) per
+# pair of students a day, so a few accounts that book each other cannot use up the share of
+# everyone else (second round). Per pair, not per student: otherwise someone who books another
+# student's slots again and again would use up that student's reminders for sessions with
+# others (automated security review). Over a limit, the next tick tries again.
 reminder_mails_total = RateLimiter(100, DAY)
-reminder_mails_by_student = RateLimiter(5, DAY)
+reminder_mails_by_pair = RateLimiter(6, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -184,7 +186,7 @@ ALL = [
     mails_by_ip,
     mails_total,
     reminder_mails_total,
-    reminder_mails_by_student,
+    reminder_mails_by_pair,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
 ]

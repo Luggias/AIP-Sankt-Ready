@@ -255,7 +255,7 @@ Budget, Sperre) fängt jetzt je mindestens ein Test.
 Erinnerung über dem Mail-Budget verloren ging: Die Buchung war schon markiert. Mit 2 bis 3 Konten, die sich
 gegenseitig buchen, oder ohne Konto über Registrierungen liessen sich so alle Erinnerungen eines Tages
 unterdrücken. Jetzt werden beide Mails vor dem Markieren zusammen gezählt (`try_hit_all` mit Gewichten, wörtlich
-aus #14 übernommen, damit der Merge dort nichts zu lösen hat), höchstens 5 pro Person und Tag, sonst wartet die
+aus #14 übernommen, damit der Merge dort nichts zu lösen hat), höchstens 5 pro Person und Tag (nach der automatischen Security-Review: 3 Sessions pro Paar, weil ein Limit pro Person von jemand anderem aufgebraucht werden kann), sonst wartet die
 Erinnerung auf den nächsten Tick. Dazu: der Name der anderen Person gefiltert und auf einer eigenen Zeile,
 Zitate bei 72 Zeichen umbrochen, und vor jeder Mail wird die Buchung neu gelesen. Jeder neue Test schlägt gegen
 eine absichtlich kaputte Version fehl. **Fehler:** Die Code-Review-Instanz hat mit einer Kopie gearbeitet, deren
