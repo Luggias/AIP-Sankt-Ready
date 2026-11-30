@@ -28,8 +28,11 @@ def tick(
     counts = jobs.delete_expired(db, now) | jobs.setup_deadlines(db, now, mailer)
     # Computed once for both jobs (review of PR #28 by CS 1); neither of them adds points.
     until = rules.suspensions(db, now)
+    # In this order: the deadlines of FR-12 and the cancellations of FR-29 must not wait for slow
+    # calendars (review of PR #14).
     return (
         counts
         | jobs.suspension_cancellations(db, now, mailer, until)  # FR-29
         | jobs.suspension_lifted(db, now, mailer, until)  # FR-27
+        | jobs.sync_calendars(db, now)
     )

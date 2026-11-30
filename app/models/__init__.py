@@ -9,14 +9,18 @@ from app.models.booking import (
     SetupAgreement,
     Slot,
 )
+from app.models.calendar import AvailabilityWindow, BusyTime, CalendarSettings
 from app.models.profile import Profile
 from app.models.rating import Point, Rating, SuspensionNotice
 
 __all__ = [
     "AuthSession",
+    "AvailabilityWindow",
     "Booking",
     "BookingSetup",
     "BookingStatus",
+    "BusyTime",
+    "CalendarSettings",
     "CancelReason",
     "PasswordResetToken",
     "PendingRegistration",

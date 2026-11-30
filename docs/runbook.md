@@ -26,6 +26,10 @@ Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
   Zoom-Session pro Buchung und, wann jemand den Hinweis dazu bestätigt hat. Vor dem ersten Call zeigt die
   App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
+- **Kalender (FR-31, FR-32):** Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen.
+  Der Link zum veröffentlichten Kalender ist **sensibel**: Er gibt Lesezugriff auf die belegten Zeiten (bei
+  Google mit Titeln). Er liegt nur in der Datenbank, nie in Logs oder Antworten der API, und wird beim Trennen
+  gelöscht (`docs/calendar.md`).
 
 ## Aufbau
 
@@ -131,6 +135,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `TICK_SECRET` | Secret `tick-secret` | gleicher Wert im Tick-Job |
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
 | `MAIL_BACKEND` | Klartext | `brevo` |
+| `SMTP_USER`, `SMTP_PASSWORD` | Secrets (noch nicht gesetzt) | Brevo-SMTP-Relay für Kalender-Einladungen, die Outlook selbst einträgt; dann `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true` (`docs/calendar.md`) |
 | `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
 | `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
@@ -442,6 +447,10 @@ leitet sie nicht weiter: Tick-Job und Smoke-Test rufen die App über `azureconta
   nötig, weil seine HSG-Adresse schon zum Tenant gehört. Contributor sieht auch die Werte der Secrets.
 
 ## Bekannte Eigenheiten
+
+- **Öffentliche Route `/api/feed/{token}.ics`:** der Kalender-Feed pro Person, ohne Login; der Zugang ist das
+  Geheimnis im Link (nur der Hash in der Datenbank). Ausserdem ruft die App die veröffentlichten Kalender der
+  Personen ab (ausgehend, nur öffentliche https-Adressen); beides in `docs/calendar.md`.
 
 - **Link-Scanner von HSG-Outlook:** Microsoft Safe Links öffnet Links aus Mails vorab, auch mit
   JavaScript. Darum bestätigt die Seite `/confirm` erst auf Knopfdruck (Review von PR #4, Befund T1).

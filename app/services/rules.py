@@ -177,6 +177,11 @@ def _meets(p: Profile, c: Criteria) -> bool:
 
 REMIND_BEFORE = timedelta(hours=48)
 CANCEL_BEFORE = timedelta(hours=24)
+# The reminder of FR-12 goes out at least this long before the deadline; later it is not sent, and
+# without a reminder the deadline does not apply (review of PR #14 by CS 2, eighth round: a
+# reminder held back by the mail limits came 10 minutes before the cancellation). Harmless: without
+# an agreed setup there is no no-show either (package G).
+REMIND_AT_LEAST = timedelta(hours=12)
 
 
 def setup_status(booking: Booking, now: datetime) -> SetupStatus:

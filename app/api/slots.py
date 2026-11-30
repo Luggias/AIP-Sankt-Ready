@@ -21,7 +21,7 @@ from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
 from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
-from app.services import rules
+from app.services import busy, rules
 
 router = APIRouter(tags=["slots"])
 
@@ -100,6 +100,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
         )
         .order_by(Slot.start)
     ).all()
+    clashes = {s.id for s in busy.clashing_free_slots(db, user.id, now)}  # FR-34
     return [
         SlotOut(
             id=slot.id,
@@ -110,6 +111,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             online=slot.online if setup_online is None else setup_online,
             booked=booking is not None,
             booked_by=person(profile) if profile else None,
+            calendar_clash=slot.id in clashes,
         )
         for slot, booking, profile, setup_online in rows
         if _end(slot) > now

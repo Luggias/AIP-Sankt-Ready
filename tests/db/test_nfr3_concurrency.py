@@ -210,7 +210,12 @@ def test_fr10_both_students_cancel_at_the_same_moment_it_happens_once(
         thread.join(timeout=60)
     assert Counter(results) == Counter({200: 1, 404: 1}), results
     assert active_bookings(engine, scenario.slot_id) == 0
-    assert len(scenario.mails) == 1  # only one cancellation told the partner
+    # Only one cancellation went out: its two mails (partner and the one who cancelled) remove the
+    # calendar entry once (FR-37).
+    removals = [
+        mail for mail in scenario.mails if mail.calendar and mail.calendar.method == "CANCEL"
+    ]
+    assert len(removals) == 2
 
 
 def test_fr27_two_ticks_at_the_same_moment_send_the_end_of_a_suspension_once(engine):

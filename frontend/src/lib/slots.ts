@@ -24,6 +24,7 @@ export interface MySlot {
   online: boolean
   booked: boolean
   booked_by: Person | null
+  calendar_clash: boolean // FR-34: free, but the connected calendar is busy then
 }
 
 /** A free slot in the search result (FR-6). */
