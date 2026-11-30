@@ -68,6 +68,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         tier=query.tier,
         firm=query.firm,
     )
+    public = rules.public_scores(db, profiles, now)  # FR-15: ranks by them, shown by the name
     matches = rules.find_partners(
         user.id,
         criteria,
@@ -75,14 +76,16 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         [to_domain_slot(slot, booked=False) for slot, _ in rows],
         suspended,
         now,
-        scores={},  # FR-15: filled once BWL 3's scores and CS 2's rating pages are in
+        scores={sid: scores for sid, (scores, _) in public.items()},
     )
     # The searcher's own busy times (FR-32, without the entries of their own sessions, FR-38).
     mine = busy.busy_of(db, user.id, now, now + busy.HORIZON)
     return SearchOut(
         matches=[
             MatchOut(
-                person=person(profiles[m.profile.student_id]),
+                person=person(
+                    profiles[m.profile.student_id], m.scores, public[m.profile.student_id][1]
+                ),
                 slots=[
                     FreeSlotOut(
                         id=s.slot_id,

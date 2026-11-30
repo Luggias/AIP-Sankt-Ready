@@ -1,4 +1,4 @@
-import { LogOut, UserRound } from "lucide-react"
+import { LogOut, ShieldAlert, UserRound } from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -120,6 +120,11 @@ function AccountMenu({ me }: { me: Me }) {
         <DropdownMenuItem onSelect={() => go("/profile")}>
           <UserRound />
           Profile
+        </DropdownMenuItem>
+        {/* FR-27: one's points; in the menu, so the main links stay short on phones. */}
+        <DropdownMenuItem onSelect={() => go("/blacklist")}>
+          <ShieldAlert />
+          Blacklist
         </DropdownMenuItem>
         {/* Through the router: a page with unsaved changes asks first (review of PR #18, CS 1). */}
         <DropdownMenuItem onSelect={() => go("/logout", LOGOUT_FROM_MENU)}>

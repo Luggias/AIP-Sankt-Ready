@@ -11,7 +11,7 @@ from app.models.booking import (
 )
 from app.models.calendar import AvailabilityWindow, BusyTime, CalendarSettings
 from app.models.profile import Profile
-from app.models.rating import Point, Rating
+from app.models.rating import Point, Rating, SuspensionNotice
 
 __all__ = [
     "AuthSession",
@@ -29,5 +29,6 @@ __all__ = [
     "Rating",
     "SetupAgreement",
     "Slot",
+    "SuspensionNotice",
     "User",
 ]

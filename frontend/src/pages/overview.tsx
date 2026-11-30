@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { RatingDetails } from "@/components/received-ratings"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { useCalendar } from "@/lib/calendar"
@@ -14,24 +15,38 @@ export function OverviewPage() {
   const overview = useOverview()
   // Shown once (review of FR-10): read on arrival, then dropped from the address, so a reload or
   // going back does not report the booking or cancellation again.
-  const [{ booked, cancelled, teams }] = useState(() => ({
+  const [{ booked, cancelled, teams, rated }] = useState(() => ({
     booked: params.has("booked"),
+    rated: params.has("rated"),
     cancelled: params.has("cancelled") ? Number(params.get("cancelled")) || 0 : null,
     teams: params.has("teams"),
   }))
   useEffect(() => {
-    if (!params.has("booked") && !params.has("cancelled")) return
+    if (!params.has("booked") && !params.has("cancelled") && !params.has("rated")) return
     // Only these: other parameters in the address stay (review of PR #13).
     const rest = new URLSearchParams(params)
     rest.delete("booked")
     rest.delete("cancelled")
     rest.delete("teams")
+    rest.delete("rated")
     setParams(rest, { replace: true })
   }, [params, setParams])
 
+  // FR-13: after the planned end the app asks for the rating (a running session can be rated too).
+  const toRate = overview.data?.past.filter((s) => s.rating === "open") ?? []
+  const intro = booked
+    ? "Booked. The session is now in your list below."
+    : rated
+      ? "Thank you. Your rating is saved."
+      : undefined
+
   return (
-    <AppShell title="Overview" intro={booked ? "Booked. The session is now in your list below." : undefined}>
+    <AppShell title="Overview" intro={intro}>
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
+      {overview.data && (overview.data.points > 0 || overview.data.suspended_until) && (
+        <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
+      )}
+      {toRate.length > 0 && <RateNotice sessions={toRate} />}
       <CalendarNotice />
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
@@ -125,6 +140,15 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
           {upcoming && <SetupLine session={s} />}
+          <RatingLine session={s} />
+          {s.received && (
+            <details className="mt-3 text-sm">
+              <summary className="cursor-pointer font-medium">{s.partner.name.split(" ")[0]}'s rating of you</summary>
+              <div className="mt-2 grid gap-2">
+                <RatingDetails rating={s.received} />
+              </div>
+            </details>
+          )}
         </li>
       ))}
     </ul>
@@ -151,5 +175,63 @@ function SetupLine({ session }: { session: Session }) {
       </p>
       {session.agree_by && <Deadline iso={session.agree_by} />}
     </div>
+  )
+}
+
+/** FR-13: both are asked to rate once the session has ended, for 7 days; each session with its own button. */
+function RateNotice({ sessions }: { sessions: Session[] }) {
+  return (
+    <section
+      aria-labelledby="to-rate"
+      className="mb-10 grid max-w-2xl gap-3 rounded-2xl bg-accent px-5 py-4 text-accent-foreground"
+    >
+      <h2 id="to-rate" className="font-medium">
+        {sessions.length === 1 ? "How was your session?" : "How were your sessions?"}
+      </h2>
+      <ul className="grid gap-2">
+        {sessions.map((s) => (
+          <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <span className="text-sm">
+              With {s.partner.name}, {formatDay(s.start)}
+            </span>
+            <Button asChild size="sm">
+              <Link to={`/sessions/${s.id}/rate`}>Rate</Link>
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">You can rate a session until 7 days after it. Your partner sees your rating after rating you too.</p>
+    </section>
+  )
+}
+
+/** FR-27, FR-28: blacklist points are easy to miss in the menu, so the overview mentions them. */
+function PointsNotice({ points, suspendedUntil }: { points: number; suspendedUntil: string | null }) {
+  return (
+    <div role="status" className="mb-10 grid max-w-2xl gap-1 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
+      <p className="font-medium">
+        {suspendedUntil
+          ? `You are suspended until ${formatMoment(suspendedUntil)}.`
+          : `You have ${points} blacklist ${points === 1 ? "point" : "points"}. With more than 3 you are suspended.`}
+      </p>
+      <p>
+        <Link to="/blacklist" className="underline underline-offset-4">
+          See your points
+        </Link>
+      </p>
+    </div>
+  )
+}
+
+/** FR-13: rate from the start until 7 days after the end; afterwards only the state. */
+function RatingLine({ session }: { session: Session }) {
+  if (session.rating === "done") return <p className="mt-3 text-sm text-muted-foreground">You rated this session.</p>
+  if (session.rating !== "open") return null
+  return (
+    <p className="mt-3 text-sm">
+      <Link to={`/sessions/${session.id}/rate`} className="font-medium underline underline-offset-4">
+        Rate this session
+      </Link>
+    </p>
   )
 }

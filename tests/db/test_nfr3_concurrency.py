@@ -216,3 +216,54 @@ def test_fr10_both_students_cancel_at_the_same_moment_it_happens_once(
         mail for mail in scenario.mails if mail.calendar and mail.calendar.method == "CANCEL"
     ]
     assert len(removals) == 2
+
+
+def test_fr27_two_ticks_at_the_same_moment_send_the_end_of_a_suspension_once(engine):
+    """Review of PR #28 by CS 1: the mail is marked as sent only after it went out, so the
+    notice stays locked while it is sent. A second tick at the same moment waits and then finds
+    it sent. The mail takes 0.5 s, so the two really overlap; without the lock both send it."""
+    from app.services import jobs
+
+    tag = uuid4().hex[:8]
+    with Session(engine) as db:
+        user = m.User(email=f"fr27-{tag}@student.unisg.ch", password_hash="x")
+        db.add(user)
+        db.flush()
+        db.add(m.SuspensionNotice(student_id=user.id, until=datetime.now(UTC) - timedelta(days=1)))
+        db.commit()
+        user_id, email = user.id, user.email
+
+    sent: list[str] = []
+    lock = threading.Lock()
+
+    class Slow:
+        def send(self, mail) -> None:
+            time.sleep(0.5)
+            with lock:
+                sent.append(mail.to)
+
+    barrier = threading.Barrier(2, timeout=30)
+    errors: list[str] = []
+
+    def run_tick() -> None:
+        try:
+            with Session(engine, expire_on_commit=False) as db:
+                barrier.wait()
+                jobs.suspension_lifted(db, datetime.now(UTC), Slow(), until={})
+        except Exception as error:  # noqa: BLE001  (reported below)
+            barrier.abort()
+            errors.append(f"{type(error).__name__}: {error}")
+
+    try:
+        threads = [threading.Thread(target=run_tick) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        assert errors == []
+        assert sent.count(email) == 1
+    finally:
+        with Session(engine) as db:
+            db.execute(delete(m.SuspensionNotice).where(m.SuspensionNotice.student_id == user_id))
+            db.execute(delete(m.User).where(m.User.id == user_id))
+            db.commit()
