@@ -1402,5 +1402,6 @@ zurückgemeldet (kein Kamerabild; Mikrofon und Kamera kamen nicht an), beides be
 
 **Was ich geprüft oder korrigiert habe:** Im eingebauten Browser: «Leave Session» wieder im Menü, keine
 Debug-Hinweise, Client ohne Debug gefunden, Layout im Vollbild (nur simuliert: der eingebaute Browser gibt
-kein echtes Vollbild frei), Bens Vorschlag erscheint ohne falschen Konflikt. Offen: Test mit echten Geräten
-in Chrome (Mikrofon stumm beim Beitritt, Kamera an, Menüs im echten Vollbild).
+kein echtes Vollbild frei), Bens Vorschlag erscheint ohne falschen Konflikt. Danach selbst in Chrome mit
+echten Geräten getestet: Mikrofon bleibt stumm, wenn es in der Vorschau aus war, die Kamera ist im Call an,
+das Menü des roten Knopfs ist im Vollbild sichtbar.

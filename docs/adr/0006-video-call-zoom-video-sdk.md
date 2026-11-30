@@ -237,6 +237,14 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   - Der pulsierende Punkt läuft nur ohne «Bewegung reduzieren».
 - **Abmelden** löscht die Gerätenamen im `localStorage` (`forgetCallDevices`).
 - **Stil:** `join-call.tsx` und `lib/call.ts` ohne Semikolons wie der Rest.
+- **Getestet:**
+  - CS 1 in Chrome mit echten Geräten (30.11.2026): Mit Mikrofon aus in der Vorschau bleibt es beim
+    Beitritt stumm, die Kamera ist im Call an, und das Menü des roten Knopfs ist im Vollbild sichtbar.
+  - Im eingebauten Browser:
+    - «Leave Session» steht im Menü, und es gibt keine Debug-Hinweise.
+    - Der Client kommt ohne Debug.
+    - Das Layout im Vollbild ist nur simuliert geprüft.
+    - Ein Vorschlag der anderen Person erscheint ohne falschen Konflikt.
 
 ## Stand der offenen Punkte (28.11.2026)
 
