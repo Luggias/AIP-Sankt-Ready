@@ -300,9 +300,11 @@ def _visible(line: str) -> str:
 
 def _quoted(text: str, one_line: bool = False) -> str:
     """User text in a mail, marked as such (security review of package H): every line behind "> ",
-    so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines are
-    wrapped here, each part behind "> ", so a mail app that wraps them does not start a line
-    without it (second round). ``one_line`` joins the lines first (focus, place)."""
+    so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines with
+    spaces are wrapped here, each part behind "> ", so a mail app that wraps them does not start
+    a line without it (second round). A single word longer than a line (a link) stays whole
+    (review of #31); if a mail app wraps it, the rest has no "> ", but without spaces it cannot
+    pose as a line like "Session page: …". ``one_line`` joins the lines first (focus, place)."""
     lines = [" ".join(text.split())] if one_line else text.splitlines()
     out = []
     for line in lines:
