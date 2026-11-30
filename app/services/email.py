@@ -306,7 +306,12 @@ def _quoted(text: str, one_line: bool = False) -> str:
     lines = [" ".join(text.split())] if one_line else text.splitlines()
     out = []
     for line in lines:
-        out += [f"> {part}" for part in textwrap.wrap(_visible(line), QUOTE_WIDTH - 2)] or [">"]
+        # A link (no spaces) stays whole on its line, or mail apps link only its first part
+        # (review of #31 by CS 1); text with spaces is still wrapped.
+        parts = textwrap.wrap(
+            _visible(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
+        )
+        out += [f"> {part}" for part in parts] or [">"]
     return "\n".join(out)
 
 

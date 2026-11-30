@@ -503,3 +503,10 @@ einmal in `calendar.entry` gefiltert, damit auch Einladung und Feed sauber sind;
 Ausfall statt die Zeit des Ticks. Ein Test, der jede Zeile auf 72 Zeichen prüft, zeigte, dass Umbrüche von
 Hand bei wechselnden Namen und Daten nicht halten; der Text wird jetzt mit `textwrap` umbrochen, nur der
 Link nicht. Alle fünf neuen Regeln schlagen als Mutation fehl.
+
+**Review von CS 1 zu #31 (30.11.2026):** Thierry hatte schon um 15:24 eine Review geschrieben (lange Links in
+der Erinnerung werden bei 72 Zeichen zerschnitten, Mailprogramme verlinken dann nur den ersten Teil). Ich habe
+sie übersehen, weil ich danach nur die Kommentare zu #14 und die Reviews meiner unabhängigen Instanzen
+gelesen habe; erst seine zweite Review um 18:02 hat es gezeigt. Behoben mit `break_long_words=False` und
+einem Test mit einem Teams-Link; ohne die Änderung schlägt er fehl. **Gelernt:** Vor jedem Push und jeder
+Bitte um Review alle Reviews auf dem PR lesen, nicht nur die Kommentare.
