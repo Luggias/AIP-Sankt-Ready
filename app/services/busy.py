@@ -54,6 +54,9 @@ log = logging.getLogger(__name__)
 
 ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
+# Idea of CS 2 (review of PR #14): after this long without a successful read, the overview says so;
+# otherwise old busy times would count without anyone noticing.
+FAILING_AFTER = timedelta(hours=24)
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
 FETCH_SECONDS = 20  # all hops together, also connecting, TLS and headers (_DeadlineStream)
@@ -398,6 +401,18 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
     store(db, current, busy, now)
 
 
+def failing(settings: CalendarSettings | None, now: datetime) -> bool:
+    """The connected calendar could not be read for FAILING_AFTER: ``source_synced_at`` stays at the
+    last successful read, ``source_error`` holds the reason of the last failure."""
+    return (
+        settings is not None
+        and settings.source_url is not None
+        and settings.source_error is not None
+        and settings.source_synced_at is not None
+        and now - settings.source_synced_at >= FAILING_AFTER
+    )
+
+
 def store(db: Session, settings: CalendarSettings, busy: list[Interval], now: datetime) -> None:
     """Replace the student's busy times with ``busy``."""
     db.execute(delete(BusyTime).where(BusyTime.student_id == settings.student_id))
@@ -434,7 +449,7 @@ def busy_of(db: Session, student_id: int, start: datetime, end: datetime) -> lis
     return [(s, e) for s, e in rows if (s, e) not in sessions]
 
 
-def _overlaps(start: datetime, end: datetime, intervals: list[Interval]) -> bool:
+def overlaps(start: datetime, end: datetime, intervals: list[Interval]) -> bool:
     return any(s < end and start < e for s, e in intervals)
 
 
@@ -475,7 +490,7 @@ def proposals(
                 utc_start = start.astimezone(UTC)
                 if until is not None and utc_start + length > until:
                     break  # after the known busy times: on day 28 a busy time was ignored
-                if utc_start <= now or _overlaps(utc_start, utc_start + length, taken):
+                if utc_start <= now or overlaps(utc_start, utc_start + length, taken):
                     start += QUARTER  # try the next quarter hour, so no gap is missed
                     continue
                 found.append(utc_start)
@@ -522,7 +537,5 @@ def clashing_free_slots(db: Session, student_id: int, now: datetime) -> list[Slo
         return []
     busy = busy_of(db, student_id, now, now + HORIZON + timedelta(days=90))
     return [
-        s
-        for s in slots
-        if _overlaps(s.start, s.start + timedelta(minutes=s.duration_minutes), busy)
+        s for s in slots if overlaps(s.start, s.start + timedelta(minutes=s.duration_minutes), busy)
     ]

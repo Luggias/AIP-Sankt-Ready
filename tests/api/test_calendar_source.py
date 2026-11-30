@@ -3,7 +3,7 @@ data (FR-31), busy times (FR-32), proposed slots (FR-33), clashing slots (FR-34)
 not count as busy (FR-38). The calendar server is faked: ``fetch`` returns a prepared .ics.
 """
 
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -306,6 +306,26 @@ def test_the_tick_runs_the_fr12_deadlines_before_reading_calendars(client: TestC
     secret = get_settings().tick_secret
     assert client.post("/internal/tick", headers={"X-Tick-Secret": secret}).status_code == 200
     assert order == ["fr12", "calendars"]
+
+
+def test_a_calendar_that_cannot_be_read_for_24_hours_is_reported(anna, server, db: Session):
+    """Idea of CS 2 (review of PR #14): the overview says so after 24 h without a successful read;
+    before that a failure only shows on the calendar page."""
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    assert anna.get("/api/calendar").json()["failing"] is False
+    server.error = "The calendar server answered 404. Is the calendar still published?"
+    jobs.sync_calendars(db, settings.source_synced_at + timedelta(minutes=10))
+    db.refresh(settings)
+    for hours, failing in ((23, False), (24, True)):
+        settings.source_synced_at = datetime.now(UTC) - timedelta(hours=hours)
+        db.commit()
+        state = anna.get("/api/calendar").json()
+        assert (state["failing"], state["error"]) == (failing, server.error)
+
+    server.error = None  # readable again: the note goes away
+    jobs.sync_calendars(db, datetime.now(UTC))
+    assert anna.get("/api/calendar").json()["failing"] is False
 
 
 # --- Review of PR #14 by CS 2, third round --------------------------------------------------

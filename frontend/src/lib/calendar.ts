@@ -15,8 +15,9 @@ export interface CalendarState {
   invitations: boolean // FR-36: invitations by e-mail
   feed_url: string | null // only right after creating it
   connected: boolean // FR-31
-  synced_at: string | null // FR-32: last time the calendar was read
+  synced_at: string | null // FR-32: last time the calendar was read successfully
   error: string | null
+  failing: boolean // not read for 24 h or more: the overview shows a note
   windows: Window[]
   minutes: number | null
   format: Format | null

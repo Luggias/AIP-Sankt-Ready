@@ -142,6 +142,22 @@ def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(
     assert "Please agree by" not in to_ben.text
 
 
+def test_invitations_remind_30_minutes_before(booked, outbox: Outbox):
+    """Idea of CS 2 (review of PR #14): a reminder in the entry, free through the calendar."""
+    anna, ben, booking_id, _ = booked
+    for mail in outbox.mails:  # the invitations of the booking
+        _, found = event(mail)
+        [alarm] = found.walk("VALARM")
+        assert alarm["action"] == "DISPLAY"
+        assert alarm.decoded("trigger") == -timedelta(minutes=30)
+        assert "in 30 minutes" in str(alarm["description"])
+    outbox.mails.clear()
+    ben.post(f"/api/bookings/{booking_id}/cancel")
+    for mail in outbox.mails:  # a cancelled entry reminds of nothing
+        _, found = event(mail)
+        assert found.walk("VALARM") == []
+
+
 def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
     anna, ben, booking_id, _ = booked
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
@@ -180,6 +196,14 @@ def test_over_smtp_the_invitation_is_a_calendar_alternative_outlook_understands(
     assert invite.get_content_type() == "text/calendar"
     assert invite.get_param("method") == "REQUEST"
     assert invite["Content-Disposition"] is None
+
+
+def test_over_smtp_name_and_reply_to_are_set_as_over_the_api():
+    """Switching to the Brevo SMTP relay must not send replies to noreply."""
+    message = mime_message("noreply@example.org", Mail(ANNA, "Hello", "Text"), "team@example.org")
+    assert message["From"] == "Sankt Ready <noreply@example.org>"
+    assert message["Reply-To"] == "team@example.org"
+    assert mime_message("noreply@example.org", Mail(ANNA, "Hello", "Text"))["Reply-To"] is None
 
 
 def test_a_mail_without_invitation_stays_plain_text():
