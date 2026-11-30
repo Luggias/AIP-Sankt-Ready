@@ -94,11 +94,24 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
     # changing this spot. FR-36 (CS 1): it is the mail with the calendar invitation; CS 2 may
     # reword booked_mail into the confirmation of FR-8.
     link = calendar.session_link(booking.id)
+    deadline = agree_by(booking, slot, both_agreed=False, now=now)
     for student in (user.id, slot.owner_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
         invite = calendar.invitation(item, to) if student in invited else None
-        mail = booked_mail(to, item.partner, slot.start, link, student == user.id, invite)
+        mail = booked_mail(  # FR-8: what was booked, what comes next, what cancelling costs
+            to,
+            item.partner,
+            slot.start,
+            link,
+            student == user.id,
+            invite,
+            minutes=slot.duration_minutes,
+            format=slot.format.value,
+            agree_by=deadline,
+            free_until=rules.free_cancel_until(slot.start),
+            now=now,
+        )
         sent = session_mail.send(
             mailer,
             mail,
@@ -118,7 +131,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         online=slot.online,
         role="booker",
         partner=person(owner),
-        agree_by=agree_by(booking, slot, both_agreed=False, now=now),
+        agree_by=deadline,
     )
 
 

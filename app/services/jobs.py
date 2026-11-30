@@ -38,6 +38,7 @@ from app.services.email import (
     EmailSender,
     Mail,
     SessionPlan,
+    calendar_failing_mail,
     partner_suspended_mail,
     session_reminder_mail,
     setup_cancelled_mail,
@@ -595,4 +596,72 @@ def suspension_lifted(
         locked.lifted_mail_at = now
         db.commit()
         counts["suspension_lifted_mails"] += 1
+    return counts
+
+
+def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """Package H (idea of CS 2 for #24): a student whose connected calendar has not been read for
+    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. One per
+    failure: the next only after a successful read (``source_synced_at`` later than the mail).
+
+    At most once: the row is locked and marked before the mail goes out, like FR-9; the mark is
+    the failure's last good read (``source_synced_at``). The mail counts on mails_total,
+    session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
+    mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
+    counts = {"calendar_failing_mails": 0}
+    due = (
+        select(CalendarSettings.student_id)
+        .where(
+            CalendarSettings.source_url.is_not(None),
+            CalendarSettings.source_error.is_not(None),
+            CalendarSettings.source_synced_at <= now - busy.FAILING_AFTER,
+            or_(
+                CalendarSettings.source_failing_mailed_at.is_(None),
+                CalendarSettings.source_failing_mailed_at != CalendarSettings.source_synced_at,
+            ),
+        )
+        .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
+            CalendarSettings.source_synced_at, CalendarSettings.student_id
+        )
+    )
+    postponed = 0
+    for student_id in db.scalars(due).all():
+        settings = db.scalar(
+            select(CalendarSettings)
+            .where(CalendarSettings.student_id == student_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            settings is None
+            or not busy.failing(settings, now)
+            or settings.source_failing_mailed_at == settings.source_synced_at
+        ):
+            db.rollback()  # read again, disconnected or told in the meantime
+            continue
+        if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
+            rate_limit.try_hit_all(
+                (rate_limit.mails_total, "all"),
+                (rate_limit.session_mails_total, "all"),
+                (rate_limit.calendar_mails_total, "all"),
+            )
+        ):
+            db.rollback()  # not marked: the next tick tries again
+            postponed += 1
+            continue
+        since, reason = settings.source_synced_at, settings.source_error
+        # the failure itself is marked (its last good read), not this tick's time: a read that
+        # another tick stores meanwhile cannot hide the next failure (code review of package H)
+        settings.source_failing_mailed_at = since
+        db.commit()
+        email = db.scalar(select(User.email).where(User.id == student_id))
+        link = f"{calendar.base_url()}/calendar"
+        try:
+            mailer.send(calendar_failing_mail(email, since, reason, link))
+        except Exception:  # not sent again, like the other mails of the tick
+            log.exception("Sending the calendar mail to student %s failed", student_id)
+            continue
+        counts["calendar_failing_mails"] += 1
+    if postponed:
+        log.warning("Mail limit reached; %s calendar mails postponed", postponed)
     return counts

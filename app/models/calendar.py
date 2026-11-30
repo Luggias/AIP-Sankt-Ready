@@ -42,6 +42,9 @@ class CalendarSettings(Base):
     source_connected_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     source_synced_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     source_error: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Package H: when the student was told that the calendar has not been read for 24 h. One mail
+    # per failure: a new one only after a successful read (source_synced_at later than this).
+    source_failing_mailed_at: Mapped[datetime | None] = tz_datetime(nullable=True)
 
     # FR-33: what the proposed slots look like.
     proposal_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

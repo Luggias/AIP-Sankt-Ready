@@ -469,9 +469,51 @@ Erinnerung nur, solange 40 Session-Mails übrig sind; auf die 30 der buchenden P
 buchender Person; keine Erinnerung nach einer Sperre im selben Tick. Jede der drei Regeln schlägt als Mutation
 fehl. Nicht in meinem PR: Erinnerungen zu FR-12 (Code von CS 1) haben kein Limit pro Konto; das gehört zu #32.
 
+## 2026-11-30: Paket H, zweiter Teil (FR-8, NFR-8, Texte, Kalender-Mail)
+
+**Prompt (gekürzt):** > Ja, fahre mit diesen Sachen fort (FR-8 und NFR-8, Texte, Mail «Kalender seit 24 h
+> nicht lesbar», Brevo-DPA).
+
+**Was zurückkam:** Zuerst eine Bestandsaufnahme auf `main`: Die Buchungsmail aus #14 geht schon in `book()`
+raus (NFR-8), CS 1 hat die Messung auf Azure vorbereitet. Daraus: `booked_mail` als Bestätigung von FR-8
+(Dauer, Format, Frist von FR-12 nur wenn sie gilt, Storno-Regel), der gefilterte Name in jeder Mail zu einer
+Session (Punkt aus #32), und `calendar_failing_mails` mit einer Spalte, die den Versand pro Ausfall markiert.
+
+**Was ich geprüft oder korrigiert habe:** Die Storno-Regel im Text gegen `booking_rules.cancellation_points`
+geprüft (genau 24 h ist noch frei). Die Markierung so gebaut, dass `store()` von CS 1 unverändert bleibt: Eine
+neue Mail kommt, wenn `source_synced_at` neuer ist als die letzte Mail. Mutationen: Namensfilter, Budget,
+Frist in der Mail und der Tick fallen je durch einen Test; «schon gesagt» erst durch einen Postgres-Test mit
+zwei Ticks. Die Prüfung «noch nicht lesbar» unter der Sperre bleibt ohne Test (nur bei einem Rennen mit einem
+erfolgreichen Lesen, Folge: eine Mail zu viel).
+
+**Fehler / Debugging:** Der erste Test buchte eine Fallstudie mit 45 Minuten; die gibt es nur mit 90 (FR-4).
+Mein Skript für die Doku brach beim ersten Absatz ab, weil der Plan auf diesem Branch anders lautete als auf
+`main`; der Commit mit dem Code ging trotzdem durch, die Doku folgt im nächsten. Die Anforderung FR-8 im
+Wortlaut (Bericht als PDF) war nicht im Repo; der Text folgt dem Plan und der Absprache aus PR #5.
+
+**Gelernt:** Eine Prüfung, die unter der Sperre nur wiederholt, was die Abfrage schon filtert, fängt kein
+Einzeltest; sie gehört in einen Test mit zwei gleichzeitigen Läufen.
+
+**Unabhängige Reviews zu Teil 2 (30.11.2026):** Beide fanden, dass die Kalender-Mail kein eigenes Limit hatte:
+Fällt ein Anbieter aus, hätte ein Tick alle 160 Session-Mails verbraucht, und Buchungsbestätigungen wären an
+dem Tag weggefallen. Jetzt höchstens 20 pro Tag und nur, solange 40 Session-Mails übrig sind. Dazu: Die
+Storno-Regel in der Bestätigung war für Buchungen unter 24 h falsch («bis 24 h vorher gratis», obwohl es
+keinen freien Zeitraum gab), jetzt mit der konkreten Zeit oder «kostet jetzt einen Punkt»; der Name wird
+einmal in `calendar.entry` gefiltert, damit auch Einladung und Feed sauber sind; die Markierung speichert den
+Ausfall statt die Zeit des Ticks. Ein Test, der jede Zeile auf 72 Zeichen prüft, zeigte, dass Umbrüche von
+Hand bei wechselnden Namen und Daten nicht halten; der Text wird jetzt mit `textwrap` umbrochen, nur der
+Link nicht. Alle fünf neuen Regeln schlagen als Mutation fehl.
+
 **Review von CS 1 zu #31 (30.11.2026):** Thierry hatte schon um 15:24 eine Review geschrieben (lange Links in
 der Erinnerung werden bei 72 Zeichen zerschnitten, Mailprogramme verlinken dann nur den ersten Teil). Ich habe
 sie übersehen, weil ich danach nur die Kommentare zu #14 und die Reviews meiner unabhängigen Instanzen
 gelesen habe; erst seine zweite Review um 18:02 hat es gezeigt. Behoben mit `break_long_words=False` und
 einem Test mit einem Teams-Link; ohne die Änderung schlägt er fehl. **Gelernt:** Vor jedem Push und jeder
 Bitte um Review alle Reviews auf dem PR lesen, nicht nur die Kommentare.
+
+**Review von CS 1 zu #33 (30.11.2026):** Drei kleine Punkte: Die Bestätigung brach Doppelnamen und «45-minute» am
+Bindestrich um (`textwrap.fill` ohne `break_on_hyphens=False`); die neuen Parameter von `booked_mail` waren
+optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free until» genannt; bei mehr als 20
+Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
+auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
+ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.

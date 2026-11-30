@@ -1,0 +1,281 @@
+"""Package H (CS 2): the booking confirmation of FR-8 (NFR-8: right away, not through the tick),
+the filtered partner name in every session mail, and the mail when a connected calendar has not
+been read for 24 h (idea of CS 2 for #24)."""
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.main import app
+from app.services import jobs, rate_limit
+from app.services.email import booked_mail, booking_cancelled_mail, setup_reminder_mail
+from tests.api.conftest import Outbox, sign_up
+from tests.api.test_setup_deadline import quarter_hour
+
+BEN = "ben.beispiel@student.unisg.ch"
+
+
+def publish_and_book(client: TestClient, outbox: Outbox, after: timedelta) -> tuple[int, list]:
+    """Anna (client) publishes, Ben books; returns the booking id and the mails of the booking,
+    taken right after the request: NFR-8, they go out in book() itself."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(after)
+    body = {"start": start.isoformat(), "format": "personal_fit", "duration_minutes": 45}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    outbox.mails.clear()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    return booking["id"], list(outbox.mails)
+
+
+def to(mails: list, address: str):
+    return next(mail for mail in mails if mail.to == address)
+
+
+def test_fr8_both_get_the_confirmation_right_away(client: TestClient, outbox: Outbox):
+    """FR-8, NFR-8: no tick ran, the confirmation to both is already out, with what was booked,
+    what comes next, the FR-12 deadline and what cancelling costs."""
+    booking_id, mails = publish_and_book(client, outbox, timedelta(days=5))
+    assert sorted(mail.to for mail in mails) == ["anna.muster@student.unisg.ch", BEN]
+    ben, anna = to(mails, BEN), to(mails, "anna.muster@student.unisg.ch")
+    assert ben.subject == "Booked: mock interview with Anna Muster"
+    assert "you booked a 45-minute personal fit session with Anna Muster on" in " ".join(
+        ben.text.split()
+    )
+    assert anna.subject == "Ben Beispiel booked your slot"
+    assert "Ben Beispiel booked your slot: a 45-minute personal fit session on" in " ".join(
+        anna.text.split()
+    )
+    for mail in mails:
+        assert f"/sessions/{booking_id}" in mail.text
+        assert "Please agree by" in mail.text  # FR-12 applies: booked 5 days ahead
+        assert "Cancelling is free until" in " ".join(mail.text.split())  # FR-10, actual time
+        assert all(len(line) <= 72 for line in mail.text.splitlines()[2:]), mail.text
+
+
+def test_fr8_no_deadline_in_the_confirmation_when_fr12_does_not_apply(
+    client: TestClient, outbox: Outbox
+):
+    """Booked 20 h ahead: FR-12 has no deadline (rules.setup_deadline), so the mail names none."""
+    _, mails = publish_and_book(client, outbox, timedelta(hours=20))
+    assert len(mails) == 2
+    assert all("Please agree by" not in mail.text for mail in mails)
+    # and there is no free window: cancelling costs a point right away (FR-10)
+    flat = [" ".join(mail.text.split()) for mail in mails]  # wrapped at 72, wherever
+    assert all("cancelling now gives you 1 blacklist point" in text for text in flat)
+    assert all("is free until" not in text for text in flat)
+
+
+def test_fr8_the_name_is_filtered_in_the_calendar_invitation_too(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    """#32: the invitation in the same mail (SUMMARY, alarm) shows the name next to the subject;
+    calendar.entry filters it once for mails, invitations and the feed."""
+    sign_up(client, outbox)
+    profile = db.query(m.Profile).one()
+    profile.name = "Anna\u202e Muster\u200b"
+    db.commit()
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(days=5))
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    outbox.mails.clear()
+    ben.post("/api/bookings", json={"slot_id": slot["id"]})
+    mail = to(outbox.mails, BEN)
+    assert mail.calendar is not None
+    ics = mail.calendar.ics
+    assert "Mock interview with Anna Muster" in ics
+    assert all(c not in ics + mail.subject + mail.text for c in "\u202e\u200b")
+
+
+def test_session_mails_show_only_visible_characters_of_the_name():
+    """#32: the name is the partner's own text; a bidi override or invisible characters must not
+    reach the subject or the text of any session mail."""
+    start = datetime(2026, 12, 3, 13, 0, tzinfo=UTC)
+    name = "Ben‮ Beispiel​ㅤ"
+    for mail in (
+        setup_reminder_mail("a@x.ch", name, start, "https://x/s/1"),
+        booking_cancelled_mail("a@x.ch", name, start, slot_open=True),
+    ):
+        assert "Ben Beispiel" in mail.text
+        assert all(c not in mail.text + mail.subject for c in "‮​ㅤ")
+
+
+# --- The mail when the connected calendar has not been read for 24 h -------------------------
+
+
+def failing_calendar(db: Session, client: TestClient, outbox: Outbox, hours: float = 25):
+    sign_up(client, outbox)
+    student = db.query(m.User).one()
+    now = datetime.now(UTC)
+    settings = m.CalendarSettings(
+        student_id=student.id,
+        source_url="https://calendar.example/feed.ics",
+        source_connected_at=now - timedelta(days=3),
+        source_synced_at=now - timedelta(hours=hours),
+        source_error="The calendar server is too slow. Try again later.",
+    )
+    db.add(settings)
+    db.commit()
+    outbox.mails.clear()
+    return settings
+
+
+def failing_mails(db: Session, outbox: Outbox, now: datetime | None = None) -> int:
+    counts = jobs.calendar_failing_mails(db, now or datetime.now(UTC), outbox)
+    return counts["calendar_failing_mails"]
+
+
+def test_calendar_not_read_for_24_hours_one_mail(db: Session, client: TestClient, outbox: Outbox):
+    failing_calendar(db, client, outbox)
+    assert failing_mails(db, outbox) == 1
+    (mail,) = outbox.mails
+    assert mail.to == "anna.muster@student.unisg.ch"
+    assert mail.subject == "Your calendar could not be read"
+    assert "> The calendar server is too slow. Try again later." in mail.text
+    assert "/calendar" in mail.text
+    assert failing_mails(db, outbox) == 0  # once per failure
+    assert len(outbox.mails) == 1
+
+
+def test_calendar_not_read_for_less_than_24_hours_no_mail(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    failing_calendar(db, client, outbox, hours=23)
+    assert failing_mails(db, outbox) == 0
+
+
+def test_calendar_a_new_failure_after_a_good_read_gets_a_new_mail(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    settings = failing_calendar(db, client, outbox)
+    assert failing_mails(db, outbox) == 1
+    later = datetime.now(UTC) + timedelta(days=2)
+    settings.source_synced_at = later - timedelta(hours=26)  # read once more, then failing again
+    db.commit()
+    assert failing_mails(db, outbox, later) == 1
+    assert len(outbox.mails) == 2
+
+
+def test_calendar_disconnected_gets_no_mail(db: Session, client: TestClient, outbox: Outbox):
+    settings = failing_calendar(db, client, outbox)
+    settings.source_url = None
+    db.commit()
+    assert failing_mails(db, outbox) == 0
+
+
+def test_calendar_mail_waits_for_the_mail_budget(db: Session, client: TestClient, outbox: Outbox):
+    """Over the budget it is not marked, so the next tick sends it."""
+    settings = failing_calendar(db, client, outbox)
+    total = rate_limit.session_mails_total
+    total.reset()
+    for _ in range(total.limit):
+        total.hit("all")
+    assert failing_mails(db, outbox) == 0
+    db.refresh(settings)
+    assert settings.source_failing_mailed_at is None
+    total.reset()
+    assert failing_mails(db, outbox) == 1
+
+
+def test_calendar_mail_runs_in_the_tick(client: TestClient):
+    from app.config import get_settings
+
+    secret = get_settings().tick_secret
+    counts = client.post("/internal/tick", headers={"X-Tick-Secret": secret}).json()
+    assert counts["calendar_failing_mails"] == 0
+
+
+def test_calendar_mails_have_a_daily_cap_of_their_own(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Security review of package H, part 2: an outage of one provider fails every calendar at
+    once; at most calendar_mails_total of these mails a day, the rest waits."""
+    settings = failing_calendar(db, client, outbox)
+    cap = rate_limit.calendar_mails_total
+    cap.reset()
+    for _ in range(cap.limit):
+        cap.hit("all")
+    assert failing_mails(db, outbox) == 0
+    db.refresh(settings)
+    assert settings.source_failing_mailed_at is None
+
+
+def test_calendar_mails_leave_room_for_mails_that_are_not_tried_again(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Code review of package H, part 2: like FR-9, the KEEP_FOR_OTHERS session mails stay free."""
+    failing_calendar(db, client, outbox)
+    total = rate_limit.session_mails_total
+    total.reset()
+    for _ in range(total.limit - jobs.KEEP_FOR_OTHERS):
+        total.hit("all")
+    assert failing_mails(db, outbox) == 0
+    total.reset()
+    assert failing_mails(db, outbox) == 1
+
+
+def test_calendar_mail_marks_the_failure_not_the_tick(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Code review of package H, part 2: the mark is the failure's last good read, so a good
+    read stored later by another tick starts a new failure, whatever the tick's time was."""
+    settings = failing_calendar(db, client, outbox)
+    assert failing_mails(db, outbox) == 1
+    db.refresh(settings)
+    assert settings.source_failing_mailed_at == settings.source_synced_at
+
+
+def test_fr8_double_names_are_not_cut_at_the_hyphen():
+    """Review of #33 by CS 1: the confirmation wraps at 72, but not at hyphens or inside words."""
+    start = datetime(2026, 12, 3, 13, 0, tzinfo=UTC)
+    mail = booked_mail(
+        "a@x.ch",
+        "Anna-Lena Müller-Lüdenscheidt",
+        start,
+        "https://x/sessions/1",
+        True,
+        None,
+        minutes=45,
+        format="personal_fit",
+        agree_by=None,
+        free_until=start - timedelta(hours=24),
+        now=start - timedelta(days=5),
+    )
+    words = mail.text.split()
+    assert "Müller-Lüdenscheidt" in words and "45-minute" in words
+    assert all(not line.endswith("-") for line in mail.text.splitlines())
+
+
+def test_calendar_mails_go_to_the_oldest_failures_first(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Review of #33 by CS 1: when the 20 a day run out, the oldest failures get the mail. Ben's
+    row is added second (later in the table) but has the older failure, so he must come first."""
+    failing_calendar(db, client, outbox, hours=25)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    ben_id = db.query(m.User).filter_by(email=BEN).one().id
+    now = datetime.now(UTC)
+    db.add(
+        m.CalendarSettings(
+            student_id=ben_id,
+            source_url="https://calendar.example/ben.ics",
+            source_connected_at=now - timedelta(days=5),
+            source_synced_at=now - timedelta(hours=50),
+            source_error="The calendar server is too slow. Try again later.",
+        )
+    )
+    db.commit()
+    outbox.mails.clear()
+    cap = rate_limit.calendar_mails_total
+    cap.reset()
+    for _ in range(cap.limit - 1):
+        cap.hit("all")
+    assert failing_mails(db, outbox) == 1
+    (mail,) = outbox.mails
+    assert mail.to == BEN

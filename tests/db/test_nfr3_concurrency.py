@@ -320,3 +320,70 @@ def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario
     assert len(mails) == 2  # one to each student, not four
     with Session(engine) as db:
         assert db.get(m.Booking, booking["id"]).reminded_at is not None
+
+
+def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
+    """Package H: two ticks find the same failing calendar; the row is locked and checked again
+    (told since the last good read?), so only one sends. Each run waits at a barrier after the
+    query, so the two really overlap; without the check under the lock both send."""
+    from app.services import jobs
+
+    tag = uuid4().hex[:8]
+    now = datetime.now(UTC)
+    with Session(engine) as db:
+        user = m.User(email=f"cal-{tag}@student.unisg.ch", password_hash="x")
+        db.add(user)
+        db.flush()
+        db.add(
+            m.CalendarSettings(
+                student_id=user.id,
+                source_url="https://calendar.example/feed.ics",
+                source_connected_at=now - timedelta(days=3),
+                source_synced_at=now - timedelta(hours=25),
+                source_error="The calendar server is too slow. Try again later.",
+            )
+        )
+        db.commit()
+        user_id, email = user.id, user.email
+    for limiter in rate_limit.ALL:
+        limiter.reset()
+    barrier = threading.Barrier(2, timeout=30)
+    sent: list[str] = []
+    errors: list[str] = []
+    lock = threading.Lock()
+
+    class Overlapping(Session):
+        found = False
+
+        def scalars(self, *args, **kwargs):
+            if self.found:
+                return super().scalars(*args, **kwargs)
+            self.found = True  # the first query: the due calendars
+            result = super().scalars(*args, **kwargs).all()
+            barrier.wait()
+            return SimpleNamespace(all=lambda: result)
+
+    def run() -> None:
+        try:
+            with Overlapping(engine, expire_on_commit=False) as db:
+                outbox = SimpleNamespace(
+                    send=lambda mail: (lock.acquire(), sent.append(mail.to), lock.release())
+                )
+                jobs.calendar_failing_mails(db, now, outbox)
+        except Exception as error:  # noqa: BLE001  (reported below)
+            barrier.abort()
+            errors.append(f"{type(error).__name__}: {error}")
+
+    try:
+        threads = [threading.Thread(target=run) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        assert errors == []
+        assert sent.count(email) == 1
+    finally:
+        with Session(engine) as db:
+            db.execute(delete(m.CalendarSettings).where(m.CalendarSettings.student_id == user_id))
+            db.execute(delete(m.User).where(m.User.id == user_id))
+            db.commit()
