@@ -599,7 +599,8 @@ def test_outlook_series_are_read_quickly_with_the_right_times(name):
     parse_busy(ics(), NOW, END)  # the fork server starts once; not part of the time (fifth round)
     started = busy.clock.monotonic()
     found = parse_busy(outlook_series(40, 2010, name), NOW, END)
-    assert busy.clock.monotonic() - started < 2
+    # Locally about 1 s, on a CI runner 2.4 s; the old code was refused after PARSE_SECONDS (5 s).
+    assert busy.clock.monotonic() - started < ics_parse.PARSE_SECONDS - 1
     # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
     assert found[0] == (utc(2026, 12, 2, 7), utc(2026, 12, 2, 7, 30))
     assert len(found) == 40 * 4  # each weekday 8 times in four weeks, 40 series over 5 days
