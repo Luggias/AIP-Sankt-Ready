@@ -33,6 +33,7 @@ def db(request: pytest.FixtureRequest) -> Iterator[Session]:
         Base.metadata.create_all(engine)
         with Session(engine) as session:
             yield session
+        engine.dispose()  # closes the in-memory database (no ResourceWarning at garbage collection)
         return
 
     if not POSTGRES_URL:

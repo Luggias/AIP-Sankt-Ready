@@ -200,7 +200,7 @@ def test_fr9_failed_mail_is_not_sent_again(session, db: Session):
     assert outbox.mails == []
 
 
-@pytest.mark.parametrize("full", ["reminder_mails_total", "mails_total"])
+@pytest.mark.parametrize("full", ["reminder_mails_total", "session_mails_total", "mails_total"])
 def test_fr9_over_the_mail_budget_the_reminder_waits_for_the_next_tick(
     session, db: Session, outbox: Outbox, full: str
 ):
@@ -221,6 +221,18 @@ def test_fr9_over_the_mail_budget_the_reminder_waits_for_the_next_tick(
     limiter.reset()  # the next day, or older mails out of the window
     assert remind(db, outbox, start - timedelta(hours=22)) == 1
     assert len(outbox.mails) == 2
+
+
+def test_fr9_counts_each_mail_once(session, db: Session, outbox: Outbox):
+    """After #14: the reminder counts its two mails in _reserve and hands them to _tell_both with
+    counted=True, so they are not counted again as mails of the tick (_system_mail)."""
+    _, _, _, start = session
+    for limiter in (rate_limit.mails_total, rate_limit.session_mails_total):
+        limiter.reset()
+    assert remind(db, outbox, start - timedelta(hours=23)) == 1
+    assert len(outbox.mails) == 2
+    for limiter in (rate_limit.mails_total, rate_limit.session_mails_total):
+        assert len(limiter._hits["all"]) == 2, limiter
 
 
 def test_fr9_at_most_three_sessions_per_pair_a_day(session, db: Session, outbox: Outbox):

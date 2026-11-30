@@ -75,6 +75,16 @@ class RateLimiter:
         arrive together all pass the check before any of them is counted."""
         return try_hit_all((self, key))
 
+    def undo(self, key: str) -> None:
+        """Take back the last hit of ``key``: the request it counted did not happen after all
+        (connecting a calendar while no process was free, sixth round)."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            if hits:
+                hits.pop()
+                if not hits:
+                    del self._hits[key]
+
     def reset(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:
@@ -147,13 +157,19 @@ mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: ans
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
-# FR-9 reminders count towards mails_total too, but take at most this share of it, so sign-up
-# and reset mails keep room (security review of package H); and at most 3 sessions (6 mails) per
-# pair of students a day, so a few accounts that book each other cannot use up the share of
-# everyone else (second round). Per pair, not per student: otherwise someone who books another
-# student's slots again and again would use up that student's reminders for sessions with
-# others (automated security review). Over a limit, the next tick tries again.
-reminder_mails_total = RateLimiter(100, DAY)
+# Sign-up, confirmation and reset mails together (review of PR #14 by CS 2, eighth round): they need
+# no account (100 per hour and IP, made-up addresses), and without a cap of their own they could
+# use up mails_total, so not even a cancellation shortly before a session went out. With 160 + 40
+# for sessions this is the 280; these mails are held back by this cap, not by mails_total.
+account_mails_total = RateLimiter(80, DAY)
+# FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
+# within the 280), and take at most this share of it, so booking and setup mails keep room
+# (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
+# students a day, so a few accounts that book each other cannot use up the share of everyone else
+# (second round). Per pair, not per student: otherwise someone who books another student's slots
+# again and again would use up that student's reminders for sessions with others (automated
+# security review). Over a limit, the next tick tries again.
+reminder_mails_total = RateLimiter(60, DAY)
 reminder_mails_by_pair = RateLimiter(6, DAY)
 # And at most 5 sessions (10 mails) a day per booker, who causes them (second automated security
 # review): otherwise one account that books the slots of many different students would get
@@ -170,11 +186,48 @@ cv_by_ip = RateLimiter(60, HOUR)
 cv_by_ip_day = RateLimiter(80, DAY)
 cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
 
-# Cancellation mails (FR-10). Cancelling early costs nothing, so booking and cancelling again and
-# again could flood an inbox. Own counters, not mails_by_account: otherwise someone could use up
-# another student's limit and block their reset mails (review of FR-10).
-cancel_mails_by_recipient = RateLimiter(5, DAY)
-cancel_mails_by_sender = RateLimiter(10, DAY)
+# Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
+# cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
+# up another student's limit and block their reset mails (review of FR-10). Session mails and
+# removals of calendar entries together stay below mails_total, so sign-up and reset mails keep 80
+# a day (review of PR #14, sixth round: 160 + 40 = 200). Removals have a cap of their own, so
+# entries gathered over many days cannot use up the day's mails when they are removed at once.
+# Only a cancellation that costs a point (session_mail.send, always=True) passes both caps; it
+# cannot be repeated for free.
+session_mails_total = RateLimiter(160, DAY)
+removal_mails_total = RateLimiter(40, DAY)
+# And per student who causes them (seventh round): otherwise 2 or 3 accounts that gather sessions
+# for a few days and then turn invitations off use up the 40 for everyone, every day.
+removal_mails_by_sender = RateLimiter(15, DAY)
+# Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
+# account can cause at most a fifth of session_mails_total. A mail that brings a calendar entry
+# counts twice here (fifth round), since its removal later counts on no limit of the student.
+# About 3 to 4 sessions a day with invitations to both and a setup saved twice (sixth round:
+# 30 instead of 20); beyond that a mail is skipped, also the partner's confirmation (FR-8,
+# docs/calendar.md).
+session_mails_by_sender = RateLimiter(30, DAY)
+
+# Per kind (review of PR #14 by CS 2, third round): per recipient and sender, so one partner who
+# saves the setup again and again cannot use up the mails another student gets from everyone else;
+# per recipient, so several accounts together cannot flood one inbox.
+# Cancellation mails (FR-10): booking and cancelling early again and again.
+cancel_mails_by_pair = RateLimiter(5, DAY)
+cancel_mails_by_recipient = RateLimiter(15, DAY)
+cancel_mails_by_sender = RateLimiter(10, DAY)  # to others
+
+# Calendar invitations (FR-36, FR-37): after a booking and every setup change both students get
+# the updated entry. A bit higher, for normal back and forth.
+invitation_mails_by_pair = RateLimiter(10, DAY)
+invitation_mails_by_recipient = RateLimiter(50, DAY)
+
+# Turning invitations on again sends the entries of the sessions already booked (FR-36): at most
+# this many a day, and like every mail a student causes on session_mails_by_sender (fifth round).
+calendar_resends_by_student = RateLimiter(15, DAY)  # each counts 2 of the 30 anyway
+
+# Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
+# 40 seconds. Without a limit one student could tie up the app or use it against another server
+# (review of the calendar).
+calendar_connects_by_student = RateLimiter(10, HOUR)
 
 ALL = [
     confirm_by_link,
@@ -189,9 +242,19 @@ ALL = [
     mails_by_account,
     mails_by_ip,
     mails_total,
+    account_mails_total,
+    session_mails_total,
+    removal_mails_total,
+    removal_mails_by_sender,
+    session_mails_by_sender,
+    cancel_mails_by_pair,
     reminder_mails_total,
     reminder_mails_by_pair,
     reminder_mails_by_booker,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
+    invitation_mails_by_pair,
+    invitation_mails_by_recipient,
+    calendar_resends_by_student,
+    calendar_connects_by_student,
 ]

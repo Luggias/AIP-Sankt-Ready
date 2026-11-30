@@ -22,9 +22,10 @@ same session run one after the other.
 """
 
 from datetime import datetime, timedelta
+from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, select
 
 from app.api.slots import person
@@ -33,9 +34,11 @@ from app.config import get_settings
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
-from app.services import rules, video_call
+from app.services import calendar, rules, session_mail, video_call
+from app.services.email import EmailSender, get_email_sender, setup_changed_mail
 
 router = APIRouter(tags=["setup"])
+Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 NOT_FOUND = "Session not found."
 
@@ -117,8 +120,11 @@ def _free_cancel_until(slot: Slot) -> datetime | None:
 
 
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
-    """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by)."""
+    """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by). Not
+    once it is too late for the reminder that was not sent (rules.REMIND_AT_LEAST)."""
     deadline = rules.setup_deadline(booking.created_at, slot.start)
+    if deadline and booking.setup_reminded_at is None and now > deadline - rules.REMIND_AT_LEAST:
+        return None
     return deadline if deadline and not both_agreed and now < deadline else None
 
 
@@ -134,11 +140,14 @@ def get_setup(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
 
 
 @router.put("/bookings/{booking_id}/setup")
-def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession) -> SetupOut:
+def save_setup(
+    booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession, mailer: Mailer
+) -> SetupOut:
     """Propose or change the setup. Saving agrees to it; a change resets the partner's agreement."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     _not_started(slot)
     setup = db.get(BookingSetup, booking.id)
+    first = setup is None  # the first proposal: the mail says "proposed", not "changed"
     # Without Zoom keys the option is not offered; a setup that already has it may keep it.
     had_call = setup is not None and setup.video_call
     if body.video_call and not had_call and not get_settings().video_call_enabled:
@@ -147,17 +156,23 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
             "The video call in Sankt Ready is not available. Paste a meeting link instead.",
         )
     fields = body.model_dump()
+    changed = setup is None or any(getattr(setup, key) != value for key, value in fields.items())
     if setup is None:
         setup = BookingSetup(booking_id=booking.id, **fields, updated_at=utcnow())
         db.add(setup)
-    elif any(getattr(setup, key) != value for key, value in fields.items()):
+    elif changed:
         for key, value in fields.items():
             setattr(setup, key, value)
         setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
-        # CS 2 (mails, package H): tell the partner here that there is a new setup to agree to,
-        # once FR-12 can cancel bookings without agreement (review of PR #8). Agree with CS 2
-        # before changing this spot.
+    claimed: list[int] = []
+    students = (slot.owner_id, booking.booker_id)
+    if changed:
+        booking.calendar_sequence += 1  # FR-37: the calendars take the new version
+        claimed = calendar.claim_entries(db, booking, students)
+    # Decided here, under the lock, not after the commit (fifth round): who gets the entry
+    sequence = booking.calendar_sequence
+    entries = [s for s in students if calendar.has_entry(booking, s)]
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
@@ -166,7 +181,70 @@ def save_setup(booking_id: int, body: SetupIn, user: CurrentUser, db: DbSession)
     if complete(setup) and db.get(SetupAgreement, (booking.id, user.id)) is None:
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
     db.commit()
+    if changed:
+        _tell_both(
+            db,
+            mailer,
+            booking,
+            slot,
+            user.id,
+            first=first,
+            draft=not complete(setup),
+            entries=entries,
+            new=claimed,
+            sequence=sequence,
+        )
     return _out(db, booking, slot, user.id)
+
+
+def _tell_both(
+    db,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    author: int,
+    *,
+    first: bool,
+    draft: bool,
+    entries: list[int],
+    new: list[int],
+    sequence: int,
+) -> None:
+    """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
+    mail CS 2 had planned at this spot, review of PR #8), by the FR-12 deadline while it applies.
+    CS 2 may reword setup_changed_mail. ``entries``: who gets the calendar entry (has one, or
+    ``new``: marked in save_setup, claim_entries), decided under the lock."""
+    link = calendar.session_link(booking.id)
+    # After a change only the author has agreed, so the deadline applies if it is still ahead.
+    deadline = agree_by(booking, slot, both_agreed=False, now=utcnow())
+    for student in (slot.owner_id, booking.booker_id):
+        to = calendar.email_of(db, student)
+        item = calendar.entry(db, booking, slot, student)
+        if student == author and student not in entries:
+            continue  # only a calendar update, and the feed already shows the change
+        invite = calendar.invitation(item, to) if student in entries else None
+        mail = setup_changed_mail(
+            to,
+            item.partner,
+            slot.start,
+            link,
+            student == author,
+            invite,
+            first=first,
+            draft=draft,
+            agree_by=deadline,
+        )
+        sent = session_mail.send(
+            mailer,
+            mail,
+            sender=author,
+            kind="invitation",
+            booking_id=booking.id,
+            own=student == author,
+            entry=student in new,
+        )
+        if student in new and not sent:
+            calendar.release_entry(db, booking.id, student, sequence)
 
 
 @router.post("/bookings/{booking_id}/setup/agree")

@@ -19,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Profile, Slot
+from domain.types import Booking, Gpa, Point, Profile, Reason, Slot
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -52,6 +52,61 @@ def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
         if status.suspended_until is not None:
             found[student_id] = status.suspended_until
     return found
+
+
+def status_of(db: Session, student_id: int, now: datetime) -> ratings_blacklist.Status:
+    """FR-27, FR-28 (BWL 3's status) for one student, the same way as suspensions(): all their
+    points, with the no-show reports of both participants of those bookings (option D)."""
+    points = repositories.points_of(db, student_id)
+    reports = repositories.no_show_ratings(db, {p.booking_id for p in points})
+    mutual = ratings_blacklist.mutual_no_shows(reports)
+    return ratings_blacklist.status(points, now, mutual_no_show_bookings=mutual)
+
+
+def counted_points(points: list[Point], mutual: set[int]) -> dict[Point, tuple[int, str | None]]:
+    """FR-27: what each point added when it came, as BWL 3's status() counts it, and why it
+    added nothing: "suspension" (it came during a suspension, which status() checks first) or
+    "free_mutual" (the student's free mutual no-show, option D). Asked of status() itself, with
+    and without the point at its own time, so the page never follows rules of its own (code
+    reviews of package G)."""
+    order = sorted(set(points), key=lambda p: (p.at, p.booking_id, p.reason.value))
+    counted = {}
+    for i, point in enumerate(order):
+        before = ratings_blacklist.status(order[:i], point.at, mutual_no_show_bookings=mutual)
+        after = ratings_blacklist.status(order[: i + 1], point.at, mutual_no_show_bookings=mutual)
+        added = max(after.points - before.points, 0)
+        why = None
+        if added == 0:
+            suspended = before.suspended_until is not None and point.at < before.suspended_until
+            if suspended:
+                why = "suspension"
+            elif point.reason is Reason.NO_SHOW and point.booking_id in mutual:
+                why = "free_mutual"
+        counted[point] = (added, why)
+    return counted
+
+
+def public_scores(
+    db: Session, student_ids, now: datetime
+) -> dict[int, tuple[dict[str, float] | None, int]]:
+    """FR-15 (BWL 3's scores): what others see of each student's revealed ratings (see
+    repositories.ratings_received), in one query, with how many ratings with scores they come
+    from. Only punctuality, engagement and preparation; performance and feedback stay private
+    (FR-16)."""
+    received = repositories.ratings_received(db, student_ids, now)
+    return {
+        sid: (ratings_blacklist.scores(ratings), _with_scores(ratings))
+        for sid, ratings in received.items()
+    }
+
+
+def _with_scores(ratings) -> int:
+    """How many ratings the scores come from. Asked of BWL 3's scores() itself, one rating at a
+    time (repeated up to the minimum it needs), so the number always follows its rule of which
+    ratings count, instead of a copy of it (review of PR #28 by CS 1). [Proposed to BWL 3:
+    scores() returns the number as well.]"""
+    need = ratings_blacklist.MIN_RATINGS_FOR_SCORES
+    return sum(ratings_blacklist.scores([r] * need) is not None for r in ratings)
 
 
 def suspended_students(db: Session, now: datetime) -> set[int]:
@@ -122,6 +177,11 @@ def _meets(p: Profile, c: Criteria) -> bool:
 
 REMIND_BEFORE = timedelta(hours=48)
 CANCEL_BEFORE = timedelta(hours=24)
+# The reminder of FR-12 goes out at least this long before the deadline; later it is not sent, and
+# without a reminder the deadline does not apply (review of PR #14 by CS 2, eighth round: a
+# reminder held back by the mail limits came 10 minutes before the cancellation). Harmless: without
+# an agreed setup there is no no-show either (package G).
+REMIND_AT_LEAST = timedelta(hours=12)
 
 
 def setup_status(booking: Booking, now: datetime) -> SetupStatus:

@@ -1,4 +1,4 @@
-import { LogOut, UserRound } from "lucide-react"
+import { LogOut, ShieldAlert, UserRound } from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -19,6 +19,7 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
   { to: "/slots", label: "My slots" },
+  { to: "/calendar", label: "Calendar" },
 ]
 
 export function SiteHeader() {
@@ -35,7 +36,7 @@ export function SiteHeader() {
       </Link>
       {me.data ? (
         <>
-          {/* Phones: the links get their own row under the logo and the account button. */}
+          {/* Phones: the links get their own row under the logo and the account button, so nothing overflows. */}
           <nav
             aria-label="Main"
             className="order-last -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto"
@@ -119,6 +120,11 @@ function AccountMenu({ me }: { me: Me }) {
         <DropdownMenuItem onSelect={() => go("/profile")}>
           <UserRound />
           Profile
+        </DropdownMenuItem>
+        {/* FR-27: one's points; in the menu, so the main links stay short on phones. */}
+        <DropdownMenuItem onSelect={() => go("/blacklist")}>
+          <ShieldAlert />
+          Blacklist
         </DropdownMenuItem>
         {/* Through the router: a page with unsaved changes asks first (review of PR #18, CS 1). */}
         <DropdownMenuItem onSelect={() => go("/logout", LOGOUT_FROM_MENU)}>

@@ -216,6 +216,179 @@ aussieht, braucht einen Test, bevor er in eine Review kommt.
 
 ---
 
+## 2026-11-29/30: Review #14 (dritte Runde) und Paket G (Bewertung und Blacklist)
+
+**Prompt (gekürzt):** > Prüfe, ob ich noch etwas reviewen muss. Bitte hilf mir, #14 zu reviewen. Danach:
+> Paket G nach `.claude/handoff-paket-g.md`, «mache alle Schritte fertig», nach jedem Schritt committen.
+
+**Was zurückkam:** Für #14 eine Review mit `/code-review` (high) über den ganzen PR und eigenen Messungen
+zum neuen Commit (Schätzung der RRULE-Wiederholungen). Für Paket G zehn Commits: Repository,
+`POST /api/bookings/{id}/rating`, `GET /api/ratings/received`, Scores in Suche und Übersicht, Hinweis in
+der Übersicht, `GET /api/blacklist`, Mail «Sperre aufgehoben» mit Tabelle und Migration, Frontend
+(Bewertungsseite, Blacklist-Seite, empfangene Bewertungen im Profil), dazu die Fixes aus `/code-review`.
+
+**Was ich geprüft oder korrigiert habe:**
+- #14: Die Befunde zu `VTIMEZONE` nachgemessen, jeder Fall in einem eigenen Prozess mit eigener TZID
+  (2,4 s bis 31 s für 0,4 bis 1,2 KB). Dabei aufgefallen: Eigene Zeitzonen gelten prozessweit für alle,
+  die danach gelesen werden (01:00 statt 09:00 UTC), mit Gegenprobe allein (09:00). Die fünf wichtigen
+  Befunde von `/code-review` am Code nachvollzogen (STARTTLS ohne Kontext in Python 3.14 nachgesehen);
+  im Kommentar steht, welche Punkte nur gelesen und nicht nachgestellt sind.
+- Paket G: Entscheid für die Mail «Sperre aufgehoben» mit eigener Tabelle (idempotent, auch wenn ein
+  Tick ausfällt). Die Migration gegen ein lokales Postgres geprüft: Upgrade, Downgrade, `alembic check`,
+  `tests/db` mit `TEST_DATABASE_URL`.
+- Ein automatischer Security-Review meldete, dass die bewertete Person eine Bewertung sofort liest und
+  darauf mit ihrer eigenen antworten kann. Übernommen als verdeckte Bewertung: sichtbar und gezählt erst,
+  wenn beide bewertet haben oder 7 Tage um sind.
+- `/code-review` (high) über den Branch: 8 Befunde, 7 behoben. Nicht übernommen: Die Blacklist zeigt
+  einen No-Show-Punkt sofort. Das ist Risiko A11 (mit Option D akzeptiert), FR-27 verlangt die
+  aktuellen Punkte, und eine Sperre meldet sich ohnehin über FR-29.
+- Im Browser (headless Chrome über das DevTools-Protokoll, eigene SQLite-Datenbank): Hinweis in der
+  Übersicht, Formular ohne Scores (vier Hinweise), Senden, «already rated», Profil, Blacklist, 390 px
+  ohne horizontales Scrollen, keine Fehler in der Konsole.
+
+**Fehler / Debugging:**
+- Der NFR-4-Test erwartete 405 für PUT/DELETE; die App antwortet mit 404, weil `/api/{path:path}` jede
+  unbekannte Methode fängt (CS 1). Der Test prüft jetzt über alle Router, dass es keinen solchen Pfad gibt.
+- `ResourceWarning`s: zuerst einem Test zugeschrieben, weil sie ohne ihn verschwanden. Sie verschwanden
+  aber ohne irgendeinen Test; die Ursache waren nie geschlossene SQLite-Engines in zwei Fixtures. Mit
+  `dispose()` sind auch die 9 Warnungen von `main` weg.
+- Drei Testerwartungen von mir waren falsch (Storno 50 h vorher gibt keinen Punkt; mit verdeckter
+  Bewertung sieht Ben Annas Bewertung, sobald sie geantwortet hat; eine gesperrte Person kann nicht
+  buchen, also auch nicht spät stornieren). Der Code war jeweils richtig.
+- Die Chrome-Erweiterung war mit einem anderen Konto verbunden; statt Playwright nachzuladen lief der
+  Browsertest über das eingebaute `WebSocket` von Node. Beim ersten Lauf nahm ich die falsche Buchung
+  (eine stornierte); die Seite zeigte richtig «not found».
+
+**Gelernt:** Eine Regel, die ein anderes Modul entscheidet (welche Punkte zählen), nicht nachbauen,
+sondern das Modul fragen: `status()` mit und ohne den Punkt. Und wenn eine Warnung verschwindet, sobald
+man einen Test weglässt, zuerst einen anderen weglassen.
+
+### Nachtrag 30.11.2026: unabhängige Reviews von #28 und Prüfung gegen die FR
+
+**Prompt (gekürzt):** > Vor jeder PR `/code-review` und `/security-review` in einer separaten, unabhängigen
+> Instanz. Vor dem Implementieren und bei jeder Review prüfen, ob die Features sinnvoll, vollständig und
+> korrekt sind, was fehlt und ob das UI einfach und eindeutig ist.
+
+**Was zurückkam:** Zwei frische Agenten, die nur den Diff kannten. Der Code-Review fand drei Punkte (darunter:
+Die Blacklist nannte Punkte während einer Sperre falsch als Freifall). Der Security-Review fand A12: Mit
+zwei Last-Minute-Buchungen und No-Show-Meldungen lässt sich eine andere Person sperren, ohne selbst Punkte
+zu bekommen. Die Prüfung gegen `report.pdf` zeigte eine Lücke in FR-13 (Sub-Feedback pro Track) und eine im
+NFR-4-Abnahmetest (auch als bewertete Person versuchen).
+
+**Was ich geprüft oder korrigiert habe:** A12 mit dem Test des Agenten selbst nachgestellt (Anna 4 Punkte und
+gesperrt, Ben 0), bevor ich es weitergab. Die Reihenfolge in `status()` nachgelesen (Sperre vor Freifall).
+Entscheide von mir: 24-h-Grenze für No-Shows, die Blacklist zeigt Punkte weiterhin sofort, Sub-Feedback in
+einem eigenen PR mit BWL 3, dazu Anzahl Bewertungen, Punkte-Hinweis und Feedback in der Übersicht. Im Browser
+Übersicht, Bestätigung des No-Shows und Blacklist nach einer Gegenmeldung (+0) angesehen.
+
+**Fehler / Debugging:** Die erste Runde von `/code-review` lief als Fork mit meinem ganzen Kontext; sie fand den
+Fehler mit der Sperre nicht und übernahm meine Sicht. Die neue 24-h-Regel liess elf bestehende Tests scheitern,
+weil der Helfer 3 h vor Beginn buchte; der Helfer setzt das Buchungsdatum jetzt ausdrücklich. Die Suite
+brauchte plötzlich 70 s statt 30 s: Es lag an der Last der Maschine und an einem headless Chrome, der vom
+Browsertest übrig geblieben war, nicht am Code.
+
+**Gelernt:** Ein Review, der meine Annahmen kennt, bestätigt sie. Und Tests prüfen nur, was gebaut ist: Die
+Lücke in FR-13 fand erst das Lesen der Anforderung.
+
+**Zweite Runde der unabhängigen Reviews (30.11.2026):** Der Code-Review fand, dass meine 24-h-Regel auch die
+Besitzerin des Slots daran hinderte, einen Last-Minute-Bucher zu melden, und dass der No-Show-Schalter erst
+nach einem Neuladen frei wurde. Der Security-Review zeigte zwei Umgehungen der 24-h-Regel (Lücke zwischen zwei
+Ticks; Setup kurz vor Beginn ändern) und die Rückrechnung einzelner Scores über die Anzahl. Ich habe beide
+Umgehungen mit seinem Test nachgestellt, bevor ich sie weitergab. Daraus wurde die Regel «No-Show nur mit
+beidseitig vereinbartem Setup» (deckt alle drei Angriffe; die Tests des Agenten schlagen jetzt fehl, wie sie
+sollen). Gelernt: Eine Zeitgrenze war ein Stellvertreter für das, worauf es ankommt (gab es einen Ort, an den
+man kommen konnte?); die Umgehungen fanden sich genau dort, wo der Stellvertreter und die Sache auseinanderlaufen.
+
+### Nachtrag 30.11.2026: zweite Review von CS 1 zu #28
+
+**Prompt (gekürzt):** > Studiere die neue Review von Thierry. – Danach: > Ja, so umsetzen, mit 3 Versuchen.
+> Aurel bitte von dir.
+
+**Was zurückkam:** Sechs kleine Punkte von Thierry, alle am Code nachgeprüft und zutreffend: Die Mail «Sperre
+aufgehoben» war vor dem Senden als gesendet markiert; der 409 hing am Wortlaut einer Meldung von BWL 3; die
+Blacklist las Punkte zweimal; der Tick rechnete die Sperren zweimal; `_with_scores` kopierte `_is_score`;
+`not_counted_because` war ungetestet. Claude Code schlug für jeden Punkt eine Lösung vor, die ohne Absprache mit
+BWL 3 geht, und fragte, ob die Mail bei einem Fehler wiederholt werden soll.
+
+**Was ich geprüft oder korrigiert habe:** Entscheid von mir: «mindestens einmal» für diese Mail, weil die
+Blacklist-Seite sie verspricht, aber höchstens 3 Versuche (Spalte `lifted_mail_tries` in der Migration, die
+noch nicht auf `main` ist). Die Anzahl der Bewertungen fragt jetzt `scores()` selbst, Rating für Rating; der
+Vorschlag an Aurel, dass `scores()` die Anzahl mitliefert, geht separat. Jeder neue Test wurde gegen eine
+absichtlich kaputte Version laufen gelassen und schlug dort fehl; der Test mit zwei Ticks gleichzeitig läuft
+gegen Postgres und schlägt ohne `FOR UPDATE` fehl.
+
+**Fehler / Debugging:** Eine Mutation blieb grün (die Grenze der Versuche in der ersten Schleife entfernt). Das
+ist kein Loch: Die gesperrte Abfrage prüft die Grenze nochmals, die erste Prüfung spart nur eine Abfrage.
+
+**Gelernt:** Wo zwei Ticks gleichzeitig laufen können, muss die Sperre so lange halten wie die Sache, die nur
+einmal passieren darf; hier also bis die Mail draussen ist, nicht nur bis zur Markierung.
+
+**Unabhängige Reviews der Umsetzung (30.11.2026):** Beide fanden denselben Fehler von mir: Hinter dem neuen
+`return counts` stand noch die alte Schleife (markieren vor dem Senden). Mein Skript zum Ersetzen hatte beim
+ersten `return counts` geschnitten, und das war das eingerückte im frühen Ausstieg. Ruff meldet toten Code nicht.
+Beide fanden ausserdem, dass drei Versuche im Abstand eines Ticks (10 Minuten) alle in denselben Ausfall von
+Brevo fallen können. Jetzt: höchstens 3 Versuche, frühestens 6 h nach dem letzten (`lifted_mail_tried_at`),
+mit `skip_locked`, und eine eigene Fehlermeldung im Log, wenn aufgegeben wird. Die Migration `8f523a1619bf` ist
+im selben PR geändert; wer sie lokal schon hatte, muss die Datenbank neu aufsetzen. **Gelernt:** Nach einem
+Ersetzen per Skript das Ergebnis ansehen, nicht nur die Tests: Toter Code lässt jeden Test grün.
+
+### 30.11.2026: Review von #14 (Kalender, CS 1), Runden 5 und 6
+
+**Prompt (gekürzt):** > Prüfe, wo wir stehen. – Thierry hat auf #14 geantwortet, prüfe nochmals. – Bitte als
+> Review-Kommentar posten.
+
+**Was zurückkam:** Pro Runde je ein unabhängiger `/code-review` (high) und `/security-review`, dazu meine eigenen
+Messungen. Runde 5 (auf `65d9eff`): Die Blocker aus Runde 4 waren gelöst (30. Februar nach 8 s beendet, Outlook
+0,62 s), aber ein Kalender aus 5 MB Kommas belegte 1,3 GB bei einem Container mit 0,5 GiB, und eine gzip-Bombe
+entpackte 64 KiB zu 67 MB im Webprozess. Runde 6 (auf `89a6745`): beides behoben (49 MB, Bombe im ersten Chunk
+abgelehnt), dafür neu: Daten nach dem Ende des gzip-Stroms (50 MB Müll → 1,96 GB), Header, die Byte für Byte
+kommen und die 20 s umgehen, eine BOM, die seit dem neuen Filter abgelehnt wird, und Absagen 24–48 h vor Beginn,
+die alle Mail-Limits umgehen (aus #13).
+
+**Was ich geprüft oder korrigiert habe:** Die Zahlen zu Speicher, gzip und BOM selbst nachgemessen, bevor ich
+sie weitergab; die Containergrösse in `infra/azure-setup.sh` nachgesehen; beim Mail-Befund nachgesehen, dass er
+aus #13 stammt, und ihn deshalb als «älter als dieser PR» markiert. Die Slowloris-Messung habe ich nicht selbst
+wiederholt und das im Review so geschrieben.
+
+**Fehler / Debugging:** Die gzip-Bombe stand seit Runde 1 im Code; ich hatte sie übersehen und das im Review
+gesagt. Meine Probe-Skripte brachen mit dem neuen `forkserver` ab, weil ihnen `if __name__ == "__main__"`
+fehlte; das war mein Skript, nicht #14.
+
+**Gelernt:** Ein Fix für eine Klasse von Problemen (Zeit pro Lesevorgang, Grösse der Ausgabe) deckt oft nur die
+Hälfte ab: Pro Lesen begrenzt ist nicht pro Anfrage begrenzt, und die Ausgabe begrenzt ist nicht die Eingabe.
+
+## 2026-11-30: Sequenzdiagramm CV-Upload (Bericht, Abschnitt 3)
+
+**Prompt (gekürzt):** > Sequenzdiagramm für den CV-Upload, zwischen der Review von #14 und Paket H.
+
+**Was zurückkam:** `docs/cv-upload-sequence.md`, ein Mermaid-Diagramm aus dem Code von Route, Service,
+Rate Limits und Onboarding, dazu ein Text mit den Grenzen und dem, was das Diagramm zeigt.
+
+**Was ich geprüft oder korrigiert habe:** Das Diagramm mit dem Parser von Mermaid geprüft. Danach je
+ein unabhängiger Code- und Security-Review. Korrigiert wurde, was beide gefunden haben: Die erste
+Fassung behauptete, die Rechnung pro Tag sei gedeckelt, obwohl die Zähler nach einem Neustart bei null
+beginnen (das Threat Model sagt es richtig: Erst das Spend Limit stoppt). Das Speichern zeigte sie an
+der falschen Route und im falschen Schritt (Profil kommt über `/auth/register` auf Seite 6 und
+entsteht erst mit dem Bestätigungslink). Es fehlte der 429 nach der verbindlichen Zählung, und
+«Anfrage abbrechen» klang, als würde der Modell-Aufruf gestoppt. Auch NFR-7 war falsch zitiert.
+
+**Fehler / Debugging:** Die erste Fassung verwies im Text auf Schrittnummern von `autonumber`; eine
+davon stimmte nicht, und jede neue Verzweigung hätte alle verschoben. Die zweite Fassung nennt keine
+Nummern mehr und legt die Parameter in eine Tabelle, damit das Diagramm lesbar bleibt.
+
+**Gelernt:** Ein Diagramm aus dem Code ist eine Behauptung über den Code. Es braucht dieselbe Prüfung
+wie eine Sicherheitsaussage im Threat Model, besonders dort, wo es «gedeckelt» oder «nie gespeichert»
+sagt.
+
+**Zweite Runde der unabhängigen Reviews zum Diagramm (30.11.2026):** vor dem PR noch einmal `/code-review` und
+`/security-review`, je in einer eigenen Instanz. Gefunden: Der CV geht nicht «einmal» an Claude, sondern zum
+Zählen und zum Lesen (plus eine mögliche Wiederholung); «sicher stoppt» überzeichnete das Spend Limit (das
+Threat Model nennt selbst die Verzögerung); der Server hält den Entwurf ab «Create account» 24 h als offene
+Registrierung, nicht erst ab dem Klick; das Semester kommt ohne Studienbeginn doch vom Modell; die Profilseite
+vergleicht mit dem Formular und hat einen Schritt «Take over». Die Registrierung und das Semester habe ich im
+Code nachgesehen (`auth.py`, `cv.py`), bevor ich den Text geändert habe. **Gelernt:** Ein Diagramm für den
+Bericht ist eine Behauptung über den Code; jedes Wort wie «einmal» oder «sicher» braucht eine Stelle im Code.
+
 ## 2026-11-30: Paket H, FR-9 Erinnerung 24 h vor der Session
 
 **Prompt (gekürzt):** > Paket H mit den Mails, die nicht vom Kalender abhängen.
@@ -262,3 +435,28 @@ eine absichtlich kaputte Version fehl. **Fehler:** Die Code-Review-Instanz hat m
 `.git` noch auf meinen Worktree zeigte, und dabei kurz dessen HEAD verschoben; sie hat es selbst zurückgesetzt,
 ich habe den Stand danach geprüft (sauber auf `f1f3a9a`). **Gelernt:** «Höchstens einmal» heisst: ein Fehler beim
 Senden wird nicht wiederholt. Ein Limit, das morgen wieder Platz hat, ist kein Fehler beim Senden.
+
+### 30.11.2026: Review von #14 (Kalender, CS 1), Runden 7 bis 9, und #31 nach dem Merge
+
+**Prompt (gekürzt):** > Thierry hat #14 wieder kommentiert, bitte reviewe. – Approve #14, erstelle auch das
+> Issue. – #14 ist gemerged, fahre mit #31 fort.
+
+**Was zurückkam:** Pro Runde je ein unabhängiger `/code-review` (high) und `/security-review`, dazu eigene
+Stichproben. Runde 7: keine Blocker mehr, aber `undo` gab den Versuch auch nach einem vollen Abruf zurück, der
+Tick konnte von Seiten-Abrufen ausgehungert werden, und Absagen 24 bis 48 h vorher mit Eintrag hingen an einem
+Limit, das andere ausschöpfen konnten (Regression). Runde 8: eine verspätete Erinnerung von FR-12 und Absagen,
+die über den Limits ganz wegfielen. Runde 9: nur noch Punkte zum Mail-Budget über alle Pakete, keiner
+schlechter als `main`; gesammelt in #32, #14 freigegeben. Danach `main` in #31 gemergt: neun Konflikte, die
+Migration auf den neuen Kopf, die Erinnerungen zählen auch auf `session_mails_total`, `counted=True`.
+
+**Was ich geprüft oder korrigiert habe:** Die Zweige in `session_mail.send` und die Rückgabe des Versuchs in
+`connect` selbst gelesen, gzip und BOM selbst nachgemessen. Bei Runde 8 den Befund «nie erinnert, also nie
+storniert» mit #28 abgewogen: Ohne vereinbartes Setup gibt es keinen No-Show, also schadet eine fehlende Frist
+niemandem. Entscheid von mir nach Runde 9: freigeben und den Rest ins Issue, statt eine zehnte Runde.
+
+**Fehler / Debugging:** Beim Mutationstest nach dem Merge ersetzte mein Skript das erste `counted=True` in
+`jobs.py`, und das war Thierrys Erinnerung von FR-12, nicht meine. Der Test blieb grün, und ich hielt das zuerst
+für eine Lücke im Test. Mit der Mutation an der richtigen Stelle schlägt er fehl.
+
+**Gelernt:** Eine Mutation per Suchen und Ersetzen braucht eine Stelle, die genau einmal vorkommt, sonst testet
+man den Code eines anderen.

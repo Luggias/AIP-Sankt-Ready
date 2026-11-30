@@ -6,7 +6,6 @@ succeeds and the other gets an IntegrityError, answered with 409. The check with
 before that only gives clear messages; it is not what prevents the double booking.
 """
 
-import logging
 from datetime import timedelta
 from typing import Annotated
 
@@ -15,6 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
@@ -26,17 +26,23 @@ from app.models import (
     CancelReason,
     Point,
     Profile,
+    Rating,
     SetupAgreement,
     Slot,
-    User,
 )
-from app.repositories import is_booked, to_domain_slot
+from app.repositories import is_booked, received_with_sessions, to_domain_slot
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
-from app.services import rate_limit, rules
-from app.services.email import EmailSender, Mail, booking_cancelled_mail, get_email_sender
+from app.services import calendar, rules, session_mail
+from app.services.email import (
+    EmailSender,
+    booked_mail,
+    booking_cancelled_mail,
+    get_email_sender,
+    you_cancelled_mail,
+)
+from domain.ratings_blacklist import NO_SHOW_DELAY, RATING_WINDOW
 from domain.types import Reason
 
-log = logging.getLogger(__name__)
 router = APIRouter(tags=["bookings"])
 # Cancellations this close to the start are real: the mail always goes out (review of PR #13).
 CANCEL_MAIL_ALWAYS = timedelta(hours=48)
@@ -46,8 +52,8 @@ ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one
 
 
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
-def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
-    """FR-7: book a free slot of another student."""
+def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> BookingOut:
+    """FR-7: book a free slot of another student. FR-36: both get the calendar invitation."""
     now = utcnow()
     lock_student(db, user.id)  # a double click books once, and the clash check sees it
     # Lock the slot: it cannot be deleted while this booking is made (review of PR #5).
@@ -77,6 +83,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)
+    invited = calendar.claim_entries(db, booking, (user.id, slot.owner_id))
     try:
         db.commit()
     except IntegrityError:  # NFR-3: another booking won the race for this slot
@@ -84,7 +91,25 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession) -> BookingOut:
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_BOOKED) from None
     # NFR-8 (package H, CS 2): the confirmation mail to both goes out here, right after the commit,
     # not through the 10-minute tick. Agreed with CS 2 in the review of PR #5: tell CS 2 before
-    # changing this spot.
+    # changing this spot. FR-36 (CS 1): it is the mail with the calendar invitation; CS 2 may
+    # reword booked_mail into the confirmation of FR-8.
+    link = calendar.session_link(booking.id)
+    for student in (user.id, slot.owner_id):
+        to = calendar.email_of(db, student)
+        item = calendar.entry(db, booking, slot, student)
+        invite = calendar.invitation(item, to) if student in invited else None
+        mail = booked_mail(to, item.partner, slot.start, link, student == user.id, invite)
+        sent = session_mail.send(
+            mailer,
+            mail,
+            sender=user.id,
+            kind="invitation",
+            booking_id=booking.id,
+            own=student == user.id,
+            entry=invite is not None,
+        )
+        if invite and not sent:  # a new booking: version 0 until the setup changes it
+            calendar.release_entry(db, booking.id, student, sequence=0)
     return BookingOut(
         id=booking.id,
         start=slot.start,
@@ -107,7 +132,8 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
       cancellation (1 point) afterwards (CS 1, review of PR #11).
     - The booker cancels: the slot is free again for others. The owner cancels: the slot is
       withdrawn as well, since they cannot make it at that time [CS 1].
-    - The other student is told by mail, within the mail limits (_tell_partner).
+    - Both get a mail that removes the calendar entry (FR-37), within the limits of
+      app/services/session_mail.py; the other student learns who cancelled.
 
     The booking row is locked like when saving a setup, so a cancellation by the tick job (FR-12)
     or by the partner in the same moment happens only once; the second gets 404.
@@ -133,51 +159,41 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     by_owner = user.id == slot.owner_id
     if by_owner:
         slot.deleted_at = now
+    booking.calendar_sequence += 1  # FR-37: the cancellation replaces the invitation
     db.commit()
 
     partner_id = booking.booker_id if by_owner else slot.owner_id
-    me = db.get(Profile, user.id)
-    email = db.scalar(select(User.email).where(User.id == partner_id))
-    mail = booking_cancelled_mail(
-        email,
-        me.name if me else "Your partner",
-        slot.start,
-        slot_open=not by_owner,
-        teams=has_teams_meeting(db.get(BookingSetup, booking.id)),
-    )
-    soon = slot.start - now < CANCEL_MAIL_ALWAYS
-    _tell_partner(mailer, mail, booking.id, sender=user.id, soon=soon)
+    soon = slot.start - now < CANCEL_MAIL_ALWAYS  # a real cancellation: the partner must know
+    # The Teams meeting is not ours to remove; the partner's mail says so (review of the Teams
+    # button). The one who cancelled sees the same note in the overview.
+    teams = has_teams_meeting(db.get(BookingSetup, booking.id))
+    for student in (partner_id, user.id):
+        to = calendar.email_of(db, student)
+        item = calendar.entry(db, booking, slot, student)
+        # FR-37: from whoever has the entry, also after turning invitations off (review of PR #14)
+        removal = calendar.cancellation(item, to) if calendar.has_entry(booking, student) else None
+        if student == partner_id:
+            mail = booking_cancelled_mail(
+                to, item.partner, slot.start, slot_open=not by_owner, calendar=removal, teams=teams
+            )
+        elif removal:
+            mail = you_cancelled_mail(to, item.partner, slot.start, removal)
+        else:  # the feed drops the session by itself; nothing to tell the one who cancelled
+            continue
+        session_mail.send(
+            mailer,
+            mail,
+            sender=user.id,
+            kind="cancel",
+            booking_id=booking.id,
+            own=student == user.id,
+            # A point: always; within 48 hours without one: past the partner's inbox limits, but
+            # on the canceller's own limit, since it can be repeated (sixth round)
+            always=points > 0 and student == partner_id,
+            urgent=soon and student == partner_id,
+            removal=removal is not None,
+        )
     return CancelOut(points=points)
-
-
-def _tell_partner(
-    mailer: EmailSender, mail: Mail, booking_id: int, sender: int, soon: bool
-) -> None:
-    """Cancelling early costs nothing, so booking and cancelling again and again would flood the
-    partner's inbox and use up the daily mail budget (self-review). Cancellation mails far ahead
-    have their own limits: at most 5 per inbox and 10 per student who cancels, per day. They do
-    not touch the limit of the sign-up and reset mails, so nobody can block another student's
-    reset mails this way (review of FR-10).
-
-    A real cancellation always reaches the partner (review of PR #13, decided by CS 1): if the
-    session begins within CANCEL_MAIL_ALWAYS, only the daily total applies, otherwise the partner
-    might turn up for nothing. All limits are checked and counted in one step (try_hit_all):
-    cancellations at the same moment cannot all pass, and a refused mail counts towards none of
-    them. Beyond a limit the mail is skipped; the cancellation stands. A failed mail is only
-    logged."""
-    checks = [(rate_limit.mails_total, "all")]
-    if not soon:
-        checks += [
-            (rate_limit.cancel_mails_by_recipient, mail.to),
-            (rate_limit.cancel_mails_by_sender, str(sender)),
-        ]
-    if not rate_limit.try_hit_all(*checks):
-        log.warning("Mail limit reached; no cancellation mail for booking %s", booking_id)
-        return
-    try:
-        mailer.send(mail)
-    except Exception:
-        log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
 
 
 @router.get("/overview")
@@ -207,6 +223,16 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
 
+    mine = set(  # FR-13: the sessions I rated already
+        db.scalars(
+            select(Rating.booking_id).where(Rating.booking_id.in_(ids), Rating.rater_id == user.id)
+        )
+    )
+    partners = {o.student_id if b.booker_id == user.id else bo.student_id for b, _, bo, o in rows}
+    public = rules.public_scores(db, partners, now)  # FR-15
+    # FR-17: the partners' revealed ratings of me, by booking
+    received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
+
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
         mine_to_book = booking.booker_id == user.id
@@ -220,14 +246,35 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner),
+            partner=person(partner, *public.get(partner.student_id, (None, None))),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
+            rating=_rating_state(booking.id in mine, slot, now),
+            # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
+            no_show_from=(
+                slot.start + NO_SHOW_DELAY
+                if no_show_allowed(
+                    slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup
+                )
+                else None
+            ),
+            received=received_out(*received[booking.id]) if booking.id in received else None,
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
-    return OverviewOut(upcoming=upcoming, past=past)
+    status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link
+    return OverviewOut(
+        upcoming=upcoming, past=past, points=status.points, suspended_until=status.suspended_until
+    )
+
+
+def _rating_state(rated: bool, slot: Slot, now) -> str | None:
+    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating."""
+    if rated:
+        return "done"
+    end = slot.start + timedelta(minutes=slot.duration_minutes)
+    return "open" if slot.start <= now <= end + RATING_WINDOW else None
 
 
 def _setup_state(setup: BookingSetup | None, agreed: set[int], me: int, partner: int) -> str:

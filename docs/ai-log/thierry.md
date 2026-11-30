@@ -774,6 +774,50 @@ grün.
 egal (höchstens 30 Sekunden ungenau). Den Hinweis in der Übersicht als zu unauffällig beurteilt und einen roten
 Hintergrund verlangt.
 
+## 2026-11-25: Kalender, alle drei Teile (Branch `cs1/calendar`)
+
+**Prompt:** «Bezüglich dem Kalender möchte ich alle 3 Varianten umsetzen als Kombi, also Einladungen per Mail und
+eigenen Feed, und Feed lesen.» Davor: Teams-Knopf bauen, für das Zoom Video SDK einen Branch mit Plan.
+
+**Was zurückkam:**
+- Einladungen per Mail (FR-36, FR-37): Einladung bei der Buchung, Update bei jeder Setup-Änderung, Absage beim
+  Storno; über SMTP so aufgebaut, dass Outlook sie selbst einträgt, über die Brevo-API als Anhang.
+- Eigener Feed pro Person zum Abonnieren, ohne Login, mit Schalter für die Einladungen.
+- Kalender lesen über den Link eines veröffentlichten Kalenders (FR-31–34, FR-38): belegte Zeiten alle 10
+  Minuten, Vorschläge aus Wochenfenstern, Hinweis bei Konflikten, abgesicherter Abruf fremder Links.
+- Seite `/calendar`, zwei Migrationen, neue Bibliotheken `icalendar` und `recurring-ical-events`.
+- Teams-Knopf auf `cs1/teams-link`, Vorschlag für das Zoom Video SDK als ADR-0005 auf `cs1/zoom-plan`.
+- Doku `docs/calendar.md` mit Vorschlag für den Wortlaut von FR-31, FR-36 und FR-37.
+
+**Fehler / Debugging (vom Agent gefunden und behoben):**
+- Die Storno-Mail an die stornierende Person selbst hätte deren Kontingent «pro auslösende Person» verbraucht;
+  eigene Mails zählen jetzt nur für das eigene Postfach.
+- Vorschläge sprangen nach einem belegten Termin um die ganze Dauer weiter und verpassten Lücken; jetzt geht es
+  nach einem Konflikt eine Viertelstunde weiter.
+- Ein Test schrieb Zürcher Ortszeit mit dem UTC-Kennzeichen `Z` ins .ics.
+- Auf dem Handy war das Feld für den Wochentag zusammengequetscht; es steht dort jetzt in einer eigenen Zeile.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 entschieden: Ein freier Slot, der mit dem Kalender
+kollidiert, löst keine Mail aus und wird nur dezent als Hinweis markiert (umgesetzt). Danach die automatische
+Review verlangt und die Befunde entschieden (nächster Eintrag).
+
+## 2026-11-25: Automatische Review des Kalenders (Branch `cs1/calendar`)
+
+**Prompt:** «Yes, review first», danach die Entscheide zu den fünf Befunden.
+
+**Was zurückkam:** `/code-review` (Stufe medium), 5 Befunde:
+1. Wichtig: Ein kaputter Link gab einen 500 statt einer Meldung (`UnicodeEncodeError` bei überlangem Hostnamen,
+   vom Agent nachgeprüft; `httpx.InvalidURL` ist kein `HTTPError`). Im Tick-Job hätte ein solcher Fehler alle
+   Kalender danach übersprungen. Behoben: jeder Fehler wird eine Meldung, jeder Kalender ist einzeln abgesichert.
+2. Wichtig: Verbinden ohne Limit; jeder Versuch lässt den Server einen fremden Link bis 40 Sekunden lang abrufen.
+   Behoben: höchstens 10 Versuche pro Person und Stunde.
+3. Klein: Eine laufende Session zählt beim Lesen als belegt (FR-38 verpasst sie). Ohne Folgen, bleibt.
+4. Klein: «Copy link» scheiterte still ohne Zugriff auf die Zwischenablage. Behoben: der Link wird markiert, mit
+   Hinweis zum Kopieren von Hand; im Browser mit verweigerter Zwischenablage geprüft.
+5. Klein: Der Abruf setzte die Antwort ineffizient zusammen. Behoben.
+
+**Was ich geprüft oder korrigiert habe:** Befunde entschieden: 1, 2 und 5 beheben, 4 wenn möglich, 3 nicht.
+
 ## 2026-11-25: Zoom-Plan geprüft und getestet (Branch `cs1/zoom-plan`, ADR-0006)
 
 **Prompt:** «Mach weiter mit dem Zoom-Plan. Hier auch wieder Auto-Review und mir die manuellen Punkte durchgeben»,
@@ -959,6 +1003,62 @@ Zonenfile der Registry erst nach rund einer Stunde, `e.nic.ch` noch zwei Minuten
 umgestellt, die Zone bei Metanet selbst angelegt. Bei Metanet steht zu DNSSEC, die Aktivierung dauere nach
 einem Transfer bis zu 40 Tage und geschehe automatisch.
 
+## 2026-11-29: Review von CS 2 im Kalender eingebaut (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «Bau die Review-Punkte von CS 2 in #14 ein»
+
+**Was zurückkam:**
+- **DNS-Rebinding:** Die Verbindung geht an die geprüfte IP-Adresse, der Name nur noch im Host-Header und für
+  TLS (SNI). Vorher live geprüft: Abruf über IPv4 und IPv6 geht, ein falscher Name scheitert am Zertifikat.
+- **RRULEs:** Wiederholungen jede Sekunde oder Minute werden abgelehnt; Wiederholungen einzeln und nach Zeit
+  ausgerechnet (`after()` statt `between()`), Schluss nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
+  Der Abruf hat neu ein Limit von 20 Sekunden für alles zusammen.
+- **Tick:** FR-12 lief schon vor den Kalendern (jetzt mit Test); neu höchstens 60 Sekunden pro Tick für die
+  Kalender, die ältesten zuerst, fehlerhafte zuletzt.
+- **`source_url`:** als sensibel im Runbook (NFR-5) und in `docs/calendar.md`; das Log nennt bei einem Fehler nur
+  noch den Typ, nicht mehr die Meldung mit dem Link.
+- **Limit beim Verbinden:** `try_hit` statt `blocked()` und `hit()`.
+- 13 neue Tests; Mutationstest mit 11 eingebauten Fehlern, jeder wird gefunden.
+
+**Fehler / Debugging:** Mein erster Test für den Tag Reserve beim Abbrechen nach dem Ende war auch ohne Reserve
+grün. Umgebaut, sodass ein Termin nach dem Ende vor einem Ganztagstermin kommt, der in Zürich noch davor
+beginnt.
+
+**Was ich geprüft oder korrigiert habe:** Entschieden, den Kalender-Link nicht in der App zu verschlüsseln (neue
+Bibliothek und ein Schlüssel, der sich nicht wechseln lässt), sondern als sensibel zu dokumentieren; CS 2 nimmt
+ihn ins Threat Model auf.
+
+## 2026-11-29: Setup-Mail an die andere Person (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «Bau die Setup-Mail an die andere Person ein»
+
+**Was zurückkam:**
+- Die Mail gab es schon: Der Kalender-PR schickt bei jeder Änderung des Setups das Update des Kalendereintrags,
+  und die andere Person wird darin gebeten zuzustimmen (`setup_changed_mail`). In der Übersicht hatte ich sie
+  fälschlich als offen geführt.
+- Drei Lücken geschlossen: Der erste Vorschlag heisst jetzt «proposed a setup», nicht «changed»; die Mail nennt
+  die Frist nach FR-12 («Please agree by …»), solange sie gilt; ein Entwurf ohne Link oder Ort bittet ums
+  Ergänzen statt ums Zustimmen, weil man einem Entwurf nicht zustimmen kann. 3 neue Tests.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben; die Texte der Mail gelesen.
+
+## 2026-11-29: Zweite Review von CS 2 im Kalender, RRULEs ab Jahr 1 (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der zweiten Review von CS 2 (vier von fünf Punkten gelöst, RRULEs als Blocker).
+
+**Was zurückkam:**
+- Befund nachgestellt: Ein Termin `FREQ=HOURLY` ab Jahr 1 brauchte 15,7 s, bevor das Zeitlimit überhaupt prüfte,
+  weil die Bibliothek alle Wiederholungen ab `DTSTART` durchrechnet. Auch `FREQ=DAILY` mit `BYHOUR`/`BYMINUTE`
+  (jede Minute) kam an der Prüfung von `FREQ` vorbei.
+- Eingebaut wie von CS 2 vorgeschlagen: vor dem Ausrechnen die Wiederholungen jeder Regel bis zum Ende der vier
+  Wochen schätzen (Periode, `INTERVAL`, BY-Regeln, `COUNT`, `UNTIL`), dazu die Einzeldaten in `RDATE`; über
+  100 000 wird der Kalender abgelehnt. Die Angriffe werden jetzt in 0,00 s abgelehnt, ein täglicher Termin seit
+  1990 läuft weiter (0,2 s).
+- 8 Tests, darunter der verlangte Test «`FREQ=HOURLY` ab Jahr 1 in unter 1 s abgelehnt»; Mutationstest mit 5
+  Fehlern, jeder wird gefunden.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
+
 ## 2026-11-29: Docs nachgeführt, PR für den Videocall (Branch `cs1/zoom-plan`)
 
 **Prompt:** «Bitte alle Docs und auch meinen KI-Log nachführen, lokalen Server beenden, pushen, PR eröffnen und
@@ -1041,3 +1141,191 @@ vorhandenen Mails und wertet nur neue aus. Auf `main` gibt es die Buchungsmail n
 Skript meldet sie korrekt als fehlend.
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Ausführen auf Azure mache ich selbst.
+
+**Nachtrag 29.11.2026, nach dem Merge von #23:** `main` in den Kalender gemergt. Die erste Kalender-Migration
+(`c3d81f5a92e7`) hängt jetzt an der des Videocalls (`c3e8a1f05b92`), wie in der Review von #23 vereinbart; gegen
+Postgres von der Zoom-Migration aus hoch und wieder runter geprüft. In `save_setup` zählt ein Setup mit Videocall
+nicht als Entwurf, und der Kalendereintrag verlinkt dann die Call-Seite statt «not agreed yet» (mit Test).
+
+**Nachtrag 29.11.2026, nach dem Merge von #25:** `main` in den Kalender gemergt. Im Tick läuft FR-29 jetzt vor dem
+Lesen der Kalender (wie FR-12), und Stornos wegen einer Sperre schicken die Absage für den Kalender mit, mit
+höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
+
+## 2026-11-29: Dritte Review von CS 2 im Kalender, Zeitzonen und Mail-Limits (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** «14 hat neuen comment»
+
+**Was zurückkam:**
+- Blocker (Punkt 1): Die Grenzen für RRULEs gelten jetzt für alle Komponenten mit Regeln, auch für `STANDARD` und
+  `DAYLIGHT` in einer `VTIMEZONE`, und die Zeitzonen werden zuerst geprüft, weil schon das Lesen von `DTSTART`
+  eines Termins ihre Regeln ausrechnet. Nachgemessen: `from_ical` selbst ist schnell (0,02 s), teuer wird erst das
+  Umrechnen der Zeit. Zeitzonen zählen bis 100 Jahre nach den vier Wochen. Die Prüfung von `FREQ` steht jetzt im
+  `try`, `COUNT=-99999999999` gibt eine Meldung statt 500, und ein negatives `COUNT` kann die Summe nicht mehr
+  senken.
+- Punkt 2: In `icalendar` 7.3.2 nachgelesen: `cache_timezone_component` läuft schon beim Parsen und behält die
+  erste Zeitzone pro Namen. Jeder Kalender wird jetzt unter einer Sperre mit leerem Zwischenspeicher gelesen, der
+  danach wieder geleert wird (`tzp.use`, öffentliche Schnittstelle). Damit hinterlässt auch ein abgelehnter
+  Kalender keine Zeitzone.
+- Punkt 3: `starttls(context=ssl.create_default_context())`.
+- Punkte 4 und 5: Mails zu Sessions zusammen höchstens 200 pro Tag (80 bleiben für Registrierung und Reset), dazu
+  ein Limit pro Paar aus Absender und Postfach (10 Einladungen, 5 Absagen); die Limits pro Postfach sind dafür
+  höher (50, 15). Dieselbe Lücke wie bei den Einladungen gab es bei den Absagen, darum dort gleich.
+- Punkt 6: Der Tick lädt die Einstellungen nach dem Abruf gesperrt neu und speichert nur, wenn noch derselbe Link
+  verbunden ist.
+- Kleinere Punkte: `_settings` fängt die gleichzeitige zweite Zeile ab (Savepoint), Vorschläge überlappen sich
+  nicht mehr, der Feed-Link bleibt nach einer Änderung auf der Seite stehen, `DTSTAMP` in UTC, die 20 Sekunden
+  gelten auch fürs Verbinden und die Header.
+- Punkt 7 (Einladungen ein- und ausschalten) zuerst nicht: Dafür muss pro Buchung und Person gespeichert werden,
+  ob eine Einladung ging (Migration). CS 2 hat ihn als Issue nach dem Merge angeboten. Nachtrag unten.
+- 15 neue Tests; jeder davon scheitert mit dem alten Code (geprüft, indem ich die alten Dateien kurz
+  zurückgesetzt habe). 544 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben.
+
+**Nachtrag 30.11.2026, Punkt 7** (Prompt: «Können wir 7 nicht gleich noch reinnehmen?»):
+- Pro Buchung zwei Spalten, `owner_invited` und `booker_invited` (Migration `9d41c7e2b8a6`): gesetzt, sobald eine
+  Mail mit Einladung wirklich rausging (Buchung, Setup geändert). Alle Absagen (Storno, FR-12, FR-29) richten sich
+  danach, nicht mehr nach der Einstellung von jetzt.
+- Einladungen ausschalten: Für jede kommende Session mit Eintrag geht ein `CANCEL` («Moved to your calendar feed»),
+  damit sie nicht doppelt im Kalender steht. Einschalten oder Feed stoppen: Jede kommende Session ohne Eintrag
+  bekommt ihre Einladung. Vorher wird `SEQUENCE` erhöht, damit der Kalender die neue Version nimmt.
+- Wird eine dieser Mails wegen eines Limits übersprungen, bleibt der Stand gespeichert, und eine spätere Absage
+  entfernt den Eintrag trotzdem (Test).
+- 3 Tests; Migration gegen Postgres hoch, runter und wieder hoch, die Tests in `tests/db` gegen das migrierte
+  Schema grün.
+
+## 2026-11-30: Vierte Review von CS 2 im Kalender, eigener Prozess fürs Lesen (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der vierten Review von CS 2 (zwei neue Blocker, sechs weitere Punkte, vier kleinere).
+
+**Was zurückkam:**
+- Blocker 1 (Regeln, die nie zutreffen, z. B. 30. Februar): Statt einer weiteren Sperrliste liest jetzt ein
+  eigener Prozess jeden Kalender (`app/services/ics_parse.py`, `multiprocessing` mit Fork-Server) und wird nach
+  8 s beendet; höchstens 4 gleichzeitig, 1 GB Speicher unter Linux. Die globale Sperre und das Leeren des
+  Zeitzonen-Caches aus der dritten Runde sind damit weg: Jeder Prozess hat seinen eigenen Cache.
+- Blocker 2 (Outlook-Serien zu langsam): Die Windows-Namen werden beim Laden des Moduls einmal als Olson-Zone
+  nachgeschlagen (`WINDOWS_TO_OLSON` der Bibliothek). Dann verwendet die Bibliothek die eigene `VTIMEZONE` von
+  Outlook nicht mehr. Gemessen mit 40 Wochenserien seit 2010: alter Code 8,9 s und abgelehnt, neu 0,95 s
+  inklusive Start des Fork-Servers, 08:00 Zürich kommt als 07:00 UTC heraus.
+- Absagen, die einen Kalendereintrag entfernen, hält kein Limit einer Person oder eines Paars mehr auf, nur die
+  Tagesgrenzen; es gibt nie mehr davon als Einladungen. Dafür zählt jetzt jede Mail zu Sessions, auch die an
+  sich selbst, auf ein Limit von 20 pro auslösende Person (10 % der 200). Das alte Limit von 40 Einladungen pro
+  Person fällt damit weg. Einladungen nach dem Einschalten haben ein eigenes Limit.
+- Rennen: Die Markierung «hat einen Eintrag» wird jetzt vor dem Versand gesetzt, solange die Buchung gesperrt
+  ist (Buchung, Setup), und zurückgenommen, wenn die Mail nicht rausgeht. Beim Ein- und Ausschalten wird jede
+  Buchung gesperrt, neu gelesen und übersprungen, wenn sie inzwischen storniert ist.
+- Vorschläge enden nicht nach «jetzt + 28 Tage»; `connect` schliesst die Transaktion vor dem Abruf; der Token des
+  Feeds wird im Access-Log von uvicorn durch `***` ersetzt; Einwilligung «about every 10 minutes»; der
+  Kommentar zur Reserve nennt die echten Absagen kurz vorher als Ausnahme.
+- Der Test zur Flut von Absagen prüft jetzt die neue Regel: Jeder Eintrag verlässt den Kalender wieder, und die
+  Mails bleiben begrenzt. 9 neue Tests, 574 grün. Die Tests aus der dritten Runde zu eigenen Zeitzonen nutzen
+  jetzt einen eigenen Namen, weil Windows-Namen nun immer als Olson-Zone gelten.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
+
+
+## 2026-11-30: Fünfte Review von CS 2 im Kalender, Speicher und Container (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der fünften Review von CS 2 (zwei Blocker zum Speicher, drei wichtige Punkte, neun
+kleinere).
+
+**Was zurückkam:**
+- Blocker 1 (Speicher): Der Prozess behält vor dem Lesen nur die Felder, die belegte Zeiten brauchen, und zählt
+  deren Werte; Titel, Beschreibungen und Kategorien liest die Bibliothek nie. Der Webserver zählt vorher Zeilen
+  und Komponenten. Statt 4 Prozessen à 1 GB gibt es einen für die Seiten und einen für den Tick, je 128 MiB, mit
+  `oom_score_adj` 1000. Gemessen in einem Linux-Container mit 512 MiB, als Benutzer ohne Root: höchstens 100 MB
+  pro Fall, die Zeile aus Kommas 54 MB statt 1,3 GB, uvicorn 120 MB. Den Container auf 1 GiB zu stellen, habe
+  ich nicht gemacht (Azure, Kosten).
+- Blocker 2 (gzip-Bombe): Die App bittet um eine ungepackte Antwort und entpackt Gepacktes selbst, nie mehr als
+  von den 5 MB übrig ist; Brotli und Ähnliches lehnt sie ab.
+- Eine Markierung wird nur zurückgenommen, solange seither keine neuere Version rausging (`calendar_sequence`);
+  eine nicht gesendete Entfernung gibt die Markierung immer zurück. Der Test stellt den Fall von CS 2 nach und
+  scheitert mit dem alten Code.
+- Volle Prozesse: Ein Versuch pro Person gleichzeitig, nach 1 s Warten 429, der Tick hat seinen eigenen
+  Prozess und verschiebt den Rest, statt einen Fehler zu speichern.
+- Mail-Limits: Eine Mail, die einen Eintrag bringt, zählt doppelt und bezahlt ihre Entfernung im Voraus. So
+  zählt jede Mail, die eine Person auslöst, auf ihre 20, auch Entfernungen und erneut gesendete Einträge; mit
+  den beiden Schleifen von CS 2 löst ein Konto höchstens 20 Mails aus, es braucht 10 Konten für die 200.
+  Dafür reichen die 20 nur noch für etwa 5 Buchungen am Tag; steht in `docs/calendar.md`.
+- Kleinere Punkte: `Customized Time Zone` und übersetzte Namen werden über ihre Regeln als bekannte Zone
+  gelesen (der Vorschlag mit 1970 allein brachte nur Faktor 8, das reichte nicht; er bleibt für andere Zonen);
+  der Outlook-Test startet den Fork-Server vorher; der Prozess leert seine Umgebung; ein Fehler beim Start des
+  Prozesses wird 429 statt 500; der Fork-Server lädt auch das Hauptmodul; Setup-Mails entscheiden nach dem
+  Ergebnis von `claim`; die Maske des Feeds fängt `/api/feed//<token>`; neue Tests für `connect` ohne
+  Transaktion und für das Access-Log über den Logger von uvicorn.
+- 17 neue Tests, 593 grün. Der Fork-Server-Weg lief zusätzlich im Linux-Container: 30. Februar nach 7,8 s
+  beendet, Seite und Tick gleichzeitig, eine zweite Seite nach 1 s 429, keine Zombie-Prozesse.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
+
+## 2026-11-30: Sechste Review von CS 2 im Kalender, Frist für den Abruf (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der sechsten Review von CS 2 (zwei Blocker, drei wichtige Punkte, elf kleinere).
+Danach: «Fixe bitte alle Punkte in diesem PR, nicht danach oder als Issue».
+
+**Was zurückkam:**
+- Blocker 1 (Daten nach dem Ende des gzip-Stroms): Die gesendeten Bytes zählen auf die 5 MB, nach dem Ende
+  darf nichts mehr kommen, rohes deflate und Abgeschnittenes werden abgelehnt.
+- Blocker 2 (20 s galten nicht für Header): Der Abruf läuft jetzt über httpcore mit eigenem Netzwerk-Backend.
+  Jede Operation wartet höchstens die Restzeit, ein Watchdog schliesst den Socket zur Frist. Der Test mit einem
+  echten lokalen Server, der seine Header Byte für Byte schickt, endet nach 1 s; mit dem alten Verhalten lief
+  er nach 4 s noch. Ticks überlappen nicht mehr, höchstens 4 Abrufe gleichzeitig.
+- BOM am Anfang entfernt; Absagen 24 bis 48 h vorher zählen auf die Person, die storniert (nur mit Punkt
+  immer); Entfernungen eigenes Tageslimit 40, übrige Mails zu Sessions 160, pro Person 30 statt 20.
+- Kleinere Punkte: `VALARM` und andere Komponenten übersprungen, Zählen nach dem Entfalten, Kommas in
+  Parametern und einzeilige `EXDATE` zählen, `nice` und `RLIMIT_CPU`, Limit unter Linux nicht gesetzt heisst
+  nicht lesen, Uhrzeit des Wechsels bei den bekannten Zeitzonen, «could not be read» statt «too large» bei
+  einem toten Prozess, «Busy» kostet keinen Versuch, Fork-Server ohne Geheimnisse gestartet, Doku zu 3 bis 4
+  Sessions und 15 erneut gesendeten Einträgen pro Tag.
+- Ein Fehler von mir unterwegs: Den Fork-Server beim Laden des Moduls zu starten, startete im Fork-Server
+  wieder einen, und so weiter. Der volle Testlauf hing, die Prozesse liefen weiter, bis ich sie beendet habe,
+  und Docker Desktop startete danach nicht mehr. Jetzt startet nur `app/main.py` den Fork-Server, und im
+  Fork-Server selbst verhindert eine Markierung jeden weiteren Start (Test mit einem Skript, das `app.main`
+  beim Laden importiert: genau ein Fork-Server).
+
+- Gemessen unter Linux (0,25 vCPU, 512 MiB, nachdem Docker wieder lief): Der Fork-Server hat weder
+  `SECRET_KEY` noch `DATABASE_URL` in seiner Umgebung. Ein Kind mit vorgeladenem uvicorn startet bei 50 MB
+  Adressraum, 12 000 Termine erreichen 115 MB (Limit 128 MiB). Tröpfelnde Header enden genau zur Frist.
+  40 Outlook-Serien brauchen dort 4,4 s, darum 8 s zum Lesen statt 5 (Abbruch nach 11 s).
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Siebte Review von CS 2 im Kalender, letzte Lücken (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der siebten Review von CS 2 (keine Blocker, drei wichtige Punkte, sechs kleinere).
+Wie in der sechsten Runde verlangt: alles in diesem PR.
+
+**Was zurückkam:**
+- Der Tick hat einen eigenen Abruf (3 für die Seiten, 1 für den Tick). Vorher stoppten 4 Verbindungen von
+  Seiten das Lesen aller Kalender.
+- Ein Versuch, der den Link geladen hat, zählt jetzt immer. Ist der Prozess schon vor dem Abruf besetzt, wird
+  nichts geladen und der Versuch zählt nicht (`FetchBusy`).
+- Absagen unter 48 h gehen vor der Prüfung als Entfernung und zählen nur auf die Person, die storniert.
+  Entfernungen zählen zusätzlich 15 pro Person.
+- Kleinere Punkte: leeres Lesen nach der Frist ist ein Timeout; der Watchdog wird nach einem gescheiterten
+  TLS-Handshake aufgeräumt; NAT64, 6to4, IPv4-kompatible Adressen und 168.63.129.16 gelten nicht als
+  öffentlich; ein abgestürzter Fork-Server startet wieder ohne Geheimnisse; `calendar_resends_by_student`
+  steht auf 15; die Mails des Ticks (FR-12, FR-29) zählen jetzt auf die Tageslimits, die Erinnerung von
+  FR-12 erst markiert, wenn beide Mails Platz haben.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Achte Review von CS 2 im Kalender, ehrliche Fälle an den neuen Limits (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der achten Review von CS 2 (zwei wichtige Punkte, mit denen er freigibt, sieben
+kleinere). Alles in diesem PR, wie in der sechsten Runde verlangt.
+
+**Was zurückkam:**
+- Die Erinnerung von FR-12 geht nur bis 12 h vor der Frist raus; ohne Erinnerung gilt keine Frist, auch nicht
+  auf den Seiten (`agree_by`). Vorher konnte eine wegen der Limits verspätete Erinnerung 10 Minuten vor dem
+  Storno kommen.
+- Über dem Limit für Entfernungen geht eine Absage an die Partnerin ohne den Kalenderteil statt gar nicht. Die
+  Absagen des Ticks (FR-12, FR-29) gehen immer und zählen nur auf `mails_total`.
+- Kleinere Punkte: eigenes Limit von 80 für Registrierung und Reset (160 + 40 + 80 = 280), im Tick 10 s für
+  einen Abruf und langsame Kalender zuletzt, nach einem Abruf bis 12 s auf den Prozess warten, SIIT gesperrt,
+  der tote 6to4-Zweig weg, Docstrings zu `_follow_setting` und zum Fork-Server, der Rest zum Fork-Server als
+  Zeile im Threat Model.
+- Ein Test besetzte den Prozess für zehn Versuche, die nun je 12 s warteten; der volle Lauf dauerte fast
+  3 Minuten. Der Test nimmt jetzt drei Versuche und eine kurze Wartezeit.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.

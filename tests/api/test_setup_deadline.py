@@ -97,6 +97,7 @@ def test_fr12_agreed_by_both_is_neither_reminded_nor_cancelled(
         f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK}
     ).json()
     ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]})
+    outbox.mails.clear()  # the calendar update after saving the setup (FR-37)
     for hours in (47, 23):
         assert run(db, outbox, start - timedelta(hours=hours)) == {
             "setup_reminders": 0,
@@ -172,3 +173,58 @@ def test_fr12_a_failed_mail_does_not_stop_the_job(session, db: Session):
 
     assert jobs.setup_deadlines(db, start - timedelta(hours=23), Broken())["setup_cancellations"]
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+
+
+def test_fr12_the_reminder_waits_when_the_session_mails_of_the_day_are_used_up(
+    session, db: Session, outbox: Outbox
+):
+    """Review of PR #14 by CS 2, seventh round: these mails went out without any limit. Now
+    both are counted before the booking is marked; over the cap the next tick tries again, and
+    without a reminder nothing is cancelled."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    for _ in range(rate_limit.session_mails_total.limit):
+        rate_limit.session_mails_total.hit("all")
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    assert outbox.mails == []
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 0
+    rate_limit.session_mails_total.reset()
+    assert run(db, outbox, start - timedelta(hours=46))["setup_reminders"] == 1
+    assert len(outbox.mails) == 2
+
+
+def test_fr12_a_cancellation_over_the_caps_goes_without_the_removal(
+    session, db: Session, outbox: Outbox
+):
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    remind(db, outbox, start)
+    for limiter in (rate_limit.session_mails_total, rate_limit.removal_mails_total):
+        for _ in range(limiter.limit):
+            limiter.hit("all")
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+    # Eighth round: the cancellation always goes out, only the removal of the entry waits for room
+    assert len(outbox.mails) == 2
+    assert all(mail.calendar is None for mail in outbox.mails)
+
+
+def test_fr12_no_reminder_and_no_deadline_once_it_is_too_late_for_one(
+    session, db: Session, outbox: Outbox
+):
+    """Eighth round: a reminder held back by the mail limits came 10 minutes before the
+    cancellation. Later than 12 h before the deadline none is sent, and the session stays."""
+    from app.api.setup import agree_by
+
+    _, _, booking_id, start = session
+    assert run(db, outbox, start - timedelta(hours=35))["setup_reminders"] == 0
+    assert outbox.mails == []
+    booking = db.get(m.Booking, booking_id)
+    slot = db.get(m.Slot, booking.slot_id)
+    assert agree_by(booking, slot, False, start - timedelta(hours=35)) is None  # pages agree
+    assert agree_by(booking, slot, False, start - timedelta(hours=40)) is not None
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 0
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE

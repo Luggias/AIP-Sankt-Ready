@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from icalendar import Calendar
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -192,3 +193,22 @@ def test_fr29_runs_in_the_tick(client: TestClient):
     secret = get_settings().tick_secret
     counts = client.post("/internal/tick", headers={"X-Tick-Secret": secret}).json()
     assert counts["suspension_cancellations"] == 0
+
+
+def test_fr29_the_cancellation_also_removes_the_calendar_entries(pair, db: Session, outbox: Outbox):
+    """FR-37 for FR-29: like every other cancellation, the mails remove the entries of the
+    invitation, with a higher SEQUENCE than the invitation."""
+    anna, ben, ben_id = pair
+    annas_slot = publish(anna, 48)
+    booking = ben.post("/api/bookings", json={"slot_id": annas_slot}).json()["id"]
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+    jobs.suspension_cancellations(db, datetime.now(UTC), outbox)
+    assert len(outbox.mails) == 2
+    for mail in outbox.mails:
+        assert mail.calendar is not None and mail.calendar.method == "CANCEL"
+        [found] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
+        assert found["uid"].startswith(f"booking-{booking}@")
+        assert found["status"] == "CANCELLED"
+        assert found["sequence"] == 1  # after the invitation (0)
