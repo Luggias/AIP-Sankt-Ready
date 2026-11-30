@@ -127,7 +127,7 @@ def claim_entries(db: Session, booking: Booking, students: tuple[int, ...]) -> l
     """FR-37: the students who get a new entry with the next mail (they want invitations and have
     none yet), marked before the mail goes out, while the booking is locked: a cancellation in
     the same moment then sends the removal (review of PR #14 by CS 2, fourth round). If the mail
-    is not sent, ``release_entry`` takes the mark back."""
+    is not sent, ``release_entry`` may take the mark back."""
     claimed = [s for s in students if wants_invitations(db, s) and not has_entry(booking, s)]
     for student_id in claimed:
         set_entry(booking, student_id, True)
@@ -144,10 +144,16 @@ def locked_booking(db: Session, booking_id: int) -> Booking | None:
     )
 
 
-def release_entry(db: Session, booking_id: int, student_id: int, value: bool = False) -> None:
-    """The mail was not sent, so the calendar has what it had before: ``value``."""
+def release_entry(
+    db: Session, booking_id: int, student_id: int, sequence: int, value: bool = False
+) -> None:
+    """The mail of version ``sequence`` was not sent, so the calendar has what it had before:
+    ``value``. Without an entry (False) only while no later version went out: that mail may have
+    brought the entry, and a removal too many does no harm, one too few leaves the session in the
+    calendar for good (review of PR #14 by CS 2, fifth round). With an entry (True: a removal
+    that was not sent) always."""
     booking = locked_booking(db, booking_id)
-    if booking is not None:
+    if booking is not None and (value or booking.calendar_sequence == sequence):
         set_entry(booking, student_id, value)
     db.commit()
 

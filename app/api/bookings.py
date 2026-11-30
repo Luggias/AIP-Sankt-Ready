@@ -103,9 +103,10 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             kind="invitation",
             booking_id=booking.id,
             own=student == user.id,
+            entry=invite is not None,
         )
-        if invite and not sent:
-            calendar.release_entry(db, booking.id, student)
+        if invite and not sent:  # a new booking: version 0 until the setup changes it
+            calendar.release_entry(db, booking.id, student, sequence=0)
     return BookingOut(
         id=booking.id,
         start=slot.start,

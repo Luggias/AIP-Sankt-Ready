@@ -6,6 +6,7 @@ The feed link works without login, because calendar programs cannot log in. It h
 so a link that got out can be stopped. How the calendar works overall: app/services/calendar.py.
 """
 
+import threading
 from datetime import datetime, time, timedelta
 from typing import Annotated
 
@@ -168,6 +169,7 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
             db.rollback()
             continue
         booking.calendar_sequence += 1  # above the last version the calendar has, also a CANCEL
+        sequence = booking.calendar_sequence
         calendar.set_entry(booking, student_id, wanted)
         db.commit()
         slot = db.get(Slot, booking.slot_id)
@@ -185,9 +187,10 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
             booking_id=booking_id,
             own=True,
             removal=not wanted,
+            entry=wanted,
         )
         if not sent:
-            calendar.release_entry(db, booking_id, student_id, value=not wanted)
+            calendar.release_entry(db, booking_id, student_id, sequence, value=not wanted)
 
 
 @router.delete("/calendar/feed", status_code=status.HTTP_204_NO_CONTENT)
@@ -231,29 +234,52 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Agree that Sankt Ready reads your busy times first.",
         )
-    # Checked and counted in one step: tries sent at the same time would otherwise all pass the
-    # check and each make the server fetch a link (review of PR #14 by CS 2). Every try counts,
-    # also failed ones.
-    if not rate_limit.calendar_connects_by_student.try_hit(str(user.id)):
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Too many tries to connect a calendar. Try again in an hour.",
-        )
+    student_id = user.id
+    # One try per student at a time: tries sent together would each hold a thread of the API
+    # for up to 30 seconds (fifth round). Not counted as a try.
+    with _CONNECTING_LOCK:
+        if student_id in _CONNECTING:
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, STILL_READING)
+        _CONNECTING.add(student_id)
+    try:
+        times = _read(db, student_id, body.url)
+    finally:
+        with _CONNECTING_LOCK:
+            _CONNECTING.discard(student_id)
     url = busy.normalise_url(body.url)
     now = utcnow()
-    student_id = user.id
-    # No transaction and no connection from the pool stays open while the link is read, up to
-    # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
-    db.commit()
-    try:
-        times = busy.parse_busy(busy.fetch(url), now, now + busy.HORIZON)
-    except busy.SourceError as error:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     settings = _settings(db, student_id)
     settings.source_url = url
     settings.source_connected_at = now
     busy.store(db, settings, times, now)
     return _out(db, student_id)
+
+
+_CONNECTING: set[int] = set()
+_CONNECTING_LOCK = threading.Lock()
+STILL_READING = "Your calendar is still being read. Wait a moment."
+
+
+def _read(db, student_id: int, link: str) -> list[busy.Interval]:
+    """Fetch and read the calendar for ``connect``."""
+    # Checked and counted in one step: tries sent at the same time would otherwise all pass the
+    # check and each make the server fetch a link (review of PR #14 by CS 2). Every try counts,
+    # also failed ones.
+    if not rate_limit.calendar_connects_by_student.try_hit(str(student_id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Too many tries to connect a calendar. Try again in an hour.",
+        )
+    now = utcnow()
+    # No transaction and no connection from the pool stays open while the link is read, up to
+    # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
+    db.commit()
+    try:
+        return busy.parse_busy(busy.fetch(busy.normalise_url(link)), now, now + busy.HORIZON)
+    except busy.Busy as error:  # the process for the pages is taken: try again (fifth round)
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(error)) from None
+    except busy.SourceError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
 
 @router.delete("/calendar/source", status_code=status.HTTP_204_NO_CONTENT)

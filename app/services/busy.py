@@ -29,6 +29,7 @@ import ipaddress
 import logging
 import socket
 import time as clock
+import zlib
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
@@ -41,6 +42,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AvailabilityWindow, Booking, BookingStatus, BusyTime, CalendarSettings, Slot
 from app.services import ics_parse
+from app.services.ics_parse import Busy as Busy
 from app.services.ics_parse import SourceError as SourceError  # callers catch busy.SourceError
 
 log = logging.getLogger(__name__)
@@ -98,6 +100,7 @@ def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, s
         "Host": parts.hostname,
         "User-Agent": "SanktReady-Calendar/1.0",
         "Accept": "text/calendar",
+        "Accept-Encoding": "identity",  # unpacked by _body, within MAX_BYTES (fifth round)
     }
     return target, headers, {"sni_hostname": parts.hostname}
 
@@ -154,22 +157,49 @@ def _fetch(url: str) -> bytes:
                         f"The calendar server answered {response.status_code}. Is the calendar "
                         "still published?"
                     )
-                body = bytearray()  # grows in place, no copy per chunk (review)
-                for chunk in response.iter_bytes():
-                    body += chunk
-                    if len(body) > MAX_BYTES:
-                        raise SourceError("This calendar is too large to read (over 5 MB).")
-                    _remaining(deadline)  # a server that sends drop by drop
-                return bytes(body)
+                return _body(response, deadline)
         except httpx.HTTPError:
             raise SourceError("The calendar could not be loaded. Try again later.") from None
     raise SourceError("The calendar link redirects too often.")
 
 
-def parse_busy(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
+TOO_LARGE = "This calendar is too large to read (over 5 MB)."
+# What a server may answer with although we ask for no compression; unpacked with zlib's own
+# size limit. 32 + 15: a gzip or zlib header, found by zlib.
+PACKED = {"gzip": 32 + 15, "x-gzip": 32 + 15, "deflate": 32 + 15}
+
+
+def _body(response, deadline: float) -> bytes:
+    """The answer, at most MAX_BYTES once unpacked (fifth round). httpx would unpack each chunk
+    whole before we see its size: 64 KiB of a gzip bomb are 67 MB, in the web server. So the raw
+    bytes are read, and a packed answer is unpacked here, never more than what is left of
+    MAX_BYTES at a time."""
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in ("", "identity") and encoding not in PACKED:
+        raise SourceError("This calendar server sends the calendar in a form we cannot read.")
+    unpack = zlib.decompressobj(PACKED[encoding]) if encoding in PACKED else None
+    body = bytearray()  # grows in place, no copy per chunk (review)
+    for chunk in response.iter_raw():
+        if unpack is not None:
+            chunk = unpack.decompress(chunk, MAX_BYTES + 1 - len(body))
+            if unpack.unconsumed_tail:  # more than MAX_BYTES in all
+                raise SourceError(TOO_LARGE)
+        body += chunk
+        if len(body) > MAX_BYTES:
+            raise SourceError(TOO_LARGE)
+        _remaining(deadline)  # a server that sends drop by drop
+    if unpack is not None:
+        body += unpack.flush()  # all input is unpacked by now; at most a few bytes are left
+        if len(body) > MAX_BYTES:
+            raise SourceError(TOO_LARGE)
+    return bytes(body)
+
+
+def parse_busy(ics: bytes, start: datetime, end: datetime, user: str = "page") -> list[Interval]:
     """FR-32: only the busy intervals between ``start`` and ``end``, recurring events expanded,
-    read in a process of its own within the limits of app/services/ics_parse.py."""
-    return ics_parse.parse_isolated(ics, start, end)
+    read in a process of its own within the limits of app/services/ics_parse.py. ``user``: "page"
+    or "tick" (ics_parse.SLOTS); ics_parse.Busy when no process is free."""
+    return ics_parse.parse_isolated(ics, start, end, user)
 
 
 def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
@@ -183,7 +213,9 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
     db.commit()  # no transaction stays open while the link is read
     busy: list[Interval] | None = None
     try:
-        busy = parse_busy(fetch(url), now, now + HORIZON)
+        busy = parse_busy(fetch(url), now, now + HORIZON, "tick")
+    except ics_parse.Busy:  # not the calendar's fault: read later, no error on its page
+        raise
     except SourceError as error:
         message = str(error)[:200]
     current = db.scalar(

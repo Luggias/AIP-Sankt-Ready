@@ -11,8 +11,7 @@ CS 2, four rounds):
 - Those checks only catch what they know. A rule that never matches (30 February, BYYEARDAY=366,
   ...) passed them, and the library searched day by day until the year 9999, without returning
   between two results, so the time limit never got a turn. Each calendar is therefore read in a
-  process of its own, which is ended after HARD_SECONDS whatever it is doing; at most
-  MAX_PARALLEL of them run at a time.
+  process of its own, which is ended after HARD_SECONDS whatever it is doing.
 - The library keeps the time zones a calendar defines in a cache of the process, under their name,
   and keeps the first one: one calendar could change the times of the next. Each process reads one
   calendar, so its cache belongs to that calendar.
@@ -22,10 +21,30 @@ CS 2, four rounds):
   (WINDOWS_TO_OLSON, part of the library) before anything is read, so the calendar's own
   definition is not used; with them the same calendar takes well under a second.
 
+Memory and the container (fifth round): the app runs in 0.5 GiB with uvicorn in the same
+container, and a 5 MB calendar could take over 1 GB to read (a CATEGORIES line of nothing but
+commas). So:
+
+- Before a process starts, a calendar with more than MAX_LINES lines or MAX_COMPONENTS
+  components is refused (counted without copying anything).
+- The process keeps only the properties busy times need (KEEP) before the library reads the
+  calendar: titles, descriptions, attendees and categories are never parsed, and never held
+  (FR-32). The values of what is kept are counted (MAX_VALUES).
+- Each process may use MEMORY_BYTES; at most one runs for the pages and one for the tick
+  (SLOTS), and the kernel ends such a process first when memory runs out (oom_score_adj).
+- Outlook and Exchange also write time zones under names that are not Windows names
+  ("Customized Time Zone", translated names), with rules from 1601. One whose rules are those of
+  a common zone (KNOWN_RULES: Central Europe, the UK, Eastern Europe, the four US zones) is read
+  as that zone, like a Windows name. Any other rule of a time zone that starts before 1970 and runs
+  on starts in 1970 instead: the times since then are the same, and there are 56 years to expand
+  instead of 425.
+
 Only the standard library and icalendar are imported, so starting the process is cheap.
 """
 
 import multiprocessing
+import os
+import re
 import threading
 import time as clock
 from dataclasses import dataclass
@@ -80,9 +99,61 @@ class SourceError(Exception):
     """A message for the student why the link cannot be used."""
 
 
+class Busy(SourceError):
+    """No process is free right now: try later. Not a fault of the calendar (fifth round)."""
+
+
 HARD_SECONDS = PARSE_SECONDS + 3  # the process has to start as well
-MAX_PARALLEL = 4  # memory: each process holds one calendar of up to 5 MB
-MEMORY_BYTES = 1024**3
+# One process for the pages and one for the tick, so the tick is never kept waiting by tries
+# from the pages, and two processes and uvicorn fit in the container (fifth round).
+SLOTS = {"page": threading.BoundedSemaphore(1), "tick": threading.BoundedSemaphore(1)}
+WAIT_SECONDS = 1  # for a free process; then Busy
+# Address space of one process. Measured on Linux (python:3.13-slim): a process starts at 35 MB,
+# 12 000 small events take 105 MB, 8000 events with descriptions (6 MB) 95 MB. Two of them,
+# uvicorn (120 MB) and the fork server (30 MB) stay well below the container's 512 MiB.
+MEMORY_BYTES = 128 * 1024**2
+MAX_LINES = 250_000  # 5 MB in lines of 20 bytes; real calendars have longer lines
+MAX_COMPONENTS = 12_000  # events, time zones and their parts; a busy student has a few thousand
+MAX_VALUES = 100_000  # extra values (after a comma) in the kept properties, e.g. EXDATE lists
+# What busy times are read from (see _busy_between and recurring_ical_events); the rest is
+# dropped before parsing.
+KEEP = {
+    b"BEGIN",
+    b"END",
+    b"DTSTART",
+    b"DTEND",
+    b"DURATION",
+    b"RRULE",
+    b"RDATE",
+    b"EXDATE",
+    b"RECURRENCE-ID",
+    b"UID",
+    b"SEQUENCE",
+    b"TRANSP",
+    b"STATUS",
+    b"X-MICROSOFT-CDO-BUSYSTATUS",
+    b"TZID",
+    b"TZOFFSETFROM",
+    b"TZOFFSETTO",
+    b"X-WR-TIMEZONE",
+}
+ZONE_START = 1970  # see the top
+# (standard offset, summer offset, rule of the change to standard time, to summer time): the zone
+_EU = (b"10", b"-1SU", b"3", b"-1SU")
+_US = (b"11", b"1SU", b"3", b"2SU")
+KNOWN_RULES = {
+    (b"+0000", b"+0100", *_EU): b"Europe/London",
+    (b"+0100", b"+0200", *_EU): b"Europe/Zurich",
+    (b"+0200", b"+0300", *_EU): b"Europe/Athens",
+    (b"-0500", b"-0400", *_US): b"America/New_York",
+    (b"-0600", b"-0500", *_US): b"America/Chicago",
+    (b"-0700", b"-0600", *_US): b"America/Denver",
+    (b"-0800", b"-0700", *_US): b"America/Los_Angeles",
+}
+_NAME = re.compile(rb"[A-Za-z0-9-]*")
+_QUOTED = re.compile(rb'"[^"]*"')
+_OLD_START = re.compile(rb"(DTSTART(?:;[^:]*)?:)(\d{4})(\d{4})", re.IGNORECASE)
+_UNTIL = re.compile(rb"UNTIL=(\d{4})", re.IGNORECASE)
 
 Interval = tuple[datetime, datetime]
 
@@ -109,58 +180,234 @@ def _windows_zones() -> None:
 
 
 _windows_zones()  # at import, so the processes inherit it from the fork server
-# A fork server: started once, it has imported this module and forks a fresh process per calendar
+# A fork server: started once, it has imported this module (and the main module, which each
+# process would otherwise import again: uvicorn and click) and forks a fresh process per calendar
 # (fork from the web server itself is unsafe while other threads hold locks).
 _CONTEXT = multiprocessing.get_context("forkserver")
-_CONTEXT.set_forkserver_preload([__name__])
-_SLOTS = threading.BoundedSemaphore(MAX_PARALLEL)
+_CONTEXT.set_forkserver_preload(["__main__", __name__])
+TOO_LARGE = "This calendar is too large to read."
 
 
-def _child(sender, ics: bytes, start: datetime, end: datetime, limits: Limits) -> None:
+def _fence() -> None:
+    """In the process, before the calendar is read: no secrets (the process inherits the
+    environment of the web server: SECRET_KEY, DATABASE_URL, the mail key), at most MEMORY_BYTES,
+    and the first to go when memory runs out, before uvicorn (fifth round)."""
+    os.environ.clear()
+    try:
+        with open("/proc/self/oom_score_adj", "w") as file:
+            file.write("1000")
+    except OSError:  # Linux only
+        pass
     try:
         import resource
 
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
     except (ImportError, ValueError, OSError):  # not on every system (macOS)
         pass
+
+
+def _child(sender, ics: bytes, start: datetime, end: datetime, limits: Limits) -> None:
     try:
-        sender.send(("ok", parse(ics, start, end, limits)))
+        _fence()
+        answer = ("ok", parse(ics, start, end, limits))
     except SourceError as error:
-        sender.send(("error", str(error)))
-    except BaseException:  # e.g. MemoryError: a message, no traceback with calendar data
-        sender.send(("error", "This link does not lead to a calendar (.ics)."))
+        answer = ("error", str(error))
+    except MemoryError:
+        answer = ("error", TOO_LARGE)
+    except BaseException:  # a message, no traceback with calendar data
+        answer = ("error", "This link does not lead to a calendar (.ics).")
+    try:
+        sender.send(answer)
+    except OSError:  # the web server stopped waiting (HARD_SECONDS): nobody to tell
+        pass
     finally:
         sender.close()
 
 
-def parse_isolated(ics: bytes, start: datetime, end: datetime) -> list[Interval]:
-    """``parse`` in a process of its own, ended after HARD_SECONDS (see the top)."""
-    if not _SLOTS.acquire(timeout=HARD_SECONDS * 2):
-        raise SourceError("Too many calendars are being read right now. Try again in a minute.")
+def check_size(ics: bytes) -> None:
+    """Counted in the web server before a process starts, without parsing anything."""
+    if ics.count(b"\n") > MAX_LINES or ics.upper().count(b"BEGIN:") > MAX_COMPONENTS:
+        raise SourceError(TOO_LARGE)
+
+
+def parse_isolated(
+    ics: bytes, start: datetime, end: datetime, user: str = "page"
+) -> list[Interval]:
+    """``parse`` in a process of its own, ended after HARD_SECONDS (see the top). ``user``:
+    "page" or "tick", each with a process of its own (SLOTS); Busy if it is taken for longer
+    than WAIT_SECONDS."""
+    check_size(ics)
+    slot = SLOTS[user]
+    if not slot.acquire(timeout=WAIT_SECONDS):
+        raise Busy("Too many calendars are being read right now. Try again in a minute.")
     try:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
-        process = _CONTEXT.Process(
-            target=_child, args=(sender, ics, start, end, limits()), daemon=True
-        )
-        process.start()
-        sender.close()  # only the child writes; EOF if it dies
+        process = None
         try:
+            process = _CONTEXT.Process(
+                target=_child, args=(sender, ics, start, end, limits()), daemon=True
+            )
+            process.start()
+            sender.close()  # only the child writes; EOF if it dies
             if not receiver.poll(HARD_SECONDS):
                 raise SourceError("This calendar takes too long to read.")
             status, value = receiver.recv()
-        except EOFError:  # the process died (e.g. out of memory)
-            raise SourceError("This link does not lead to a calendar (.ics).") from None
+        except EOFError:  # the process died (e.g. ended by the kernel)
+            raise SourceError(TOO_LARGE) from None
+        except OSError:  # the process could not start (e.g. no memory to fork)
+            raise Busy("Calendars cannot be read right now. Try again in a minute.") from None
         finally:
+            sender.close()
             receiver.close()
-            process.join(0.5)
-            if process.is_alive():
-                process.kill()
-                process.join()
+            if process is not None and process.pid is not None:
+                process.join(0.5)
+                if process.is_alive():
+                    process.kill()
+                    process.join()
         if status == "error":
             raise SourceError(value)
         return value
     finally:
-        _SLOTS.release()
+        slot.release()
+
+
+def _properties(ics: bytes):
+    """The unfolded lines of the properties in KEEP; the others are skipped unread."""
+    parts: list[bytes] = []
+    keep = False
+    for raw in ics.split(b"\n"):
+        line = raw.rstrip(b"\r")
+        if line[:1] in (b" ", b"\t"):  # the continuation of a folded line
+            if keep:
+                parts.append(line[1:])
+            continue
+        if parts:
+            yield b"".join(parts)
+            parts = []
+        name = _NAME.match(line)
+        keep = name is not None and name[0].upper() in KEEP
+        if keep:
+            parts.append(line)
+    if parts:
+        yield b"".join(parts)
+
+
+def _from_1970(part: list[bytes]) -> list[bytes]:
+    """A STANDARD or DAYLIGHT whose rule starts before 1970 and runs on starts in 1970 (see the
+    top). Not with COUNT (the last repetition would move) or an UNTIL before 1970."""
+    rule = next((line for line in part if line[:5].upper() == b"RRULE"), None)
+    if rule is None or b"COUNT=" in rule.upper():
+        return part
+    until = _UNTIL.search(rule)
+    if until and int(until[1]) < ZONE_START:
+        return part
+    moved = []
+    for line in part:
+        start = _OLD_START.match(line)
+        if start and int(start[2]) < ZONE_START:
+            day = b"0228" if start[3] == b"0229" else start[3]  # 1970 is no leap year
+            line = start[1] + str(ZONE_START).encode() + day + line[start.end() :]
+        moved.append(line)
+    return moved
+
+
+def _value(line: bytes) -> bytes:
+    return line.partition(b":")[2].strip()
+
+
+def _rule(line: bytes) -> dict[bytes, bytes]:
+    parts = (item.partition(b"=") for item in _value(line).upper().split(b";"))
+    return {key: value for key, _, value in parts}
+
+
+def _known_zone(zone: list[bytes]) -> bytes | None:
+    """The zone of KNOWN_RULES whose rules these are, from the parts that run on (an RRULE
+    without UNTIL): exactly one STANDARD and one DAYLIGHT."""
+    current: dict[bytes, tuple[bytes, dict[bytes, bytes]]] = {}
+    kind = offset = rule = None
+    for line in zone:
+        upper = line.upper()
+        if upper in (b"BEGIN:STANDARD", b"BEGIN:DAYLIGHT"):
+            kind, offset, rule = upper[6:], None, None
+        elif upper.startswith(b"TZOFFSETTO"):
+            offset = _value(line)
+        elif upper.startswith(b"RRULE"):
+            rule = _rule(line)
+        elif upper.startswith(b"END:") and kind is not None:
+            if rule is not None and b"UNTIL" not in rule and b"COUNT" not in rule:
+                if kind in current:
+                    return None  # two rules that run on: not a zone we know
+                current[kind] = (offset or b"", rule)
+            kind = None
+    if set(current) != {b"STANDARD", b"DAYLIGHT"}:
+        return None
+    (std, std_rule), (dst, dst_rule) = current[b"STANDARD"], current[b"DAYLIGHT"]
+    key = (std, dst) + tuple(
+        r.get(by, b"") for r in (std_rule, dst_rule) for by in (b"BYMONTH", b"BYDAY")
+    )
+    return KNOWN_RULES.get(key)
+
+
+def _known_zones(lines: list[bytes]) -> list[bytes]:
+    """Each VTIMEZONE with the rules of a zone in KNOWN_RULES is left out, and its name in the
+    TZID of the events becomes the name of that zone (see the top)."""
+    names: dict[bytes, bytes] = {}
+    kept: list[bytes] = []
+    zone: list[bytes] | None = None
+    for line in lines:
+        upper = line.upper()
+        if upper == b"BEGIN:VTIMEZONE":
+            zone = [line]
+            continue
+        if zone is None:
+            kept.append(line)
+            continue
+        zone.append(line)
+        if upper == b"END:VTIMEZONE":
+            tzid = next((_value(z) for z in zone if z.upper().startswith(b"TZID")), b"")
+            known = _known_zone(zone)
+            if known and tzid:
+                names[tzid.strip(b'"')] = known
+            else:
+                kept.extend(zone)
+            zone = None
+    if not names:
+        return kept
+    pattern = re.compile(
+        rb";TZID=(?:\"("
+        + b"|".join(map(re.escape, names))
+        + rb")\"|("
+        + b"|".join(map(re.escape, names))
+        + rb"))(?=[;:])",
+        re.IGNORECASE,
+    )
+    lookup = {name.upper(): zone for name, zone in names.items()}
+    return [
+        pattern.sub(lambda m: b";TZID=" + lookup[(m[1] or m[2]).upper()], line) for line in kept
+    ]
+
+
+def prepare(ics: bytes) -> bytes:
+    """What the library reads: the properties in KEEP, time zones of KNOWN_RULES by their name,
+    other time zones from 1970 (see the top)."""
+    kept: list[bytes] = []
+    part: list[bytes] | None = None  # a STANDARD or DAYLIGHT, decided at its end
+    values = 0
+    for line in _properties(ics):
+        values += _QUOTED.sub(b"", line).partition(b":")[2].count(b",")
+        if values > MAX_VALUES:
+            raise SourceError(TOO_LARGE)
+        upper = line[:14].upper()
+        if upper in (b"BEGIN:STANDARD", b"BEGIN:DAYLIGHT"):
+            part = [line]
+        elif part is not None:
+            part.append(line)
+            if upper.startswith(b"END:"):
+                kept.extend(_from_1970(part))
+                part = None
+        else:
+            kept.append(line)
+    return b"\r\n".join(_known_zones(kept)) + b"\r\n"
 
 
 def _aware(value: date | datetime) -> datetime:
@@ -237,7 +484,9 @@ def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
 def parse(ics: bytes, start: datetime, end: datetime, limits: Limits) -> list[Interval]:
     """Read the busy times, in this process; ``parse_isolated`` runs it in a process of its own."""
     try:
-        calendar = Calendar.from_ical(ics)
+        calendar = Calendar.from_ical(prepare(ics))
+    except SourceError:
+        raise
     except Exception:  # the library raises many kinds of errors for broken files
         raise SourceError("This link does not lead to a calendar (.ics).") from None
     try:

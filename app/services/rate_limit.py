@@ -86,26 +86,34 @@ class RateLimiter:
         return len(self._hits)
 
 
-def try_hit_all(*checks: tuple[RateLimiter, str]) -> bool:
+def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int]) -> bool:
     """Like ``try_hit`` for several limits at once, all or nothing: if one is reached, none is
     counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
     request that a later one refuses. The locks are taken in a fixed order, so two calls with
-    the same limiters cannot wait for each other."""
-    limiters = sorted({id(limiter): limiter for limiter, _ in checks}.values(), key=id)
+    the same limiters cannot wait for each other. A third value counts the hit that many times
+    (session_mail.py: a mail that pays its removal ahead)."""
+    weights: dict[tuple[int, str], int] = {}
+    by_id = {}
+    for limiter, key, *weight in checks:
+        by_id[id(limiter)] = limiter
+        weights[id(limiter), key] = weights.get((id(limiter), key), 0) + (weight or [1])[0]
+    limiters = sorted(by_id.values(), key=id)
     for limiter in limiters:
         limiter._lock.acquire()
     try:
         now = time.monotonic()
-        for limiter, key in checks:
+        for (limiter_id, key), weight in weights.items():
+            limiter = by_id[limiter_id]
             hits = limiter._prune(key, now)
-            if hits is not None and len(hits) >= limiter.limit:
+            if len(hits or ()) + weight > limiter.limit:
                 return False
-        for limiter, key in checks:
+        for (limiter_id, key), weight in weights.items():
+            limiter = by_id[limiter_id]
             limiter._sweep(now)
             hits = limiter._prune(key, now)
             if hits is None:
                 hits = limiter._hits[key] = deque()
-            hits.append(now)
+            hits.extend([now] * weight)
         return True
     finally:
         for limiter in reversed(limiters):
@@ -158,9 +166,11 @@ cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 use
 # costs a point, so it cannot be repeated for free.
 session_mails_total = RateLimiter(200, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
-# account can use at most a tenth of session_mails_total. Removals of a calendar entry are not
-# counted here (see session_mail.py); there are never more of them than invitations, so several
-# accounts that book and cancel each other all day need 5 of them to use up the cap.
+# account can cause at most a tenth of session_mails_total, so it takes 10 accounts to use it up
+# (fifth round). A mail that brings a calendar entry counts twice, here and on
+# session_mails_total, and pays its removal ahead, which then counts on neither (session_mail.py).
+# About 5 bookings a day with invitations to both; beyond that a mail is skipped, also the
+# partner's confirmation (FR-8, docs/calendar.md).
 session_mails_by_sender = RateLimiter(20, DAY)
 
 # Per kind (review of PR #14 by CS 2, third round): per recipient and sender, so one partner who
@@ -176,8 +186,8 @@ cancel_mails_by_sender = RateLimiter(10, DAY)  # to others
 invitation_mails_by_pair = RateLimiter(10, DAY)
 invitation_mails_by_recipient = RateLimiter(50, DAY)
 
-# Turning invitations on again sends the entries of the sessions already booked (FR-36): a limit of
-# its own, so it does not use up the booking mails of the same day (fourth round).
+# Turning invitations on again sends the entries of the sessions already booked (FR-36): at most
+# this many a day, and like every mail a student causes on session_mails_by_sender (fifth round).
 calendar_resends_by_student = RateLimiter(20, DAY)
 
 # Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to

@@ -371,3 +371,82 @@ def test_two_first_requests_at_the_same_moment_give_no_500(anna, db: Session, mo
     response = anna.post("/api/calendar/feed")
     assert response.status_code == 200
     assert response.json()["feed_url"]
+
+
+# --- Fifth round ----------------------------------------------------------------------------
+
+
+def test_connect_holds_no_transaction_while_the_link_is_read(anna, server, engine, monkeypatch):
+    """Reading takes up to 30 seconds; no transaction and no connection from the pool stays open
+    meanwhile (fourth round, now with a test)."""
+    from sqlalchemy import event
+
+    open_ = []
+    event.listen(engine, "begin", lambda conn: open_.append(1))
+    event.listen(engine, "commit", lambda conn: open_.pop())
+    event.listen(engine, "rollback", lambda conn: open_ and open_.pop())
+    seen = []
+
+    def fetch(url):
+        seen.append(len(open_))
+        return ics_with()
+
+    monkeypatch.setattr(busy, "fetch", fetch)
+    assert connect(anna).status_code == 200
+    assert seen == [0]
+
+
+def test_one_student_reads_one_calendar_at_a_time(anna, server, monkeypatch):
+    """Tries sent together each held a thread of the API for up to 30 seconds (fifth round). A
+    second try while the first is read is refused, and does not count as a try."""
+    answers, tries = [], []
+    try_hit = rate_limit.calendar_connects_by_student.try_hit
+
+    def counted(key):
+        tries.append(key)
+        return try_hit(key)
+
+    def fetch(url):
+        answers.append(connect(anna))  # the same student again, while the first is read
+        return ics_with()
+
+    monkeypatch.setattr(rate_limit.calendar_connects_by_student, "try_hit", counted)
+    monkeypatch.setattr(busy, "fetch", fetch)
+    assert connect(anna).status_code == 200
+    [second] = answers
+    assert second.status_code == 429 and "still being read" in second.json()["detail"]
+    assert len(tries) == 1
+    assert connect(anna).status_code == 200  # free again afterwards
+
+
+def test_connect_answers_429_when_the_process_for_the_pages_is_taken(anna, server, db: Session):
+    from app.services import ics_parse
+
+    page = ics_parse.SLOTS["page"]
+    assert page.acquire(timeout=1)
+    try:
+        answer = connect(anna)
+    finally:
+        page.release()
+    assert answer.status_code == 429 and "Try again in a minute" in answer.json()["detail"]
+    assert db.scalar(select(m.CalendarSettings.source_url)) is None
+
+
+def test_a_taken_process_postpones_the_tick_without_an_error_on_the_page(
+    anna, server, db: Session, monkeypatch
+):
+    """The tick's process is taken (a second tick): what is left is read later, and the calendar
+    shows no error, since it is not the calendar's fault (fifth round)."""
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+
+    def taken(ics, start, end, user="page"):
+        assert user == "tick"
+        raise busy.Busy("Too many calendars are being read right now.")
+
+    monkeypatch.setattr(busy, "parse_busy", taken)
+    counts = jobs.sync_calendars(db, later)
+    assert counts == {"calendars_synced": 0, "calendars_postponed": 1}
+    db.expire_all()
+    assert db.scalar(select(m.CalendarSettings.source_error)) is None

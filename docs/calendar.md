@@ -23,7 +23,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 | Teil | FR | Wie | Code |
 |---|---|---|---|
 | Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert: Update mit höherer `SEQUENCE`. Storno (durch eine Person oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
-| Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde). Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`. | `app/api/calendar.py` |
+| Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde), aber nur, solange seither keine neuere Version rausging (`calendar_sequence`): Die könnte den Eintrag gebracht haben, und eine Absage zu viel schadet nicht, eine fehlende schon (fünfte Runde). Ging eine Entfernung nicht raus, kommt die Markierung immer zurück. Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`, auch bei `/api/feed//…`. | `app/api/calendar.py` |
 | Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Der Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen. | `app/services/busy.py`, `app/api/calendar.py` |
 
 **Seite:** `/calendar` in der Navigation; Warnung bei Konflikten auf «My slots».
@@ -54,7 +54,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
-- **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte und vierte
+- **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis fünfte
   Runde):
   - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
@@ -62,14 +62,18 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   - Pro Postfach: 50 und 15. Pro auslösende Person: 20 Mails zu Sessions, auch die an sie selbst, davon
     höchstens 10 Absagen an andere.
   - Alle zusammen höchstens 200 pro Tag; von den 280 Mails am Tag bleiben so 80 für Registrierung und neues
-    Passwort. Mehrere Konten, die sich den ganzen Tag gegenseitig buchen und stornieren, bräuchten 5, um das
-    auszuschöpfen; mehr Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
-  - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars
-    auf, nur die Tagesgrenzen: Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für
-    immer im Kalender, weil die Einladung durchkam und die Absage nicht. Es gibt nie mehr solche Absagen als
-    Einladungen.
-  - Einladungen nach dem Einschalten (siehe Feed) haben ein eigenes Limit von 20 pro Tag, damit sie nicht die
-    Buchungsmails desselben Tages verbrauchen.
+    Passwort.
+  - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit auf, ausser den 280: Sonst blieb
+    eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die Einladung
+    durchkam und die Absage nicht (vierte Runde). Dafür ist sie im Voraus bezahlt: Eine Mail, die einen
+    Eintrag bringt, zählt doppelt, auf den 20 der Person und auf den 200 (fünfte Runde). So zählt jede Mail,
+    die eine Person auslöst, auf ihre 20, auch Entfernungen und Einladungen nach dem Einschalten (siehe
+    Feed). Ein Konto löst höchstens 20 Mails pro Tag aus, und es braucht 10 Konten, um die 200 auszuschöpfen.
+  - Die 20 reichen für etwa 5 Buchungen pro Tag, wenn beide Einladungen bekommen (je 2 Einträge, also 4).
+    Darüber fällt eine Mail still weg, auch die Bestätigung an die Partnerin (FR-8) oder die Bitte um
+    Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei 50 Personen ist das vertretbar; mehr
+    Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
+  - Nach dem Ein- und Ausschalten der Einladungen höchstens 20 erneut gesendete Einträge pro Tag.
   - Eine echte Absage weniger als 48 Stunden vorher geht immer raus (nur die 280 gelten); sie kostet einen
     Punkt, lässt sich also nicht gratis wiederholen.
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
@@ -81,6 +85,14 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten auch fürs Verbinden und Warten auf die Header:
   Jede Weiterleitung wartet höchstens halb so lange, wie noch übrig ist (Review PR #14, CS 2, dritte Runde);
   nur die DNS-Abfrage hat das Timeout des Resolvers.
+- **Gepackte Antworten** (fünfte Runde): httpx bat um gzip und entpackte jedes Stück ganz, bevor die 5 MB
+  geprüft wurden; 64 KiB einer gzip-Bombe wurden 67 MB, im Webserver selbst. Jetzt bittet die App um eine
+  ungepackte Antwort (`Accept-Encoding: identity`). Packt ein Server trotzdem (gzip, deflate), entpackt sie
+  selbst und nie mehr, als von den 5 MB noch übrig ist (`zlib` mit `max_length`). Andere Formen (z. B.
+  Brotli) lehnt sie ab.
+- **Ein Versuch pro Person auf einmal** (fünfte Runde): Ein zweiter Versuch, während der erste noch liest,
+  bekommt 429 und zählt nicht als Versuch. Sonst hielte ein Konto mit seinen 10 Versuchen gleichzeitig
+  10 Threads der API bis zu 30 Sekunden.
 - **DNS-Rebinding** (Review PR #14, CS 2): Die Verbindung geht an die geprüfte Adresse, der Name steht nur im
   Host-Header und für TLS (SNI, Prüfung des Zertifikats). Ein DNS-Server, der beim zweiten Mal eine interne
   Adresse nennt (z. B. den Metadaten-Dienst von Azure), wird gar nicht mehr gefragt. IPv4 zuerst, weil Azure
@@ -102,9 +114,27 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   zutrifft (30. Februar, `BYYEARDAY=366`, `BYWEEKNO=53` …), kam durch, und die Bibliothek suchte Tag für Tag bis
   ins Jahr 9999, ohne dazwischen ein Ergebnis zu liefern; die 5 Sekunden kamen so nie zum Zug (60 Termine:
   90 s). Darum liest ein eigener Prozess jeden Kalender und wird nach 8 Sekunden beendet, was er auch gerade
-  tut; höchstens 4 laufen gleichzeitig, jeder mit höchstens 1 GB Speicher (unter Linux). Die Prozesse kommen
-  von einem Fork-Server (`multiprocessing`, `forkserver`), der das Modul einmal geladen hat; ein Prozess
-  startet so in wenigen Millisekunden.
+  tut. Die Prozesse kommen von einem Fork-Server (`multiprocessing`, `forkserver`), der das Modul und das
+  Hauptmodul (uvicorn) einmal geladen hat; ein Prozess startet so in wenigen Millisekunden. Der Prozess erbt
+  keine Geheimnisse: Er leert seine Umgebung (`SECRET_KEY`, `DATABASE_URL`, Mail-Schlüssel), bevor er liest.
+- **Speicher und Container** (fünfte Runde): Die App läuft mit 0,5 GiB, uvicorn im selben Container. Ein
+  Kalender von 5 MB konnte beim Lesen über 1 GB belegen (eine Zeile `CATEGORIES:` nur aus Kommas: 1,3 GB,
+  gemessen von CS 2), und 4 Prozesse mit je 1 GB hätten den Container gesprengt; der Kernel hätte dann auch
+  uvicorn beenden können. Jetzt:
+  - Der Webserver zählt vor dem Start eines Prozesses Zeilen (höchstens 250 000) und Komponenten (höchstens
+    12 000), ohne etwas zu lesen.
+  - Der Prozess behält nur, was belegte Zeiten brauchen (Beginn, Ende, Dauer, Regeln, Ausnahmen, Status,
+    Zeitzonen); Titel, Beschreibungen, Teilnehmende und Kategorien liest die Bibliothek nie (passt zu FR-32).
+    Die Werte des Rests zählen höchstens 100 000 (z. B. lange `EXDATE`-Listen).
+  - Ein Prozess für die Seiten und einer für den Tick, je höchstens 128 MiB, und `oom_score_adj` 1000: Wird
+    der Speicher knapp, beendet der Kernel zuerst einen solchen Prozess, nicht uvicorn. Gemessen unter Linux
+    (`python:3.13-slim`): Ein Prozess startet bei 35 MB, 12 000 kleine Termine brauchen 100 MB, 8000 Termine
+    mit Beschreibung (6 MB) 95 MB, die Zeile aus Kommas 54 MB. Zwei Prozesse, uvicorn (120 MB) und der
+    Fork-Server bleiben so deutlich unter 512 MiB.
+  - Ist der Prozess für die Seiten besetzt, wartet ein Versuch 1 Sekunde und bekommt dann 429 («try again in
+    a minute»). Der Tick hat seinen eigenen Prozess; ist der besetzt (ein zweiter Tick), liest er den Rest
+    beim nächsten Mal, ohne Fehler auf der Seite des Kalenders. Vorher wartete ein Kalender bis zu 16 Sekunden
+    und bekam dann einen Fehler, auch im Tick.
 - **Eigene Zeitzonen** (dritte und vierte Runde): Die Bibliothek merkt sich die Zeitzonen eines Kalenders für
   den ganzen Prozess unter ihrem Namen und behält die erste. Ein Kalender mit falschem Offset verschob so die
   belegten Zeiten aller, die danach gelesen wurden. Jetzt hat jeder Kalender seinen eigenen Prozess und damit
@@ -116,6 +146,11 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   nachgeschlagen, für die sie stehen (`WINDOWS_TO_OLSON` aus der Bibliothek, z. B. Europe/Berlin), und die
   eigene Definition des Kalenders wird dann nicht verwendet. Derselbe Kalender braucht jetzt unter 1 s, mit
   den richtigen Zeiten. Für die HSG mit Microsoft 365 ist das der Normalfall.
+- **Andere Namen von Outlook** (fünfte Runde): Outlook und Exchange schreiben oft auch `Customized Time Zone`
+  oder übersetzte Namen, mit denselben Regeln ab 1601. Hat eine Zeitzone die Regeln einer bekannten Zone
+  (Mitteleuropa, Grossbritannien, Osteuropa, die vier Zonen der USA), liest die App sie als diese Zone, wie
+  einen Windows-Namen: 40 Serien in 1 s statt Ablehnung. Andere Regeln ab 1601, die weiterlaufen, beginnen
+  1970: Die Zeiten seither sind dieselben, und es sind 56 statt 425 Jahre zum Ausrechnen.
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
   20 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
