@@ -356,3 +356,35 @@ fehlte; das war mein Skript, nicht #14.
 
 **Gelernt:** Ein Fix für eine Klasse von Problemen (Zeit pro Lesevorgang, Grösse der Ausgabe) deckt oft nur die
 Hälfte ab: Pro Lesen begrenzt ist nicht pro Anfrage begrenzt, und die Ausgabe begrenzt ist nicht die Eingabe.
+
+## 2026-11-30: Sequenzdiagramm CV-Upload (Bericht, Abschnitt 3)
+
+**Prompt (gekürzt):** > Sequenzdiagramm für den CV-Upload, zwischen der Review von #14 und Paket H.
+
+**Was zurückkam:** `docs/cv-upload-sequence.md`, ein Mermaid-Diagramm aus dem Code von Route, Service,
+Rate Limits und Onboarding, dazu ein Text mit den Grenzen und dem, was das Diagramm zeigt.
+
+**Was ich geprüft oder korrigiert habe:** Das Diagramm mit dem Parser von Mermaid geprüft. Danach je
+ein unabhängiger Code- und Security-Review. Korrigiert wurde, was beide gefunden haben: Die erste
+Fassung behauptete, die Rechnung pro Tag sei gedeckelt, obwohl die Zähler nach einem Neustart bei null
+beginnen (das Threat Model sagt es richtig: Erst das Spend Limit stoppt). Das Speichern zeigte sie an
+der falschen Route und im falschen Schritt (Profil kommt über `/auth/register` auf Seite 6 und
+entsteht erst mit dem Bestätigungslink). Es fehlte der 429 nach der verbindlichen Zählung, und
+«Anfrage abbrechen» klang, als würde der Modell-Aufruf gestoppt. Auch NFR-7 war falsch zitiert.
+
+**Fehler / Debugging:** Die erste Fassung verwies im Text auf Schrittnummern von `autonumber`; eine
+davon stimmte nicht, und jede neue Verzweigung hätte alle verschoben. Die zweite Fassung nennt keine
+Nummern mehr und legt die Parameter in eine Tabelle, damit das Diagramm lesbar bleibt.
+
+**Gelernt:** Ein Diagramm aus dem Code ist eine Behauptung über den Code. Es braucht dieselbe Prüfung
+wie eine Sicherheitsaussage im Threat Model, besonders dort, wo es «gedeckelt» oder «nie gespeichert»
+sagt.
+
+**Zweite Runde der unabhängigen Reviews zum Diagramm (30.11.2026):** vor dem PR noch einmal `/code-review` und
+`/security-review`, je in einer eigenen Instanz. Gefunden: Der CV geht nicht «einmal» an Claude, sondern zum
+Zählen und zum Lesen (plus eine mögliche Wiederholung); «sicher stoppt» überzeichnete das Spend Limit (das
+Threat Model nennt selbst die Verzögerung); der Server hält den Entwurf ab «Create account» 24 h als offene
+Registrierung, nicht erst ab dem Klick; das Semester kommt ohne Studienbeginn doch vom Modell; die Profilseite
+vergleicht mit dem Formular und hat einen Schritt «Take over». Die Registrierung und das Semester habe ich im
+Code nachgesehen (`auth.py`, `cv.py`), bevor ich den Text geändert habe. **Gelernt:** Ein Diagramm für den
+Bericht ist eine Behauptung über den Code; jedes Wort wie «einmal» oder «sicher» braucht eine Stelle im Code.
