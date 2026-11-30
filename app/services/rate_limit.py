@@ -55,6 +55,12 @@ class RateLimiter:
             for key in list(self._hits):
                 self._prune(key, now)
 
+    def left(self, key: str) -> int:
+        """How many hits ``key`` has left in the window (FR-9 keeps room for others, package H)."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            return self.limit - len(hits or ())
+
     def blocked(self, key: str) -> bool:
         with self._lock:
             hits = self._prune(key, time.monotonic())
@@ -171,10 +177,11 @@ account_mails_total = RateLimiter(80, DAY)
 # security review). Over a limit, the next tick tries again.
 reminder_mails_total = RateLimiter(60, DAY)
 reminder_mails_by_pair = RateLimiter(6, DAY)
-# And at most 5 sessions (10 mails) a day per booker, who causes them (second automated security
-# review): otherwise one account that books the slots of many different students would get
-# around the pair limit. Keyed on the booker only, so nobody can use up someone else's share.
-reminder_mails_by_booker = RateLimiter(10, DAY)
+# And at most 3 sessions (6 mails) a day per booker, who causes them (second automated security
+# review; 3 instead of 5 after #14, so it takes 10 accounts to use up the 60): otherwise one
+# account that books the slots of many students would get around the pair limit. Keyed on the
+# booker only, so nobody can use up someone else's share.
+reminder_mails_by_booker = RateLimiter(6, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)

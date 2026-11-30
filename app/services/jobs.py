@@ -156,12 +156,21 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
 REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
 
 
-def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+# FR-9 leaves this many session mails of the day to booking invitations and FR-12 reminders,
+# which are not tried again; a reminder is, every tick until the start (review after #14).
+KEEP_FOR_OTHERS = 40
+
+
+def session_reminders(
+    db: Session, now: datetime, mailer: EmailSender, until: dict[int, datetime] | None = None
+) -> dict[str, int]:
     """FR-9: both students of an active session get one reminder within the 24 h before its start.
     Runs after setup_deadlines in the tick, so a session that FR-12 cancels at the same moment gets
     no reminder. A booking made less than 24 h before the start gets none (package H, decided
-    30.11.2026): it has the booking mail of FR-8 (session_mail, #14). If the tick was down, the
-    reminder comes late rather than not at all, as long as the session has not started.
+    30.11.2026): it normally has the booking mail of FR-8 (session_mail, #14). If the tick was
+    down, the reminder comes late rather than not at all, as long as the session has not started.
+    ``until``: the suspensions of this tick (internal.tick); a session of a suspended student gets
+    no reminder, FR-29 cancels it.
 
     Exactly once: the booking is locked and ``reminded_at`` committed before the mails go out, so
     a tick that runs twice at the same moment sends nothing twice. A mail that fails is logged and
@@ -208,6 +217,9 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
         if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
             db.rollback()  # booked shortly before the start: no reminder
             continue
+        if until and {booking.booker_id, slot.owner_id} & until.keys():
+            db.rollback()  # suspended in this tick: FR-29 cancels it (security review after #14)
+            continue
         if not _reserve(booking.booker_id, slot.owner_id):
             db.rollback()  # not marked: the next tick tries again
             log.warning("Mail limit reached; reminder for booking %s postponed", booking.id)
@@ -227,12 +239,18 @@ def _reserve(booker_id: int, owner_id: int) -> bool:
     (mails_total), the session mails in it (session_mails_total, #14, so the 160 + 40 + 80 of
     rate_limit.py hold), the share of reminders (reminder_mails_total), the reminders of this
     pair of students (reminder_mails_by_pair) and those of the booker, who causes them
-    (reminder_mails_by_booker). See rate_limit.py. Not given back if a mail is
+    (reminder_mails_by_booker, session_mails_by_sender). Only while KEEP_FOR_OTHERS session mails
+    are left for mails that are not tried again. See rate_limit.py. Not given back if a mail is
     then skipped (_WhileActive): that needs a cancellation within those seconds."""
     pair = "-".join(str(s) for s in sorted((booker_id, owner_id)))
+    if rate_limit.session_mails_total.left("all") < 2 + KEEP_FOR_OTHERS:
+        return False
     return rate_limit.try_hit_all(
         (rate_limit.mails_total, "all", 2),
         (rate_limit.session_mails_total, "all", 2),
+        # the booker caused the session, so the reminders count on their 30 as well (review
+        # after #14): otherwise fewer accounts would use up the session mails of everyone
+        (rate_limit.session_mails_by_sender, str(booker_id), 2),
         (rate_limit.reminder_mails_total, "all", 2),
         (rate_limit.reminder_mails_by_pair, pair, 2),
         (rate_limit.reminder_mails_by_booker, str(booker_id), 2),
@@ -277,8 +295,7 @@ def _plan(db: Session, booking: Booking, slot: Slot) -> SessionPlan:
 
 
 def _reminder(to: str, partner: str, start: datetime, plan: SessionPlan, booking_id: int) -> Mail:
-    link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking_id}"
-    return session_reminder_mail(to, partner, start, plan, link)
+    return session_reminder_mail(to, partner, start, plan, calendar.session_link(booking_id))
 
 
 def suspension_cancellations(

@@ -460,3 +460,11 @@ für eine Lücke im Test. Mit der Mutation an der richtigen Stelle schlägt er f
 
 **Gelernt:** Eine Mutation per Suchen und Ersetzen braucht eine Stelle, die genau einmal vorkommt, sonst testet
 man den Code eines anderen.
+
+**Unabhängige Reviews nach dem Merge (30.11.2026):** Der Code-Review fand den Merge korrekt und keine wichtigen
+Fehler, aber FR-9 teilt sich jetzt die 160 Session-Mails mit Einladungen und Erinnerungen zu FR-12, die nicht
+wiederholt werden. Der Security-Review fand, dass Erinnerungen nicht auf die 30 der buchenden Person zählten
+(4 statt 6 Konten füllen die 160) und dass 6 Konten alle 60 Erinnerungen eines Tages aufbrauchen. Umgesetzt:
+Erinnerung nur, solange 40 Session-Mails übrig sind; auf die 30 der buchenden Person; 3 statt 5 Sessions pro
+buchender Person; keine Erinnerung nach einer Sperre im selben Tick. Jede der drei Regeln schlägt als Mutation
+fehl. Nicht in meinem PR: Erinnerungen zu FR-12 (Code von CS 1) haben kein Limit pro Konto; das gehört zu #32.

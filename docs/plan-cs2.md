@@ -164,9 +164,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   `bookings.reminded_at`): an beide, mit Ort, Link, Fokus und Vorbereitung nur bei vereinbartem
   Setup; keine Erinnerung bei einer Buchung unter 24 h vor dem Start [Entscheid Lukas, 30.11.2026];
   läuft nach `setup_deadlines`, damit eine Session, die FR-12 gerade storniert, keine bekommt.
-  **Erst nach #14 mergen:** Ohne die Buchungsmail von FR-8 bekäme eine kurzfristige Buchung gar keine
-  Mail. Reviews: Mail-Budget (`reminder_mails_total`), Text der anderen Person als Zitat, Test im
-  echten Tick
+  Nach #14 gemergt (#31): Eine kurzfristige Buchung hat die Buchungsmail von FR-8. Reviews:
+  Mail-Budget auf `session_mails_total` mit Platz für Einladungen und FR-12, Limits pro Paar und
+  buchender Person, Text der anderen Person als Zitat, Test im echten Tick
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [ ] FR-36 (CS 1): Einladungen mit `.ics` baut CS 1 in #14 (`booked_mail`, auch die Buchungsmail FR-8);

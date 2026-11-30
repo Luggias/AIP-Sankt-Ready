@@ -235,6 +235,50 @@ def test_fr9_counts_each_mail_once(session, db: Session, outbox: Outbox):
         assert len(limiter._hits["all"]) == 2, limiter
 
 
+def test_fr9_leaves_session_mails_for_mails_that_are_not_tried_again(
+    session, db: Session, outbox: Outbox
+):
+    """Review after #14: booking invitations and FR-12 reminders share session_mails_total with
+    FR-9 and are not tried again; a reminder is. So it waits while fewer than KEEP_FOR_OTHERS
+    session mails are left."""
+    _, _, booking_id, start = session
+    total = rate_limit.session_mails_total
+    total.reset()
+    for _ in range(total.limit - jobs.KEEP_FOR_OTHERS - 1):
+        total.hit("all")
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    assert db.get(m.Booking, booking_id).reminded_at is None
+    total.reset()
+    assert remind(db, outbox, start - timedelta(hours=22)) == 1
+
+
+def test_fr9_counts_on_the_bookers_session_mails(session, db: Session, outbox: Outbox):
+    """Security review after #14: the booker caused the session, so the reminders count on their
+    30 session mails too; a booker who used them up gets no reminders until they free up."""
+    _, _, booking_id, start = session
+    booker = str(db.get(m.Booking, booking_id).booker_id)
+    by_sender = rate_limit.session_mails_by_sender
+    by_sender.reset()
+    for _ in range(by_sender.limit - 1):
+        by_sender.hit(booker)
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    by_sender.reset()
+    assert remind(db, outbox, start - timedelta(hours=22)) == 1
+    assert by_sender.left(booker) == by_sender.limit - 2
+
+
+def test_fr9_no_reminder_for_a_student_suspended_in_this_tick(session, db: Session, outbox: Outbox):
+    """Security review after #14: a suspension found in this tick (internal.tick passes it on)
+    means no reminder; FR-29 cancels the session."""
+    _, _, booking_id, start = session
+    booker = db.get(m.Booking, booking_id).booker_id
+    now = start - timedelta(hours=23)
+    outbox.mails.clear()
+    counts = jobs.session_reminders(db, now, outbox, {booker: now + timedelta(days=100)})
+    assert counts["session_reminders"] == 0
+    assert outbox.mails == []
+
+
 def test_fr9_at_most_three_sessions_per_pair_a_day(session, db: Session, outbox: Outbox):
     """Second round of the reviews of package H: a few accounts that book each other cannot use
     up the reminders of everyone else. Per pair (automated security review): a pair that used up
