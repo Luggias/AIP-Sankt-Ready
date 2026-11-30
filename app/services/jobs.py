@@ -235,8 +235,8 @@ def _tell_both(
 
 
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
-# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 8 s to read
-# (ics_parse.HARD_SECONDS), so a tick ends after about 90 s at worst, well within the 240 s of the
+# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 11 s to read
+# (ics_parse.HARD_SECONDS), so a tick ends after about 95 s at worst, well within the 240 s of the
 # Azure ingress.
 SYNC_BUDGET = 60.0
 
