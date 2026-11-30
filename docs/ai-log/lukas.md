@@ -238,3 +238,12 @@ Nummern mehr und legt die Parameter in eine Tabelle, damit das Diagramm lesbar b
 **Gelernt:** Ein Diagramm aus dem Code ist eine Behauptung über den Code. Es braucht dieselbe Prüfung
 wie eine Sicherheitsaussage im Threat Model, besonders dort, wo es «gedeckelt» oder «nie gespeichert»
 sagt.
+
+**Zweite Runde der unabhängigen Reviews zum Diagramm (30.11.2026):** vor dem PR noch einmal `/code-review` und
+`/security-review`, je in einer eigenen Instanz. Gefunden: Der CV geht nicht «einmal» an Claude, sondern zum
+Zählen und zum Lesen (plus eine mögliche Wiederholung); «sicher stoppt» überzeichnete das Spend Limit (das
+Threat Model nennt selbst die Verzögerung); der Server hält den Entwurf ab «Create account» 24 h als offene
+Registrierung, nicht erst ab dem Klick; das Semester kommt ohne Studienbeginn doch vom Modell; die Profilseite
+vergleicht mit dem Formular und hat einen Schritt «Take over». Die Registrierung und das Semester habe ich im
+Code nachgesehen (`auth.py`, `cv.py`), bevor ich den Text geändert habe. **Gelernt:** Ein Diagramm für den
+Bericht ist eine Behauptung über den Code; jedes Wort wie «einmal» oder «sicher» braucht eine Stelle im Code.
