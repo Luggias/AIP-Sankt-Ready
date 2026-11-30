@@ -213,3 +213,28 @@ Console; ich habe es korrigiert.
 
 **Gelernt:** Eine Zeitgrenze schützt nur dort, wo der Code nachschaut. Ein Befund, der im Diff echt
 aussieht, braucht einen Test, bevor er in eine Review kommt.
+
+---
+
+## 2026-11-30: Sequenzdiagramm CV-Upload (Bericht, Abschnitt 3)
+
+**Prompt (gekürzt):** > Sequenzdiagramm für den CV-Upload, zwischen der Review von #14 und Paket H.
+
+**Was zurückkam:** `docs/cv-upload-sequence.md`, ein Mermaid-Diagramm aus dem Code von Route, Service,
+Rate Limits und Onboarding, dazu ein Text mit den Grenzen und dem, was das Diagramm zeigt.
+
+**Was ich geprüft oder korrigiert habe:** Das Diagramm mit dem Parser von Mermaid geprüft. Danach je
+ein unabhängiger Code- und Security-Review. Korrigiert wurde, was beide gefunden haben: Die erste
+Fassung behauptete, die Rechnung pro Tag sei gedeckelt, obwohl die Zähler nach einem Neustart bei null
+beginnen (das Threat Model sagt es richtig: Erst das Spend Limit stoppt). Das Speichern zeigte sie an
+der falschen Route und im falschen Schritt (Profil kommt über `/auth/register` auf Seite 6 und
+entsteht erst mit dem Bestätigungslink). Es fehlte der 429 nach der verbindlichen Zählung, und
+«Anfrage abbrechen» klang, als würde der Modell-Aufruf gestoppt. Auch NFR-7 war falsch zitiert.
+
+**Fehler / Debugging:** Die erste Fassung verwies im Text auf Schrittnummern von `autonumber`; eine
+davon stimmte nicht, und jede neue Verzweigung hätte alle verschoben. Die zweite Fassung nennt keine
+Nummern mehr und legt die Parameter in eine Tabelle, damit das Diagramm lesbar bleibt.
+
+**Gelernt:** Ein Diagramm aus dem Code ist eine Behauptung über den Code. Es braucht dieselbe Prüfung
+wie eine Sicherheitsaussage im Threat Model, besonders dort, wo es «gedeckelt» oder «nie gespeichert»
+sagt.
