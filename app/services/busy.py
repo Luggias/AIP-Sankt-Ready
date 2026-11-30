@@ -16,7 +16,9 @@ students grant calendar rights to third-party apps (calendar spike, docs/plan-cs
 
 The server fetches a link the student typed, so the fetch is fenced (server-side request forgery):
 only https on port 443, every address the host resolves to must be public, also after a
-redirect, at most 3 redirects, 20 seconds in all and 5 MB. The connection goes to the address
+redirect, at most 3 redirects, 20 seconds in all (also while headers or the TLS handshake
+trickle in: a watchdog closes the socket at the deadline) and 5 MB, also packed. The connection
+goes to the address
 that was checked, with the host name only for TLS and the Host header, so a DNS server that
 answers differently the second time cannot redirect it into the own network (DNS rebinding,
 review of PR #14 by CS 2).
@@ -28,15 +30,18 @@ app/services/ics_parse.py (review of PR #14 by CS 2, four rounds).
 import ipaddress
 import logging
 import socket
+import ssl
+import threading
 import time as clock
 import zlib
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from urllib.parse import urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
-import httpx
+import certifi
+import httpcore
 from sqlalchemy import delete, or_, select
 from sqlalchemy.orm import Session
 
@@ -51,7 +56,7 @@ ZURICH = ZoneInfo("Europe/Zurich")
 HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
-FETCH_SECONDS = 20  # all hops together; httpx's timeout is per connect and per read, not in all
+FETCH_SECONDS = 20  # all hops together, also connecting, TLS and headers (_DeadlineStream)
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
@@ -102,31 +107,128 @@ def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, s
     return target, headers, {"sni_hostname": parts.hostname}
 
 
+FETCH_LIMIT = 4  # fetches at a time, each holds up to 5 MB in the web server (sixth round)
+_FETCHES = threading.BoundedSemaphore(FETCH_LIMIT)
+_TLS = ssl.create_default_context(cafile=certifi.where())  # as httpx did
+REDIRECTS = {301, 302, 303, 307, 308}
+
+
+class _DeadlineStream(httpcore.NetworkStream):
+    """A connection that ends at ``deadline``: each read and write waits at most what is left,
+    and a watchdog shuts the socket down at the deadline, so a server that sends its headers, a
+    chunk header or the TLS handshake byte by byte cannot keep it open (sixth round)."""
+
+    def __init__(self, stream: httpcore.NetworkStream, deadline: float) -> None:
+        self._stream = stream
+        self._deadline = deadline
+        self._watchdog = threading.Timer(max(deadline - clock.monotonic(), 0), self._shut)
+        self._watchdog.daemon = True
+        self._watchdog.start()
+
+    def _shut(self) -> None:
+        sock = self._stream.get_extra_info("socket")
+        # The plain socket's shutdown, also below TLS: a blocked read returns at once.
+        with suppress(OSError, TypeError):
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
+
+    def _left(self, timeout: float | None) -> float:
+        left = self._deadline - clock.monotonic()
+        if left <= 0:
+            raise httpcore.ReadTimeout("The time for the calendar is up.")
+        return left if timeout is None else min(timeout, left)
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return self._stream.read(max_bytes, self._left(timeout))
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        self._stream.write(buffer, self._left(timeout))
+
+    def close(self) -> None:
+        self._watchdog.cancel()
+        self._stream.close()
+
+    def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        self._stream = self._stream.start_tls(ssl_context, server_hostname, self._left(timeout))
+        return self
+
+    def get_extra_info(self, info: str):
+        return self._stream.get_extra_info(info)
+
+
+class _DeadlineBackend(httpcore.NetworkBackend):
+    def __init__(self, deadline: float) -> None:
+        self._deadline = deadline
+        self._inner = httpcore.SyncBackend()
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        left = self._deadline - clock.monotonic()
+        if left <= 0:
+            raise httpcore.ConnectTimeout("The time for the calendar is up.")
+        timeout = left if timeout is None else min(timeout, left)
+        stream = self._inner.connect_tcp(host, port, timeout, local_address, socket_options)
+        return _DeadlineStream(stream, self._deadline)
+
+    def connect_unix_socket(self, path, timeout=None, socket_options=None):  # pragma: no cover
+        raise httpcore.ConnectError("No unix sockets.")
+
+    def sleep(self, seconds: float) -> None:  # pragma: no cover
+        self._inner.sleep(seconds)
+
+
+class _Response:
+    """What _fetch needs of an answer: status, headers (lower case) and the raw body."""
+
+    def __init__(self, response: httpcore.Response) -> None:
+        self.status_code = response.status
+        self.headers = {
+            key.decode("latin-1").lower(): value.decode("latin-1")
+            for key, value in response.headers
+        }
+        self.is_redirect = self.status_code in REDIRECTS and "location" in self.headers
+        self._response = response
+
+    def iter_raw(self):  # as sent, still packed if the server packed it
+        return self._response.iter_stream()
+
+
 @contextmanager
-def _open(url: str, address: Address, timeout: float):
-    """GET ``url`` from ``address``, as a stream; tests replace this function."""
+def _open(url: str, address: Address, deadline: float):
+    """GET ``url`` from ``address``, as a stream, ended at ``deadline``; tests replace this."""
     target, headers, extensions = pinned(url, address)
-    with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-        request = client.build_request("GET", target, headers=headers, extensions=extensions)
-        response = client.send(request, stream=True)
-        try:
-            yield response
-        finally:
-            response.close()
+    per_step = {"connect": 10, "read": 10, "write": 10, "pool": 10}
+    with (
+        httpcore.ConnectionPool(
+            ssl_context=_TLS, max_connections=1, network_backend=_DeadlineBackend(deadline)
+        ) as pool,
+        pool.stream(
+            "GET",
+            target,
+            headers=list(headers.items()),
+            extensions=extensions | {"timeout": per_step},
+        ) as response,
+    ):
+        yield _Response(response)
 
 
 def fetch(url: str) -> bytes:
     """GET the published calendar, within the fence described above. Every failure becomes a
-    SourceError with a message for the student, never a 500 (review of the calendar)."""
+    SourceError with a message for the student, never a 500 (review of the calendar). At most
+    FETCH_LIMIT at a time; Busy if none is free within a second."""
+    if not _FETCHES.acquire(timeout=1):
+        raise Busy("Too many calendars are being read right now. Try again in a minute.")
     try:
         return _fetch(url)
     except SourceError:
         raise
-    except Exception as error:  # e.g. httpx.InvalidURL, which is no httpx.HTTPError
+    except (httpcore.TimeoutException, TimeoutError):
+        raise SourceError("The calendar server is too slow. Try again later.") from None
+    except Exception as error:  # e.g. httpcore.UnsupportedProtocol for a strange link
         # Only the type: the message and the traceback may contain the link, which gives read
         # access to the student's calendar and must not end up in the logs (review of PR #14).
         log.warning("Reading a calendar link failed: %s", type(error).__name__)
         raise SourceError("This calendar link cannot be read. Check the link.") from None
+    finally:
+        _FETCHES.release()
 
 
 def _remaining(deadline: float) -> float:
@@ -137,15 +239,15 @@ def _remaining(deadline: float) -> float:
 
 
 def _fetch(url: str) -> bytes:
-    """The 20 seconds hold for all hops together, also for connecting and waiting for the
-    headers (review of PR #14 by CS 2): each hop may wait at most half of what is left, once to
-    connect and once per read, so it ends within the time left. Only the DNS lookup has its own
-    timeout, the resolver's."""
+    """The 20 seconds hold for all hops together, also for connecting, the TLS handshake and
+    the headers (review of PR #14 by CS 2, third and sixth round): every hop ends at the same
+    deadline (_DeadlineStream). Only the DNS lookup has its own timeout, the resolver's."""
     deadline = clock.monotonic() + FETCH_SECONDS
     for _ in range(MAX_REDIRECTS + 1):
         address = _check_host(url)
+        _remaining(deadline)  # no new hop once the time is up
         try:
-            with _open(url, address, timeout=min(10, _remaining(deadline) / 2)) as response:
+            with _open(url, address, deadline) as response:
                 if response.is_redirect:
                     url = urljoin(url, response.headers.get("location", ""))
                     continue
@@ -155,37 +257,56 @@ def _fetch(url: str) -> bytes:
                         "still published?"
                     )
                 return _body(response, deadline)
-        except httpx.HTTPError:
+        except (httpcore.TimeoutException, TimeoutError):
+            raise SourceError("The calendar server is too slow. Try again later.") from None
+        except (httpcore.NetworkError, httpcore.ProtocolError, OSError):
+            if clock.monotonic() >= deadline:  # the watchdog shut the socket
+                raise SourceError("The calendar server is too slow. Try again later.") from None
             raise SourceError("The calendar could not be loaded. Try again later.") from None
     raise SourceError("The calendar link redirects too often.")
 
 
 TOO_LARGE = "This calendar is too large to read (over 5 MB)."
+CANNOT_UNPACK = "This calendar server sends the calendar in a form we cannot read."
 # What a server may answer with although we ask for no compression; unpacked with zlib's own
 # size limit. 32 + 15: a gzip or zlib header, found by zlib.
 PACKED = {"gzip": 32 + 15, "x-gzip": 32 + 15, "deflate": 32 + 15}
 
 
 def _body(response, deadline: float) -> bytes:
-    """The answer, at most MAX_BYTES once unpacked (fifth round). httpx would unpack each chunk
-    whole before we see its size: 64 KiB of a gzip bomb are 67 MB, in the web server. So the raw
-    bytes are read, and a packed answer is unpacked here, never more than what is left of
-    MAX_BYTES at a time."""
+    """The answer, at most MAX_BYTES sent and at most MAX_BYTES once unpacked (fifth and sixth
+    round). httpx would unpack each chunk whole before we see its size: 64 KiB of a gzip bomb are
+    67 MB, in the web server. So the raw bytes are read and counted, and a packed answer is
+    unpacked here, never more than what is left of MAX_BYTES at a time. Anything after the end of
+    the packed data is refused: zlib would keep it, unlimited, without any output to count."""
     encoding = response.headers.get("content-encoding", "identity").strip().lower()
     if encoding not in ("", "identity") and encoding not in PACKED:
-        raise SourceError("This calendar server sends the calendar in a form we cannot read.")
+        raise SourceError(CANNOT_UNPACK)
     unpack = zlib.decompressobj(PACKED[encoding]) if encoding in PACKED else None
     body = bytearray()  # grows in place, no copy per chunk (review)
+    sent = 0
     for chunk in response.iter_raw():
+        sent += len(chunk)
+        if sent > MAX_BYTES:
+            raise SourceError(TOO_LARGE)
         if unpack is not None:
-            chunk = unpack.decompress(chunk, MAX_BYTES + 1 - len(body))
+            if unpack.eof:  # more after the end of the packed data
+                raise SourceError(CANNOT_UNPACK)
+            try:
+                chunk = unpack.decompress(chunk, MAX_BYTES + 1 - len(body))
+            except zlib.error:  # not gzip or zlib (e.g. raw deflate of an old server)
+                raise SourceError(CANNOT_UNPACK) from None
             if unpack.unconsumed_tail:  # more than MAX_BYTES in all
                 raise SourceError(TOO_LARGE)
+            if unpack.eof and unpack.unused_data:
+                raise SourceError(CANNOT_UNPACK)
         body += chunk
         if len(body) > MAX_BYTES:
             raise SourceError(TOO_LARGE)
         _remaining(deadline)  # a server that sends drop by drop
     if unpack is not None:
+        if not unpack.eof:  # cut off
+            raise SourceError(CANNOT_UNPACK)
         body += unpack.flush()  # all input is unpacked by now; at most a few bytes are left
         if len(body) > MAX_BYTES:
             raise SourceError(TOO_LARGE)

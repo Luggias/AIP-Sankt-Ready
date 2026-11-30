@@ -44,42 +44,50 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Hinweis («Note: your calendar shows you busy then»). Keine Mail (Entscheid CS 1, 25.11.2026).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
-- **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis fünfte
+- **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
   - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
     von allen anderen bekommt.
-  - Pro Postfach: 50 und 15. Pro auslösende Person: 20 Mails zu Sessions, auch die an sie selbst, davon
-    höchstens 10 Absagen an andere.
-  - Alle zusammen höchstens 200 pro Tag; von den 280 Mails am Tag bleiben so 80 für Registrierung und neues
-    Passwort.
-  - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit auf, ausser den 280: Sonst blieb
-    eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die Einladung
-    durchkam und die Absage nicht (vierte Runde). Dafür ist sie im Voraus bezahlt: Eine Mail, die einen
-    Eintrag bringt, zählt doppelt, auf den 20 der Person und auf den 200 (fünfte Runde). So zählt jede Mail,
-    die eine Person auslöst, auf ihre 20, auch Entfernungen und Einladungen nach dem Einschalten (siehe
-    Feed). Ein Konto löst höchstens 20 Mails pro Tag aus, und es braucht 10 Konten, um die 200 auszuschöpfen.
-  - Die 20 reichen für etwa 5 Buchungen pro Tag, wenn beide Einladungen bekommen (je 2 Einträge, also 4).
-    Darüber fällt eine Mail still weg, auch die Bestätigung an die Partnerin (FR-8) oder die Bitte um
-    Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei 50 Personen ist das vertretbar; mehr
-    Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
-  - Nach dem Ein- und Ausschalten der Einladungen höchstens 20 erneut gesendete Einträge pro Tag.
-  - Eine echte Absage weniger als 48 Stunden vorher geht immer raus (nur die 280 gelten); sie kostet einen
-    Punkt, lässt sich also nicht gratis wiederholen.
+  - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon
+    höchstens 10 Absagen an andere. Eine Mail, die einen Kalendereintrag bringt, zählt dabei doppelt (fünfte
+    Runde), weil ihre spätere Entfernung auf kein Limit der Person mehr zählt.
+  - Alle Mails zu Sessions zusammen höchstens 160 pro Tag, Entfernungen von Einträgen höchstens 40 (sechste
+    Runde). Von den 280 Mails am Tag bleiben so 80 für Registrierung und neues Passwort, auch wenn jemand
+    Einträge aus zwei Wochen an einem Tag entfernen lässt.
+  - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
+    Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
+    Einladung durchkam und die Absage nicht (vierte Runde). Nur die 40 pro Tag gelten.
+  - Die 30 reichen für etwa 3 bis 4 Sessions pro Tag: Buchen kostet 4 (je ein Eintrag für beide), jedes
+    Speichern des Setups 2 (Update an beide). Darüber fällt eine Mail still weg, auch die Bestätigung an die
+    Partnerin (FR-8) oder die Bitte um Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei
+    50 Personen ist das vertretbar; mehr Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
+  - Wer die Einladungen einschaltet, bekommt höchstens 15 Einträge pro Tag erneut (je 2 auf die 30); bei mehr
+    kommenden Sessions folgen die anderen nicht von selbst, sie stehen im Feed.
+  - Eine Absage weniger als 48 Stunden vorher geht am Limit des Postfachs und des Paars vorbei (Review PR #13,
+    CS 1). Zwischen 24 und 48 Stunden kostet sie aber keinen Punkt und liesse sich beliebig wiederholen; sie
+    zählt darum auf die 30 der Person, die storniert, und auf die 160 (sechste Runde). Kostet sie einen Punkt
+    (unter 24 Stunden), geht sie immer raus (nur die 280 gelten).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
-  anderen nicht auf.
+  anderen nicht auf. Ist gerade kein Abruf oder Prozess frei (429), zählt der Versuch nicht (sechste Runde).
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
-  20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten auch fürs Verbinden und Warten auf die Header:
-  Jede Weiterleitung wartet höchstens halb so lange, wie noch übrig ist (Review PR #14, CS 2, dritte Runde);
-  nur die DNS-Abfrage hat das Timeout des Resolvers.
+  20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten für alles: Verbinden, TLS, Header, Body
+  (Review PR #14, CS 2, dritte und sechste Runde). Der Abruf läuft über httpcore mit einem eigenen
+  Netzwerk-Backend: Jedes Lesen und Schreiben wartet höchstens, was von den 20 Sekunden übrig ist, und ein
+  Watchdog schliesst den Socket zur Frist, auch mitten im TLS-Handshake. Vorher begrenzte die App nur jedes
+  einzelne Lesen; ein Server, der seine Header Byte für Byte schickte, hielt den Abruf über 45 Sekunden offen
+  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Höchstens 4 Abrufe
+  laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält.
 - **Gepackte Antworten** (fünfte Runde): httpx bat um gzip und entpackte jedes Stück ganz, bevor die 5 MB
   geprüft wurden; 64 KiB einer gzip-Bombe wurden 67 MB, im Webserver selbst. Jetzt bittet die App um eine
   ungepackte Antwort (`Accept-Encoding: identity`). Packt ein Server trotzdem (gzip, deflate), entpackt sie
   selbst und nie mehr, als von den 5 MB noch übrig ist (`zlib` mit `max_length`). Andere Formen (z. B.
-  Brotli) lehnt sie ab.
+  Brotli), rohes deflate und abgeschnittene Daten lehnt sie ab. Sechste Runde: Auch die gesendeten Bytes
+  zählen auf die 5 MB, und nach dem Ende der gepackten Daten darf nichts mehr kommen; `zlib` hängte alles
+  Weitere ohne Grenze an (32 Bytes Kalender und 50 MB danach: 2 GB, 10 s).
 - **Ein Versuch pro Person auf einmal** (fünfte Runde): Ein zweiter Versuch, während der erste noch liest,
   bekommt 429 und zählt nicht als Versuch. Sonst hielte ein Konto mit seinen 10 Versuchen gleichzeitig
   10 Threads der API bis zu 30 Sekunden.
@@ -105,26 +113,39 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   ins Jahr 9999, ohne dazwischen ein Ergebnis zu liefern; die 5 Sekunden kamen so nie zum Zug (60 Termine:
   90 s). Darum liest ein eigener Prozess jeden Kalender und wird nach 8 Sekunden beendet, was er auch gerade
   tut. Die Prozesse kommen von einem Fork-Server (`multiprocessing`, `forkserver`), der das Modul und das
-  Hauptmodul (uvicorn) einmal geladen hat; ein Prozess startet so in wenigen Millisekunden. Der Prozess erbt
-  keine Geheimnisse: Er leert seine Umgebung (`SECRET_KEY`, `DATABASE_URL`, Mail-Schlüssel), bevor er liest.
+  Hauptmodul (uvicorn) einmal geladen hat; ein Prozess startet so in wenigen Millisekunden. Keine
+  Geheimnisse: `app/main.py` startet den Fork-Server beim Start ohne `SECRET_KEY`, `DATABASE_URL` und die
+  Mail-Schlüssel in seiner Umgebung (sechste Runde), und der Prozess leert seine Umgebung zusätzlich, bevor er
+  liest. Stirbt der Fork-Server, startet `multiprocessing` ihn mit der vollen Umgebung neu; dann gilt nur
+  noch das Leeren im Prozess. Im Fork-Server selbst startet kein weiterer (eine Markierung in seiner
+  Umgebung), sonst startete einer den nächsten.
 - **Speicher und Container** (fünfte Runde): Die App läuft mit 0,5 GiB, uvicorn im selben Container. Ein
   Kalender von 5 MB konnte beim Lesen über 1 GB belegen (eine Zeile `CATEGORIES:` nur aus Kommas: 1,3 GB,
   gemessen von CS 2), und 4 Prozesse mit je 1 GB hätten den Container gesprengt; der Kernel hätte dann auch
   uvicorn beenden können. Jetzt:
-  - Der Webserver zählt vor dem Start eines Prozesses Zeilen (höchstens 250 000) und Komponenten (höchstens
-    12 000), ohne etwas zu lesen.
+  - Der Webserver zählt vor dem Start eines Prozesses Zeilen (höchstens 250 000) und Termine (höchstens
+    12 000), ohne etwas zu lesen. Das ist nur ein erstes Sieb; der Prozess zählt nach dem Entfalten der
+    Zeilen nochmals, auch `BEGIN;X=1:VEVENT` und gefaltete Zeilen (sechste Runde).
   - Der Prozess behält nur, was belegte Zeiten brauchen (Beginn, Ende, Dauer, Regeln, Ausnahmen, Status,
-    Zeitzonen); Titel, Beschreibungen, Teilnehmende und Kategorien liest die Bibliothek nie (passt zu FR-32).
-    Die Werte des Rests zählen höchstens 100 000 (z. B. lange `EXDATE`-Listen).
-  - Ein Prozess für die Seiten und einer für den Tick, je höchstens 128 MiB, und `oom_score_adj` 1000: Wird
-    der Speicher knapp, beendet der Kernel zuerst einen solchen Prozess, nicht uvicorn. Gemessen unter Linux
-    (`python:3.13-slim`): Ein Prozess startet bei 35 MB, 12 000 kleine Termine brauchen 100 MB, 8000 Termine
+    Zeitzonen), und nur in Terminen und Zeitzonen; Erinnerungen (`VALARM`), Aufgaben und Ähnliches überspringt
+    er ganz (sechste Runde). Titel, Beschreibungen, Teilnehmende und Kategorien liest die Bibliothek nie
+    (passt zu FR-32). Werte zählen höchstens 100 000: jedes Komma ausserhalb von Anführungszeichen, auch in
+    Parametern, und jede Zeile `RDATE` oder `EXDATE`. Ein BOM am Anfang (Exporte aus Windows) wird entfernt.
+  - Ein Prozess für die Seiten und einer für den Tick, je höchstens 128 MiB Adressraum und 8 Sekunden
+    Rechenzeit, mit niedrigerer Priorität als uvicorn (`nice` 10, 0,25 vCPU) und `oom_score_adj` 1000: Wird
+    der Speicher knapp, beendet der Kernel zuerst einen solchen Prozess, nicht uvicorn. Lässt sich ein Limit
+    unter Linux nicht setzen, liest der Prozess nicht. Gemessen unter Linux (`python:3.13-slim`, Spitze des
+    Adressraums, `VmPeak`): Ein Prozess startet bei 35 MB, 12 000 kleine Termine brauchen 100 MB, 8000 Termine
     mit Beschreibung (6 MB) 95 MB, die Zeile aus Kommas 54 MB. Zwei Prozesse, uvicorn (120 MB) und der
     Fork-Server bleiben so deutlich unter 512 MiB.
+  - Stirbt ein Prozess (Rechenzeit, oder der Kernel braucht Speicher), heisst die Meldung «could not be read.
+    Try again later», nicht «too large»: Der Kernel beendet ihn zuerst, auch wenn ein anderer Prozess den
+    Speicher braucht.
   - Ist der Prozess für die Seiten besetzt, wartet ein Versuch 1 Sekunde und bekommt dann 429 («try again in
     a minute»). Der Tick hat seinen eigenen Prozess; ist der besetzt (ein zweiter Tick), liest er den Rest
     beim nächsten Mal, ohne Fehler auf der Seite des Kalenders. Vorher wartete ein Kalender bis zu 16 Sekunden
-    und bekam dann einen Fehler, auch im Tick.
+    und bekam dann einen Fehler, auch im Tick. Zwei Ticks gleichzeitig lesen nicht beide: Der zweite überlässt
+    die Kalender dem ersten (sechste Runde).
 - **Eigene Zeitzonen** (dritte und vierte Runde): Die Bibliothek merkt sich die Zeitzonen eines Kalenders für
   den ganzen Prozess unter ihrem Namen und behält die erste. Ein Kalender mit falschem Offset verschob so die
   belegten Zeiten aller, die danach gelesen wurden. Jetzt hat jeder Kalender seinen eigenen Prozess und damit
@@ -139,8 +160,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 - **Andere Namen von Outlook** (fünfte Runde): Outlook und Exchange schreiben oft auch `Customized Time Zone`
   oder übersetzte Namen, mit denselben Regeln ab 1601. Hat eine Zeitzone die Regeln einer bekannten Zone
   (Mitteleuropa, Grossbritannien, Osteuropa, die vier Zonen der USA), liest die App sie als diese Zone, wie
-  einen Windows-Namen: 40 Serien in 1 s statt Ablehnung. Andere Regeln ab 1601, die weiterlaufen, beginnen
-  1970: Die Zeiten seither sind dieselben, und es sind 56 statt 425 Jahre zum Ausrechnen.
+  einen Windows-Namen: 40 Serien in 1 s statt Ablehnung. Verglichen werden Offsets, Monate, Sonntage und die
+  Uhrzeit des Wechsels, damit eine Zone mit denselben Sonntagen, aber anderer Stunde (Chisinau, Havanna)
+  nicht als bekannte gilt (sechste Runde). Andere Regeln ab 1601, die weiterlaufen, beginnen 1970: Die
+  Zeiten seither sind dieselben, und es sind 56 statt 425 Jahre zum Ausrechnen.
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
   20 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch

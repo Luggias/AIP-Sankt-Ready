@@ -1257,3 +1257,30 @@ kleinere).
   beendet, Seite und Tick gleichzeitig, eine zweite Seite nach 1 s 429, keine Zombie-Prozesse.
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
+
+## 2026-11-30: Sechste Review von CS 2 im Kalender, Frist für den Abruf (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der sechsten Review von CS 2 (zwei Blocker, drei wichtige Punkte, elf kleinere).
+Danach: «Fixe bitte alle Punkte in diesem PR, nicht danach oder als Issue».
+
+**Was zurückkam:**
+- Blocker 1 (Daten nach dem Ende des gzip-Stroms): Die gesendeten Bytes zählen auf die 5 MB, nach dem Ende
+  darf nichts mehr kommen, rohes deflate und Abgeschnittenes werden abgelehnt.
+- Blocker 2 (20 s galten nicht für Header): Der Abruf läuft jetzt über httpcore mit eigenem Netzwerk-Backend.
+  Jede Operation wartet höchstens die Restzeit, ein Watchdog schliesst den Socket zur Frist. Der Test mit einem
+  echten lokalen Server, der seine Header Byte für Byte schickt, endet nach 1 s; mit dem alten Verhalten lief
+  er nach 4 s noch. Ticks überlappen nicht mehr, höchstens 4 Abrufe gleichzeitig.
+- BOM am Anfang entfernt; Absagen 24 bis 48 h vorher zählen auf die Person, die storniert (nur mit Punkt
+  immer); Entfernungen eigenes Tageslimit 40, übrige Mails zu Sessions 160, pro Person 30 statt 20.
+- Kleinere Punkte: `VALARM` und andere Komponenten übersprungen, Zählen nach dem Entfalten, Kommas in
+  Parametern und einzeilige `EXDATE` zählen, `nice` und `RLIMIT_CPU`, Limit unter Linux nicht gesetzt heisst
+  nicht lesen, Uhrzeit des Wechsels bei den bekannten Zeitzonen, «could not be read» statt «too large» bei
+  einem toten Prozess, «Busy» kostet keinen Versuch, Fork-Server ohne Geheimnisse gestartet, Doku zu 3 bis 4
+  Sessions und 15 erneut gesendeten Einträgen pro Tag.
+- Ein Fehler von mir unterwegs: Den Fork-Server beim Laden des Moduls zu starten, startete im Fork-Server
+  wieder einen, und so weiter. Der volle Testlauf hing, die Prozesse liefen weiter, bis ich sie beendet habe,
+  und Docker Desktop startete danach nicht mehr. Jetzt startet nur `app/main.py` den Fork-Server, und im
+  Fork-Server selbst verhindert eine Markierung jeden weiteren Start (Test mit einem Skript, das `app.main`
+  beim Laden importiert: genau ein Fork-Server).
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.

@@ -430,3 +430,35 @@ def test_a_taken_process_postpones_the_tick_without_an_error_on_the_page(
     assert counts == {"calendars_synced": 0, "calendars_postponed": 1}
     db.expire_all()
     assert db.scalar(select(m.CalendarSettings.source_error)) is None
+
+
+# --- Sixth round ----------------------------------------------------------------------------
+
+
+def test_a_busy_answer_does_not_cost_a_try(anna, server, monkeypatch):
+    """Nothing was read, so the try is given back."""
+    tries = rate_limit.calendar_connects_by_student
+
+    def busy_now(url):
+        raise busy.Busy("Too many calendars are being read right now. Try again in a minute.")
+
+    monkeypatch.setattr(busy, "fetch", busy_now)
+    for _ in range(tries.limit + 2):
+        assert connect(anna).status_code == 429
+    monkeypatch.setattr(busy, "fetch", lambda url: ics_with())
+    assert connect(anna).status_code == 200  # all ten tries still there
+
+
+def test_two_ticks_at_once_read_the_calendars_once(anna, server, db: Session, monkeypatch):
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+    inner = []
+
+    def fetch_while_a_second_tick_runs(url):
+        inner.append(jobs.sync_calendars(db, later))
+        return ics_with()
+
+    monkeypatch.setattr(busy, "fetch", fetch_while_a_second_tick_runs)
+    assert jobs.sync_calendars(db, later)["calendars_synced"] == 1
+    assert inner == [{"calendars_synced": 0, "calendars_postponed": 0}]

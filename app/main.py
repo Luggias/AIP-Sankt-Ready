@@ -24,6 +24,7 @@ from app.api import (
 )
 from app.auth import public, require_login
 from app.config import get_settings
+from app.services import ics_parse
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -44,6 +45,9 @@ class HideFeedTokens(logging.Filter):
 
 
 logging.getLogger("uvicorn.access").addFilter(HideFeedTokens())
+# The process that reads calendars, started now, before uvicorn serves, without the secrets of
+# the environment (review of PR #14 by CS 2, sixth round; app/services/ics_parse.py).
+ics_parse.start_fork_server()
 
 # (prefix, router); tests/api/test_access_control.py walks this list as well.
 ROUTERS = [

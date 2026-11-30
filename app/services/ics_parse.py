@@ -43,10 +43,13 @@ Only the standard library and icalendar are imported, so starting the process is
 """
 
 import multiprocessing
+import multiprocessing.forkserver
 import os
 import re
+import sys
 import threading
 import time as clock
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -114,7 +117,13 @@ WAIT_SECONDS = 1  # for a free process; then Busy
 MEMORY_BYTES = 128 * 1024**2
 MAX_LINES = 250_000  # 5 MB in lines of 20 bytes; real calendars have longer lines
 MAX_COMPONENTS = 12_000  # events, time zones and their parts; a busy student has a few thousand
-MAX_VALUES = 100_000  # extra values (after a comma) in the kept properties, e.g. EXDATE lists
+MAX_VALUES = 100_000  # values of the kept properties beyond one each, and each RDATE or EXDATE
+CPU_SECONDS = HARD_SECONDS  # of processor time; the process also runs at a lower priority
+# The components busy times are read from; any other (VALARM, VTODO, ...) is skipped whole:
+# Google and Outlook add a reminder (VALARM) to many events (sixth round).
+COMPONENTS = {b"VCALENDAR", b"VEVENT", b"VTIMEZONE", b"STANDARD", b"DAYLIGHT"}
+LISTS = {b"RDATE", b"EXDATE"}  # each line is a value, also with a single date
+BOM = b"\xef\xbb\xbf"  # some exports from Windows start with it (sixth round)
 # What busy times are read from (see _busy_between and recurring_ical_events); the rest is
 # dropped before parsing.
 KEEP = {
@@ -138,17 +147,19 @@ KEEP = {
     b"X-WR-TIMEZONE",
 }
 ZONE_START = 1970  # see the top
-# (standard offset, summer offset, rule of the change to standard time, to summer time): the zone
+# (standard offset, summer offset, the change to standard time and to summer time as month, day
+# and local time): the zone. With the time of the change, so a zone with the same days but another
+# hour (Chisinau, Havana) is not taken for one of these (sixth round).
 _EU = (b"10", b"-1SU", b"3", b"-1SU")
 _US = (b"11", b"1SU", b"3", b"2SU")
 KNOWN_RULES = {
-    (b"+0000", b"+0100", *_EU): b"Europe/London",
-    (b"+0100", b"+0200", *_EU): b"Europe/Zurich",
-    (b"+0200", b"+0300", *_EU): b"Europe/Athens",
-    (b"-0500", b"-0400", *_US): b"America/New_York",
-    (b"-0600", b"-0500", *_US): b"America/Chicago",
-    (b"-0700", b"-0600", *_US): b"America/Denver",
-    (b"-0800", b"-0700", *_US): b"America/Los_Angeles",
+    (b"+0000", b"+0100", *_EU, b"020000", b"010000"): b"Europe/London",
+    (b"+0100", b"+0200", *_EU, b"030000", b"020000"): b"Europe/Zurich",
+    (b"+0200", b"+0300", *_EU, b"040000", b"030000"): b"Europe/Athens",
+    (b"-0500", b"-0400", *_US, b"020000", b"020000"): b"America/New_York",
+    (b"-0600", b"-0500", *_US, b"020000", b"020000"): b"America/Chicago",
+    (b"-0700", b"-0600", *_US, b"020000", b"020000"): b"America/Denver",
+    (b"-0800", b"-0700", *_US, b"020000", b"020000"): b"America/Los_Angeles",
 }
 _NAME = re.compile(rb"[A-Za-z0-9-]*")
 _QUOTED = re.compile(rb'"[^"]*"')
@@ -186,24 +197,53 @@ _windows_zones()  # at import, so the processes inherit it from the fork server
 _CONTEXT = multiprocessing.get_context("forkserver")
 _CONTEXT.set_forkserver_preload(["__main__", __name__])
 TOO_LARGE = "This calendar is too large to read."
+NOT_NOW = "Calendars cannot be read right now. Try again later."
+# What the fork server may see of the environment; everything else (SECRET_KEY, DATABASE_URL,
+# the mail key, ...) stays with the web server (sixth round).
+SAFE_ENV = {"PATH", "HOME", "LANG", "TZ", "TMPDIR", "VIRTUAL_ENV", "PYTHONPATH", "SYSTEMROOT"}
+IN_FORK_SERVER = "SANKT_READY_FORK_SERVER"  # set in its environment only
+
+
+def start_fork_server() -> None:
+    """Start the fork server now, without the secrets in its environment: it and every process
+    it forks inherit it. Called once by app/main.py while the web server starts and has no other
+    threads, so changing the environment for a moment is safe. Never at the import of this
+    module: the fork server imports it too and would start another one, and so on. Should the
+    fork server die, multiprocessing starts it again with the full environment; the process
+    clears it before reading (_fence). In the fork server itself (it imports the main module,
+    which may import app.main) nothing happens: that would start one fork server after another."""
+    if os.environ.get(IN_FORK_SERVER):
+        return
+    saved = dict(os.environ)
+    try:
+        for name in list(os.environ):
+            if name not in SAFE_ENV and not name.startswith(("LC_", "PYTHON")):
+                del os.environ[name]
+        os.environ[IN_FORK_SERVER] = "1"
+        multiprocessing.forkserver.ensure_running()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 def _fence() -> None:
-    """In the process, before the calendar is read: no secrets (the process inherits the
-    environment of the web server: SECRET_KEY, DATABASE_URL, the mail key), at most MEMORY_BYTES,
-    and the first to go when memory runs out, before uvicorn (fifth round)."""
+    """In the process, before the calendar is read (fifth and sixth round): no environment, at
+    most MEMORY_BYTES of address space and CPU_SECONDS of processor time, a lower priority than
+    uvicorn (0.25 vCPU), and the first to go when memory runs out. On Linux, where the app runs,
+    a limit that cannot be set means no reading."""
     os.environ.clear()
-    try:
-        with open("/proc/self/oom_score_adj", "w") as file:
-            file.write("1000")
-    except OSError:  # Linux only
-        pass
+    with suppress(OSError):
+        os.nice(10)
+    with suppress(OSError), open("/proc/self/oom_score_adj", "w") as file:  # Linux only
+        file.write("1000")
     try:
         import resource
 
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
+        resource.setrlimit(resource.RLIMIT_CPU, (CPU_SECONDS, CPU_SECONDS + 1))
     except (ImportError, ValueError, OSError):  # not on every system (macOS)
-        pass
+        if sys.platform.startswith("linux"):
+            raise SourceError(NOT_NOW) from None
 
 
 def _child(sender, ics: bytes, start: datetime, end: datetime, limits: Limits) -> None:
@@ -225,8 +265,9 @@ def _child(sender, ics: bytes, start: datetime, end: datetime, limits: Limits) -
 
 
 def check_size(ics: bytes) -> None:
-    """Counted in the web server before a process starts, without parsing anything."""
-    if ics.count(b"\n") > MAX_LINES or ics.upper().count(b"BEGIN:") > MAX_COMPONENTS:
+    """Counted in the web server before a process starts, without parsing anything. Only a first
+    sieve: the process counts again, after unfolding (prepare)."""
+    if ics.count(b"\n") > MAX_LINES or ics.upper().count(b"BEGIN:VEVENT") > MAX_COMPONENTS:
         raise SourceError(TOO_LARGE)
 
 
@@ -252,8 +293,9 @@ def parse_isolated(
             if not receiver.poll(HARD_SECONDS):
                 raise SourceError("This calendar takes too long to read.")
             status, value = receiver.recv()
-        except EOFError:  # the process died (e.g. ended by the kernel)
-            raise SourceError(TOO_LARGE) from None
+        except EOFError:  # the process died: its CPU limit, or the kernel short of memory, which
+            # ends it first also when another process needs the memory (sixth round)
+            raise SourceError("This calendar could not be read. Try again later.") from None
         except OSError:  # the process could not start (e.g. no memory to fork)
             raise Busy("Calendars cannot be read right now. Try again in a minute.") from None
         finally:
@@ -271,25 +313,40 @@ def parse_isolated(
         slot.release()
 
 
-def _properties(ics: bytes):
-    """The unfolded lines of the properties in KEEP; the others are skipped unread."""
+def _unfolded(ics: bytes):
+    """(name, unfolded line) of the properties in KEEP; the others are skipped unread."""
     parts: list[bytes] = []
-    keep = False
+    name = b""
     for raw in ics.split(b"\n"):
         line = raw.rstrip(b"\r")
         if line[:1] in (b" ", b"\t"):  # the continuation of a folded line
-            if keep:
+            if parts:
                 parts.append(line[1:])
             continue
         if parts:
-            yield b"".join(parts)
+            yield name, b"".join(parts)
             parts = []
-        name = _NAME.match(line)
-        keep = name is not None and name[0].upper() in KEEP
-        if keep:
+        name = _NAME.match(line)[0].upper()
+        if name in KEEP:
             parts.append(line)
     if parts:
-        yield b"".join(parts)
+        yield name, b"".join(parts)
+
+
+def _properties(ics: bytes):
+    """(name, line) of the properties in KEEP inside the COMPONENTS; any other component is
+    skipped whole. BEGIN and END come written plainly ("BEGIN:VEVENT"), also when they had
+    parameters or were folded, so nothing after this misses a component (sixth round)."""
+    skipped = 0  # depth inside a skipped component
+    for name, line in _unfolded(ics):
+        if name in (b"BEGIN", b"END"):
+            component = _value(line).upper()
+            if skipped or (name == b"BEGIN" and component not in COMPONENTS):
+                skipped += 1 if name == b"BEGIN" else -1
+                continue
+            yield name, name + b":" + component
+        elif not skipped:
+            yield name, line
 
 
 def _from_1970(part: list[bytes]) -> list[bytes]:
@@ -323,29 +380,29 @@ def _rule(line: bytes) -> dict[bytes, bytes]:
 def _known_zone(zone: list[bytes]) -> bytes | None:
     """The zone of KNOWN_RULES whose rules these are, from the parts that run on (an RRULE
     without UNTIL): exactly one STANDARD and one DAYLIGHT."""
-    current: dict[bytes, tuple[bytes, dict[bytes, bytes]]] = {}
-    kind = offset = rule = None
+    current: dict[bytes, tuple[bytes, dict[bytes, bytes], bytes]] = {}
+    kind = offset = rule = at = None
     for line in zone:
         upper = line.upper()
         if upper in (b"BEGIN:STANDARD", b"BEGIN:DAYLIGHT"):
-            kind, offset, rule = upper[6:], None, None
+            kind, offset, rule, at = upper[6:], None, None, None
         elif upper.startswith(b"TZOFFSETTO"):
             offset = _value(line)
         elif upper.startswith(b"RRULE"):
             rule = _rule(line)
+        elif upper.startswith(b"DTSTART"):
+            at = _value(line)[-6:]  # the local time of the change, e.g. 030000
         elif upper.startswith(b"END:") and kind is not None:
             if rule is not None and b"UNTIL" not in rule and b"COUNT" not in rule:
                 if kind in current:
                     return None  # two rules that run on: not a zone we know
-                current[kind] = (offset or b"", rule)
+                current[kind] = (offset or b"", rule, at or b"")
             kind = None
     if set(current) != {b"STANDARD", b"DAYLIGHT"}:
         return None
-    (std, std_rule), (dst, dst_rule) = current[b"STANDARD"], current[b"DAYLIGHT"]
-    key = (std, dst) + tuple(
-        r.get(by, b"") for r in (std_rule, dst_rule) for by in (b"BYMONTH", b"BYDAY")
-    )
-    return KNOWN_RULES.get(key)
+    (std, std_rule, std_at), (dst, dst_rule, dst_at) = current[b"STANDARD"], current[b"DAYLIGHT"]
+    days = tuple(r.get(by, b"") for r in (std_rule, dst_rule) for by in (b"BYMONTH", b"BYDAY"))
+    return KNOWN_RULES.get((std, dst, *days, std_at, dst_at))
 
 
 def _known_zones(lines: list[bytes]) -> list[bytes]:
@@ -392,17 +449,18 @@ def prepare(ics: bytes) -> bytes:
     other time zones from 1970 (see the top)."""
     kept: list[bytes] = []
     part: list[bytes] | None = None  # a STANDARD or DAYLIGHT, decided at its end
-    values = 0
-    for line in _properties(ics):
-        values += _QUOTED.sub(b"", line).partition(b":")[2].count(b",")
-        if values > MAX_VALUES:
+    values = components = 0
+    for name, line in _properties(ics.removeprefix(BOM)):
+        # Commas also in parameters, except inside quotes (a TZID of Outlook has five)
+        values += _QUOTED.sub(b"", line).count(b",") + (name in LISTS)
+        components += name == b"BEGIN"
+        if values > MAX_VALUES or components > MAX_COMPONENTS:
             raise SourceError(TOO_LARGE)
-        upper = line[:14].upper()
-        if upper in (b"BEGIN:STANDARD", b"BEGIN:DAYLIGHT"):
+        if line in (b"BEGIN:STANDARD", b"BEGIN:DAYLIGHT"):
             part = [line]
         elif part is not None:
             part.append(line)
-            if upper.startswith(b"END:"):
+            if name == b"END":
                 kept.extend(_from_1970(part))
                 part = None
         else:
