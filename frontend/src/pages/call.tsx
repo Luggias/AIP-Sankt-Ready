@@ -37,8 +37,19 @@ type State =
   | { step: "error"; message: string }
   | { step: "notice"; setup: Setup }
   | { step: "preparing" }
-  | { step: "preview"; setup: Setup; call: CallToken; toolkit: Toolkit; joining: boolean }
+  | { step: "preview"; setup: Setup; call: CallToken; fetchedAt: number; toolkit: Toolkit; joining: boolean }
   | { step: "in-call" }
+
+// The token lives 30 minutes (app/services/video_call.py). One fetched with the preview is used
+// for "Join" only while it has at least 10 minutes left; otherwise "Join" fetches a new one, for
+// whoever waits long in the preview for the partner (review of #34 by CS 2).
+const TOKEN_FRESH_FOR = 20 * 60_000
+
+const fetchToken = (acceptNotice: boolean) =>
+  api<CallToken>(`/bookings/${bookingId}/call-token`, {
+    method: "POST",
+    body: JSON.stringify({ accept_notice: acceptNotice }),
+  })
 
 function message(error: unknown) {
   return error instanceof ApiError || error instanceof Error ? error.message : "Something went wrong."
@@ -50,7 +61,6 @@ export function CallPage() {
   )
   const container = useRef<HTMLDivElement>(null)
   const [callTitle, setCallTitle] = useState("")
-  const stage = useRef<HTMLDivElement>(null)
   const fullScreen = useFullScreen()
 
   useEffect(() => {
@@ -79,43 +89,45 @@ export function CallPage() {
   async function prepare(setup: Setup, acceptNotice: boolean) {
     setState({ step: "preparing" })
     try {
+      // The token now already: the server says here whether the student may join (times, notice,
+      // suspension), before the camera is asked for.
       const [call, { default: toolkit }] = await Promise.all([
-        api<CallToken>(`/bookings/${bookingId}/call-token`, {
-          method: "POST",
-          body: JSON.stringify({ accept_notice: acceptNotice }),
-        }),
+        fetchToken(acceptNotice),
         // Loaded only here: several MB, which no other page needs. Its styles only on joining:
         // they sit outside our cascade layers and would restyle the preview (call.css).
         import("@zoom/videosdk-ui-toolkit"),
       ])
-      setState({ step: "preview", setup, call, toolkit, joining: false })
+      setState({ step: "preview", setup, call, fetchedAt: Date.now(), toolkit, joining: false })
     } catch (error) {
       setState({ step: "error", message: message(error) })
     }
   }
 
-  async function join(setup: Setup, call: CallToken, uitoolkit: Toolkit, choice: MediaChoice) {
+  async function join(setup: Setup, ready: CallToken, fetchedAt: number, uitoolkit: Toolkit, choice: MediaChoice) {
     // The toolkit shows the Zoom session name (random, see app/services/video_call.py) as its title;
     // call.css puts this one in its place.
     const partner = setup.partner.name.split(" ")[0]
     const title = `Mock interview with ${partner}`
     setCallTitle(title)
     container.current!.style.setProperty("--call-title", JSON.stringify(title))
+    // Joins audio muted if the microphone was off in our preview, so it is never open for a moment
+    // (review of #34 by CS 2). In the toolkit (2.6.0-1, its defaults) but not in its types: set
+    // apart, so TypeScript takes the extra field.
+    const audio = { enable: true, muteEntry: !choice.mic }
     try {
+      const call = Date.now() - fetchedAt < TOKEN_FRESH_FOR ? ready : await fetchToken(false)
       await import("@zoom/videosdk-ui-toolkit/dist/videosdk-ui-toolkit.css")
       flushSync(() => setState({ step: "in-call" })) // the toolkit measures its container
       await uitoolkit.joinSession(container.current!, {
         videoSDKJWT: call.token,
         sessionName: call.topic,
         userName: call.name,
-        // Only with debug does the toolkit hand out Zoom's client (getClient), which applyChoice needs
-        // to turn the camera on as chosen in our preview. Debug also logs more to the console and
-        // shows two labels in the call's header, which call.css hides.
-        debug: true,
+        // No debug: it showed a tracking id, "(WebRTC)", an info block and resolution buttons in the
+        // call; Zoom's client comes from window.zmClient instead (applyChoice, review of #34 by CS 2).
         featuresOptions: {
           preview: { enable: false }, // ours, before (components/call-preview.tsx)
           video: { enable: true },
-          audio: { enable: true },
+          audio,
           share: { enable: true },
           chat: { enable: true, enableEmoji: true },
           users: { enable: true },
@@ -139,26 +151,37 @@ export function CallPage() {
   }
 
   const inCall = state.step === "in-call"
+  const full = inCall && fullScreen.active
   return (
-    <div className="flex min-h-svh flex-col">
-      <header className="flex min-h-14 w-full items-center justify-between gap-4 px-4 sm:px-6">
-        <span className="flex items-center gap-2 text-[1.05rem] font-medium tracking-[-0.02em]">
-          <Logo className="size-6 text-primary" />
-          Sankt Ready
-        </span>
-        <span className="flex items-center gap-4">
-          {inCall && fullScreen.supported && (
-            <BarButton onClick={() => fullScreen.enter(stage.current!)}>
-              <Maximize aria-hidden className="size-4!" />
-              Full screen
-            </BarButton>
-          )}
-          <a href={sessionPage} className="text-sm underline underline-offset-4">
-            Back to the session
-          </a>
-        </span>
-      </header>
-      <main className={inCall ? "flex min-h-0 flex-1 flex-col px-2 pb-2 sm:px-4 sm:pb-4" : "mx-auto w-full max-w-[1200px] px-4 pb-16 sm:px-6"}>
+    <div className={full ? "call-page flex h-svh flex-col" : "call-page flex min-h-svh flex-col"} data-full={full || undefined}>
+      {!full && (
+        <header className="flex min-h-14 w-full items-center justify-between gap-4 px-4 sm:px-6">
+          <span className="flex items-center gap-2 text-[1.05rem] font-medium tracking-[-0.02em]">
+            <Logo className="size-6 text-primary" />
+            Sankt Ready
+          </span>
+          <span className="flex items-center gap-4">
+            {inCall && fullScreen.supported && (
+              <BarButton onClick={fullScreen.enter}>
+                <Maximize aria-hidden className="size-4!" />
+                Full screen
+              </BarButton>
+            )}
+            <a href={sessionPage} className="text-sm underline underline-offset-4">
+              Back to the session
+            </a>
+          </span>
+        </header>
+      )}
+      <main
+        className={
+          full
+            ? "flex min-h-0 flex-1 flex-col"
+            : inCall
+              ? "flex min-h-0 flex-1 flex-col px-2 pb-2 sm:px-4 sm:pb-4"
+              : "mx-auto w-full max-w-[1200px] px-4 pb-16 sm:px-6"
+        }
+      >
         {state.step === "loading" && <p className="mt-10 text-muted-foreground">Loading…</p>}
         {state.step === "preparing" && <p className="mt-10 text-muted-foreground">Getting the call ready…</p>}
         {state.step === "preview" && (
@@ -168,7 +191,7 @@ export function CallPage() {
             joining={state.joining}
             onJoin={(choice) => {
               setState({ ...state, joining: true })
-              join(state.setup, state.call, state.toolkit, choice)
+              join(state.setup, state.call, state.fetchedAt, state.toolkit, choice)
             }}
           />
         )}
@@ -181,10 +204,12 @@ export function CallPage() {
           </div>
         )}
         {state.step === "notice" && <Notice onAccept={() => prepare(state.setup, true)} />}
-        {/* The stage goes full screen, with a bar of its own to get back: the header is not shown
-            then, and a button on top of the call covered the toolkit's controls (test of CS 1). */}
-        <div ref={stage} className={inCall ? "call-stage flex min-h-[480px] flex-1 flex-col" : "hidden"}>
-          {fullScreen.active && (
+        {/* In full screen the whole page goes full screen, not only the call: the toolkit opens its
+            menus and dialogs (Leave, End for all) at the end of the page, outside the call, and
+            they would not show (review of #34 by CS 2). The header goes, a bar of its own brings
+            the way back: a button on top of the call covered the toolkit's controls (test of CS 1). */}
+        <div className={inCall ? "flex min-h-[480px] flex-1 flex-col" : "hidden"}>
+          {full && (
             <div className="flex! items-center! justify-between! gap-4! px-4! py-2! text-white!">
               <span className="text-sm! opacity-80">{callTitle}</span>
               <BarButton onClick={fullScreen.exit} dark>
@@ -223,17 +248,31 @@ function BarButton({ onClick, dark = false, children }: { onClick: () => void; d
   )
 }
 
+type ZoomClient = ReturnType<Toolkit["getClient"]> // typed as any by the toolkit
+
+/**
+ * Zoom's client. The toolkit sets window.zmClient once the session is connected, which comes after
+ * joinSession: looked for twice a second, for 30 seconds at most. getClient() gives it only with
+ * debug, which shows debug details in the call (review of #34 by CS 2). Neither is documented;
+ * found in the toolkit 2.6.0-1, check after an update.
+ */
+async function zoomClient(uitoolkit: Toolkit): Promise<ZoomClient> {
+  const found = () => (window as unknown as { zmClient?: ZoomClient }).zmClient ?? uitoolkit.getClient()
+  for (let tries = 0; !found() && tries < 60; tries++) await new Promise((done) => setTimeout(done, 500))
+  return found()
+}
+
 /**
  * The choice of our preview, in the call. The devices: the preview stored them where the toolkit
- * looks for them (components/call-preview.tsx). Without its own preview the
- * toolkit joins with the camera off, so it is turned on here through Zoom's client (getClient, only
- * with debug); the microphone is checked again once audio is joined (the toolkit asks "Join audio?"
- * itself: browsers start audio only after a click). Found in the test of CS 1: without getClient the
- * camera stayed off and the default microphone was used. A step that fails is logged and leaves the
- * toolkit's state; its controls work as usual.
+ * looks for them (components/call-preview.tsx), and audio joins muted if the microphone was off
+ * (muteEntry, join above). Without its own preview the toolkit joins with the camera off, so it is
+ * turned on here through Zoom's client; the microphone is checked again once audio is joined (the
+ * toolkit asks "Join audio?" itself: browsers start audio only after a click). Found in the test of
+ * CS 1: without the client the camera stayed off and the default microphone was used. A step that
+ * fails is logged and leaves the toolkit's state; its controls work as usual.
  */
 async function applyChoice(uitoolkit: Toolkit, choice: MediaChoice) {
-  const client = uitoolkit.getClient() // typed as any by the toolkit; null without debug
+  const client = await zoomClient(uitoolkit)
   const stream = client?.getMediaStream?.()
   if (!stream) {
     console.warn("Video call: no access to Zoom's client, the choice of the preview is not applied")
@@ -270,7 +309,10 @@ async function applyChoice(uitoolkit: Toolkit, choice: MediaChoice) {
   }, 500)
 }
 
-/** The Fullscreen API on the call; Safari on the iPhone has none, so the button only shows where it works. */
+/**
+ * The Fullscreen API on the whole page (see the stage above); Safari on the iPhone has none, so the
+ * button only shows where it works.
+ */
 function useFullScreen() {
   const [active, setActive] = useState(false)
   useEffect(() => {
@@ -281,8 +323,8 @@ function useFullScreen() {
   return {
     supported: document.fullscreenEnabled,
     active,
-    enter: (element: HTMLElement) => element.requestFullscreen().catch(() => undefined),
-    exit: () => document.exitFullscreen().catch(() => undefined),
+    enter: () => void document.documentElement.requestFullscreen().catch(() => undefined),
+    exit: () => void document.exitFullscreen().catch(() => undefined),
   }
 }
 

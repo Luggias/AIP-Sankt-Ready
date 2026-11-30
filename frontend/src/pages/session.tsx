@@ -186,7 +186,9 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
   const [error, setError] = useState<string>()
   const update = (changes: Partial<FormFields>) => setFields({ ...fields, ...changes })
   const partner = firstName(setup.partner.name)
-  const edited = !same(toSetup(fields), base)
+  // Against the form's own start, not the saved setup: with nothing saved the form preselects the
+  // video call, which is no edit (review of #34 by CS 2: a partner's proposal looked overtaken)
+  const edited = !same(toSetup(fields), toSetup(toForm(base)))
 
   // A new version arrived (the partner's change, or our own save). Without own edits, or when it is
   // exactly what we typed, the form follows it; otherwise the edits stay and a notice explains.
@@ -462,7 +464,7 @@ function Summary({ setup }: { setup: Setup }) {
  */
 function OpenCall({ setup }: { setup: Setup }) {
   const now = useNow()
-  if (callPhase(setup.call_opens_at, setup.call_closes_at, now) !== "open") return null
+  if (!setup.call_available || callPhase(setup.call_opens_at, setup.call_closes_at, now) !== "open") return null
   return <JoinCallPanel bookingId={setup.booking_id} partner={firstName(setup.partner.name)} />
 }
 
@@ -471,6 +473,8 @@ function JoinCall({ setup }: { setup: Setup }) {
   const now = useNow()
   const phase = callPhase(setup.call_opens_at, setup.call_closes_at, now)
   if (phase === "ended") return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
+  // No Zoom keys on the server, or suspended: the token would be refused (review of #34 by CS 2)
+  if (!setup.call_available) return <p className="text-sm">{CALL_LABEL}: not available right now.</p>
   if (phase === "before") {
     return (
       <p className="text-sm">

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { useSearchParams } from "react-router"
 
 import { api, ApiError } from "@/lib/api"
+import { forgetCallDevices } from "@/lib/call"
 
 export type Track = "consulting" | "law" | "investment_banking" | "private_equity" | "other"
 export type Format = "case_study" | "technical" | "personal_fit"
@@ -68,7 +69,10 @@ export function useLogout() {
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
     // A full page load to the landing page drops every cached query of the old session.
     // (Clearing the cache first made protected pages redirect to /login before we left.)
-    onSuccess: () => window.location.assign("/"),
+    onSuccess: () => {
+      forgetCallDevices() // ADR-0006: the names of the devices picked for the video call
+      window.location.assign("/")
+    },
   })
 }
 

@@ -228,3 +228,22 @@ def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):
     in_person = CALL | {"online": False, "video_call": False, "location": "Room 1"}
     anna.put(setup_url(booking), json=in_person)
     assert anna.get("/api/overview").json()["upcoming"][0]["video_call"] is False
+
+
+def test_join_is_offered_only_where_the_token_is_given(session, db: Session, monkeypatch):
+    """Review of #34 by CS 2: the overview and the session page showed "Join" also without Zoom keys
+    and to a suspended student, and the click ended in 503 or 403."""
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+
+    def available(client: TestClient) -> tuple[bool, bool]:
+        entry = client.get("/api/overview").json()["upcoming"][0]
+        return entry["call_available"], client.get(setup_url(booking)).json()["call_available"]
+
+    assert available(anna) == (True, True)
+    ben_id = db.get(m.Booking, booking).booker_id
+    monkeypatch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
+    assert available(ben) == (False, False)
+    assert available(anna) == (True, True)
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
+    assert available(anna) == (False, False)

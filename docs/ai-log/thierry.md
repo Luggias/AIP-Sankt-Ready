@@ -1385,3 +1385,22 @@ schlimm aus, gibt es etwas von Zoom oder bauen wir sie selbst; Vollbild. Danach:
 **Was ich geprüft oder korrigiert habe:** In Chrome mit echter Kamera und echtem Mikrofon getestet: Kamerabild
 in der Vorschau, gewähltes Mikrofon und Kamera im Call, Vollbild mit eigener Leiste und Esc. Zweimal
 zurückgemeldet (kein Kamerabild; Mikrofon und Kamera kamen nicht an), beides behoben.
+
+## 2026-11-30: Review CS 2 zu #34 (Videocall), alle Punkte im PR
+
+**Prompt (gekürzt):** Auto-fix für #34; die Review von CS 2 umsetzen, auch die Punkte «gern nach dem Merge»
+(Regel: alle Punkte im selben PR).
+
+**Was zurückkam:**
+- Kein `debug` mehr: Die CSS-Regel für die roten Debug-Hinweise blendete im Toolkit auch «Leave session» und
+  die Status-Symbole aus. Zooms Client kommt jetzt aus `window.zmClient` (im Bundle nachgesehen).
+- `audio.muteEntry` gegen das kurz offene Mikrofon; Vollbild für die ganze Seite statt nur den Call (Menüs
+  des Toolkits liegen ausserhalb); Vergleich im Setup gegen den eigenen Ausgangspunkt des Formulars.
+- `call_available` in Übersicht und Setup, frisches Token beim Beitritt nach 20 Minuten, Vorschau mit
+  Anfragen der Reihe nach, neu gelesenen Gerätelisten, `resume()` des Pegels, frei im Hintergrund-Tab,
+  Barrierefreiheit, Gerätenamen beim Abmelden gelöscht, Semikolons weg.
+
+**Was ich geprüft oder korrigiert habe:** Im eingebauten Browser: «Leave Session» wieder im Menü, keine
+Debug-Hinweise, Client ohne Debug gefunden, Layout im Vollbild (nur simuliert: der eingebaute Browser gibt
+kein echtes Vollbild frei), Bens Vorschlag erscheint ohne falschen Konflikt. Offen: Test mit echten Geräten
+in Chrome (Mikrofon stumm beim Beitritt, Kamera an, Menüs im echten Vollbild).

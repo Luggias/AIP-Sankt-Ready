@@ -165,7 +165,7 @@ function OpenCalls({ sessions }: { sessions: Session[] }) {
   const now = useNow()
   const open = sessions.filter(
     (s) =>
-      s.video_call &&
+      s.call_available &&
       s.call_opens_at &&
       s.call_closes_at &&
       callPhase(s.call_opens_at, s.call_closes_at, now) === "open",
@@ -186,6 +186,9 @@ function CallLine({ session }: { session: Session }) {
   if (!session.video_call || !session.call_opens_at || !session.call_closes_at) return null
   const phase = callPhase(session.call_opens_at, session.call_closes_at, now)
   if (phase === "ended") return null
+  // No Zoom keys on the server, or suspended: the token would be refused (review of #34 by CS 2)
+  if (!session.call_available)
+    return <p className="mt-2 text-sm text-muted-foreground">Video call in Sankt Ready, not available right now</p>
   if (phase === "before") {
     return (
       <p className="mt-2 text-sm text-muted-foreground">

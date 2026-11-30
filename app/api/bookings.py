@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from app.api.ratings import no_show_allowed, received_out
-from app.api.setup import active_session, agree_by, has_teams_meeting
+from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
@@ -233,11 +233,13 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     # FR-17: the partners' revealed ratings of me, by booking
     received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
 
+    joinable = can_join_calls(db, user.id, now)  # ADR-0006: "Join" only if the token is given
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
         mine_to_book = booking.booker_id == user.id
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
+        call = bool(setup and setup.online and setup.video_call)
         opens, closes = video_call.window(slot.start, slot.duration_minutes)
         both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
         entry = BookingOut(
@@ -246,7 +248,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             format=slot.format,
             duration_minutes=slot.duration_minutes,
             online=setup.online if setup else slot.online,
-            video_call=bool(setup and setup.online and setup.video_call),
+            video_call=call,
+            call_available=call and joinable,
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
