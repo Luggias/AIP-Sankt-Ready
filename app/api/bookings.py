@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
@@ -49,6 +49,11 @@ CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
+# #32 (from the ninth round of the review of PR #14, agreed by CS 1, to confirm with BWL 2): at
+# most this many upcoming sessions one has booked. Without it only the clash check limited them, and
+# a suspension (FR-29) cancels them all at once, with a mail to each partner. Like MAX_OPEN_SLOTS
+# for one's own slots (api/slots.py).
+MAX_UPCOMING_BOOKINGS = 15
 
 
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
@@ -80,6 +85,21 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
     problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
     if problem:  # review of PR #5: nobody has two sessions at the same time
         raise HTTPException(status.HTTP_409_CONFLICT, problem)
+    upcoming = db.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.booker_id == user.id,
+            Booking.status == BookingStatus.ACTIVE,
+            Slot.start > now,
+        )
+    )
+    if upcoming >= MAX_UPCOMING_BOOKINGS:  # counted under lock_student, like the clash check
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You can have at most {MAX_UPCOMING_BOOKINGS} upcoming sessions you booked.",
+        )
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)

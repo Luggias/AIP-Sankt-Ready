@@ -16,7 +16,9 @@ one per student who causes them (removal_mails_by_sender), so a few accounts can
 cap for everyone (seventh round).
 
 Over the caps for removals, a cancellation to the partner still goes out, without the part that
-removes the entry: only the removal is lost, not the message (eighth round). A removal alone (the
+removes the entry: only the removal is lost, not the message (eighth round). It then says to delete
+the entry by hand, and counts like one shortly before the start, on no cap that others can fill:
+before, with session_mails_total full as well, nobody was told (#32). A removal alone (the
 student's own, or after turning invitations off) has nothing else to say and is skipped.
 
 A cancellation less than 48 hours before the start (``urgent``) must reach the partner (review
@@ -30,11 +32,10 @@ booking or change is already saved and the pages show it.
 """
 
 import logging
-from dataclasses import replace
 from typing import Literal
 
 from app.services import rate_limit
-from app.services.email import EmailSender, Mail
+from app.services.email import EmailSender, Mail, without_entry
 
 log = logging.getLogger(__name__)
 
@@ -86,7 +87,8 @@ def send(
             log.warning("Removal limit reached; no %s mail for booking %s", kind, booking_id)
             return False
         log.warning("Removal limit reached; cancellation of booking %s goes without it", booking_id)
-        mail = replace(mail, calendar=None)
+        mail = without_entry(mail)
+        urgent = True  # the message must arrive: only mails_total and the canceller's limit (#32)
     if always:  # costs a point: must reach the partner
         pass
     elif urgent:  # before removal: also with an entry, only limits of the canceller (see the top)

@@ -23,7 +23,7 @@ import smtplib
 import ssl
 import textwrap
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -52,6 +52,22 @@ class Mail:
     subject: str
     text: str
     calendar: CalendarPart | None = None
+
+
+ENTRY_LEFT = (
+    "This e-mail could not remove the session from your calendar: please delete\n"
+    "the entry yourself."
+)
+
+
+def without_entry(mail: Mail) -> Mail:
+    """A cancellation without its calendar part, over the cap for removals (session_mail.py,
+    jobs._system_mail). The entry it would have removed stays in the calendar for good, so the
+    mail says so, before the signature (#32)."""
+    signature = "\n\nSankt Ready"
+    head, found, _ = mail.text.rpartition(signature)
+    text = f"{head}\n\n{ENTRY_LEFT}{signature}" if found else f"{mail.text}\n\n{ENTRY_LEFT}"
+    return replace(mail, calendar=None, text=text)
 
 
 class EmailSender(Protocol):
@@ -384,21 +400,50 @@ TEAMS_MEETING_STAYS = (
 )
 
 
+@dataclass(frozen=True)
+class CancelledSession:
+    """One session in the mail to a suspended student (FR-29)."""
+
+    partner: str
+    start: datetime
+    entry: bool  # it came to the student's calendar as an invitation by e-mail
+
+
 def suspended_cancelled_mail(
-    to: str, partner: str, start: datetime, until: datetime, calendar: CalendarPart | None = None
+    to: str, sessions: list[CancelledSession], until: datetime, calendar: CalendarPart | None = None
 ) -> Mail:
-    """FR-29: to the suspended student, one per cancelled session, with the end of the
-    suspension. ``calendar``: removes the entry (FR-37)."""
-    partner = visible_name(partner)  # only visible characters (package H, #32)
+    """FR-29: to the suspended student, once per tick with every session cancelled in it, and the
+    end of the suspension (#32: one per session were up to 300 mails in one tick). ``calendar``:
+    removes the entry of the one session (FR-37). A mail can remove one entry only, so with several
+    sessions the entries of invitations by e-mail are to be deleted by hand; the feed drops the
+    sessions by itself."""
+    lines = "".join(
+        f"- {_when(s.start)} (Zurich time), with {visible_name(s.partner)}\n" for s in sessions
+    )
+    several = len(sessions) > 1
+    entries = sum(s.entry for s in sessions)
+    left = ""
+    if entries and calendar is None:
+        left = (
+            "\nPlease delete these sessions from your calendar yourself; this e-mail cannot\n"
+            "remove the entries of the invitations.\n"
+            if entries > 1 or several
+            else "\nPlease delete this session from your calendar yourself; this e-mail cannot\n"
+            "remove the entry of the invitation.\n"
+        )
+    subject = (
+        "Your mock interviews were cancelled" if several else "Your mock interview was cancelled"
+    )
     return Mail(
         to=to,
         calendar=calendar,
-        subject="Your mock interview was cancelled",
+        subject=subject,
         text=(
             "Hello,\n\n"
-            f"your session with {partner} on {_when(start)} (Zurich time) was cancelled,\n"
-            f"because your account is suspended until {_when(until)} (Zurich time).\n"
-            "Until then you cannot book or publish slots.\n\n"
+            f"your account is suspended until {_when(until)} (Zurich time). Until then you cannot\n"
+            f"book or publish slots, so {'these sessions were' if several else 'this session was'} "
+            "cancelled:\n\n"
+            f"{lines}{left}\n"
             "Sankt Ready"
         ),
     )

@@ -14,6 +14,13 @@ Kept in the process, which is why the Container App runs with **at most one repl
 (maxReplicas 1, review of PR #4 by CS 2): with two, each would count on its own, the login limits
 would double and the daily mail budget would become 560, above Brevo's 300.
 
+The daily mail budget (#32, from the ninth round of the review of PR #14): sign-up, confirmation
+and reset mails have their 80 (account_mails_total), every other mail counts on mails_total
+(200), so 280 of Brevo's 300 hold whatever happens. Within the 200, session mails stop at 120 and
+removals of calendar entries at 40: the last 40 are only for mails that must go out (a cancellation
+within 48 hours or with a point, the tick's own cancellations and notices).
+
+
 Known limit: with minReplicas 0 the container stops after a quiet phase and the counters start
 from zero. Someone guessing slowly, with pauses longer than the scale-down, is not stopped by
 these limits; argon2 keeps each guess slow, and the 10 mails per address and day still hold
@@ -162,19 +169,22 @@ confirm_by_link = RateLimiter(5, DAY)
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
 mails_by_ip = RateLimiter(100, HOUR)
-mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
+# Every mail but sign-up, confirmation and reset (#32): together with account_mails_total the 280
+# of Brevo's 300. Before, cancellations within 48 h, those with a point and the tick's mails counted
+# on 280 for all mails, and sign-up and reset only on their own 80: 360 in one day.
+mails_total = RateLimiter(200, DAY)
 # Sign-up, confirmation and reset mails together (review of PR #14 by CS 2, eighth round): they need
 # no account (100 per hour and IP, made-up addresses), and without a cap of their own they could
-# use up mails_total, so not even a cancellation shortly before a session went out. With 160 + 40
-# for sessions this is the 280; these mails are held back by this cap, not by mails_total.
+# use up the mails about sessions, so not even a cancellation shortly before a session went out.
+# Only on this cap, not on mails_total (#32).
 account_mails_total = RateLimiter(80, DAY)
 # FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
-# within the 280), and take at most this share of it, so booking and setup mails keep room
-# (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
+# within the 200 of mails_total), and take at most this share of it, so booking and setup mails keep
+# room (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
 # students a day, so a few accounts that book each other cannot use up the share of everyone else
 # (second round). Per pair, not per student: otherwise someone who books another student's slots
-# again and again would use up that student's reminders for sessions with others (automated
-# security review). Over a limit, the next tick tries again.
+# again and again would use up that student's reminders for sessions with others (automated security
+# review). Over a limit, the next tick tries again.
 reminder_mails_total = RateLimiter(60, DAY)
 reminder_mails_by_pair = RateLimiter(6, DAY)
 # And at most 3 sessions (6 mails) a day per booker, who causes them (second automated security
@@ -200,22 +210,22 @@ cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 use
 # Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
 # cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
 # up another student's limit and block their reset mails (review of FR-10). Session mails and
-# removals of calendar entries together stay below mails_total, so sign-up and reset mails keep 80
-# a day (review of PR #14, sixth round: 160 + 40 = 200). Removals have a cap of their own, so
-# entries gathered over many days cannot use up the day's mails when they are removed at once.
-# Only a cancellation that costs a point (session_mail.send, always=True) passes both caps; it
-# cannot be repeated for free.
-session_mails_total = RateLimiter(160, DAY)
+# removals of calendar entries together stay below mails_total: 120 + 40 of 200, so the mails
+# that must go out keep 40 a day (review of PR #14, sixth round; #32, see the top). Removals have
+# a cap of their own, so entries gathered over many days cannot use up the day's mails when they
+# are removed at once. Only a cancellation that costs a point (session_mail.send, always=True) or
+# comes shortly before the start passes both caps; it cannot be repeated for free.
+session_mails_total = RateLimiter(120, DAY)
 removal_mails_total = RateLimiter(40, DAY)
 # And per student who causes them (seventh round): otherwise 2 or 3 accounts that gather sessions
 # for a few days and then turn invitations off use up the 40 for everyone, every day.
 removal_mails_by_sender = RateLimiter(15, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
-# account can cause at most a fifth of session_mails_total. A mail that brings a calendar entry
-# counts twice here (fifth round), since its removal later counts on no limit of the student.
-# About 3 to 4 sessions a day with invitations to both and a setup saved twice (sixth round:
-# 30 instead of 20); beyond that a mail is skipped, also the partner's confirmation (FR-8,
-# docs/calendar.md).
+# account can cause at most a quarter of session_mails_total (a fifth before #32 lowered it to 120).
+# A mail that brings a calendar entry counts twice here (fifth round), since its removal later
+# counts on no limit of the student. About 3 to 4 sessions a day with invitations to both and a
+# setup saved twice (sixth round: 30 instead of 20); beyond that a mail is skipped, also the
+# partner's confirmation (FR-8, docs/calendar.md).
 session_mails_by_sender = RateLimiter(30, DAY)
 
 # Per kind (review of PR #14 by CS 2, third round): per recipient and sender, so one partner who

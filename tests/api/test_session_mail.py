@@ -49,15 +49,15 @@ def test_several_partners_together_cannot_flood_one_inbox():
     assert len(mailer.mails) == rate_limit.invitation_mails_by_recipient.limit
 
 
-def test_session_mails_leave_room_for_sign_up_and_reset_mails():
-    """They count towards mails_total, but stop at their own cap below it, so registration and
-    password reset (which check mails_total) keep working."""
+def test_session_mails_leave_room_for_mails_that_must_go_out():
+    """They count towards mails_total, but stop at their own cap below it, so cancellations shortly
+    before the start keep room (#32: sign-up and reset have a cap of their own)."""
     mailer = Mailer()
     for i in range(rate_limit.session_mails_total.limit + 10):
         invite(mailer, 1000 + i, to=f"student{i}@student.unisg.ch")
     assert len(mailer.mails) == rate_limit.session_mails_total.limit
     assert not rate_limit.mails_total.blocked("all")
-    assert rate_limit.mails_total.limit - rate_limit.session_mails_total.limit >= 80
+    assert rate_limit.mails_total.limit - rate_limit.session_mails_total.limit >= 40
 
 
 def test_starttls_checks_the_certificate_and_the_host_name(monkeypatch):
@@ -112,12 +112,12 @@ def cancel(mailer: Mailer, sender: int, removal: bool, to: str = ANNA_MAIL) -> b
 
 def test_one_student_causes_at_most_30_session_mails_a_day_also_to_themselves():
     """Several accounts booking each other used up the cap for everyone; now one account can
-    use only a fifth of it (fourth round, 30 since the sixth)."""
+    use only a quarter of it (fourth round, 30 since the sixth; a fifth before #32)."""
     mailer = Mailer()
     for i in range(40):
         invite(mailer, BEN, to=f"student{i}@student.unisg.ch")
     assert len(mailer.mails) == rate_limit.session_mails_by_sender.limit == 30
-    assert rate_limit.session_mails_by_sender.limit * 5 <= rate_limit.session_mails_total.limit
+    assert rate_limit.session_mails_by_sender.limit * 4 <= rate_limit.session_mails_total.limit
 
 
 def test_removing_an_entry_is_not_held_back_by_the_limits_of_one_student():
@@ -164,10 +164,11 @@ def resend(mailer: Mailer, sender: int, i: int, removal: bool) -> bool:
     )
 
 
-def test_session_mails_and_removals_together_leave_80_for_sign_up_and_reset():
+def test_session_mails_and_removals_together_leave_40_for_mails_that_must_go_out():
     """CS 2's two loops, turning invitations on and off and booking and cancelling, by 20
-    accounts: an entry counts twice on the account, removals stop at their own cap, and sign-up
-    and reset keep their 80 (fifth and sixth round)."""
+    accounts: an entry counts twice on the account, removals stop at their own cap, and 40 stay
+    for cancellations shortly before the start and the tick's mails (fifth and sixth round; #32:
+    sign-up and reset have their 80 apart)."""
     sent, first = 0, None
     for account in range(20):
         mailer = Mailer()
@@ -182,7 +183,7 @@ def test_session_mails_and_removals_together_leave_80_for_sign_up_and_reset():
         first = first if first is not None else len(mailer.mails)
     assert first == 30  # 15 entries (30 on the limit) and their 15 removals
     assert sent == rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit
-    assert rate_limit.mails_total.limit - sent >= 80
+    assert rate_limit.mails_total.left("all") == rate_limit.mails_total.limit - sent == 40
     assert not rate_limit.mails_total.blocked("all")
 
 
@@ -275,3 +276,53 @@ def test_a_removal_alone_is_skipped_over_the_cap_a_cancellation_goes_without_it(
     assert cancel(mailer, BEN, removal=True)
     [mail] = mailer.mails
     assert mail.calendar is None and mail.to == ANNA_MAIL
+
+
+# --- #32 (from the ninth round) -------------------------------------------------------------
+
+
+def fill(limiter: rate_limit.RateLimiter, key: str = "all") -> None:
+    for _ in range(limiter.limit):
+        limiter.hit(key)
+
+
+def test_32_the_mails_that_must_go_out_stop_at_200_too():
+    """Before, a cancellation with a point counted on mails_total only and always went: with sign-up
+    and reset on their own 80, 280 + 80 = 360 mails in one day. Now mails_total is a hard 200 for
+    every mail but sign-up and reset, so the two together stay at 280."""
+    mailer = Mailer()
+
+    def with_point(i: int) -> bool:
+        mail = Mail(to=f"s{i}@x.ch", subject="Your mock interview was cancelled", text="...")
+        return session_mail.send(mailer, mail, sender=i, kind="cancel", booking_id=i, always=True)
+
+    sent = [with_point(i) for i in range(rate_limit.mails_total.limit + 5)]
+    assert sent.count(True) == rate_limit.mails_total.limit == 200
+    assert rate_limit.mails_total.limit + rate_limit.account_mails_total.limit == 280
+
+
+def test_32_a_cancellation_over_the_removal_caps_still_reaches_the_partner():
+    """More than 48 h before the start, with the removals (3 accounts x 15) and session_mails_total
+    (6 more accounts) used up by others, nobody was told (measured: []). Now it goes without its
+    calendar part, on mails_total and the canceller's own limit, and says to delete the entry."""
+    fill(rate_limit.removal_mails_total)
+    fill(rate_limit.session_mails_total)
+    mailer = Mailer()
+    text = "Hello,\n\nBen cancelled your session.\n\nSankt Ready"
+    mail = Mail(
+        to=ANNA_MAIL, subject="Your mock interview was cancelled", text=text, calendar=REMOVAL
+    )
+    assert session_mail.send(mailer, mail, sender=BEN, kind="cancel", booking_id=1, removal=True)
+    [sent] = mailer.mails
+    assert sent.calendar is None
+    assert sent.text == (
+        "Hello,\n\nBen cancelled your session.\n\n" + email.ENTRY_LEFT + "\n\nSankt Ready"
+    )
+    assert rate_limit.session_mails_by_sender.left(str(BEN)) == 29  # on Ben's own 30
+
+
+def test_32_without_its_calendar_part_a_mail_says_to_delete_the_entry():
+    """Point 4: the entry stays in the calendar for good, so the mail asks to delete it."""
+    plain = Mail(to=ANNA_MAIL, subject="Cancelled", text="no signature", calendar=REMOVAL)
+    assert email.without_entry(plain).text == "no signature\n\n" + email.ENTRY_LEFT
+    assert email.without_entry(plain).calendar is None

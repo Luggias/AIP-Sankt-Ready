@@ -165,9 +165,12 @@ def test_fr29_future_sessions_are_cancelled_without_points_and_everyone_is_told(
         mails.setdefault(mail.to, []).append(mail.text)
     [to_anna] = mails["anna.muster@student.unisg.ch"]
     [to_carla] = mails["carla.test@student.unisg.ch"]
-    assert len(mails[BEN]) == 2
+    [to_ben] = mails[BEN]  # #32: one mail with both sessions, not one per session
     until = rules.suspensions(db, now)[ben_id]
-    assert all(f"suspended until {email._when(until)}" in text for text in mails[BEN])
+    assert f"suspended until {email._when(until)}" in to_ben.replace("\n", " ")
+    for start, partner in ((72, "Carla Test"), (48, "Anna Muster")):
+        slot = db.get(m.Slot, bens_slot if start == 72 else annas_slot)
+        assert f"- {email._when(slot.start)} (Zurich time), with {partner}" in to_ben
     for text in (to_anna, to_carla):
         assert "Ben Beispiel can no longer take part. Nobody gets points" in text
         assert "suspend" not in text  # a suspension is nobody else's business
@@ -212,3 +215,72 @@ def test_fr29_the_cancellation_also_removes_the_calendar_entries(pair, db: Sessi
         assert found["uid"].startswith(f"booking-{booking}@")
         assert found["status"] == "CANCELLED"
         assert found["sequence"] == 1  # after the invitation (0)
+
+
+def test_32_the_suspended_student_gets_one_mail_and_deletes_several_entries_by_hand(
+    pair, db: Session, outbox: Outbox
+):
+    """#32: one mail per session were 300 mails for 150 bookings in one tick. Now one mail with all
+    sessions; a mail removes one entry only, so with several it names them to delete by hand. The
+    partners' mails still remove their entries (FR-37)."""
+    anna, ben, _ = pair
+    first = ben.post("/api/bookings", json={"slot_id": publish(anna, 50)}).json()["id"]
+    second = ben.post("/api/bookings", json={"slot_id": publish(anna, 74)}).json()["id"]
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+    assert jobs.suspension_cancellations(db, datetime.now(UTC), outbox) == {
+        "suspension_cancellations": 2
+    }
+    [to_ben] = [mail for mail in outbox.mails if mail.to == BEN]
+    assert to_ben.subject == "Your mock interviews were cancelled"
+    assert to_ben.calendar is None
+    assert "Please delete these sessions from your calendar yourself" in to_ben.text
+    to_anna = [mail for mail in outbox.mails if mail.to != BEN]
+    assert len(to_anna) == 2
+    for mail, booking in zip(to_anna, (first, second), strict=True):
+        [found] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
+        assert found["uid"].startswith(f"booking-{booking}@")
+
+
+def test_32_a_partner_far_from_the_session_counts_on_the_session_mails(
+    pair, db: Session, outbox: Outbox
+):
+    """#32: the partners' mails of a suspension count on mails_total; those about a session within
+    48 hours must arrive (they keep the 40 of mails_total), later ones also count on
+    session_mails_total, so a suspension with many bookings cannot use up the 40."""
+    from app.services import rate_limit
+
+    anna, ben, _ = pair
+    soon = publish(anna, 30)
+    later = publish(anna, 74)
+    for slot in (soon, later):
+        assert ben.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+    for _ in range(rate_limit.session_mails_total.limit):
+        rate_limit.session_mails_total.hit("all")
+    jobs.suspension_cancellations(db, datetime.now(UTC), outbox)
+    [to_anna] = [mail for mail in outbox.mails if mail.to != BEN]
+    assert email._when(db.get(m.Slot, soon).start) in to_anna.text
+    assert [mail.to for mail in outbox.mails].count(BEN) == 1  # Ben's own mail must arrive too
+
+
+def test_32_at_most_15_upcoming_sessions_one_has_booked(pair, db: Session):
+    """#32 (agreed by CS 1, to confirm with BWL 2): only the clash check limited bookings, and a
+    suspension cancels them all at once with a mail to each partner."""
+    from app.api.bookings import MAX_UPCOMING_BOOKINGS
+
+    anna, ben, _ = pair
+    for i in range(MAX_UPCOMING_BOOKINGS):
+        assert (
+            ben.post("/api/bookings", json={"slot_id": publish(anna, 30 + 2 * i)}).status_code
+            == 201
+        )
+    refused = ben.post("/api/bookings", json={"slot_id": publish(anna, 80)})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "You can have at most 15 upcoming sessions you booked.",
+    )
+    assert anna.post("/api/bookings", json={"slot_id": publish(ben, 90)}).status_code == 201

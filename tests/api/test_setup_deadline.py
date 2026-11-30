@@ -210,6 +210,40 @@ def test_fr12_a_cancellation_over_the_caps_goes_without_the_removal(
     # Eighth round: the cancellation always goes out, only the removal of the entry waits for room
     assert len(outbox.mails) == 2
     assert all(mail.calendar is None for mail in outbox.mails)
+    from app.services.email import ENTRY_LEFT
+
+    assert all(ENTRY_LEFT in mail.text for mail in outbox.mails)  # #32: delete it by hand
+
+
+def test_32_the_reminder_counts_on_the_bookers_limit(session, db: Session, outbox: Outbox):
+    """Nachtrag of #32: a pair that books 30 slots and agrees on nothing made 60 reminders in 15 h
+    and filled session_mails_total. Now both count on the booker's 30 (weight 2), like FR-9."""
+    from app.services import rate_limit
+
+    _, ben, booking_id, start = session
+    ben_id = db.get(m.Booking, booking_id).booker_id
+    for _ in range(rate_limit.session_mails_by_sender.limit - 1):
+        rate_limit.session_mails_by_sender.hit(str(ben_id))
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    rate_limit.session_mails_by_sender.reset()
+    assert run(db, outbox, start - timedelta(hours=46))["setup_reminders"] == 1
+    assert rate_limit.session_mails_by_sender.left(str(ben_id)) == 28
+
+
+def test_32_a_cancellation_by_the_tick_stops_at_the_hard_200(session, db: Session, outbox: Outbox):
+    """Before, the tick's cancellations always went and only counted, past every cap. Now over
+    the 200 of mails_total no mail goes; the booking is cancelled all the same (the pages show
+    it)."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    remind(db, outbox, start)
+    for _ in range(rate_limit.mails_total.limit):
+        rate_limit.mails_total.hit("all")
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+    assert outbox.mails == []
 
 
 def test_fr12_no_reminder_and_no_deadline_once_it_is_too_late_for_one(

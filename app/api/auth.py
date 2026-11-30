@@ -80,18 +80,24 @@ def _check_mail_limits(request: Request, email: str) -> bool:
 
 def _send(request: Request, mailer: EmailSender, mail: Mail) -> None:
     """Send and count the mail. A provider error becomes a clear 503 instead of a 500, and is
-    not counted, so trying again is possible (review of package B)."""
+    not counted, so trying again is possible (review of package B).
+
+    The daily 80 are checked and counted in one step before sending (#32): with blocked() first
+    and hit() after, sign-ups at the same moment all passed the check. Only on this cap, not on
+    mails_total, so the two caps together stay at 280 (rate_limit.py)."""
+    if not rate_limit.account_mails_total.try_hit("all"):
+        log.error("Daily mail budget for sign-up and reset used up; no more until tomorrow")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
     try:
         mailer.send(mail)
     except Exception:
+        rate_limit.account_mails_total.undo("all")
         log.exception("Sending %r failed", mail.subject)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED) from None
     ip = rate_limit.client_ip(request)
     rate_limit.mails_by_account_and_ip.hit(f"{mail.to}|{ip}")
     rate_limit.mails_by_account.hit(mail.to)
     rate_limit.mails_by_ip.hit(ip)
-    rate_limit.mails_total.hit("all")
-    rate_limit.account_mails_total.hit("all")
 
 
 def me_out(user: User, profile: Profile | None) -> MeOut:

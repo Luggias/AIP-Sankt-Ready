@@ -100,7 +100,8 @@ def test_several_limits_count_all_or_nothing():
 def test_sign_up_and_reset_mails_have_80_of_their_own(client: TestClient, outbox: Outbox):
     """Review of PR #14 by CS 2, eighth round: they need no account, so without a cap of their
     own they could use up the day's mails, and not even a cancellation shortly before a session
-    went out. Now they stop at 80, and mails about sessions do not stop them."""
+    went out. Now they stop at 80, and mails about sessions do not stop them. #32: the two caps
+    are apart and add up to 280; within the 200, session mails and removals leave 40."""
     from app.services import rate_limit
 
     for _ in range(rate_limit.mails_total.limit):  # the sessions used up the whole day
@@ -112,4 +113,25 @@ def test_sign_up_and_reset_mails_have_80_of_their_own(client: TestClient, outbox
     assert register(client, "other.student@student.unisg.ch").status_code == 503
     assert rate_limit.account_mails_total.limit == 80
     sessions = rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit
-    assert sessions + rate_limit.account_mails_total.limit == rate_limit.mails_total.limit
+    assert rate_limit.mails_total.limit + rate_limit.account_mails_total.limit == 280
+    assert rate_limit.mails_total.limit - sessions == 40
+
+
+def test_32_sign_up_counts_on_its_80_only_in_one_step_and_a_failed_mail_not_at_all(
+    client: TestClient, outbox: Outbox, monkeypatch
+):
+    """#32: on account_mails_total only (not mails_total), checked and counted in one step before
+    sending (before, blocked() then hit() let sign-ups at the same moment all pass), and a mail the
+    provider refused is given back, so trying again is possible."""
+    from app.services import rate_limit
+
+    assert register(client, "new.student@student.unisg.ch").status_code == 202
+    assert rate_limit.account_mails_total.left("all") == 79
+    assert rate_limit.mails_total.left("all") == rate_limit.mails_total.limit
+
+    def refuse(mail) -> None:
+        raise OSError("provider down")
+
+    monkeypatch.setattr(outbox, "send", refuse)
+    assert register(client, "other.student@student.unisg.ch").status_code == 503
+    assert rate_limit.account_mails_total.left("all") == 79
