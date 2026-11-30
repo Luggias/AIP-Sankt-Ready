@@ -55,8 +55,9 @@ class CalendarOut(BaseModel):
     feed_url: str | None = None  # only right after creating it; afterwards only the hash is known
     # FR-31, FR-32: the connected calendar (the link itself is never sent back: it is secret)
     connected: bool = False
-    synced_at: datetime | None = None
+    synced_at: datetime | None = None  # the last successful read
     error: str | None = None
+    failing: bool = False  # not read for 24 h or more; the overview shows a note (idea of CS 2)
     # FR-33
     windows: list[WindowIO] = []
     minutes: int | None = None
@@ -119,6 +120,7 @@ def _out(db, student_id: int, feed_url: str | None = None) -> CalendarOut:
         connected=settings is not None and settings.source_url is not None,
         synced_at=settings.source_synced_at if settings else None,
         error=settings.source_error if settings else None,
+        failing=busy.failing(settings, utcnow()),
         windows=windows,
         minutes=settings.proposal_minutes if settings else None,
         format=settings.proposal_format if settings else None,

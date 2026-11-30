@@ -24,6 +24,7 @@ import ssl
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
+from email.utils import formataddr
 from functools import lru_cache
 from typing import Protocol
 
@@ -61,13 +62,16 @@ class ConsoleSender:
         log.warning("E-mail to %s: %s%s\n%s", mail.to, mail.subject, invitation, mail.text)
 
 
-def mime_message(sender: str, mail: Mail) -> EmailMessage:
+def mime_message(sender: str, mail: Mail, reply_to: str = "") -> EmailMessage:
     """The mail as MIME. An invitation becomes the second alternative ``text/calendar`` with the
     ``method`` parameter and no Content-Disposition, which is what Outlook needs to read it as a
-    meeting request instead of a file (calendar spike, CS 1)."""
+    meeting request instead of a file (calendar spike, CS 1). Name and Reply-To as over the Brevo
+    API, so switching to the SMTP relay does not send replies to noreply."""
     message = EmailMessage()
-    message["From"] = sender
+    message["From"] = formataddr(("Sankt Ready", sender))
     message["To"] = mail.to
+    if reply_to:
+        message["Reply-To"] = reply_to
     message["Subject"] = mail.subject
     message.set_content(mail.text)
     if mail.calendar:
@@ -85,6 +89,7 @@ class SmtpSender:
     user: str = ""
     password: str = ""
     starttls: bool = False
+    reply_to: str = ""
 
     def send(self, mail: Mail) -> None:
         with smtplib.SMTP(self.host, self.port, timeout=10) as smtp:
@@ -95,7 +100,7 @@ class SmtpSender:
                 smtp.starttls(context=ssl.create_default_context())
             if self.user:
                 smtp.login(self.user, self.password)
-            smtp.send_message(mime_message(self.sender, mail))
+            smtp.send_message(mime_message(self.sender, mail, self.reply_to))
 
 
 @dataclass
@@ -138,6 +143,7 @@ def make_sender(settings: Settings) -> EmailSender:
                 settings.smtp_user,
                 settings.smtp_password,
                 settings.smtp_starttls,
+                settings.mail_reply_to,
             )
         case "brevo":
             return BrevoSender(settings.brevo_api_key, settings.mail_from, settings.mail_reply_to)

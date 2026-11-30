@@ -42,6 +42,16 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   `POST /api/slots`, also mit allen Regeln von FR-4.
 - **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, bekommt auf «My slots» einen dezenten
   Hinweis («Note: your calendar shows you busy then»). Keine Mail (Entscheid CS 1, 25.11.2026).
+- **Hinweis beim Buchen** (Idee von CS 2, Review PR #14): Auf «Book a slot» bekommt ein freier Slot denselben
+  dezenten Hinweis («Note: your calendar shows you busy then»), wenn der verbundene Kalender der suchenden
+  Person dann belegt ist. Bekannt nur für die nächsten vier Wochen (FR-32); Buchen bleibt möglich.
+- **Kalender lange nicht lesbar** (Idee von CS 2, Review PR #14): Konnte der verbundene Kalender 24 Stunden lang
+  nicht gelesen werden, zeigt die Übersicht einen Hinweis mit Link zur Kalenderseite; sonst gälten veraltete
+  belegte Zeiten unbemerkt. Erkannt ohne neue Spalte: `source_synced_at` bleibt beim letzten Erfolg stehen,
+  `source_error` hält den Grund. Die Mail dazu übernimmt CS 2 in Paket H.
+- **Erinnerung im Eintrag** (Idee von CS 2, Review PR #14): Einladung und Feed enthalten einen Alarm 30 Minuten
+  vor Beginn (`VALARM`), ohne zusätzliche Mail. Nicht jeder Kalender übernimmt den Alarm aus einer Einladung,
+  manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste

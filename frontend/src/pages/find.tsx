@@ -1,3 +1,4 @@
+import { CircleAlert } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
@@ -363,6 +364,13 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>
         <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
+        {/* Idea of CS 2 (review of PR #14), quiet like the note on "My slots" (FR-34). */}
+        {slot.calendar_busy && (
+          <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <CircleAlert aria-hidden className="size-3.5 shrink-0" />
+            Note: your calendar shows you busy then.
+          </p>
+        )}
       </div>
       {confirming ? (
         <div className="flex gap-2 sm:justify-end">
