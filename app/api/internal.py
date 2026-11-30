@@ -38,4 +38,6 @@ def tick(
         # calendars, so reminders do not wait for slow ones (code review of package H)
         | jobs.session_reminders(db, now, mailer, until)
         | jobs.sync_calendars(db, now)
+        # after the calendars were read: only those still not readable (package H)
+        | jobs.calendar_failing_mails(db, now, mailer)
     )
