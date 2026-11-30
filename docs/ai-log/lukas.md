@@ -517,3 +517,20 @@ optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free un
 Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
 auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
 ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
+
+## 2026-11-30: Review-Protokolle für den Bericht
+
+**Prompt (gekürzt):** > Starte mit FR-13 und den Review-Protokollen.
+
+**Was zurückkam:** Claude Code liess die Protokolle von einer eigenen Instanz entwerfen, im Format der Protokolle von
+CS 1 und nur aus den Reviews, Kommentaren und Commits auf GitHub und den KI-Logs: elf Protokolle (#7, #14, #18, #19,
+#24, #27, #28, #30, #31, #33, #34) und ein Index. Die Instanz meldete auch Widersprüche zwischen den Quellen, etwa
+dass unabhängige Instanzen bei #14 schon ab Runde 4 liefen, nicht erst ab Runde 5, und drei kleine Punkte aus
+Reviews, die nie umgesetzt wurden (#18 `location.replace`, #19 Beschreibung, #30 `alt` statt `opt`).
+
+**Was ich geprüft oder korrigiert habe:** Stichproben gegen GitHub: Bei #31 stand der PR als auf `74ee7e7`
+geöffnet; laut GitHub wurde er um 14:45 auf `be22dfa` geöffnet, die beiden automatischen Security-Reviews kamen
+danach. Korrigiert. Pronomen für Personen neutral formuliert.
+
+**Gelernt:** Ein Protokoll aus vielen Quellen deckt auf, was im Alltag untergeht: drei kleine Review-Punkte waren
+nie erledigt.
