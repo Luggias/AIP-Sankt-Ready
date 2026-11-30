@@ -86,26 +86,34 @@ class RateLimiter:
         return len(self._hits)
 
 
-def try_hit_all(*checks: tuple[RateLimiter, str]) -> bool:
+def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int]) -> bool:
     """Like ``try_hit`` for several limits at once, all or nothing: if one is reached, none is
     counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
     request that a later one refuses. The locks are taken in a fixed order, so two calls with
-    the same limiters cannot wait for each other."""
-    limiters = sorted({id(limiter): limiter for limiter, _ in checks}.values(), key=id)
+    the same limiters cannot wait for each other. A third value counts the hit that many times
+    (session_mail.py: a mail that pays its removal ahead)."""
+    weights: dict[tuple[int, str], int] = {}
+    by_id = {}
+    for limiter, key, *weight in checks:
+        by_id[id(limiter)] = limiter
+        weights[id(limiter), key] = weights.get((id(limiter), key), 0) + (weight or [1])[0]
+    limiters = sorted(by_id.values(), key=id)
     for limiter in limiters:
         limiter._lock.acquire()
     try:
         now = time.monotonic()
-        for limiter, key in checks:
+        for (limiter_id, key), weight in weights.items():
+            limiter = by_id[limiter_id]
             hits = limiter._prune(key, now)
-            if hits is not None and len(hits) >= limiter.limit:
+            if len(hits or ()) + weight > limiter.limit:
                 return False
-        for limiter, key in checks:
+        for (limiter_id, key), weight in weights.items():
+            limiter = by_id[limiter_id]
             limiter._sweep(now)
             hits = limiter._prune(key, now)
             if hits is None:
                 hits = limiter._hits[key] = deque()
-            hits.append(now)
+            hits.extend([now] * weight)
         return True
     finally:
         for limiter in reversed(limiters):
@@ -139,9 +147,12 @@ mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: ans
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
 mails_by_ip = RateLimiter(100, HOUR)
 mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
-# FR-9 reminders count towards mails_total too, but take at most this share of it, so sign-up,
-# reset and cancellation mails always have room (security review of package H).
+# FR-9 reminders count towards mails_total too, but take at most this share of it, so sign-up
+# and reset mails keep room (security review of package H); and at most a few per student a day,
+# so a few accounts that book each other cannot use up the share of everyone else (second
+# round). A reminder over a limit is tried again in the next tick (jobs.session_reminders).
 reminder_mails_total = RateLimiter(100, DAY)
+reminder_mails_by_student = RateLimiter(5, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -173,6 +184,7 @@ ALL = [
     mails_by_ip,
     mails_total,
     reminder_mails_total,
+    reminder_mails_by_student,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
 ]

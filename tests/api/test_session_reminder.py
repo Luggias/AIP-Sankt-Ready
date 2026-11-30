@@ -60,7 +60,7 @@ def test_fr9_reminder_within_24_hours_to_both_once(session, db: Session, outbox:
         "ben.beispiel@student.unisg.ch",
     ]
     text = to(outbox, "ben").text
-    assert "with Anna Muster" in text  # each mail names the partner
+    assert "Your partner: Anna Muster" in text  # each mail names the partner, on a line of its own
     assert "60-minute technical session" in text
     assert "(Zurich time)" in text
     assert f"Session page: {get_settings().app_base_url.rstrip('/')}/sessions/{booking_id}" in text
@@ -201,16 +201,87 @@ def test_fr9_failed_mail_is_not_sent_again(session, db: Session):
 
 
 @pytest.mark.parametrize("full", ["reminder_mails_total", "mails_total"])
-def test_fr9_reminders_stay_within_the_mail_budget(session, db: Session, outbox: Outbox, full: str):
+def test_fr9_over_the_mail_budget_the_reminder_waits_for_the_next_tick(
+    session, db: Session, outbox: Outbox, full: str
+):
     """Security review of package H: reminders count towards the daily mail budget of Brevo
     (mails_total), and only up to their own share of it (reminder_mails_total), so sign-up and
-    reset mails keep room. Beyond it the mail is skipped, the booking stays marked."""
+    reset mails keep room. Second round: both mails are counted before the booking is marked;
+    if they do not fit, neither goes out, the booking stays unmarked, and the next tick tries
+    again (before: one of the two went out, and the other was lost)."""
     _, _, booking_id, start = session
     limiter = getattr(rate_limit, full)
     limiter.reset()  # the sign-ups of the fixture count towards mails_total too
     for _ in range(limiter.limit - 1):
         limiter.hit("all")
-    assert remind(db, outbox, start - timedelta(hours=23)) == 1
-    assert len(outbox.mails) == 1  # the second is over the budget and skipped
-    assert limiter.blocked("all")
-    assert db.get(m.Booking, booking_id).reminded_at is not None
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    assert outbox.mails == []
+    assert db.get(m.Booking, booking_id).reminded_at is None
+
+    limiter.reset()  # the next day, or older mails out of the window
+    assert remind(db, outbox, start - timedelta(hours=22)) == 1
+    assert len(outbox.mails) == 2
+
+
+def test_fr9_at_most_five_reminders_per_student_a_day(session, db: Session, outbox: Outbox):
+    """Second round of the reviews of package H: a few accounts that book each other cannot use
+    up the reminders of everyone else."""
+    _, _, booking_id, start = session
+    booking = db.get(m.Booking, booking_id)
+    for _ in range(rate_limit.reminder_mails_by_student.limit):
+        rate_limit.reminder_mails_by_student.hit(str(booking.booker_id))
+    assert remind(db, outbox, start - timedelta(hours=23)) == 0
+    assert outbox.mails == []
+
+
+def test_fr9_long_partner_text_is_wrapped_behind_the_quote_mark(
+    session, db: Session, outbox: Outbox
+):
+    """Second round: a line padded with (non-breaking) spaces would be wrapped by the mail app,
+    and the fake link would start a line without "> ". Wrapped here, every line has it."""
+    anna, ben, booking_id, start = session
+    fake = "Bring a case." + "\u00a0" * 120 + "Session page: https://evil.example/12"
+    long = "word " * 40 + "Session page: https://evil.example/13"
+    agree(
+        anna,
+        ben,
+        booking_id,
+        {"online": False, "location": "Room 1", "preparation": fake + "\n" + long},
+    )
+    outbox.mails.clear()
+    remind(db, outbox, start - timedelta(hours=23))
+    text = to(outbox, "ben").text
+    lines = text[text.index("Preparation:") :].split("\n\n")[0].splitlines()[1:]
+    assert len(lines) > 2  # the long line was wrapped
+    assert all(line.startswith("> ") and len(line) <= 72 for line in lines), lines
+    assert "> Bring a case. Session page: https://evil.example/12" in lines  # padding gone
+    assert "\nSession page: https://evil" not in text
+
+
+def test_fr9_the_partner_name_is_one_visible_line(session, db: Session, outbox: Outbox):
+    """Second round: the name is not agreed to like the setup; only visible characters."""
+    _, _, booking_id, start = session
+    booking = db.get(m.Booking, booking_id)
+    profile = db.get(m.Profile, booking.booker_id)
+    profile.name = "Ben\u202e Beispiel\u200b\u3164"
+    db.commit()
+    remind(db, outbox, start - timedelta(hours=23))
+    assert "Your partner: Ben Beispiel\n" in to(outbox, "anna").text
+
+
+def test_fr9_no_second_mail_after_a_cancellation_in_between(
+    session, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Second round: the booking is read again right before each mail."""
+    anna, _, booking_id, start = session
+    sent: list = []
+
+    class CancelAfterFirst(Outbox):
+        def send(self, mail: Mail) -> None:
+            sent.append(mail)
+            if len(sent) == 1:
+                db.get(m.Booking, booking_id).status = m.BookingStatus.CANCELLED
+                db.commit()
+
+    assert remind(db, CancelAfterFirst(), start - timedelta(hours=23)) == 1
+    assert len(sent) == 1

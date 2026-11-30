@@ -12,6 +12,7 @@ Test mail with the configured backend (e.g. Brevo, with the key in your local .e
 
 import logging
 import smtplib
+import textwrap
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -215,15 +216,43 @@ class SessionPlan:
     preparation: str = ""
 
 
+# Characters that show nothing, beyond the categories Cc and Cf: Hangul fillers and the blank
+# Braille pattern (independent reviews of package H, second round).
+_BLANK = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
+QUOTE_WIDTH = 72
+
+
+def _visible(line: str) -> str:
+    """One line of user text as it is shown: no control, bidi or blank characters, at most two
+    combining marks in a row (no text that spills over its neighbours), and every run of spaces,
+    also non-breaking ones, as one space (no padding that pushes text onto a line of its own)."""
+    kept, marks = [], 0
+    for c in line:
+        category = unicodedata.category(c)
+        if category in ("Cc", "Cf") or c in _BLANK:
+            continue
+        marks = marks + 1 if category in ("Mn", "Me") else 0
+        if marks <= 2:
+            kept.append(c)
+    return " ".join("".join(kept).split())
+
+
 def _quoted(text: str, one_line: bool = False) -> str:
-    """User text in a mail, marked as such (security review of package H): control and bidi
-    characters removed, every line behind "> ", so it cannot pose as a line of Sankt Ready (a
-    fake "Session page:" link). ``one_line`` joins the lines first (focus, place)."""
-    lines = text.splitlines() if not one_line else [" ".join(text.split())]
-    clean = (
-        "".join(c for c in line if unicodedata.category(c) not in ("Cc", "Cf")) for line in lines
-    )
-    return "\n".join(f"> {line}".rstrip() for line in clean)
+    """User text in a mail, marked as such (security review of package H): every line behind "> ",
+    so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines are
+    wrapped here, each part behind "> ", so a mail app that wraps them does not start a line
+    without it (second round). ``one_line`` joins the lines first (focus, place)."""
+    lines = [" ".join(text.split())] if one_line else text.splitlines()
+    out = []
+    for line in lines:
+        out += [f"> {part}" for part in textwrap.wrap(_visible(line), QUOTE_WIDTH - 2)] or [">"]
+    return "\n".join(out)
+
+
+def _name(name: str) -> str:
+    """A student's name in a mail: one line, only visible characters (second round of the
+    reviews of package H; the profile allows more)."""
+    return _visible(name)[:120] or "your partner"
 
 
 def _setup_block(plan: SessionPlan) -> str:
@@ -240,7 +269,8 @@ def _setup_block(plan: SessionPlan) -> str:
         )
     else:
         where = ("Online, link:" if plan.online else "In person, place:") + "\n"
-        where += _quoted(plan.location, one_line=True) + "\n"
+        place = _quoted(plan.location, one_line=True) if _visible(plan.location) else "> -"
+        where += place + "\n"
     parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
     if plan.focus:
         parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
@@ -266,9 +296,10 @@ def session_reminder_mail(
         subject=f"Reminder: your mock interview on {_when(start)}",
         text=(
             "Hello,\n\n"
-            f"your {plan.minutes}-minute {kind} session with {partner} starts on\n"
-            f"{_when(start)} (Zurich time).\n\n"
-            f"Session page: {link}\n\n"
+            f"your {plan.minutes}-minute {kind} session starts on {_when(start)}\n"
+            "(Zurich time).\n\n"
+            f"Session page: {link}\n"
+            f"Your partner: {_name(partner)}\n\n"
             f"{_setup_block(plan)}\n"
             "If you cannot come, cancel on the session page, so that your partner knows.\n"
             "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point.\n"

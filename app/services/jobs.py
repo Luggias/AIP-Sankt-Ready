@@ -137,10 +137,14 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
     all, as long as the session has not started.
 
     Exactly once: the booking is locked and ``reminded_at`` committed before the mails go out, so
-    a tick that runs twice at the same moment sends nothing twice. A mail that fails, or is over
-    the mail budget (_Budgeted), is logged and not sent again (at most once, like the setup
-    reminder of FR-12). Accepted: the lock is not held while sending, so a cancellation in those
-    seconds can reach the partner just before the reminder.
+    a tick that runs twice at the same moment sends nothing twice. A mail that fails is logged and
+    not sent again (at most once, like the setup reminder of FR-12).
+
+    The mail budget (_reserve) is taken for both mails before the booking is marked: over it,
+    the booking stays unmarked and the next tick tries again, as long as the session has not
+    started (independent reviews of package H, second round); the earliest sessions go first.
+    Right before each mail the booking is read again, so a session cancelled while the first
+    mail went out gets no second one.
     """
     counts = {"session_reminders": 0}
     due = (
@@ -152,6 +156,7 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
             Slot.start > now,
             Slot.start <= now + REMIND_SESSION_BEFORE,
         )
+        .order_by(Slot.start, Booking.id)
     )
     # Booked shortly before the start: never due, so not locked in every tick (code review of
     # package H). Compared here, not in SQL: date arithmetic differs between Postgres and SQLite.
@@ -176,30 +181,41 @@ def session_reminders(db: Session, now: datetime, mailer: EmailSender) -> dict[s
         if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
             db.rollback()  # booked shortly before the start: no reminder
             continue
+        if not _reserve(booking.booker_id, slot.owner_id):
+            db.rollback()  # not marked: the next tick tries again
+            log.warning("Mail limit reached; reminder for booking %s postponed", booking.id)
+            continue
         plan = _plan(db, booking, slot)  # read under the lock (security review of package H)
         booking.reminded_at = now
         db.commit()
         reminder = partial(_reminder, plan=plan, booking_id=booking.id)
-        _tell_both(db, _Budgeted(mailer, booking.id), booking, slot, reminder)
+        _tell_both(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder)
         counts["session_reminders"] += 1
     return counts
 
 
-class _Budgeted:
-    """FR-9 mails count towards Brevo's daily budget (mails_total) and take at most their own
-    share of it (reminder_mails_total), so many sessions cannot use up the mails for sign-up,
-    reset and cancellations (security review of package H). Beyond it a reminder is skipped and
-    logged; the booking stays marked, like a failed mail."""
+def _reserve(*students: int) -> bool:
+    """The two FR-9 mails, counted together and all or nothing: towards Brevo's daily budget
+    (mails_total), the share of reminders in it (reminder_mails_total), and each student's own
+    reminders (reminder_mails_by_student). See rate_limit.py."""
+    return rate_limit.try_hit_all(
+        (rate_limit.mails_total, "all", len(students)),
+        (rate_limit.reminder_mails_total, "all", len(students)),
+        *((rate_limit.reminder_mails_by_student, str(s)) for s in students),
+    )
 
-    def __init__(self, mailer: EmailSender, booking_id: int) -> None:
-        self.mailer = mailer
-        self.booking_id = booking_id
+
+class _WhileActive:
+    """Sends a reminder only while its session is still active: the booking is read again right
+    before each mail (security review of package H, second round)."""
+
+    def __init__(self, db: Session, mailer: EmailSender, booking_id: int) -> None:
+        self.db, self.mailer, self.booking_id = db, mailer, booking_id
 
     def send(self, mail: Mail) -> None:
-        if not rate_limit.try_hit_all(
-            (rate_limit.mails_total, "all"), (rate_limit.reminder_mails_total, "all")
-        ):
-            log.warning("Mail limit reached; no reminder for booking %s", self.booking_id)
+        status = self.db.scalar(select(Booking.status).where(Booking.id == self.booking_id))
+        if status is not BookingStatus.ACTIVE:
+            log.info("Booking %s cancelled meanwhile; reminder not sent", self.booking_id)
             return
         self.mailer.send(mail)
 
