@@ -90,3 +90,50 @@ def test_starttls_checks_the_certificate_and_the_host_name(monkeypatch):
     [context] = contexts
     assert context is not None
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
+
+
+# --- Fourth round ---------------------------------------------------------------------------
+
+
+def cancel(mailer: Mailer, sender: int, removal: bool, to: str = ANNA_MAIL) -> bool:
+    mail = Mail(to=to, subject="Your mock interview was cancelled", text="...")
+    return session_mail.send(
+        mailer, mail, sender=sender, kind="cancel", booking_id=sender, removal=removal
+    )
+
+
+def test_one_student_causes_at_most_20_session_mails_a_day_also_to_themselves():
+    """Several accounts booking each other used up the cap for everyone; now one account can
+    use only a tenth of it."""
+    mailer = Mailer()
+    for i in range(30):
+        invite(mailer, BEN, to=f"student{i}@student.unisg.ch")
+    assert len(mailer.mails) == rate_limit.session_mails_by_sender.limit == 20
+    assert rate_limit.session_mails_by_sender.limit * 10 == rate_limit.session_mails_total.limit
+
+
+def test_removing_an_entry_is_not_held_back_by_the_limits_of_one_student():
+    """The invitation went out, so the cancellation that removes its entry must as well,
+    otherwise the session stays in the calendar for good."""
+    mailer = Mailer()
+    for i in range(rate_limit.session_mails_by_sender.limit):  # Ben's mails of the day
+        assert invite(mailer, BEN, to=f"student{i}@student.unisg.ch")
+    assert not cancel(mailer, BEN, removal=False)
+    assert cancel(mailer, BEN, removal=True)
+
+
+def test_resent_entries_do_not_use_up_the_booking_mails_of_the_day():
+    mailer = Mailer()
+    resent = [
+        session_mail.send(
+            mailer,
+            Mail(to=ANNA_MAIL, subject="In your calendar", text="..."),
+            sender=ANNA,
+            kind="resend",
+            booking_id=i,
+            own=True,
+        )
+        for i in range(25)
+    ]
+    assert resent.count(True) == rate_limit.calendar_resends_by_student.limit
+    assert invite(mailer, ANNA)  # her own booking invitation still goes

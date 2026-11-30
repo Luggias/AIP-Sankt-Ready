@@ -1225,3 +1225,33 @@ Ready» im Absender und `Reply-To` (über die API sind beide gesetzt). Nach der 
   entfernt den Eintrag trotzdem (Test).
 - 3 Tests; Migration gegen Postgres hoch, runter und wieder hoch, die Tests in `tests/db` gegen das migrierte
   Schema grün.
+
+## 2026-11-30: Vierte Review von CS 2 im Kalender, eigener Prozess fürs Lesen (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der vierten Review von CS 2 (zwei neue Blocker, sechs weitere Punkte, vier kleinere).
+
+**Was zurückkam:**
+- Blocker 1 (Regeln, die nie zutreffen, z. B. 30. Februar): Statt einer weiteren Sperrliste liest jetzt ein
+  eigener Prozess jeden Kalender (`app/services/ics_parse.py`, `multiprocessing` mit Fork-Server) und wird nach
+  8 s beendet; höchstens 4 gleichzeitig, 1 GB Speicher unter Linux. Die globale Sperre und das Leeren des
+  Zeitzonen-Caches aus der dritten Runde sind damit weg: Jeder Prozess hat seinen eigenen Cache.
+- Blocker 2 (Outlook-Serien zu langsam): Die Windows-Namen werden beim Laden des Moduls einmal als Olson-Zone
+  nachgeschlagen (`WINDOWS_TO_OLSON` der Bibliothek). Dann verwendet die Bibliothek die eigene `VTIMEZONE` von
+  Outlook nicht mehr. Gemessen mit 40 Wochenserien seit 2010: alter Code 8,9 s und abgelehnt, neu 0,95 s
+  inklusive Start des Fork-Servers, 08:00 Zürich kommt als 07:00 UTC heraus.
+- Absagen, die einen Kalendereintrag entfernen, hält kein Limit einer Person oder eines Paars mehr auf, nur die
+  Tagesgrenzen; es gibt nie mehr davon als Einladungen. Dafür zählt jetzt jede Mail zu Sessions, auch die an
+  sich selbst, auf ein Limit von 20 pro auslösende Person (10 % der 200). Das alte Limit von 40 Einladungen pro
+  Person fällt damit weg. Einladungen nach dem Einschalten haben ein eigenes Limit.
+- Rennen: Die Markierung «hat einen Eintrag» wird jetzt vor dem Versand gesetzt, solange die Buchung gesperrt
+  ist (Buchung, Setup), und zurückgenommen, wenn die Mail nicht rausgeht. Beim Ein- und Ausschalten wird jede
+  Buchung gesperrt, neu gelesen und übersprungen, wenn sie inzwischen storniert ist.
+- Vorschläge enden nicht nach «jetzt + 28 Tage»; `connect` schliesst die Transaktion vor dem Abruf; der Token des
+  Feeds wird im Access-Log von uvicorn durch `***` ersetzt; Einwilligung «about every 10 minutes»; der
+  Kommentar zur Reserve nennt die echten Absagen kurz vorher als Ausnahme.
+- Der Test zur Flut von Absagen prüft jetzt die neue Regel: Jeder Eintrag verlässt den Kalender wieder, und die
+  Mails bleiben begrenzt. 9 neue Tests, 574 grün. Die Tests aus der dritten Runde zu eigenen Zeitzonen nutzen
+  jetzt einen eigenen Namen, weil Windows-Namen nun immer als Olson-Zone gelten.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
+

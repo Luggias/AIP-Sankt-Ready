@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
 from app.db import DbSession, utcnow
-from app.models import AvailabilityWindow, BusyTime, CalendarSettings
+from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
 from app.services import busy, calendar, rate_limit, session_mail
 from app.services.email import (
     EmailSender,
@@ -146,18 +146,31 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
     """FR-36, FR-37: the calendar follows a change of the setting for the sessions already booked
     (review of PR #14 by CS 2, third round). Turned on: each upcoming session without an entry
     gets its invitation. Turned off: each entry from an invitation is removed, since the feed
-    shows the session (otherwise it is in the calendar twice). One mail per session, within the
-    limits of the invitations; a session whose mail is skipped keeps its state and is removed by
-    a later cancellation all the same."""
+    shows the session (otherwise it is in the calendar twice).
+
+    One mail per session. Each booking is locked, checked to be still active and marked before
+    its mail goes out, like a cancellation, so the two cannot overwrite each other (fourth
+    round). The invitations count on a limit of their own (calendar_resends_by_student), not on
+    the one of the booking mails; removals of an entry are never held back by a limit of one
+    student. A mail that is not sent takes its mark back."""
     wanted = calendar.wants_invitations(db, student_id)
     if wanted == wanted_before:
         return
     to = calendar.email_of(db, student_id)
-    for booking, slot in calendar.upcoming(db, student_id, utcnow()):
-        if calendar.has_entry(booking, student_id) == wanted:
+    ids = [booking.id for booking, _ in calendar.upcoming(db, student_id, utcnow())]
+    for booking_id in ids:
+        booking = calendar.locked_booking(db, booking_id)
+        if (
+            booking is None
+            or booking.status != BookingStatus.ACTIVE
+            or calendar.has_entry(booking, student_id) == wanted
+        ):
+            db.rollback()
             continue
         booking.calendar_sequence += 1  # above the last version the calendar has, also a CANCEL
+        calendar.set_entry(booking, student_id, wanted)
         db.commit()
+        slot = db.get(Slot, booking.slot_id)
         item = calendar.entry(db, booking, slot, student_id)
         if wanted:
             mail = calendar_entry_mail(to, item.partner, slot.start, calendar.invitation(item, to))
@@ -165,11 +178,16 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
             removal = calendar.cancellation(item, to)
             mail = calendar_entry_removed_mail(to, item.partner, slot.start, removal)
         sent = session_mail.send(
-            mailer, mail, sender=student_id, kind="invitation", booking_id=booking.id, own=True
+            mailer,
+            mail,
+            sender=student_id,
+            kind="resend",
+            booking_id=booking_id,
+            own=True,
+            removal=not wanted,
         )
-        if sent:
-            calendar.set_entry(booking, student_id, wanted)
-            db.commit()
+        if not sent:
+            calendar.release_entry(db, booking_id, student_id, value=not wanted)
 
 
 @router.delete("/calendar/feed", status_code=status.HTTP_204_NO_CONTENT)
@@ -223,15 +241,19 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
         )
     url = busy.normalise_url(body.url)
     now = utcnow()
+    student_id = user.id
+    # No transaction and no connection from the pool stays open while the link is read, up to
+    # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
+    db.commit()
     try:
         times = busy.parse_busy(busy.fetch(url), now, now + busy.HORIZON)
     except busy.SourceError as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
-    settings = _settings(db, user.id)
+    settings = _settings(db, student_id)
     settings.source_url = url
     settings.source_connected_at = now
     busy.store(db, settings, times, now)
-    return _out(db, user.id)
+    return _out(db, student_id)
 
 
 @router.delete("/calendar/source", status_code=status.HTTP_204_NO_CONTENT)
@@ -276,7 +298,13 @@ def proposals(user: CurrentUser, db: DbSession) -> list[ProposalOut]:
         + busy.own_slots(db, user.id, now, end)
         + busy.own_sessions(db, user.id, now, end)
     )
-    starts = busy.proposals(busy.windows_of(db, user.id), settings.proposal_minutes, now, blocked)
+    starts = busy.proposals(
+        busy.windows_of(db, user.id),
+        settings.proposal_minutes,
+        now,
+        blocked,
+        until=now + busy.HORIZON,  # the busy times are known only until then
+    )
     return [
         ProposalOut(
             start=s, duration_minutes=settings.proposal_minutes, format=settings.proposal_format

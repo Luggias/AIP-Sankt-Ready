@@ -123,6 +123,35 @@ def set_entry(booking: Booking, student_id: int, value: bool) -> None:
         booking.owner_invited = value
 
 
+def claim_entries(db: Session, booking: Booking, students: tuple[int, ...]) -> list[int]:
+    """FR-37: the students who get a new entry with the next mail (they want invitations and have
+    none yet), marked before the mail goes out, while the booking is locked: a cancellation in
+    the same moment then sends the removal (review of PR #14 by CS 2, fourth round). If the mail
+    is not sent, ``release_entry`` takes the mark back."""
+    claimed = [s for s in students if wants_invitations(db, s) and not has_entry(booking, s)]
+    for student_id in claimed:
+        set_entry(booking, student_id, True)
+    return claimed
+
+
+def locked_booking(db: Session, booking_id: int) -> Booking | None:
+    """The booking, locked and read again (not from the session's cache)."""
+    return db.scalar(
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def release_entry(db: Session, booking_id: int, student_id: int, value: bool = False) -> None:
+    """The mail was not sent, so the calendar has what it had before: ``value``."""
+    booking = locked_booking(db, booking_id)
+    if booking is not None:
+        set_entry(booking, student_id, value)
+    db.commit()
+
+
 def upcoming(db: Session, student_id: int, now: datetime) -> list[tuple[Booking, Slot]]:
     """The student's active sessions that have not started yet, as booker or as owner."""
     rows = db.execute(
