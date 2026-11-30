@@ -27,7 +27,7 @@ from app.config import get_settings
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-FEED_PATH = re.compile(r"/api/feed/[^/?\s\"]+")
+FEED_PATH = re.compile(r"/api/feed/+[^?\s\"]+")  # also /api/feed//<token> (fifth round)
 
 
 class HideFeedTokens(logging.Filter):

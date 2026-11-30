@@ -2,6 +2,7 @@
 login. Invitations by mail may be turned off while the feed is on, so no session shows twice.
 """
 
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import pytest
@@ -236,3 +237,67 @@ def test_a_cancelled_session_gets_no_invitation_when_they_are_turned_on(
     outbox.mails.clear()
     ben.put("/api/calendar/invitations", json={"invitations": True})
     assert [m.subject for m in outbox.mails if m.to == BEN] == ["Your mock interview was cancelled"]
+
+
+# --- Fifth round ----------------------------------------------------------------------------
+
+
+def test_a_failed_booking_mail_does_not_take_back_an_entry_a_later_mail_brought(
+    booked,  # noqa: F811
+    outbox: Outbox,
+    db,
+    monkeypatch,
+):
+    """CS 2's case: while the booking mails go out, Ben saves the setup and Anna gets the update
+    (an entry). The booking mail to Anna then fails. Its mark must stay, or Ben's cancellation
+    would leave the session in Anna's calendar for good."""
+    from sqlalchemy import select
+
+    import app.models as m
+    from app.services import session_mail
+
+    anna, ben, _, _ = booked
+    start = (datetime.now(UTC) + timedelta(days=4)).replace(hour=13, minute=0, second=0)
+    start = start.replace(microsecond=0)
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = anna.post("/api/slots", json=body | {"online": True}).json()
+    real = session_mail.send
+
+    def setup_then_fail(mailer, mail, **kwargs):
+        if mail.to == ANNA and mail.subject == "Ben Beispiel booked your slot":
+            booking_id = db.scalar(select(m.Booking.id).order_by(m.Booking.id.desc()))
+            setup = {"online": True, "location": "https://meet.example.com/abc"}
+            assert ben.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200
+            return False  # e.g. the limit the setup mail just used up
+        return real(mailer, mail, **kwargs)
+
+    monkeypatch.setattr(session_mail, "send", setup_then_fail)
+    booking_id = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()["id"]
+    monkeypatch.setattr(session_mail, "send", real)
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).owner_invited  # the update brought the entry
+    outbox.mails.clear()
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+    [to_anna] = [mail for mail in outbox.mails if mail.to == ANNA]
+    assert to_anna.calendar is not None and to_anna.calendar.method == "CANCEL"
+
+
+def test_a_removal_that_was_not_sent_always_gives_the_mark_back(booked, db):  # noqa: F811
+    """The other way round: a removal that was not sent leaves the entry in the calendar, so
+    the mark comes back whatever happened since; a removal too many does no harm."""
+    import app.models as m
+    from app.services import calendar
+
+    _, _, booking_id, _ = booked
+    booking = db.get(m.Booking, booking_id)
+    booking.calendar_sequence, booking.booker_invited = 5, False
+    db.commit()
+    calendar.release_entry(db, booking_id, booking.booker_id, sequence=3, value=True)
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).booker_invited
+    calendar.release_entry(db, booking_id, booking.booker_id, sequence=3)  # a later version went
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).booker_invited
+    calendar.release_entry(db, booking_id, booking.booker_id, sequence=5)
+    db.expire_all()
+    assert not db.get(m.Booking, booking_id).booker_invited

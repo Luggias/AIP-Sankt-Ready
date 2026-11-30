@@ -1223,3 +1223,37 @@ höherer `SEQUENCE` als die Einladung (Test in `tests/api/test_suspension.py`).
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.
 
+
+## 2026-11-30: Fünfte Review von CS 2 im Kalender, Speicher und Container (Branch `cs1/calendar`, PR #14)
+
+**Prompt:** Auto-fix mit der fünften Review von CS 2 (zwei Blocker zum Speicher, drei wichtige Punkte, neun
+kleinere).
+
+**Was zurückkam:**
+- Blocker 1 (Speicher): Der Prozess behält vor dem Lesen nur die Felder, die belegte Zeiten brauchen, und zählt
+  deren Werte; Titel, Beschreibungen und Kategorien liest die Bibliothek nie. Der Webserver zählt vorher Zeilen
+  und Komponenten. Statt 4 Prozessen à 1 GB gibt es einen für die Seiten und einen für den Tick, je 128 MiB, mit
+  `oom_score_adj` 1000. Gemessen in einem Linux-Container mit 512 MiB, als Benutzer ohne Root: höchstens 100 MB
+  pro Fall, die Zeile aus Kommas 54 MB statt 1,3 GB, uvicorn 120 MB. Den Container auf 1 GiB zu stellen, habe
+  ich nicht gemacht (Azure, Kosten).
+- Blocker 2 (gzip-Bombe): Die App bittet um eine ungepackte Antwort und entpackt Gepacktes selbst, nie mehr als
+  von den 5 MB übrig ist; Brotli und Ähnliches lehnt sie ab.
+- Eine Markierung wird nur zurückgenommen, solange seither keine neuere Version rausging (`calendar_sequence`);
+  eine nicht gesendete Entfernung gibt die Markierung immer zurück. Der Test stellt den Fall von CS 2 nach und
+  scheitert mit dem alten Code.
+- Volle Prozesse: Ein Versuch pro Person gleichzeitig, nach 1 s Warten 429, der Tick hat seinen eigenen
+  Prozess und verschiebt den Rest, statt einen Fehler zu speichern.
+- Mail-Limits: Eine Mail, die einen Eintrag bringt, zählt doppelt und bezahlt ihre Entfernung im Voraus. So
+  zählt jede Mail, die eine Person auslöst, auf ihre 20, auch Entfernungen und erneut gesendete Einträge; mit
+  den beiden Schleifen von CS 2 löst ein Konto höchstens 20 Mails aus, es braucht 10 Konten für die 200.
+  Dafür reichen die 20 nur noch für etwa 5 Buchungen am Tag; steht in `docs/calendar.md`.
+- Kleinere Punkte: `Customized Time Zone` und übersetzte Namen werden über ihre Regeln als bekannte Zone
+  gelesen (der Vorschlag mit 1970 allein brachte nur Faktor 8, das reichte nicht; er bleibt für andere Zonen);
+  der Outlook-Test startet den Fork-Server vorher; der Prozess leert seine Umgebung; ein Fehler beim Start des
+  Prozesses wird 429 statt 500; der Fork-Server lädt auch das Hauptmodul; Setup-Mails entscheiden nach dem
+  Ergebnis von `claim`; die Maske des Feeds fängt `/api/feed//<token>`; neue Tests für `connect` ohne
+  Transaktion und für das Access-Log über den Logger von uvicorn.
+- 17 neue Tests, 593 grün. Der Fork-Server-Weg lief zusätzlich im Linux-Container: 30. Februar nach 7,8 s
+  beendet, Seite und Tick gleichzeitig, eine zweite Seite nach 1 s 429, keine Zombie-Prozesse.
+
+**Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben.

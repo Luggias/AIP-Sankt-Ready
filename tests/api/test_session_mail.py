@@ -122,18 +122,72 @@ def test_removing_an_entry_is_not_held_back_by_the_limits_of_one_student():
     assert cancel(mailer, BEN, removal=True)
 
 
-def test_resent_entries_do_not_use_up_the_booking_mails_of_the_day():
+def test_fr10_one_student_cannot_send_more_than_10_cancellation_mails_to_others_a_day():
+    """Ben cancels 11 sessions with 11 different partners, none with an entry to remove: the
+    eleventh gets no mail. (Moved from test_cancel.py: there every booking now brings entries,
+    whose removals are paid ahead, fifth round.)"""
     mailer = Mailer()
-    resent = [
-        session_mail.send(
-            mailer,
-            Mail(to=ANNA_MAIL, subject="In your calendar", text="..."),
-            sender=ANNA,
-            kind="resend",
-            booking_id=i,
-            own=True,
-        )
-        for i in range(25)
-    ]
-    assert resent.count(True) == rate_limit.calendar_resends_by_student.limit
-    assert invite(mailer, ANNA)  # her own booking invitation still goes
+    sent = [cancel(mailer, BEN, removal=False, to=f"owner{i}@student.unisg.ch") for i in range(11)]
+    assert sent.count(True) == rate_limit.cancel_mails_by_sender.limit == 10
+
+
+# --- Fifth round ----------------------------------------------------------------------------
+
+
+def entry(mailer: Mailer, sender: int, i: int) -> bool:
+    """A booking invitation that brings an entry (and pays its removal ahead)."""
+    mail = Mail(to=f"student{i}@student.unisg.ch", subject="Your mock interview", text="...")
+    return session_mail.send(
+        mailer, mail, sender=sender, kind="invitation", booking_id=i, entry=True
+    )
+
+
+def resend(mailer: Mailer, sender: int, i: int, removal: bool) -> bool:
+    mail = Mail(to=ANNA_MAIL, subject="In your calendar", text="...")
+    return session_mail.send(
+        mailer,
+        mail,
+        sender=sender,
+        kind="resend",
+        booking_id=i,
+        own=True,
+        removal=removal,
+        entry=not removal,
+    )
+
+
+def test_one_account_causes_at_most_20_session_mails_a_day_removals_included():
+    """CS 2's two loops together: turning invitations on and off, and booking and cancelling.
+    An entry counts twice and pays its removal, so one account causes at most 20 mails, and it
+    takes 10 accounts to use up the cap of 200."""
+    per_account = []
+    for account in range(10):
+        mailer = Mailer()
+        sender = 100 + account
+        for i in range(30):  # turning on: an entry each, then off: its removal
+            if resend(mailer, sender, i, removal=False):
+                resend(mailer, sender, i, removal=True)
+        for i in range(30):  # booking: an entry for the partner, then cancelling: its removal
+            if entry(mailer, sender, 1000 * account + i):
+                cancel(mailer, sender, removal=True, to=f"student{1000 * account + i}@x.ch")
+        per_account.append(len(mailer.mails))
+    assert per_account == [20] * 10
+    assert rate_limit.session_mails_total.blocked("all")
+    # The removals of the entries that went out are paid already: they still go.
+    assert cancel(Mailer(), 999, removal=True)
+
+
+def test_resent_entries_count_on_the_own_limit_and_pay_their_removal():
+    mailer = Mailer()
+    resent = [resend(mailer, ANNA, i, removal=False) for i in range(25)]
+    assert resent.count(True) == rate_limit.session_mails_by_sender.limit // 2 == 10
+    assert not invite(mailer, ANNA)  # her own mails of the day are used up
+    assert all(resend(mailer, ANNA, i, removal=True) for i in range(10))  # paid ahead
+
+
+def test_a_weighted_hit_counts_twice_or_not_at_all():
+    limiter = rate_limit.RateLimiter(3, 60)
+    assert rate_limit.try_hit_all((limiter, "a", 2))
+    assert not rate_limit.try_hit_all((limiter, "a", 2))  # 2 + 2 > 3, nothing counted
+    assert rate_limit.try_hit_all((limiter, "a"))
+    assert limiter.blocked("a")

@@ -163,9 +163,13 @@ def save_setup(
         setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
     claimed: list[int] = []
+    students = (slot.owner_id, booking.booker_id)
     if changed:
         booking.calendar_sequence += 1  # FR-37: the calendars take the new version
-        claimed = calendar.claim_entries(db, booking, (slot.owner_id, booking.booker_id))
+        claimed = calendar.claim_entries(db, booking, students)
+    # Decided here, under the lock, not after the commit (fifth round): who gets the entry
+    sequence = booking.calendar_sequence
+    entries = [s for s in students if calendar.has_entry(booking, s)]
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
@@ -176,7 +180,16 @@ def save_setup(
     db.commit()
     if changed:
         _tell_both(
-            db, mailer, booking, slot, user.id, first=first, draft=not complete(setup), new=claimed
+            db,
+            mailer,
+            booking,
+            slot,
+            user.id,
+            first=first,
+            draft=not complete(setup),
+            entries=entries,
+            new=claimed,
+            sequence=sequence,
         )
     return _out(db, booking, slot, user.id)
 
@@ -190,21 +203,23 @@ def _tell_both(
     *,
     first: bool,
     draft: bool,
+    entries: list[int],
     new: list[int],
+    sequence: int,
 ) -> None:
     """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
     mail CS 2 had planned at this spot, review of PR #8), by the FR-12 deadline while it applies.
-    CS 2 may reword setup_changed_mail."""
+    CS 2 may reword setup_changed_mail. ``entries``: who gets the calendar entry (has one, or
+    ``new``: marked in save_setup, claim_entries), decided under the lock."""
     link = calendar.session_link(booking.id)
     # After a change only the author has agreed, so the deadline applies if it is still ahead.
     deadline = agree_by(booking, slot, both_agreed=False, now=utcnow())
     for student in (slot.owner_id, booking.booker_id):
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
-        wants = calendar.wants_invitations(db, student)
-        if student == author and not wants:
+        if student == author and student not in entries:
             continue  # only a calendar update, and the feed already shows the change
-        invite = calendar.invitation(item, to) if wants else None
+        invite = calendar.invitation(item, to) if student in entries else None
         mail = setup_changed_mail(
             to,
             item.partner,
@@ -223,9 +238,10 @@ def _tell_both(
             kind="invitation",
             booking_id=booking.id,
             own=student == author,
+            entry=student in new,
         )
-        if student in new and not sent:  # ``new``: marked in save_setup (claim_entries)
-            calendar.release_entry(db, booking.id, student)
+        if student in new and not sent:
+            calendar.release_entry(db, booking.id, student, sequence)
 
 
 @router.post("/bookings/{booking_id}/setup/agree")

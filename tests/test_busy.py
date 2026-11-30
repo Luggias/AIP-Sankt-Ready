@@ -2,8 +2,10 @@
 proposed slots (FR-33) and the fence around fetching a link the student typed.
 """
 
+import gzip
 import ipaddress
 import logging
+import os
 import socket
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
@@ -155,15 +157,18 @@ def test_fr33_windows_stay_in_zurich_time_over_the_change_to_summer_time():
 
 
 class FakeResponse:
-    def __init__(self, status=200, body=b"", location=None):
+    def __init__(self, status=200, body=b"", location=None, encoding=None, chunk=1024 * 1024):
         self.status_code = status
         self.headers = {"location": location} if location else {}
+        if encoding:
+            self.headers["content-encoding"] = encoding
         self.is_redirect = location is not None
         self._body = body
+        self._chunk = chunk
 
-    def iter_bytes(self):
-        for i in range(0, len(self._body), 1024 * 1024):
-            yield self._body[i : i + 1024 * 1024]
+    def iter_raw(self):  # the bytes as sent, still packed
+        for i in range(0, len(self._body), self._chunk):
+            yield self._body[i : i + self._chunk]
 
     def __enter__(self):
         return self
@@ -408,8 +413,13 @@ def test_many_daily_events_since_year_1_add_up():
 def test_thousands_of_extra_dates_count_as_well():
     dates = ",".join(f"2026{m:02d}{d:02d}T080000Z" for m in range(1, 13) for d in range(1, 29))
     event = f"DTSTART:20260101T080000Z\r\nDTEND:20260101T090000Z\r\nRDATE:{dates}\r\n"
-    with pytest.raises(busy.SourceError, match="repeat too often"):
-        parse_busy(ics(*[event] * 400), NOW, END)  # 400 x 336 extra dates
+    # 400 x 336 extra dates: over MAX_VALUES already before the library reads them (fifth round)
+    with pytest.raises(busy.SourceError, match="too large"):
+        parse_busy(ics(*[event] * 400), NOW, END)
+    weekly = "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA,SU\r\n"
+    since_1800 = f"DTSTART:18000101T080000Z\r\nDTEND:18000101T090000Z\r\n{weekly}"
+    with pytest.raises(busy.SourceError, match="repeat too often"):  # dates and rules together
+        parse_busy(ics(*[event] * 200, since_1800), NOW, END)
 
 
 @pytest.mark.parametrize(
@@ -555,9 +565,9 @@ def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
     assert busy.clock.monotonic() - started < 3
 
 
-def outlook_series(count: int, since: int) -> bytes:
+def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time") -> bytes:
     """Weekly series at 08:00 in Outlook's own time zone (Windows name, rules from 1601)."""
-    name = "W. Europe Standard Time"
+    tzid = f'"{name}"' if any(c in name for c in ":;,") else name
     zone_text = (
         f"BEGIN:VTIMEZONE\r\nTZID:{name}\r\n"
         "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n"
@@ -566,22 +576,168 @@ def outlook_series(count: int, since: int) -> bytes:
         "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
     )
     events = [
-        f"DTSTART;TZID={name}:{since}0105T080000\r\nDTEND;TZID={name}:{since}0105T083000\r\n"
+        f"DTSTART;TZID={tzid}:{since}0105T080000\r\nDTEND;TZID={tzid}:{since}0105T083000\r\n"
         f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
         for i in range(count)
     ]
     return ics_in_zone(zone_text, *events)
 
 
-def test_outlook_series_are_read_quickly_with_the_right_times():
+@pytest.mark.parametrize(
+    "name",
+    [
+        "W. Europe Standard Time",
+        # Fifth round: names that are not Windows names, read by their rules
+        "Customized Time Zone",
+        "(UTC+01:00) Amsterdam, Berlin, Bern, Rom, Stockholm, Wien",
+    ],
+)
+def test_outlook_series_are_read_quickly_with_the_right_times(name):
     """Outlook's own time zone made every series expensive: 40 weekly series since 2010 were
-    refused after 5 seconds. The Windows name is read as Europe/Berlin instead."""
+    refused after 5 seconds. The Windows name is read as Europe/Berlin instead, another name with
+    the same rules as Europe/Zurich."""
+    parse_busy(ics(), NOW, END)  # the fork server starts once; not part of the time (fifth round)
     started = busy.clock.monotonic()
-    found = parse_busy(outlook_series(40, 2010), NOW, END)
+    found = parse_busy(outlook_series(40, 2010, name), NOW, END)
     assert busy.clock.monotonic() - started < 2
     # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
     assert found[0] == (utc(2026, 12, 2, 7), utc(2026, 12, 2, 7, 30))
     assert len(found) == 40 * 4  # each weekday 8 times in four weeks, 40 series over 5 days
+
+
+def test_another_time_zone_with_rules_since_1601_starts_in_1970():
+    """Rules no zone in KNOWN_RULES has (here Australia's, offsets of Sydney): expanded from 1970
+    instead of 1601, with the same times today."""
+    zone = (
+        "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n"
+        "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\n"
+        "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"
+        "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100\r\n"
+        "RRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+    )
+    prepared = ics_parse.prepare(ics_in_zone(zone)).decode()
+    assert "DTSTART:19700101T030000" in prepared and "1601" not in prepared
+    event = (
+        "DTSTART;TZID=Customized Time Zone:20261202T080000\r\n"
+        "DTEND;TZID=Customized Time Zone:20261202T090000\r\n"
+    )
+    found = parse_busy(ics_in_zone(zone, event), NOW, END)
+    assert found == [(utc(2026, 12, 1, 21), utc(2026, 12, 1, 22))]  # summer time there: +11
+
+
+# --- Fifth round: memory -----------------------------------------------------------------------
+
+
+def test_only_what_busy_times_need_is_read():
+    """Titles, descriptions and categories are dropped before the library reads the calendar: a
+    CATEGORIES line of nothing but commas took 1.3 GB, now it is never parsed."""
+    commas = "CATEGORIES:" + "," * (4 * 1024 * 1024) + "\r\n"
+    event = (
+        f"DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\nSUMMARY:Secret\r\n{commas}"
+        "DESCRIPTION:Line one\r\n folded on\r\nATTENDEE;CN=Anna:mailto:anna@example.com\r\n"
+    )
+    prepared = ics_parse.prepare(ics(event))
+    assert b"Secret" not in prepared and b"CATEGORIES" not in prepared and b"folded" not in prepared
+    assert b"anna@example.com" not in prepared and len(prepared) < 200
+    assert parse_busy(ics(event), NOW, END) == [(utc(2026, 12, 2, 13), utc(2026, 12, 2, 14))]
+
+
+def test_too_many_values_lines_or_components_are_refused(monkeypatch):
+    dates = ",".join(["20261203T080000Z"] * (ics_parse.MAX_VALUES + 2))  # one comma too many
+    event = f"DTSTART:20261202T080000Z\r\nDTEND:20261202T090000Z\r\nEXDATE:{dates}\r\n"
+    with pytest.raises(busy.SourceError, match="too large"):
+        parse_busy(ics(event), NOW, END)
+    monkeypatch.setattr(ics_parse, "MAX_LINES", 10)  # counted before a process starts
+    with pytest.raises(busy.SourceError, match="too large"):
+        ics_parse.check_size(ics(*["DTSTART:20261202T080000Z\r\n"] * 3))
+    monkeypatch.setattr(ics_parse, "MAX_COMPONENTS", 2)
+    with pytest.raises(busy.SourceError, match="too large"):
+        ics_parse.check_size(b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nBEGIN:VALARM\r\n")
+
+
+def test_the_process_drops_the_secrets_and_is_the_first_to_go(monkeypatch):
+    """It inherits the environment of the web server; and the kernel ends it before uvicorn."""
+    environ = {"SECRET_KEY": "s3cr3t", "DATABASE_URL": "postgresql://u:p@h/db"}
+    monkeypatch.setattr(os, "environ", environ)
+    limits: list = []
+    import resource
+
+    monkeypatch.setattr(resource, "setrlimit", lambda kind, value: limits.append((kind, value)))
+    ics_parse._fence()
+    assert environ == {}
+    assert limits == [(resource.RLIMIT_AS, (ics_parse.MEMORY_BYTES,) * 2)]
+    # Two of them, uvicorn and the fork server (about 150 MB) fit in the container's 512 MiB.
+    assert 2 * ics_parse.MEMORY_BYTES + 150 * 1024**2 < 512 * 1024**2
+
+
+def test_the_pages_and_the_tick_each_have_one_process():
+    """A calendar that takes 8 seconds kept the next ones waiting 16 seconds and then failed them
+    with an error, also in the tick (fifth round). Now a page waits one second for its process,
+    then gets Busy; the tick has its own."""
+    page = ics_parse.SLOTS["page"]
+    assert page.acquire(timeout=1)
+    try:
+        started = busy.clock.monotonic()
+        with pytest.raises(ics_parse.Busy):
+            parse_busy(ics(), NOW, END)
+        assert busy.clock.monotonic() - started < ics_parse.WAIT_SECONDS + 1
+        assert parse_busy(ics(), NOW, END, "tick") == []
+    finally:
+        page.release()
+
+
+# --- Fifth round: packed answers -------------------------------------------------------------
+
+
+def test_fetch_asks_for_the_calendar_unpacked():
+    address = ipaddress.ip_address("93.184.216.34")
+    _, headers, _ = busy.pinned("https://calendar.example.com/a.ics", address)
+    assert headers["Accept-Encoding"] == "identity"
+
+
+def test_fetch_unpacks_a_packed_calendar(web):
+    web.pages["https://calendar.example.com/a.ics"] = FakeResponse(
+        body=gzip.compress(b"BEGIN:VCALENDAR"), encoding="gzip"
+    )
+    assert busy.fetch("https://calendar.example.com/a.ics") == b"BEGIN:VCALENDAR"
+
+
+def test_a_gzip_bomb_is_never_unpacked_beyond_5_mb(web, monkeypatch):
+    """256 MB of zeros are 261 KB packed; httpx unpacked 64 KiB of them to 67 MB at once, in the
+    web server (fifth round). Now at most MAX_BYTES + 1 come out."""
+    bomb = gzip.compress(b"\0" * (256 * 1024 * 1024), compresslevel=9)
+    web.pages["https://calendar.example.com/bomb.ics"] = FakeResponse(
+        body=bomb, encoding="gzip", chunk=64 * 1024
+    )
+    largest: list[int] = []
+    real = busy.zlib.decompressobj
+
+    class Watched:
+        def __init__(self, *args):
+            self._inner = real(*args)
+
+        def decompress(self, data, max_length=0):
+            out = self._inner.decompress(data, max_length)
+            largest.append(len(out))
+            return out
+
+        @property
+        def unconsumed_tail(self):
+            return self._inner.unconsumed_tail
+
+        def flush(self):
+            return self._inner.flush()
+
+    monkeypatch.setattr(busy.zlib, "decompressobj", Watched)
+    with pytest.raises(busy.SourceError, match="too large"):
+        busy.fetch("https://calendar.example.com/bomb.ics")
+    assert max(largest) <= busy.MAX_BYTES + 1
+
+
+def test_an_answer_packed_in_a_way_we_cannot_limit_is_refused(web):
+    web.pages["https://calendar.example.com/a.ics"] = FakeResponse(body=b"...", encoding="br")
+    with pytest.raises(busy.SourceError, match="cannot read"):
+        busy.fetch("https://calendar.example.com/a.ics")
 
 
 def test_fr33_no_proposal_after_the_known_busy_times():
@@ -592,18 +748,19 @@ def test_fr33_no_proposal_after_the_known_busy_times():
     assert starts and max(starts) + timedelta(hours=1) <= END
 
 
-def test_feed_tokens_are_hidden_in_the_access_log():
-    from app.main import HideFeedTokens
+def test_feed_tokens_are_hidden_in_the_access_log(caplog):
+    """Through uvicorn's own logger, as uvicorn logs a request (fifth round), also with a double
+    slash and a query."""
+    import app.main  # noqa: F401  (adds the filter)
 
-    record = logging.LogRecord(
-        "uvicorn.access",
-        logging.INFO,
-        "",
-        0,
-        '%s - "%s %s HTTP/%s" %d',
-        ("1.2.3.4:5", "GET", "/api/feed/Secret-Token_123.ics", "1.1", 200),
-        None,
-    )
-    assert HideFeedTokens().filter(record)
-    assert "Secret" not in record.getMessage()
-    assert "/api/feed/***" in record.getMessage()
+    paths = [
+        "/api/feed/Secret-Token_123.ics",
+        "/api/feed//Secret-Token_123.ics",
+        "/api/feed/Secret-Token_123.ics?x=1",
+    ]
+    access = logging.getLogger("uvicorn.access")
+    with caplog.at_level(logging.INFO, logger="uvicorn.access"):
+        for path in paths:
+            access.info('%s - "%s %s HTTP/%s" %d', "1.2.3.4:5", "GET", path, "1.1", 200)
+    assert "Secret" not in caplog.text
+    assert caplog.text.count("/api/feed/***") == 3

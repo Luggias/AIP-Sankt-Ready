@@ -234,8 +234,9 @@ def _tell_both(
 
 
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
-# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 5 s to read,
-# so a tick ends after about 85 s at worst, well within the 240 s of the Azure ingress.
+# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 8 s to read
+# (ics_parse.HARD_SECONDS), so a tick ends after about 90 s at worst, well within the 240 s of the
+# Azure ingress.
 SYNC_BUDGET = 60.0
 
 
@@ -271,6 +272,10 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
             break
         try:
             busy.sync(db, settings, now)
+        except busy.Busy:  # the tick's process is taken (a second tick): the rest comes later
+            db.rollback()
+            counts["calendars_postponed"] = len(due) - index
+            break
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
             log.exception("Reading the calendar of student %s failed", settings.student_id)
