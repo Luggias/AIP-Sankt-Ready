@@ -107,11 +107,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   sie eine Zeit umrechnet, eine Zeitzone `FREQ=HOURLY` ab 1500 kam sonst an allen Prüfungen vorbei (dritte
   Runde). Gezählt werden sie bis 100 Jahre nach den vier Wochen, weil auch ein Termin weit in der Zukunft seine
   Zeit umrechnet; die Zeitzone von Outlook ab 1601 sind rund 2 × 525. Danach werden Wiederholungen
-  einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000 Terminen oder 5 Sekunden.
+  einzeln und nach Zeit ausgerechnet; Schluss ist nach 2000 belegten Zeiten, 20 000 Terminen oder 8 Sekunden
+  (bis zur sechsten Runde 5; auf den 0,25 vCPU von Azure brauchen 40 Wochenserien von Outlook 4,5 s).
 - **Ein Prozess pro Kalender** (vierte Runde): Diese Prüfungen fangen nur, was sie kennen. Eine Regel, die nie
   zutrifft (30. Februar, `BYYEARDAY=366`, `BYWEEKNO=53` …), kam durch, und die Bibliothek suchte Tag für Tag bis
   ins Jahr 9999, ohne dazwischen ein Ergebnis zu liefern; die 5 Sekunden kamen so nie zum Zug (60 Termine:
-  90 s). Darum liest ein eigener Prozess jeden Kalender und wird nach 8 Sekunden beendet, was er auch gerade
+  90 s). Darum liest ein eigener Prozess jeden Kalender und wird nach 11 Sekunden beendet, was er auch gerade
   tut. Die Prozesse kommen von einem Fork-Server (`multiprocessing`, `forkserver`), der das Modul und das
   Hauptmodul (uvicorn) einmal geladen hat; ein Prozess startet so in wenigen Millisekunden. Keine
   Geheimnisse: `app/main.py` startet den Fork-Server beim Start ohne `SECRET_KEY`, `DATABASE_URL` und die
@@ -131,13 +132,13 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     er ganz (sechste Runde). Titel, Beschreibungen, Teilnehmende und Kategorien liest die Bibliothek nie
     (passt zu FR-32). Werte zählen höchstens 100 000: jedes Komma ausserhalb von Anführungszeichen, auch in
     Parametern, und jede Zeile `RDATE` oder `EXDATE`. Ein BOM am Anfang (Exporte aus Windows) wird entfernt.
-  - Ein Prozess für die Seiten und einer für den Tick, je höchstens 128 MiB Adressraum und 8 Sekunden
+  - Ein Prozess für die Seiten und einer für den Tick, je höchstens 128 MiB Adressraum und 11 Sekunden
     Rechenzeit, mit niedrigerer Priorität als uvicorn (`nice` 10, 0,25 vCPU) und `oom_score_adj` 1000: Wird
     der Speicher knapp, beendet der Kernel zuerst einen solchen Prozess, nicht uvicorn. Lässt sich ein Limit
-    unter Linux nicht setzen, liest der Prozess nicht. Gemessen unter Linux (`python:3.13-slim`, Spitze des
-    Adressraums, `VmPeak`): Ein Prozess startet bei 35 MB, 12 000 kleine Termine brauchen 100 MB, 8000 Termine
-    mit Beschreibung (6 MB) 95 MB, die Zeile aus Kommas 54 MB. Zwei Prozesse, uvicorn (120 MB) und der
-    Fork-Server bleiben so deutlich unter 512 MiB.
+    unter Linux nicht setzen, liest der Prozess nicht. Gemessen unter Linux (`python:3.13-slim`, 0,25 vCPU,
+    512 MiB, Spitze des Adressraums `VmPeak`, mit uvicorn und click vorgeladen wie im Container): Ein Prozess
+    startet bei 50 MB, 12 000 kleine Termine brauchen 115 MB, 8000 Termine mit Beschreibung (6 MB) 103 MB, die
+    Zeile aus Kommas 54 MB. Zwei Prozesse, uvicorn (130 MB) und der Fork-Server bleiben so unter 512 MiB.
   - Stirbt ein Prozess (Rechenzeit, oder der Kernel braucht Speicher), heisst die Meldung «could not be read.
     Try again later», nicht «too large»: Der Kernel beendet ihn zuerst, auch wenn ein anderer Prozess den
     Speicher braucht.

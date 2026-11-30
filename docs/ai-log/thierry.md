@@ -1283,4 +1283,9 @@ Danach: «Fixe bitte alle Punkte in diesem PR, nicht danach oder als Issue».
   Fork-Server selbst verhindert eine Markierung jeden weiteren Start (Test mit einem Skript, das `app.main`
   beim Laden importiert: genau ein Fork-Server).
 
+- Gemessen unter Linux (0,25 vCPU, 512 MiB, nachdem Docker wieder lief): Der Fork-Server hat weder
+  `SECRET_KEY` noch `DATABASE_URL` in seiner Umgebung. Ein Kind mit vorgeladenem uvicorn startet bei 50 MB
+  Adressraum, 12 000 Termine erreichen 115 MB (Limit 128 MiB). Tröpfelnde Header enden genau zur Frist.
+  40 Outlook-Serien brauchen dort 4,4 s, darum 8 s zum Lesen statt 5 (Abbruch nach 11 s).
+
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.

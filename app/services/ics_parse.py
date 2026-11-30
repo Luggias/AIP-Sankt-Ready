@@ -63,7 +63,9 @@ ZURICH = ZoneInfo("Europe/Zurich")
 
 MAX_BUSY = 2000  # per student; a calendar with more in four weeks is cut off
 MAX_EVENTS = 20_000  # events looked at, busy or free; a calendar with more is cut off
-PARSE_SECONDS = 5
+# On the 0.25 vCPU of Azure, 40 weekly Outlook series since 2010 take 4.5 s (1 s on a laptop):
+# 8 s leave room (sixth round).
+PARSE_SECONDS = 8
 FINE_FREQUENCIES = {"SECONDLY", "MINUTELY"}  # no real calendar repeats that often
 # All rules together, events from their start until the end of the four weeks, time zones until
 # ZONE_HORIZON after it (an event far in the future converts its time as well). Expanding costs
@@ -111,9 +113,10 @@ HARD_SECONDS = PARSE_SECONDS + 3  # the process has to start as well
 # from the pages, and two processes and uvicorn fit in the container (fifth round).
 SLOTS = {"page": threading.BoundedSemaphore(1), "tick": threading.BoundedSemaphore(1)}
 WAIT_SECONDS = 1  # for a free process; then Busy
-# Address space of one process. Measured on Linux (python:3.13-slim): a process starts at 35 MB,
-# 12 000 small events take 105 MB, 8000 events with descriptions (6 MB) 95 MB. Two of them,
-# uvicorn (120 MB) and the fork server (30 MB) stay well below the container's 512 MiB.
+# Address space of one process (VmPeak). Measured on Linux (python:3.13-slim, 0.25 vCPU, 512 MiB),
+# with uvicorn and click preloaded as in the container: a process starts at 50 MB, 12 000 small
+# events take 115 MB, 8000 events with descriptions (6 MB) 103 MB. Two of them, uvicorn (130 MB)
+# and the fork server stay well below the container's 512 MiB.
 MEMORY_BYTES = 128 * 1024**2
 MAX_LINES = 250_000  # 5 MB in lines of 20 bytes; real calendars have longer lines
 MAX_COMPONENTS = 12_000  # events, time zones and their parts; a busy student has a few thousand
