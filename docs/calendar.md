@@ -62,9 +62,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon
     höchstens 10 Absagen an andere. Eine Mail, die einen Kalendereintrag bringt, zählt dabei doppelt (fünfte
     Runde), weil ihre spätere Entfernung auf kein Limit der Person mehr zählt.
-  - Alle Mails zu Sessions zusammen höchstens 160 pro Tag, Entfernungen von Einträgen höchstens 40 (sechste
-    Runde). Von den 280 Mails am Tag bleiben so 80 für Registrierung und neues Passwort, auch wenn jemand
-    Einträge aus zwei Wochen an einem Tag entfernen lässt.
+  - Das Budget des Tages (#32, aus der neunten Runde): Registrierung, Bestätigung und neues Passwort haben
+    eigene 80, alle anderen Mails zusammen höchstens 200 (`mails_total`), also hart 280 von Brevos 300. Von
+    den 200 gehen höchstens 120 an Mails zu Sessions und 40 an Entfernungen von Einträgen; die übrigen 40
+    bleiben für Mails, die rausmüssen: Absagen unter 48 Stunden oder mit Punkt und die Mails des Ticks.
+    Vorher zählten genau diese nur auf 280 für alle Mails und gingen immer, Registrierung und Reset nur auf
+    ihre 80: gemessen 360 Mails an einem Tag.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
     Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
@@ -77,42 +80,64 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   - Wer die Einladungen einschaltet, bekommt höchstens 15 Einträge pro Tag erneut (je 2 auf die 30); bei mehr
     kommenden Sessions folgen die anderen nicht von selbst, sie stehen im Feed.
   - Eine Absage weniger als 48 Stunden vorher geht am Limit des Postfachs und des Paars vorbei (Review PR #13,
-    CS 1), auch wenn sie einen Eintrag entfernt: Es gelten nur die 280 und die 30 der Person, die storniert,
+    CS 1), auch wenn sie einen Eintrag entfernt: Es gelten nur die 200 und die 30 der Person, die storniert,
     kein Limit, das andere ausschöpfen können (siebte Runde). Auf die 30 zählt sie, weil sie zwischen 24 und
     48 Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde). Kostet sie einen Punkt (unter
-    24 Stunden), geht sie immer raus (nur die 280 gelten).
-  - Die Erinnerung von FR-12 zählt auf die 160 und wird erst markiert, wenn beide Mails Platz haben, sonst
-    versucht es der nächste Tick (siebte Runde; vorher ohne jedes Limit). Später als 12 Stunden vor der Frist
-    geht sie nicht mehr raus, und ohne Erinnerung gilt keine Frist: Die Session bleibt, und die Seiten zeigen
-    keine Frist mehr (achte Runde; sonst kam die Erinnerung 10 Minuten vor dem Storno). Das schadet nicht,
-    denn ohne vereinbartes Setup gibt es auch keinen No-Show.
-  - Die Absagen des Ticks (Storno von FR-12, Storno wegen Sperre von FR-29) gibt es höchstens einmal pro
-    Buchung. Sie gehen immer raus und zählen nur auf die 280, wie eine Absage mit Punkt (achte Runde).
+    24 Stunden), gelten nur die 200.
+  - Die Erinnerung von FR-12 zählt auf die 120 und auf die 30 der buchenden Person (#32, wie FR-9: sonst
+    füllte ein Paar mit 30 Buchungen ohne Setup die 120 mit Erinnerungen). Sie wird erst markiert, wenn
+    beide Mails Platz haben, sonst versucht es der nächste Tick (siebte Runde; vorher ohne jedes Limit).
+    Später als 12 Stunden vor der Frist geht sie nicht mehr raus, und ohne Erinnerung gilt keine Frist: Die
+    Session bleibt, und die Seiten zeigen keine Frist mehr (achte Runde; sonst kam die Erinnerung 10 Minuten
+    vor dem Storno). Das schadet nicht, denn ohne vereinbartes Setup gibt es auch keinen No-Show.
+  - Damit bekommt eine Buchung 24 bis 36 Stunden vor Beginn nie eine Frist (FR-12): Die Erinnerung käme
+    später als 12 Stunden vor der Frist. Session 2 hat nur Buchungen unter 24 Stunden ausgenommen. Seit #28
+    ist das unschädlich (kein No-Show ohne vereinbartes Setup), bewusst so (#32, Punkt 7); BWL 2 kann es
+    ändern.
+  - Die Mails des Ticks (Storno von FR-12, FR-29, Ende einer Sperre von FR-27) gibt es höchstens einmal pro
+    Buchung oder Sperre. Sie werden in einem Schritt geprüft und gezählt und halten an den 200 (#32: vorher
+    gingen sie immer). Storno von FR-12, die Mail an die gesperrte Person und das Ende einer Sperre zählen
+    nur auf die 200 und haben so die 40; die Mail an die Partnerin bei FR-29 ebenso, wenn die Session in
+    weniger als 48 Stunden beginnt, sonst auch auf die 120.
+  - Bei einer Sperre (FR-29) bekommt die gesperrte Person eine Mail mit allen Sessions des Ticks statt einer
+    pro Session (#32: 150 Buchungen gaben 300 Mails in einem Tick). Bei einer Session entfernt die Mail den
+    Eintrag wie bisher; bei mehreren kann eine Mail nur einen entfernen, also steht darin, die Einträge der
+    Einladungen selbst zu löschen (der Feed lässt sie von selbst weg). Dazu höchstens 15 kommende Sessions,
+    die eine Person gebucht hat (#32, von CS 1 so entschieden, mit BWL 2 noch zu bestätigen).
   - Ist das Limit für Entfernungen voll, geht eine Absage an die Partnerin trotzdem raus, nur ohne den Teil,
     der den Eintrag entfernt: Verloren geht dann nur die Entfernung, nicht die Nachricht (achte Runde). Das
-    gilt für Absagen von Personen und des Ticks. Eine Entfernung allein (die eigene, oder nach dem
-    Ausschalten der Einladungen) hat sonst nichts zu sagen und fällt weg.
+    gilt für Absagen von Personen und des Ticks. Die Mail sagt dann, den Eintrag selbst zu löschen, und
+    zählt wie eine Absage unter 48 Stunden, nur auf die 200 und die 30 der Person (#32: waren auch die 120
+    voll, ging sie gar nicht raus). Eine Entfernung allein (die eigene, oder nach dem Ausschalten der
+    Einladungen) hat sonst nichts zu sagen und fällt weg.
   - Registrierung, Bestätigung und neues Passwort haben ein eigenes Limit von 80 pro Tag und hängen nicht
-    an den 280 (achte Runde): Sie brauchen kein Konto, und ohne eigenes Limit konnten sie den Tag füllen,
-    sodass nicht einmal eine Absage kurz vor einer Session rausging. 160 + 40 + 80 = 280.
+    an den 200 (achte Runde, #32): Sie brauchen kein Konto, und ohne eigenes Limit konnten sie den Tag
+    füllen, sodass nicht einmal eine Absage kurz vor einer Session rausging. Geprüft und gezählt in einem
+    Schritt vor dem Senden (#32); lehnt Brevo ab, wird die Mail zurückgegeben. 200 + 80 = 280.
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
   anderen nicht auf. Ist gerade kein Abruf frei oder der Prozess zum Lesen besetzt, kommt 429, bevor
   etwas geladen wird, und der Versuch zählt nicht (sechste Runde). Nach einem Abruf wartet der Versuch bis
-  zu 12 Sekunden auf den Prozess, nicht 1 (achte Runde). Wird der Prozess erst nach dem Abruf
+  zu 24 Sekunden auf den Prozess, nicht 1 (achte Runde; #32: so lange, wie die zwei anderen Abrufe der
+  Seiten ihn nacheinander brauchen können, vorher 12, und der dritte von drei verlor seinen Versuch). Wird
+  der Prozess erst nach dem Abruf
   besetzt, zählt der Versuch (siebte Runde): Sonst liesse ein Konto den Server beliebig oft Links laden.
 - **Abruf fremder Links (Server-Side Request Forgery):** nur `https` (oder `webcal`) auf Port 443; jede Adresse,
   auf die der Host zeigt, muss öffentlich sein, auch nach einer Weiterleitung; höchstens 3 Weiterleitungen,
-  20 Sekunden für alles zusammen, 5 MB. Die 20 Sekunden gelten für alles: Verbinden, TLS, Header, Body
+  10 Sekunden für alles zusammen, 5 MB. Die 10 Sekunden gelten für alles: Verbinden, TLS, Header, Body
   (Review PR #14, CS 2, dritte und sechste Runde). Der Abruf läuft über httpcore mit einem eigenen
-  Netzwerk-Backend: Jedes Lesen und Schreiben wartet höchstens, was von den 20 Sekunden übrig ist, und ein
+  Netzwerk-Backend: Jedes Lesen und Schreiben wartet höchstens, was von den 10 Sekunden übrig ist, und ein
   Watchdog schliesst den Socket zur Frist, auch mitten im TLS-Handshake. Vorher begrenzte die App nur jedes
   einzelne Lesen; ein Server, der seine Header Byte für Byte schickte, hielt den Abruf über 45 Sekunden offen
-  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Im Tick sind es 10
-  statt 20 Sekunden, und Kalender, die beim letzten Mal länger als 5 Sekunden brauchten, kommen nach den
-  schnellen (achte Runde): Echte Feeds antworten in unter 2 Sekunden, und jede Sekunde fehlt den anderen
-  Kalendern des Ticks. Höchstens 3 Abrufe
+  und den Tick damit für immer auf. Nur die DNS-Abfrage hat das Timeout des Resolvers. Bis #32 hatte das
+  Verbinden 20 Sekunden und der Tick 10 (achte Runde): Ein Kalender, der 10 bis 20 Sekunden lädt, liess sich
+  verbinden, scheiterte aber in jedem Tick; jetzt gelten für beide 10. Kalender, die zuletzt länger als
+  2,5 Sekunden brauchten, kommen im Tick nach den schnellen: Echte Feeds antworten in unter 2 Sekunden,
+  und jede Sekunde fehlt den anderen Kalendern. Die Dauer steht in der Datenbank (`source_seconds`), als
+  schlechtester Wert, der sich mit jedem Lesen halbiert (#32: im Speicher und nur das letzte Lesen, ab
+  5 Sekunden, hielten Kalender mit 4,9 Sekunden, mit schnell und langsam im Wechsel oder mit einem Neustart
+  alle 3 Ticks ehrliche Kalender bis 30 Minuten auf, simuliert von CS 2). Höchstens 3 Abrufe
   für die Seiten und einer für den Tick laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält; Versuche
   der Seiten halten so den Tick nie auf (siebte Runde). Ein leeres Lesen nach der Frist gilt als Timeout,
   nicht als Ende der Antwort, damit kein abgeschnittener Kalender gespeichert wird. Als öffentlich gilt auch
@@ -205,7 +230,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   nicht als bekannte gilt (sechste Runde). Andere Regeln ab 1601, die weiterlaufen, beginnen 1970: Die
   Zeiten seither sind dieselben, und es sind 56 statt 425 Jahre zum Ausrechnen.
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
-  20 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
+  10 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
   derselbe Link verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten
   Zeiten zurück.

@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -489,8 +489,8 @@ def _tell_both(
 
 
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
-# Seconds per tick for reading calendars. One calendar takes at most 20 s to load and 11 s to read
-# (ics_parse.HARD_SECONDS), so a tick ends after about 95 s at worst, well within the 240 s of the
+# Seconds per tick for reading calendars. One calendar takes at most 10 s to load and 11 s to read
+# (ics_parse.HARD_SECONDS), so a tick ends after about 85 s at worst, well within the 240 s of the
 # Azure ingress.
 SYNC_BUDGET = 60.0
 
@@ -516,8 +516,13 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
 
 
 _SYNCING = threading.Lock()
-_LAST_SECONDS: dict[int, float] = {}  # how long each calendar took in the last tick
-SLOW = 5.0  # seconds; an honest feed answers and is read within 2
+# A calendar that took longer than this lately is read after the quick ones: an honest feed answers
+# and is read within 2 s (#32: 5 s let calendars of 4.9 s go first every time).
+SLOW = 2.5
+# What a calendar took at worst lately (source_seconds) halves with every read, so one slow answer
+# counts for a few ticks and slow and quick in turn stays slow (#32: in memory, the last read only,
+# alternating or a restart every 3 ticks kept a slow calendar in front).
+SLOW_FADES = 0.5
 
 
 def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int]) -> dict[str, int]:
@@ -536,15 +541,15 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             CalendarSettings.student_id,
         )
     ).all()
-    # Calendars that failed come last (above), and so do those that took long last time, if they
-    # worked: a few slow ones must not hold up all the others (eighth round). In memory: after a
-    # restart every calendar counts as quick once.
-    due.sort(key=lambda s: (s.source_error is not None, _LAST_SECONDS.get(s.student_id, 0) > SLOW))
+    # Calendars that failed come last (above), and so do those that took long lately, if they
+    # worked: a few slow ones must not hold up all the others (eighth round, #32).
+    due.sort(key=lambda s: (s.source_error is not None, (s.source_seconds or 0) > SLOW))
     stop_at = time.monotonic() + budget
     for index, settings in enumerate(due):
         if time.monotonic() > stop_at:
             counts["calendars_postponed"] = len(due) - index
             break
+        student_id, before = settings.student_id, settings.source_seconds
         began = time.monotonic()
         try:
             busy.sync(db, settings, now)
@@ -555,11 +560,23 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             break
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
-            log.exception("Reading the calendar of student %s failed", settings.student_id)
+            log.exception("Reading the calendar of student %s failed", student_id)
+            _note_seconds(db, student_id, time.monotonic() - began, before)
             continue
         counts["calendars_synced"] += 1
-        _LAST_SECONDS[settings.student_id] = time.monotonic() - began
+        _note_seconds(db, student_id, time.monotonic() - began, before)
     return counts
+
+
+def _note_seconds(db: Session, student_id: int, seconds: float, before: float | None) -> None:
+    """The worst time lately (source_seconds): this read, or the one before, halved."""
+    worst = max(seconds, (before or 0.0) * SLOW_FADES)
+    db.execute(
+        update(CalendarSettings)
+        .where(CalendarSettings.student_id == student_id)
+        .values(source_seconds=round(worst, 2))
+    )
+    db.commit()
 
 
 def suspension_lifted(

@@ -59,10 +59,11 @@ HORIZON = timedelta(days=28)  # FR-32: the next four weeks
 FAILING_AFTER = timedelta(hours=24)
 MAX_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 3
-FETCH_SECONDS = 20  # all hops together, also connecting, TLS and headers (_DeadlineStream)
-# In the tick less: real feeds answer within 2 s, and every second here is taken from the other
-# calendars of the tick (review of PR #14 by CS 2, eighth round). Connecting keeps the 20.
-TICK_FETCH_SECONDS = 10
+# All hops together, also connecting, TLS and headers (_DeadlineStream). Real feeds answer within
+# 2 s, and every second in the tick is taken from the other calendars (review of PR #14 by CS 2,
+# eighth round: 10 in the tick). #32: the same when connecting, which had 20: a calendar that
+# loads in 10 to 20 s could be connected but then failed in every tick.
+FETCH_SECONDS = 10
 MAX_PROPOSALS = 60
 QUARTER = timedelta(minutes=15)
 
@@ -138,7 +139,8 @@ def pinned(url: str, address: Address) -> tuple[str, dict[str, str], dict[str, s
 
 # Fetches at a time, each holds up to 5 MB in the web server (sixth round): 3 for the pages and
 # 1 for the tick, so tries from the pages never stop the tick (seventh round).
-FETCHES = {"page": threading.BoundedSemaphore(3), "tick": threading.BoundedSemaphore(1)}
+PAGE_FETCHES = 3
+FETCHES = {"page": threading.BoundedSemaphore(PAGE_FETCHES), "tick": threading.BoundedSemaphore(1)}
 
 
 class FetchBusy(Busy):
@@ -264,7 +266,7 @@ def fetch(url: str, user: str = "page") -> bytes:
     if not slot.acquire(timeout=1):
         raise FetchBusy("Too many calendars are being read right now. Try again in a minute.")
     try:
-        return _fetch(url, TICK_FETCH_SECONDS if user == "tick" else FETCH_SECONDS)
+        return _fetch(url, FETCH_SECONDS)
     except SourceError:
         raise
     except (httpcore.TimeoutException, TimeoutError):
@@ -373,7 +375,7 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
     """Read the connected calendar again and replace the stored busy times. A failure keeps the
     old busy times and records the reason, which the calendar page shows.
 
-    Reading takes up to 20 seconds. If the student disconnected or pasted a new link meanwhile,
+    Reading takes up to 10 seconds. If the student disconnected or pasted a new link meanwhile,
     nothing is written: the tick wrote the busy times of the old link back (review of PR #14 by
     CS 2). The row is locked and read again, so a disconnect waits until this is stored."""
     url = settings.source_url

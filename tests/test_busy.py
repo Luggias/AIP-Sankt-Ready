@@ -532,10 +532,10 @@ def test_fr33_overlapping_windows_on_one_day_give_no_proposal_twice():
 
 
 def test_fetch_waits_for_the_server_only_as_long_as_is_left(web, monkeypatch):
-    """The 20 seconds hold for all hops together: each ends at the same deadline, and a redirect
-    after the time is up is not followed (third and sixth round)."""
+    """The 10 seconds (20 before #32) hold for all hops together: each ends at the same deadline,
+    and a redirect after the time is up is not followed (third and sixth round)."""
     deadlines: list[float] = []
-    now = iter([0, 0, 15, 25])  # the deadline is set at 0; hops start at 0, 15 and 25 s
+    now = iter([0, 0, 8, 12])  # the deadline is set at 0; hops start at 0, 8 and 12 s
     monkeypatch.setattr(busy.clock, "monotonic", lambda: next(now))
 
     @contextmanager
@@ -546,7 +546,7 @@ def test_fetch_waits_for_the_server_only_as_long_as_is_left(web, monkeypatch):
     monkeypatch.setattr(busy, "_open", open_)
     with pytest.raises(busy.SourceError, match="too slow"):
         busy.fetch("https://calendar.example.com/a.ics")
-    assert deadlines == [20, 20]
+    assert deadlines == [10, 10]
 
 
 # --- Review of PR #14 by CS 2, fourth round -------------------------------------------------
@@ -1047,7 +1047,8 @@ def test_a_dead_fork_server_is_started_again_without_the_secrets(monkeypatch):
 
 
 def test_the_tick_gives_a_fetch_10_seconds(web, monkeypatch):
-    """Eighth round: every second of a slow feed is taken from the other calendars of the tick."""
+    """Eighth round: every second of a slow feed is taken from the other calendars of the tick.
+    #32: connecting from the page has the same 10 s, so what connects also reads in the tick."""
     deadlines: list[float] = []
     monkeypatch.setattr(busy.clock, "monotonic", lambda: 100.0)
 
@@ -1059,4 +1060,4 @@ def test_the_tick_gives_a_fetch_10_seconds(web, monkeypatch):
     monkeypatch.setattr(busy, "_open", open_)
     busy.fetch("https://calendar.example.com/a.ics", "tick")
     busy.fetch("https://calendar.example.com/a.ics")
-    assert deadlines == [110.0, 120.0]
+    assert deadlines == [110.0, 110.0]

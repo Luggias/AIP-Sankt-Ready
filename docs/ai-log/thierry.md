@@ -1361,3 +1361,26 @@ kleinere). Alles in diesem PR, wie in der sechsten Runde verlangt.
   3 Minuten. Der Test nimmt jetzt drei Versuche und eine kurze Wartezeit.
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
+
+## 2026-11-30: Issue #32, Mail-Budget hart, FR-29 als Sammelmail, Fairness im Tick (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** «Fang an mit Issue 32». Entscheide dazu: höchstens 15 kommende Buchungen einbauen (mit
+BWL 2 noch zu bestätigen), Namen im Profil selbst prüfen (Code von CS 2), alles in einem PR.
+
+**Was zurückkam:**
+- Hartes Budget: 200 für alle Mails ausser Registrierung und Reset (120 Sessions, 40 Entfernungen, 40 für
+  Mails, die rausmüssen), dazu deren eigene 80, mit `try_hit` und Rückgabe bei Fehler; die Mails des Ticks
+  zählen in einem Schritt und halten an den 200.
+- FR-29: eine Sammelmail an die gesperrte Person; die Mail an die Partnerin ab 48 h vor Beginn auch auf den
+  Session-Mails. FR-12-Erinnerung auf den 30 der buchenden Person. Absagen über dem Limit für Entfernungen
+  wie unter 48 h, mit dem Hinweis, den Eintrag selbst zu löschen. `_tell_both` mit Pflicht-Flag `system`.
+- Einladung: der Link von Sankt Ready zuerst, Text der Studis hinter «> ». Namen nur Buchstaben, Akzente und
+  `' ’ . -` (Server und Formular); Test A5 von CS 2 angepasst.
+- Tick: Dauer pro Kalender in der DB (`source_seconds`, halbiert sich pro Lesen), langsam ab 2,5 s;
+  Verbinden mit 10 s wie der Tick; das Verbinden wartet bis 24 s auf den Prozess.
+
+**Was ich geprüft oder korrigiert habe:** Zwei Dinge selbst gesehen: Die Sammelmail hätte das Entfernen des
+Eintrags (FR-37) für die gesperrte Person ganz gestrichen; jetzt entfernt sie ihn bei einer Session wie
+bisher. Und ein Befehl zur Gegenprobe hätte mit `git checkout -- datei` meine offenen Änderungen gelöscht;
+das Sicherheitsnetz hat ihn gestoppt, danach mit Sicherungskopien. Jede neue Regel schlägt als Mutation
+fehl; Migration gegen ein frisches Postgres rauf, runter, rauf.

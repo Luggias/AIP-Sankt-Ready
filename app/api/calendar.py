@@ -273,7 +273,7 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         )
     now = utcnow()
     # No transaction and no connection from the pool stays open while the link is read, up to
-    # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
+    # 45 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
     db.commit()
     try:
         # The process for the pages taken: no fetch at all, so nothing is loaded for nothing
@@ -288,8 +288,10 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     try:
         # Loaded: wait for the process as long as it can take, not 1 s (eighth round: three
-        # fetches at once, one process, two lost their try)
-        return busy.parse_busy(ics, now, now + busy.HORIZON, wait=ics_parse.HARD_SECONDS + 1)
+        # fetches at once, one process, two lost their try). #32: as long as the other fetches
+        # of the pages can take it in turn, else the third of three lost its try after 12 s.
+        wait = (busy.PAGE_FETCHES - 1) * (ics_parse.HARD_SECONDS + 1)
+        return busy.parse_busy(ics, now, now + busy.HORIZON, wait=wait)
     except busy.Busy:  # loaded, but no process free after all: the try counts (seventh round),
         # otherwise an account could make the server load links without end
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, BUSY) from None

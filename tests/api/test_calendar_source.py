@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import app.models as m
 from app.config import get_settings
-from app.services import busy, jobs, rate_limit
+from app.services import busy, ics_parse, jobs, rate_limit
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_calendar_invitations import booked  # noqa: F401  (fixture)
 from tests.api.test_setup_deadline import quarter_hour
@@ -562,19 +562,52 @@ def test_the_tick_takes_calendars_that_were_slow_last(
     db: Session,
     monkeypatch,
 ):
-    """A calendar that took 25 s last time comes after the quick ones (eighth round); and the
-    tick gives a fetch 10 s, not 20."""
-    from app.services import jobs as jobs_module
-
+    """A calendar that took long lately comes after the quick ones (eighth round). #32: the time
+    is in the database (a restart does not make it quick), slow is from 2.5 s (4.9 s went first),
+    and the worst time halves per read, so quick and slow in turn stays slow."""
     anna, ben, *_ = booked
     for client in (anna, ben):
         assert connect(client).status_code == 200
     rows = list(db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)))
     later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
     first, second = (r.student_id for r in rows)
+    rows[0].source_seconds = 4.9
+    rows[1].source_seconds = None
+    db.commit()
     order: list[int] = []
     monkeypatch.setattr(busy, "sync", lambda db, settings, now: order.append(settings.student_id))
-    monkeypatch.setattr(jobs_module, "_LAST_SECONDS", {first: 25.0})  # nothing from other tests
     jobs.sync_calendars(db, later)
     assert order == [second, first]
-    assert busy.TICK_FETCH_SECONDS == 10 < busy.FETCH_SECONDS
+    db.expire_all()
+    # read quickly now (the stand-in above): halved, 2.45, quick again next time
+    assert db.get(m.CalendarSettings, first).source_seconds == 2.45
+    assert db.get(m.CalendarSettings, second).source_seconds < jobs.SLOW
+
+
+def test_32_slow_and_quick_in_turn_stays_slow():
+    """Simulated with 50 honest calendars, slow and quick in turn kept 6 calendars in front for
+    30 minutes. The worst time halves with each read: 20 s, then quick, is still 10 s."""
+    worst = None
+    for seconds in (20.0, 0.1, 20.0, 0.1):
+        worst = max(seconds, (worst or 0.0) * jobs.SLOW_FADES)
+        assert worst > jobs.SLOW
+
+
+def test_32_connecting_has_the_deadline_of_the_tick_and_waits_for_the_other_fetches(
+    client: TestClient, outbox: Outbox, server, monkeypatch
+):
+    """#32: a calendar that loads in 10 to 20 s could be connected (20 s) but failed in every tick
+    (10 s); now 10 s for both. And three fetches done at once share one process: the third waited
+    12 s and lost its try; now it waits as long as the two before it can take."""
+    assert busy.FETCH_SECONDS == 10
+    waits: list[float] = []
+    real = busy.parse_busy
+
+    def parse(ics, start, end, user="page", wait=None):
+        waits.append(wait)
+        return real(ics, start, end, user, wait)
+
+    monkeypatch.setattr(busy, "parse_busy", parse)
+    sign_up(client, outbox)
+    assert connect(client).status_code == 200
+    assert waits == [(busy.PAGE_FETCHES - 1) * (ics_parse.HARD_SECONDS + 1)] == [24]
