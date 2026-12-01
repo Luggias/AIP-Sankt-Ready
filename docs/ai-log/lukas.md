@@ -557,3 +557,7 @@ dem Listener. Nicht im Browser mit dem Test für den Back/Forward-Cache geprüft
 
 **Gelernt:** Eine Seite mit eigenem Einstieg (`call.html`) erbt nichts aus `main.tsx`; was für alle Seiten gelten
 soll, gehört in ein Modul, das jeder Einstieg importiert.
+Die unabhängigen Reviews (Code und Security) der Änderung: im Build importieren beide Einstiege den Listener; ein
+Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-Review nennt zwei ältere Punkte der
+Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
+`sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
