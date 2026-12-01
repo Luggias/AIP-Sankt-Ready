@@ -1416,3 +1416,27 @@ durchgelassen («ú» und zwei weitere); die Akzente werden jetzt am zerlegten N
 als langsam, also stand im Test zur Minute des Ticks plötzlich nur ein Kalender; der Test setzt jetzt eine
 Dauer. 14 Gegenproben mit Sicherungskopien, jede schlägt fehl. Gegen ein frisches Postgres: ein Kopf,
 Migration rauf, runter, rauf, `alembic check`, `tests/db` 20 grün; die App zählt dort in der Datenbank.
+
+## 2026-12-01: Zweite Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der zweiten Review von CS 2 (drei wichtige Punkte, mit denen er freigibt, acht
+kleinere). Alles in diesem PR, auch der Reset, der älter ist als der PR.
+
+**Was zurückkam:**
+- Die Budgets zählen auf einem eigenen Pool von 3 Verbindungen (`db.counting_sessions`): Auf dem Pool der
+  Anfragen warteten 16 gleichzeitige Anfragen 30 Sekunden aufeinander, und die App stand still.
+- FR-12: Die Erinnerung zahlt die zwei möglichen Absagen gleich mit, auf die 200 und die 120; die Absagen
+  zählen beim Senden nur noch ihre Entfernungen, auf die 15 der buchenden Person.
+- Statt 15 Sessions für beide Rollen: 15 Buchungen, 15 gebuchte eigene Slots und 3 Sessions pro Paar; die
+  Suche zeigt Slots nicht, die man wegen einer Grenze nicht buchen könnte.
+- Kleinere Punkte: keine nackte Domain im Ort vor Ort (auch nicht mit den Punkten anderer Schriften), jeder Job
+  des Ticks für sich, eine Mail, die sich nicht bauen lässt, wartet; Mail zum Reset nach der Antwort, argon2
+  auch für eine Adresse mit Konto; abgelehnte Anfragen zählen auf die IP; ehrlicheres Log, wenn die Datenbank
+  nicht zählen kann; Doku zu den Limits im Speicher und zu den Absagen mit Punkt; alte Kommentare.
+
+**Was ich geprüft oder korrigiert habe:** Gegen ein frisches Postgres mit dem echten Engine der App gemessen:
+30 gleichzeitige Resets mit der alten Verdrahtung 30,2 s und 25-mal 503 (CS 2 hatte 30,2 s und 22-mal), mit
+dem eigenen Pool 0,2 s und alle 202. Die neuen Tests zu FR-12 zählten zuerst absolut und schlugen fehl, weil
+die Buchung selbst schon Session-Mails zählt; sie vergleichen jetzt vorher und nachher. 14 Gegenproben, jede
+schlägt fehl. Migration rauf, runter, rauf, `alembic check`, `tests/db` 21 grün.
+

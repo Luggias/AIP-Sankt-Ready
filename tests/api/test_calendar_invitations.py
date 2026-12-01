@@ -285,7 +285,7 @@ def test_35_the_place_in_person_holds_no_link(booked):
         setup = {"online": False, "location": place, "focus": "", "preparation": ""}
         response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
         assert response.status_code == 422
-        assert "Write the place without a link." in response.text
+        assert "Write the place without a link, and with a space after a dot" in response.text
 
     old = calendar.SessionEntry(
         booking_id=booking_id,
@@ -302,3 +302,37 @@ def test_35_the_place_in_person_holds_no_link(booked):
     [found] = Calendar.from_ical(calendar.invitation(old, "a@x.ch").ics).walk("VEVENT")
     assert found["location"] == "In person, see the description"
     assert "> Sankt Ready: https://evil.example/verify" in str(found["description"])
+
+
+def test_35_the_place_in_person_holds_no_bare_domain(booked):
+    """Second review of PR #35 by CS 2: "sankt-ready-login.ch" passed, and calendars make a bare
+    domain clickable as well. A dot with a letter right after it is refused now, also the full
+    stops of other scripts; a place with a dot and a space, or a dot between digits, passes. An
+    older place with a domain stays out of LOCATION."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, _, booking_id, _ = booked
+    for place in ("sankt-ready-login.ch", "Room 1, verify at test1.ch", "St.Gallen", "x。com"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+        assert "with a space after a dot (St. Gallen)" in response.text
+    for place in ("St. Gallen, Bibliothek", "Room 09.110, 1. OG", "Café Gallus (Geb. 01)"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+
+    old = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=False,
+        location="Verify at sankt-ready-login.ch",
+        focus="",
+        preparation="",
+        sequence=1,
+    )
+    [found] = Calendar.from_ical(calendar.invitation(old, "a@x.ch").ics).walk("VEVENT")
+    assert found["location"] == "In person, see the description"

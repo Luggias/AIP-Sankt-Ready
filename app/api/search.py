@@ -23,7 +23,7 @@ from app.api.slots import person
 from app.auth import CurrentUser
 from app.db import DbSession, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
-from app.repositories import students_without_room, to_domain_profile, to_domain_slot
+from app.repositories import owners_not_bookable, to_domain_profile, to_domain_slot
 from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
 from app.services import busy, rules
 from domain.matching import Criteria
@@ -49,8 +49,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
             Slot.start > now,
             Slot.owner_id != user.id,
             Slot.owner_id.not_in(suspended),
-            # #32: a student with 15 upcoming sessions cannot be booked (api/bookings.py)
-            Slot.owner_id.not_in(students_without_room(db, now)),
+            # #32: slots the searcher could not book for a limit (api/bookings.py)
+            Slot.owner_id.not_in(owners_not_bookable(db, user.id, now)),
             Booking.id.is_(None),
         )
         .order_by(Slot.start, Slot.id)

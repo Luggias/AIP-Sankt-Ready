@@ -9,14 +9,16 @@ a name of their own per test and are deleted afterwards.
 
 import os
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, delete, select
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 import app.models as m
+from app.db import counting_sessions
 from app.services import rate_limit
 from app.services.rate_limit import DAY, RateLimiter, try_hit_all
 
@@ -93,3 +95,46 @@ def test_hours_older_than_a_day_no_longer_count(budgets):
         hours = db.scalars(select(m.RateCount.hour).where(m.RateCount.name == tag)).all()
     assert hour - timedelta(days=3) not in hours
     assert sorted(hours)[-1] == hour
+
+
+def test_requests_that_hold_their_connection_still_count():
+    """Second review of PR #35 by CS 2: counted on the pool of the requests, 16 requests at the
+    same moment, each holding its own connection, waited for a 16th that never came free (30 s,
+    measured with uvicorn), and the app stood still. On a pool of its own (db.counting_sessions)
+    they count at once. Here the requests have 4 connections, all held by 4 requests that count
+    at the same moment."""
+    requests = create_engine(POSTGRES_URL, pool_size=4, max_overflow=0, pool_timeout=2)
+    tag = f"test-{uuid4().hex[:8]}"
+    limiter = RateLimiter(100, DAY, shared=tag)
+
+    def four_requests(make) -> tuple[list[bool], float]:
+        rate_limit.count_in_database(make)
+        results: list[bool] = []
+        start = threading.Barrier(4)
+
+        def request() -> None:
+            with Session(requests) as db:
+                db.execute(select(1))  # holds its connection, like a request with a session
+                start.wait()
+                results.append(limiter.try_hit("all"))
+
+        threads = [threading.Thread(target=request) for _ in range(4)]
+        began = time.monotonic()
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return results, time.monotonic() - began
+
+    counting = counting_sessions(POSTGRES_URL)
+    try:
+        assert four_requests(sessionmaker(bind=requests))[0] == [False] * 4  # before: timed out
+        results, seconds = four_requests(counting)
+        assert results == [True] * 4
+        assert seconds < 2
+    finally:
+        rate_limit.count_in_database(None)
+        with Session(requests) as db, db.begin():
+            db.execute(delete(m.RateCount).where(m.RateCount.name == tag))
+        requests.dispose()
+        counting.kw["bind"].dispose()

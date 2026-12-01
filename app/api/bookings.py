@@ -31,11 +31,12 @@ from app.models import (
     Slot,
 )
 from app.repositories import (
-    MAX_UPCOMING_SESSIONS,
+    MAX_SESSIONS_PER_PAIR,
+    MAX_UPCOMING_BOOKINGS,
+    booking_limit,
     is_booked,
     received_with_sessions,
     to_domain_slot,
-    upcoming_sessions,
 )
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
 from app.services import calendar, rules, session_mail
@@ -57,8 +58,12 @@ Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
 NOT_AVAILABLE = "This slot is no longer available."
 FULL = (
-    f"You can have at most {MAX_UPCOMING_SESSIONS} upcoming sessions, booked or in your own "
-    "slots. Cancel one or wait until one has taken place."
+    f"You can have at most {MAX_UPCOMING_BOOKINGS} upcoming bookings. Cancel one or wait until "
+    "one has taken place."
+)
+PAIR_FULL = (
+    f"You can have at most {MAX_SESSIONS_PER_PAIR} upcoming sessions with the same student. "
+    "Book someone else or wait until one has taken place."
 )
 
 
@@ -96,12 +101,12 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
     problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
     if problem:  # review of PR #5: nobody has two sessions at the same time
         raise HTTPException(status.HTTP_409_CONFLICT, problem)
-    # #32: upcoming sessions in both roles, of both students (repositories.py); the search hides
-    # the slots of a student without room
-    if upcoming_sessions(db, user.id, now) >= MAX_UPCOMING_SESSIONS:
-        raise HTTPException(status.HTTP_409_CONFLICT, FULL)
-    if upcoming_sessions(db, slot.owner_id, now) >= MAX_UPCOMING_SESSIONS:
-        raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE)
+    # #32: the bookings of the booker, the sessions of the two and the booked slots of the owner
+    # (repositories.py); the search hides the slots that would hit the last two
+    limit = booking_limit(db, user.id, slot.owner_id, now)
+    if limit is not None:
+        message = {"bookings": FULL, "pair": PAIR_FULL}.get(limit, NOT_AVAILABLE)
+        raise HTTPException(status.HTTP_409_CONFLICT, message)
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)

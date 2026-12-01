@@ -249,8 +249,8 @@ def test_32_a_partner_far_from_the_session_counts_on_the_session_mails(
     pair, db: Session, outbox: Outbox
 ):
     """#32: the partners' mails of a suspension count on mails_total; those about a session within
-    48 hours must arrive (they keep the 40 of mails_total), later ones also count on
-    session_mails_total, so a suspension with many bookings cannot use up the 40."""
+    48 hours must arrive (they keep the last 15 of mails_total), later ones also count on
+    session_mails_total, so a suspension with many bookings cannot use up the 15."""
     from app.services import rate_limit
 
     anna, ben, _ = pair
@@ -269,37 +269,72 @@ def test_32_a_partner_far_from_the_session_counts_on_the_session_mails(
     assert [mail.to for mail in outbox.mails].count(BEN) == 1  # Ben's own mail must arrive too
 
 
-def test_32_at_most_15_upcoming_sessions_booked_or_in_own_slots(pair, db: Session, outbox: Outbox):
-    """#32 (agreed by CS 1, to confirm with BWL 2): only the clash check limited bookings, and a
-    suspension cancels them all at once with a mail to each partner. Review of PR #35 by CS 2:
-    only the booked ones counted, so 15 bookings and 30 own slots that others booked made 46
-    mails. Now 15 sessions in both roles; the slots of someone without room cannot be booked."""
-    from app.repositories import MAX_UPCOMING_SESSIONS, students_without_room
+PAIR_FULL = (
+    "You can have at most 3 upcoming sessions with the same student. Book someone else or wait "
+    "until one has taken place."
+)
+
+
+def test_35_one_account_cannot_take_all_the_slots_of_someone(pair, db: Session, outbox: Outbox):
+    """#32 (agreed by CS 1, to confirm with BWL 2). Second review of PR #35 by CS 2: with 15
+    sessions for both roles, one account that booked 15 slots of Anna left her unable to book
+    anyone, and her other slots to everyone, for free and every week. Now at most 3 upcoming
+    sessions per pair, either way round, and Anna's own bookings do not depend on her slots."""
+    from app.repositories import MAX_SESSIONS_PER_PAIR, owners_not_bookable
 
     anna, ben, ben_id = pair
     carla = TestClient(app)
     sign_up(carla, outbox, "carla.rossi@student.unisg.ch", name="Carla Rossi")
-    for i in range(10):  # Ben books 10 of Anna's slots
-        booked = ben.post("/api/bookings", json={"slot_id": publish(anna, 30 + 2 * i)})
-        assert booked.status_code == 201
-    bens = [publish(ben, 60 + 2 * i) for i in range(6)]
-    for slot in bens[:5]:  # and Carla 5 of Ben's: 15 for Ben
-        assert carla.post("/api/bookings", json={"slot_id": slot}).status_code == 201
-    assert MAX_UPCOMING_SESSIONS == 15
-    assert students_without_room(db, datetime.now(UTC)) == {ben_id}
+    annas = [publish(anna, 30 + 2 * i) for i in range(5)]
+    for slot in annas[:3]:
+        assert ben.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    assert MAX_SESSIONS_PER_PAIR == 3
+    refused = ben.post("/api/bookings", json={"slot_id": annas[3]})
+    assert (refused.status_code, refused.json()["detail"]) == (409, PAIR_FULL)
+    anna_id = anna.get("/api/me").json()["id"]
+    assert owners_not_bookable(db, ben_id, datetime.now(UTC)) == {anna_id}
+    refused = anna.post("/api/bookings", json={"slot_id": publish(ben, 60)})  # the other way
+    assert (refused.status_code, refused.json()["detail"]) == (409, PAIR_FULL)
 
-    refused = ben.post("/api/bookings", json={"slot_id": publish(anna, 80)})
-    assert (refused.status_code, refused.json()["detail"]) == (
-        409,
-        "You can have at most 15 upcoming sessions, booked or in your own slots. Cancel one or "
-        "wait until one has taken place.",
-    )
-    refused = carla.post("/api/bookings", json={"slot_id": bens[5]})  # Ben has no room
+    assert carla.post("/api/bookings", json={"slot_id": annas[3]}).status_code == 201
+    assert anna.post("/api/bookings", json={"slot_id": publish(carla, 70)}).status_code == 201
+
+
+def test_35_at_most_15_bookings_and_15_booked_own_slots_apart(
+    pair, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """#32: a suspension (FR-29) cancels every upcoming session with a mail to each partner, so
+    their number is bounded: 15 that the student booked and 15 that others booked in their slots,
+    30 at most (review of PR #35 by CS 2: 15 bookings and 30 booked own slots made 46 mails).
+    Apart since the second round, so full own slots do not stop one's own bookings. Here with 2
+    instead of 15, so the test needs few students."""
+    from app import repositories
+
+    assert (repositories.MAX_UPCOMING_BOOKINGS, repositories.MAX_BOOKED_OWN_SLOTS) == (15, 15)
+    monkeypatch.setattr(repositories, "MAX_UPCOMING_BOOKINGS", 2)
+    monkeypatch.setattr(repositories, "MAX_BOOKED_OWN_SLOTS", 2)
+    anna, ben, ben_id = pair
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.rossi@student.unisg.ch", name="Carla Rossi")
+    annas = [publish(anna, 30 + 2 * i) for i in range(3)]
+    carlas = [publish(carla, 60 + 2 * i) for i in range(3)]
+    for slot in annas[:2]:  # Ben books 2 of Anna's slots: hers are full
+        assert ben.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    refused = carla.post("/api/bookings", json={"slot_id": annas[2]})
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
         "This slot is no longer available.",
     )
-    assert carla.post("/api/bookings", json={"slot_id": publish(anna, 90)}).status_code == 201
+    anna_id = anna.get("/api/me").json()["id"]
+    carla_id = carla.get("/api/me").json()["id"]
+    assert anna_id in repositories.owners_not_bookable(db, carla_id, datetime.now(UTC))
+    assert anna.post("/api/bookings", json={"slot_id": carlas[0]}).status_code == 201  # hers
+
+    refused = ben.post("/api/bookings", json={"slot_id": carlas[1]})  # Ben has 2 bookings
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "You can have at most 15 upcoming bookings. Cancel one or wait until one has taken place.",
+    )
 
 
 # --- Review of PR #35 by CS 2 ---------------------------------------------------------------

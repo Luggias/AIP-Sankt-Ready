@@ -154,6 +154,9 @@ const toSetup = (f: FormFields): SetupFields => {
 }
 
 const CALL_LABEL = "Video call in Sankt Ready"
+// A link in the place of a session in person, as app/schemas.py LINKISH: "://", "www.", or a dot
+// with a letter right after it, like in a domain (also the full stops of other scripts)
+const LINKISH = /:\/\/|\bwww\.|[\p{L}\p{N}_][.\u3002\uff0e\uff61]\p{L}/iu
 
 /** The partner's values where they differ from one's own edits, for the notice (review of PR #8:
  * "shown above" only showed the place or link, not focus and preparation). */
@@ -202,9 +205,9 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       setError("Paste the meeting link, starting with https://.")
       return
     }
-    // In person no link: calendars make it clickable as the place (app/schemas.py LINKISH)
-    if (!body.online && /:\/\/|\bwww\./i.test(body.location)) {
-      setError("Write the place without a link.")
+    // In person no link, not even a bare domain: calendars make it clickable as the place
+    if (!body.online && LINKISH.test(body.location)) {
+      setError("Write the place without a link, and with a space after a dot (St. Gallen).")
       return
     }
     setError(undefined)

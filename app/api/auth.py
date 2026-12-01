@@ -9,7 +9,7 @@ from datetime import timedelta
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -67,18 +67,29 @@ MAIL_FAILED = "We could not send the e-mail. Try again in a few minutes."
 
 def _check_mail_limits(request: Request, email: str) -> bool:
     """Raise 429/503 for the requester's own excess; return False if the mail must be skipped
-    silently (the inbox of ``email`` had enough today, maybe because of someone else)."""
+    silently (the inbox of ``email`` had enough today, maybe because of someone else).
+
+    Every request that gets past the 429 counts on the limit of its IP, also one refused with 503
+    or skipped (second review of PR #35 by CS 2): before, only a mail that went counted, so a
+    machine could send requests into a full budget without end."""
     ip = rate_limit.client_ip(request)
     own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
     if own or rate_limit.mails_by_ip.blocked(ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS)
+    rate_limit.mails_by_ip.hit(ip)
     if rate_limit.account_mails_total.blocked("all"):  # their own 80 (rate_limit.py)
-        log.error("Daily mail budget used up; no more mails until tomorrow")
+        log.error("Daily mail budget used up or not readable; no mail sent")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
     return not rate_limit.mails_by_account.blocked(email)
 
 
-def _send(request: Request, mailer: EmailSender, mail: Mail | None, to: str) -> None:
+def _send(
+    request: Request,
+    mailer: EmailSender,
+    mail: Mail | None,
+    to: str,
+    later: BackgroundTasks | None = None,
+) -> None:
     """Send and count the mail. A provider error becomes a clear 503 instead of a 500, and is
     not counted, so trying again is possible (review of package B).
 
@@ -88,11 +99,17 @@ def _send(request: Request, mailer: EmailSender, mail: Mail | None, to: str) -> 
 
     ``mail`` None: a reset for an address without an account, counted all the same (review of
     PR #35 by CS 2): otherwise the 80, and the 3 per hour of one address, ran out only for
-    addresses with an account, and the answers told which ones have one."""
+    addresses with an account, and the answers told which ones have one.
+
+    ``later``: the mail goes after the answer (the reset, second review of PR #35 by CS 2): the
+    call to Brevo took long only for an address with an account, so the time of the answer told
+    which ones have one; so did a 503 when Brevo failed. A failure is then only logged."""
     if not rate_limit.account_mails_total.try_hit("all"):
-        log.error("Daily mail budget for sign-up and reset used up; no more until tomorrow")
+        log.error("Daily mail budget for sign-up and reset used up or not countable; no mail")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
-    if mail is not None:
+    if mail is not None and later is not None:
+        later.add_task(_deliver, mailer, mail)
+    elif mail is not None:
         try:
             mailer.send(mail)
         except Exception:
@@ -102,7 +119,15 @@ def _send(request: Request, mailer: EmailSender, mail: Mail | None, to: str) -> 
     ip = rate_limit.client_ip(request)
     rate_limit.mails_by_account_and_ip.hit(f"{to}|{ip}")
     rate_limit.mails_by_account.hit(to)
-    rate_limit.mails_by_ip.hit(ip)
+
+
+def _deliver(mailer: EmailSender, mail: Mail) -> None:
+    """A mail sent after the answer (_send): a failure is logged and not counted."""
+    try:
+        mailer.send(mail)
+    except Exception:
+        rate_limit.account_mails_total.undo("all")
+        log.exception("Sending %r failed", mail.subject)
 
 
 def me_out(user: User, profile: Profile | None) -> MeOut:
@@ -120,6 +145,9 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     if not _check_mail_limits(request, body.email):
         return Accepted()
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
+        # argon2 as for a new address, so the time of the answer does not tell that this one has
+        # an account (second review of PR #35 by CS 2, the same for the reset)
+        hash_password(body.password)
         mail = already_registered_mail(body.email, _link("/login"), _link("/forgot-password"))
         _send(request, mailer, mail, body.email)
         return Accepted()
@@ -243,9 +271,14 @@ def logout(request: Request, response: Response, db: DbSession) -> None:
 @router.post("/auth/password-reset", status_code=status.HTTP_202_ACCEPTED)
 @public
 def request_password_reset(
-    body: ResetRequestIn, request: Request, db: DbSession, mailer: Mailer
+    body: ResetRequestIn,
+    request: Request,
+    db: DbSession,
+    mailer: Mailer,
+    later: BackgroundTasks,
 ) -> Accepted:
-    """FR-24: send a reset link if the address has an account; answer the same either way."""
+    """FR-24: send a reset link if the address has an account; answer the same either way, also
+    in time: the mail goes after the answer (_send)."""
     try:
         email = normalize_hsg_email(body.email)
     except ValueError:
@@ -270,7 +303,8 @@ def request_password_reset(
         )
     )
     db.commit()
-    _send(request, mailer, password_reset_mail(email, _link("/reset-password", token=token)), email)
+    mail = password_reset_mail(email, _link("/reset-password", token=token))
+    _send(request, mailer, mail, email, later)
     return Accepted()
 
 

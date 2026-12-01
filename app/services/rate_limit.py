@@ -17,8 +17,10 @@ would count on its own and the login limits would double.
 The **daily budgets** (``shared``: the mails, the CV calls) are counted in Postgres, in the table
 rate_counts (review of PR #35 by CS 2): with minReplicas 0 the container stops after a quiet
 phase, and in memory every counter started from zero again, so 80 sign-ups, a pause and 80 more
-used up Brevo's 300 after a few rounds. In the database they hold across restarts. Tests on
-SQLite count them in memory (count_in_database is only called for Postgres, app/main.py).
+used up Brevo's 300 after a few rounds. In the database they hold across restarts. They count on
+a pool of connections of their own (db.counting_sessions, second round), not on the one of the
+requests, which hold their own connection while they count. Tests on SQLite count them in memory
+(count_in_database is only called for Postgres, app/main.py).
 
 The daily mail budget (#32, from the ninth round of the review of PR #14): sign-up, confirmation
 and reset mails have their 80 (account_mails_total), every other mail counts on mails_total
@@ -29,7 +31,10 @@ hours or with a point) at 25 (review of PR #35): the last 15 are kept for the ti
 
 Known limit: after a restart the limits in memory start from zero. Someone guessing passwords
 slowly, with pauses longer than the scale-down, is not stopped by them; argon2 keeps each guess
-slow. Mails and CV calls stay within their daily budgets, which are in the database.
+slow. The same holds for the limits per student, pair and address (urgent_mails_by_sender,
+deadline_mails_by_booker, removal_mails_by_sender, session_mails_by_sender and the others): an
+account gets its share again after a pause (second review of PR #35 by CS 2). Mails and CV calls
+still stay within their daily budgets, which are in the database.
 """
 
 import logging
@@ -250,7 +255,8 @@ def _count(weights: dict[str, tuple[int, int | None]]) -> bool:
             db.execute(delete(RateCount).where(RateCount.hour < _hour(now) - _KEEP))
         return True
     except SQLAlchemyError:
-        log.exception("Counting %s in the database failed", ", ".join(weights))
+        # the caller then logs its limit as reached: it is this error (second review of #35)
+        log.exception("Counting %s in the database failed; refused", ", ".join(weights))
         return False
 
 
@@ -359,7 +365,9 @@ removal_mails_total = RateLimiter(40, DAY, shared="removal_mails")
 urgent_mails_total = RateLimiter(25, DAY, shared="urgent_mails")
 # And at most 5 a day per student who cancels without a point: a cancellation 24 to 48 hours
 # ahead costs nothing and can be repeated, so 5 accounts are needed to fill the 25. Its own limit,
-# not the 30 below, which a student with several bookings that day may have used already.
+# not the 30 below, which a student with several bookings that day may have used already. One with
+# a point has no limit per student (second review of PR #35 by CS 2): the fourth point suspends
+# for 120 days (FR-28), so an account sends at most four, and the partner must learn of it.
 urgent_mails_by_sender = RateLimiter(5, DAY)
 # And per student who causes them (seventh round): otherwise 2 or 3 accounts that gather sessions
 # for a few days and then turn invitations off use up the 40 for everyone, every day.
@@ -368,8 +376,10 @@ removal_mails_by_sender = RateLimiter(15, DAY)
 # the two cancellations that may follow, counted together at the reminder: 4 per booking, so 5
 # bookings a day per booker. On a limit of its own, not on session_mails_by_sender: when those 30
 # were used up (8 bookings with invitations, or a setup saved again and again), the reminder fell
-# out of its window and the deadline with it. The cancellations then cost no further limit of the
-# booker; before, 4 accounts with 15 bookings each and no setup filled the 200 every day.
+# out of its window and the deadline with it. The cancellations are paid ahead with the reminder,
+# on mails_total and session_mails_total as well (second round: counted only on mails_total when
+# they went, 4 accounts that booked and agreed on nothing used up the 25 for urgent mails), and
+# remove their entries on removal_mails_by_sender of the booker.
 deadline_mails_by_booker = RateLimiter(20, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
 # account can cause at most a quarter of session_mails_total (a fifth before #32 lowered it to 120).

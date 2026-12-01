@@ -76,6 +76,11 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     bis 25 Stunden. Ist die Datenbank nicht erreichbar, geht die Mail nicht raus (lieber keine Mail als
     über dem Budget). Die Limits pro IP, Adresse, Person und Paar bleiben im Speicher und beginnen nach
     einem Neustart bei null; die Budgets begrenzen, was das erlaubt.
+  - Gezählt wird auf einem eigenen kleinen Pool von Verbindungen (3, höchstens 5 Sekunden Warten), nicht
+    auf dem der Anfragen (zweite Review PR #35, CS 2): Eine Anfrage zählt, während sie ihre eigene
+    Verbindung hält, und aus demselben Pool (5 + 10) warteten 16 gleichzeitige Anfragen auf eine 16., die
+    nie frei wurde, 30 Sekunden lang; die ganze App stand still. Gemessen gegen Postgres: 30 gleichzeitige
+    Resets dauerten so 30,2 Sekunden, 25 gaben 503; mit dem eigenen Pool 0,2 Sekunden, alle 202.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
     Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
@@ -94,13 +99,15 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     die 200, und danach ging auch keine Mail des Ticks mehr). Pro Person, weil sie zwischen 24 und 48
     Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde); so braucht es 5 Konten für die
     25. Kostet sie einen Punkt (unter 24 Stunden), zählt sie nur auf die 25.
-  - Die Erinnerung von FR-12 zählt auf die 120 und pro buchender Person auf ein eigenes Limit von 20, mit
-    Gewicht 4: die zwei Erinnerungen und die zwei Absagen, die folgen können (#32, wie FR-9: sonst füllte
-    ein Paar mit 30 Buchungen ohne Setup die 120 mit Erinnerungen). Also eine Frist für 5 Buchungen pro
-    Person und Tag. Ein eigenes Limit, nicht die 30 der Person (Review PR #35, CS 2): Waren die nach 8
-    Buchungen mit Einladungen verbraucht, fiel die Erinnerung aus ihrem Fenster und die Frist mit ihr; und
-    die Absagen zählten auf kein Limit pro Konto, sodass 4 Konten mit je 15 Buchungen ohne Setup die 200
-    jeden Tag füllten, gratis. Sie wird erst markiert, wenn
+  - Die Erinnerung von FR-12 zahlt die zwei Absagen, die folgen können, gleich mit: 4 auf die 200, die 120
+    und pro buchender Person auf ein eigenes Limit von 20 (#32, wie FR-9: sonst füllte ein Paar mit 30
+    Buchungen ohne Setup die 120 mit Erinnerungen). Also eine Frist für 5 Buchungen pro Person und Tag.
+    Ein eigenes Limit, nicht die 30 der Person (Review PR #35, CS 2): Waren die nach 8 Buchungen mit
+    Einladungen verbraucht, fiel die Erinnerung aus ihrem Fenster und die Frist mit ihr. Vorausbezahlt
+    (zweite Review): Zählten die Absagen erst beim Senden und nur auf die 200, brauchten 4 Konten, die
+    buchen und kein Setup vereinbaren, die 25 für Mails mit Vorrang und die 15 des Ticks auf. Jetzt bleiben
+    sie in den 120, gehen auch an einem vollen Tag raus, und ihre Entfernungen zählen auf die 15 der
+    buchenden Person. Sie wird erst markiert, wenn
     beide Mails Platz haben, sonst versucht es der nächste Tick (siebte Runde; vorher ohne jedes Limit).
     Später als 12 Stunden vor der Frist geht sie nicht mehr raus, und ohne Erinnerung gilt keine Frist: Die
     Session bleibt, und die Seiten zeigen keine Frist mehr (achte Runde; sonst kam die Erinnerung 10 Minuten
@@ -111,16 +118,19 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     ändern.
   - Die Mails des Ticks (Storno von FR-12, FR-29, Ende einer Sperre von FR-27) gibt es höchstens einmal pro
     Buchung oder Sperre. Sie werden in einem Schritt geprüft und gezählt und halten an den 200 (#32: vorher
-    gingen sie immer). Storno von FR-12, die Mail an die gesperrte Person und das Ende einer Sperre zählen
-    nur auf die 200 und haben so die 15, die keine Person füllen kann; die Mail an die Partnerin bei FR-29
-    ebenso, wenn die Session in weniger als 48 Stunden beginnt, sonst auch auf die 120.
+    gingen sie immer). Storno von FR-12 ist mit der Erinnerung bezahlt (siehe oben). Die Mail an die
+    gesperrte Person und das Ende einer Sperre zählen nur auf die 200 und haben so die 15, die keine
+    Person füllen kann; die Mail an die Partnerin bei FR-29 ebenso, wenn die Session in weniger als 48
+    Stunden beginnt, sonst auch auf die 120.
   - Passt eine Mail des Ticks nicht ins Budget, geht sie später raus (Review PR #35, CS 2: vorher war die
     Buchung storniert und die Mail verloren, die Partnerin erfuhr nichts und behielt den Eintrag). Jede
     Mail einer Absage durch den Tick ist eine Zeile in `pending_notices`, im selben Commit wie das Storno
     geschrieben und gelöscht, wenn die Mail gezählt ist; ein späterer Tick sendet, was noch steht, die
     früheste Session zuerst. Hat die Session begonnen, fällt die Zeile weg; die Übersicht zeigt das
     Storno. Lehnt Brevo eine Mail ab, wird das geloggt und nicht wiederholt, wie bei den anderen Mails des
-    Ticks.
+    Ticks. Scheitert schon das Bauen einer Mail, wird das geloggt und die Zeile bleibt; jeder Job des Ticks
+    läuft für sich, ein Fehler hält die folgenden nicht auf (zweite Review PR #35: vorher hielt eine solche
+    Mail den ganzen Tick an, alle 10 Minuten).
   - Bei einer Sperre (FR-29) bekommt die gesperrte Person eine Mail mit allen Sessions des Ticks statt einer
     pro Session (#32: 150 Buchungen gaben 300 Mails in einem Tick). Bei einer Session entfernt die Mail den
     Eintrag wie bisher; bei mehreren kann eine Mail nur einen entfernen, also markiert sie die Sessions aus
@@ -128,12 +138,16 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     auch die aus dem Feed, die von selbst verschwinden). Die Entfernungen bei FR-29 zählen auch auf die 15
     der gesperrten Person; darüber geht die Mail an die Partnerin ohne den Teil, der den Eintrag entfernt
     (Review PR #35: sonst brauchte eine Sperre die 40 Entfernungen aller auf).
-  - Höchstens 15 kommende Sessions pro Person, gebucht oder in eigenen Slots (#32, von CS 1 so entschieden,
-    mit BWL 2 noch zu bestätigen). Review PR #35, CS 2: Zuerst zählten nur die gebuchten; mit 15 Buchungen
-    und 30 eigenen Slots, die andere buchten, gab eine Sperre 46 Mails. Geprüft beim Buchen für beide
-    Personen, beide gesperrt in der Reihenfolge ihrer IDs (kein Deadlock, wenn zwei gegenseitig buchen). Die
-    Slots einer Person ohne Platz zeigt die Suche nicht mehr; wer selbst keinen Platz hat, liest «Cancel one
-    or wait until one has taken place.»
+  - Pro Person höchstens 15 kommende Buchungen und 15 gebuchte eigene Slots, und höchstens 3 kommende
+    Sessions mit derselben Person, egal wer wessen Slot gebucht hat (#32, von CS 1 so entschieden, mit
+    BWL 2 noch zu bestätigen). Eine Sperre storniert also höchstens 30 Sessions, mit 31 Mails. Review PR
+    #35, CS 2: Zuerst zählten nur die Buchungen; mit 15 Buchungen und 30 eigenen Slots, die andere
+    buchten, gab eine Sperre 46 Mails. Zweite Review: Eine Grenze von 15 für beide Rollen liess ein Konto,
+    das 15 Slots einer Person buchte, diese aussperren, gratis und jede Woche: Sie konnte niemanden mehr
+    buchen, und ihre übrigen Slots niemand. Jetzt getrennt, und pro Paar 3: Ein Konto nimmt höchstens 3
+    Slots einer Person, für 15 braucht es 5 Konten, und ihre eigenen Buchungen hängen nie an ihren Slots.
+    Geprüft beim Buchen, beide Personen gesperrt in der Reihenfolge ihrer IDs (kein Deadlock, wenn zwei
+    gegenseitig buchen). Slots, die man wegen einer Grenze nicht buchen könnte, zeigt die Suche nicht.
   - Ist das Limit für Entfernungen voll, geht eine Absage an die Partnerin trotzdem raus, nur ohne den Teil,
     der den Eintrag entfernt: Verloren geht dann nur die Entfernung, nicht die Nachricht (achte Runde). Das
     gilt für Absagen von Personen und des Ticks. Die Mail sagt dann, den Eintrag selbst zu löschen, und
@@ -146,7 +160,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Schritt vor dem Senden (#32); lehnt Brevo ab, wird die Mail zurückgegeben. 200 + 80 = 280. Ein Reset
     zählt auf die 80 und die Limits der Adresse, auch wenn es kein Konto gibt (Review PR #35, CS 2: sonst
     verrieten die Antworten bei 79 von 80, oder nach 3 Versuchen pro Stunde, welche Adressen ein Konto
-    haben).
+    haben). Die Mail zum Reset geht erst nach der Antwort raus (zweite Review): Der Aufruf von Brevo kam
+    nur bei einem Konto und verriet es über die Zeit, ebenso ein 503, wenn Brevo ablehnte. Bei der
+    Registrierung läuft argon2 auch für eine Adresse mit Konto. Jede Anfrage, die nicht schon 429 bekommt,
+    zählt auf das Limit ihrer IP, auch eine mit 503 (vorher nur gesendete Mails).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die

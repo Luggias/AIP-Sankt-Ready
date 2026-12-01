@@ -169,3 +169,26 @@ def test_35_the_daily_budgets_are_the_ones_in_the_database():
         "calendar_mails",
         "cv",
     }
+
+
+def test_35_the_budgets_count_on_a_pool_of_their_own(monkeypatch: pytest.MonkeyPatch):
+    """Second review of PR #35 by CS 2: the budgets counted on SessionLocal, the pool of the
+    requests (5 + 10), while each request held its own connection: 16 at the same moment waited
+    for each other for 30 s, and the app stood still. With Postgres, create_app counts them on a
+    small pool of their own (tests/db/test_rate_counts.py measures it)."""
+    from types import SimpleNamespace
+
+    from app import main
+    from app.db import counting_sessions, engine
+
+    wired: list = []
+    monkeypatch.setattr(main, "engine", SimpleNamespace(dialect=SimpleNamespace(name="postgresql")))
+    monkeypatch.setattr(main, "counting_sessions", lambda url: ("own pool", url))
+    monkeypatch.setattr(rate_limit, "count_in_database", wired.append)
+    main.create_app()
+    assert wired == [("own pool", get_settings().database_url)]
+
+    counting = counting_sessions("postgresql+psycopg://nobody@127.0.0.1:1/none").kw["bind"]
+    assert counting is not engine  # nothing connects before the first count
+    assert (counting.pool.size(), counting.pool._max_overflow, counting.pool._timeout) == (3, 0, 5)
+    counting.dispose()

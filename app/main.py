@@ -26,7 +26,7 @@ from app.api import (
 )
 from app.auth import public, require_login
 from app.config import get_settings
-from app.db import SessionLocal, engine
+from app.db import counting_sessions, engine
 from app.services import ics_parse, rate_limit
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -79,9 +79,10 @@ def _origin(url: str) -> str:
 def create_app() -> FastAPI:
     settings = get_settings()
     # The daily budgets of the mails and the CV in the database, so they hold when the container
-    # restarts (review of PR #35 by CS 2). Postgres only: tests run on SQLite and count in memory.
+    # restarts (review of PR #35 by CS 2), on a pool of their own (db.counting_sessions, second
+    # round). Postgres only: tests run on SQLite and count in memory.
     if engine.dialect.name == "postgresql":
-        rate_limit.count_in_database(SessionLocal)
+        rate_limit.count_in_database(counting_sessions(settings.database_url))
     docs = settings.environment == "development"  # NFR-1: no API docs for visitors in production
     app = FastAPI(
         title="Sankt Ready",

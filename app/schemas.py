@@ -331,8 +331,14 @@ Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 Text2000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
-# A link in a text: "://" or "www." (the place of a session in person, review of PR #35 by CS 2).
-LINKISH = re.compile(r"://|\bwww\.", re.IGNORECASE)
+# A link in a text (the place of a session in person, review of PR #35 by CS 2): "://", "www.",
+# and a dot with a letter right after it, like in a domain ("sankt-ready-login.ch", second round;
+# calendars make those clickable too). Also the full stops of other scripts that browsers read as
+# a dot. So "St.Gallen" needs a space after the dot; "J. Doe", "Room 09.110" pass.
+LINKISH = re.compile(r"://|\bwww\.|\w[.\u3002\uff0e\uff61][^\W\d_]", re.IGNORECASE)
+
+
+PLACE_WITH_LINK = "Write the place without a link, and with a space after a dot (St. Gallen)."
 
 
 class SetupIn(BaseModel):
@@ -359,7 +365,7 @@ class SetupIn(BaseModel):
         # In person, the place is text: calendars show it as the place of the entry and make a
         # link in it clickable, where it could pose as one of the app (review of PR #35 by CS 2).
         if not self.online and LINKISH.search(self.location):
-            raise ValueError("Write the place without a link.")
+            raise ValueError(PLACE_WITH_LINK)
         return self
 
 

@@ -141,12 +141,14 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             # Both mails counted before the booking is marked (review of PR #14 by CS 2, seventh
             # round): over the limit, it stays unmarked and the next tick tries again. Without a
             # reminder there is no cancellation either (see above). Also per booker (#32, like
-            # FR-9), on deadline_mails_by_booker with the two cancellations that may follow
-            # (review of PR #35 by CS 2, rate_limit.py): otherwise a few accounts that book many
-            # slots and agree on nothing fill the budgets with reminders and cancellations.
+            # FR-9), on deadline_mails_by_booker (review of PR #35 by CS 2, rate_limit.py):
+            # otherwise a few accounts that book many slots and agree on nothing fill the budgets
+            # with reminders and cancellations. The two cancellations that may follow are paid
+            # here as well, on all three (second round): counted only when they went, on
+            # mails_total alone, they used up the mails for urgent cancellations and the tick.
             if not rate_limit.try_hit_all(
-                (rate_limit.mails_total, "all", 2),
-                (rate_limit.session_mails_total, "all", 2),
+                (rate_limit.mails_total, "all", 4),
+                (rate_limit.session_mails_total, "all", 4),
                 (rate_limit.deadline_mails_by_booker, str(booking.booker_id), 4),
             ):
                 db.rollback()
@@ -258,7 +260,7 @@ def _reserve(booker_id: int, owner_id: int) -> bool:
     then skipped (_WhileActive): that needs a cancellation within those seconds."""
     pair = "-".join(str(s) for s in sorted((booker_id, owner_id)))
     # A soft limit: left() and try_hit_all are two steps, so other mails may count in between;
-    # with one tick at a time the 40 hold closely enough (review of #31 by CS 1).
+    # with one tick at a time the 30 hold closely enough (review of #31 by CS 1).
     if rate_limit.session_mails_total.left("all") < 2 + KEEP_FOR_OTHERS:
         return False
     return rate_limit.try_hit_all(
@@ -398,12 +400,16 @@ def _send_notices(
 
     Each notice is locked, its mail counted and the notice deleted in one commit, then the mail is
     sent: a tick at the same moment skips it (skip_locked), so it goes once. A failure of the mail
-    service is logged and not tried again, like the other mails of the tick.
+    service is logged and not tried again, like the other mails of the tick. A mail that cannot be
+    built is logged and its notice stays (second review of PR #35 by CS 2): before, the error
+    stopped the tick, every 10 minutes.
 
-    Budgets: FR-12 and a session of FR-29 within PRIORITY_BEFORE only on mails_total, whose last
-    15 no student can fill (rate_limit.py); a later session of FR-29 on session_mails_total as
-    well. The suspended student gets one mail with all their sessions (SUSPENDED), with the end of
-    the suspension from ``until``; no longer suspended, their notices are dropped."""
+    Budgets: FR-12 was paid ahead with its reminder (setup_deadlines, second round), so only the
+    removal of its entry is counted, on the limits of the booker. A session of FR-29 within
+    PRIORITY_BEFORE on mails_total, whose last 15 no student can fill (rate_limit.py); a later
+    one on session_mails_total as well. The suspended student gets one mail with all their
+    sessions (SUSPENDED), with the end of the suspension from ``until``; no longer suspended,
+    their notices are dropped."""
     pending = db.execute(
         select(PendingNotice.booking_id, PendingNotice.student_id, PendingNotice.kind, Slot.start)
         .join(Booking, Booking.id == PendingNotice.booking_id)
@@ -432,7 +438,13 @@ def _send_notices(
         if start <= now:
             _drop(db, [notice])
             continue
-        mail = _system_mail(*_notice_mail(db, notice, now))
+        try:
+            built = _notice_mail(db, notice, now)
+        except Exception:
+            db.rollback()
+            log.exception("The mail of the notice for booking %s could not be built", booking_id)
+            continue
+        mail = _system_mail(*built)
         if mail is None:  # over the budget: the notice stays for a later tick
             db.rollback()
             continue
@@ -453,10 +465,11 @@ def _notice_mail(db: Session, notice: PendingNotice, now: datetime) -> tuple:
     removal = None
     if calendar.has_entry(booking, student_id):  # FR-37: the mail removes the entry
         removal = calendar.cancellation(calendar.entry(db, booking, slot, student_id), email)
-    checks: list = [(rate_limit.mails_total, "all")]
     if notice.kind is NoticeKind.SETUP_CANCELLED:  # FR-12: always within 48 h of the start
         mail = setup_cancelled_mail(email, _name(db, partner_id), slot.start, calendar=removal)
-        return mail, booking.id, checks, None
+        # paid ahead with the reminder; the removal on the limits of the booker, who caused it
+        return mail, booking.id, [], booking.booker_id
+    checks: list = [(rate_limit.mails_total, "all")]
     mail = partner_suspended_mail(  # FR-29: the partner is the suspended student
         email,
         _name(db, partner_id),
@@ -478,7 +491,23 @@ def _send_summary(
     booking_ids: list[int],
     ends: datetime | None,
 ) -> None:
-    """FR-29: the one mail to the suspended student, with every session of their notices."""
+    """FR-29: the one mail to the suspended student, with every session of their notices. A
+    mail that cannot be built is logged and the notices stay, like in _send_notices."""
+    try:
+        _send_summary_of(db, now, mailer, student_id, booking_ids, ends)
+    except Exception:
+        db.rollback()
+        log.exception("The summary of the suspension of student %s could not be sent", student_id)
+
+
+def _send_summary_of(
+    db: Session,
+    now: datetime,
+    mailer: EmailSender,
+    student_id: int,
+    booking_ids: list[int],
+    ends: datetime | None,
+) -> None:
     notices = db.scalars(
         select(PendingNotice)
         .where(
@@ -530,10 +559,11 @@ def _system_mail(
 ) -> Mail | None:
     """A mail of the tick, checked and counted in one step on ``checks`` (#32: before it always
     went and only counted, so a suspension with 150 bookings used up the day). Its calendar part,
-    which removes the entry, only while removal_mails_total has room and, for FR-29, the removals of
-    the suspended student (``removed_by``, review of PR #35 by CS 2: otherwise one suspension used
-    up the 40 of everyone); otherwise the mail goes without it and says so. None: over the limit,
-    not sent; the caller keeps its notice for a later tick."""
+    which removes the entry, only while removal_mails_total has room and the removals of the
+    student who caused it (``removed_by``: the suspended student of FR-29, review of PR #35 by
+    CS 2, otherwise one suspension used up the 40 of everyone; the booker of FR-12, second round);
+    otherwise the mail goes without it and says so. None: over the limit, not sent; the caller
+    keeps its notice for a later tick. With no ``checks`` (FR-12, paid ahead) it always goes."""
     if mail.calendar is not None and mail.calendar.method == "CANCEL":
         removal: list = [(rate_limit.removal_mails_total, "all")]
         if removed_by is not None:

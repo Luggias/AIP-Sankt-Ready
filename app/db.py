@@ -32,6 +32,17 @@ engine = create_engine(get_settings().database_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+def counting_sessions(url: str) -> sessionmaker:
+    """Sessions for the daily budgets of rate_limit.py, on a pool of their own (second review of
+    PR #35 by CS 2). A request counts a mail while it holds its own connection: from the pool of
+    the requests (5 + 10), 16 requests at the same moment each waited for a 16th connection that
+    never came free, for 30 s, and the whole app stood still. Counting takes a connection for a
+    few milliseconds, one at a time under the advisory lock anyway, so 3 are enough; after 5 s of
+    waiting the mail counts as refused."""
+    counting = create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=0, pool_timeout=5)
+    return sessionmaker(bind=counting, expire_on_commit=False)
+
+
 def get_db() -> Iterator[Session]:
     """FastAPI dependency: one session per request."""
     with SessionLocal() as session:
