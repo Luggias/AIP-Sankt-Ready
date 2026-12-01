@@ -562,3 +562,8 @@ auch meine eigene, noch nicht committete Änderung; der Testlauf danach zeigte e
 eingefügt und den Test noch einmal laufen lassen.
 
 **Gelernt:** Für Mutationen eine Kopie der Datei sichern, nicht `git checkout`, solange eigene Änderungen offen sind.
+Die unabhängige Code-Review dieser Änderung fand, dass ein Track ohne Punkte zwar nicht gespeichert, aber noch
+geprüft wurde: Ein Track, den die andere Person nicht mehr hat, oder einer mit einem No-Show lehnte die ganze
+Bewertung ab. Jetzt fällt der Track vor der Prüfung weg (neuer Test, Mutation schlägt fehl); der Test auf den
+gespeicherten Track filtert auf die bewertende Person, statt auf die Reihenfolge der Zeilen zu vertrauen. Die
+Security-Review fand nichts.

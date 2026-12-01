@@ -36,19 +36,33 @@ def test_fr13_feedback_per_point_of_the_partners_track(pair, db: Session):
 def test_fr13_every_point_is_optional_and_a_track_alone_is_not_stored(pair, db: Session):
     """Without a point the track is dropped, as on the rating page: nothing would show it
     (review of #39 by CS 1)."""
-    anna, ben, *_ = pair
+    anna, ben, anna_id, _ = pair
     booking = session(db, anna, ben, timedelta(hours=2))
     assert rate(anna, booking, **GOOD | {"track": "consulting"}).status_code == 201
     assert rate(ben, booking, **GOOD).status_code == 201  # and without any track
     (received,) = ben.get("/api/ratings/received").json()["ratings"]
     assert (received["track"], received["sub_feedback"]) == (None, {})
-    assert db.scalar(select(m.Rating.track).where(m.Rating.booking_id == booking)) is None
+    stored = select(m.Rating.track).where(
+        m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
+    )
+    assert db.scalar(stored) is None
+
+
+def test_fr13_a_lone_track_is_not_checked_either(pair, db: Session):
+    """A track without points is dropped before the checks: a track the partner no longer has, or
+    one sent with a no-show, does not refuse the whole rating (independent review of #39)."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(anna, booking, **GOOD | {"track": "law"}).status_code == 201
+    assert rate(ben, booking, no_show=True, track="consulting").status_code == 201
 
 
 def test_fr13_the_track_must_be_one_of_the_partners(pair, db: Session):
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(hours=2))
-    response = rate(anna, booking, **GOOD | {"track": "law", "sub_feedback": {}})
+    response = rate(
+        anna, booking, **GOOD | {"track": "law", "sub_feedback": {"legal_reasoning": "ok"}}
+    )
     assert response.status_code == 422
     assert "tracks your partner prepares for" in response.json()["detail"]
 

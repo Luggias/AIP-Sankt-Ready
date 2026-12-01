@@ -73,9 +73,12 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if any(r.rater_id == user.id for r in existing):
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
     errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
+    # FR-13: a track only with at least one point, as on the rating page; nothing shows it alone,
+    # so a lone track is neither checked nor stored (independent review of #39's fixes)
+    track = body.track if body.sub_feedback else None
     rated = db.get(Profile, partner)  # FR-13: the track must be one of the partner's
     errors += rules.sub_feedback_errors(
-        body.no_show, body.track, body.sub_feedback, rated.tracks if rated else []
+        body.no_show, track, body.sub_feedback, rated.tracks if rated else []
     )
     setup = db.get(BookingSetup, booking.id)
     if body.no_show and not no_show_allowed(
@@ -86,9 +89,7 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
-    # FR-13: a track only with at least one point, as on the rating page; nothing shows it alone
-    track = body.track.value if body.track and body.sub_feedback else None
-    repositories.add_rating(db, rating, track, body.sub_feedback)
+    repositories.add_rating(db, rating, track.value if track else None, body.sub_feedback)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)
     if point is not None:  # FR-26: 2 points for the other student
         repositories.add_point(db, point)
