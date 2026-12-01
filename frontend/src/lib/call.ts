@@ -37,12 +37,21 @@ export const TOOLKIT_DEVICE_KEYS = {
   speaker: ["activeSpeakerDeviceId", "activeSpeakerLabel"],
 } as const
 
-/** On logout: the device names ("Lukas's AirPods") do not stay in the browser (review of #34). */
+/**
+ * Where Zoom's SDK keeps its own data in the browser, among it an id of the device from Zoom: the
+ * name "zoom-local-storage" in base64. Found in the SDK 2.6.10, check after an update.
+ */
+const ZOOM_STORAGE_KEYS = ["em9vbS1sb2NhbC1zdG9yYWdl", "zoom-local-storage"]
+
+/**
+ * Once nobody is logged in: the device names ("Lukas's AirPods") and Zoom's id of the device do not
+ * stay in the browser for the next person (review of #34). Called on logout, also when it fails,
+ * and when the session has ended (expired, logged out elsewhere; second review of #34 by CS 2).
+ */
 export function forgetCallDevices() {
+  const keys = [...Object.values(TOOLKIT_DEVICE_KEYS).flat(), ...ZOOM_STORAGE_KEYS]
   try {
-    Object.values(TOOLKIT_DEVICE_KEYS)
-      .flat()
-      .forEach((key) => localStorage.removeItem(key))
+    keys.forEach((key) => localStorage.removeItem(key))
   } catch {
     // storage blocked: nothing was stored either
   }

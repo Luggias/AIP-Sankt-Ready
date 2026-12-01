@@ -10,6 +10,7 @@
  * first version showed no picture), and a request cannot be called off (review of #34 by CS 2).
  * The lists of devices are read again after each capture and when a device is plugged in or out:
  * before the browser allows a capture they are empty, e.g. for a student with only a microphone.
+ * A device unplugged while in use is forgotten and its capture starts again with another.
  * While the tab is hidden, or once "Join" is pressed, camera and microphone are free.
  */
 import { Mic, MicOff, Video, VideoOff } from "lucide-react"
@@ -95,6 +96,8 @@ export function CallPreview({
   const [choice, setChoice] = useState<MediaChoice>({ camera: true, mic: true })
   // The devices the browser chose while none is picked in the lists: its defaults
   const [inUse, setInUse] = useState<{ camera?: string; mic?: string }>({})
+  // Counts up when a device in use ends, so its capture starts again (`lost` below)
+  const [restarts, setRestarts] = useState<Record<Kind, number>>({ camera: 0, mic: 0 })
   const [cameraError, setCameraError] = useState("")
   const [micError, setMicError] = useState("")
   const [level, setLevel] = useState(0)
@@ -102,17 +105,28 @@ export function CallPreview({
   const ready = devices !== null
   const capturing = ready && !hidden && !joining
 
-  /** The lists; a picked device that is gone (unplugged) goes back to the browser's default. */
+  /**
+   * The lists. A device that is gone (unplugged) is forgotten, picked or the browser's default: an
+   * old id would go to the call, and the camera stay off there although it was on here (second
+   * review of #34 by CS 2). Without an id the call takes the browser's default.
+   */
   const list = useCallback(async () => {
     const all = await navigator.mediaDevices.enumerateDevices()
     const cameras = all.filter((d) => d.kind === "videoinput" && d.deviceId)
     const mics = all.filter((d) => d.kind === "audioinput" && d.deviceId)
+    const present = (found: MediaDeviceInfo[], id?: string) => (found.some((d) => d.deviceId === id) ? id : undefined)
     setDevices({ cameras, mics })
-    setChoice((c) => ({
-      ...c,
-      cameraId: cameras.some((d) => d.deviceId === c.cameraId) ? c.cameraId : undefined,
-      micId: mics.some((d) => d.deviceId === c.micId) ? c.micId : undefined,
-    }))
+    setChoice((c) => ({ ...c, cameraId: present(cameras, c.cameraId), micId: present(mics, c.micId) }))
+    setInUse((d) => ({ camera: present(cameras, d.camera), mic: present(mics, d.mic) }))
+  }, [])
+
+  /**
+   * A device in use ended (unplugged, or taken by the system): its id goes, and the capture starts
+   * again, with the browser's new default unless one is picked. Not called when we stop it ourselves.
+   */
+  const lost = useCallback((kind: Kind) => {
+    setInUse((d) => ({ ...d, [kind]: undefined }))
+    setRestarts((r) => ({ ...r, [kind]: r[kind] + 1 }))
   }, [])
 
   // Ask once for both (one prompt of the browser), then list. If that fails, e.g. without a camera,
@@ -152,6 +166,7 @@ export function CallPreview({
       camera.current = stream
       setCameraError("")
       setInUse((d) => ({ ...d, camera: stream.getVideoTracks()[0]?.getSettings().deviceId }))
+      stream.getTracks().forEach((t) => t.addEventListener("ended", () => !gone && lost("camera")))
       if (element) element.srcObject = stream
       void list().catch(() => undefined) // now with ids and names
     })
@@ -161,7 +176,7 @@ export function CallPreview({
       camera.current = null
       if (element) element.srcObject = null
     }
-  }, [capturing, choice.camera, choice.cameraId, list])
+  }, [capturing, choice.camera, choice.cameraId, list, lost, restarts.camera])
 
   // The microphone level, read ten times a second while the microphone is on.
   useEffect(() => {
@@ -185,6 +200,7 @@ export function CallPreview({
       microphone.current = stream
       setMicError("")
       setInUse((d) => ({ ...d, mic: stream.getAudioTracks()[0]?.getSettings().deviceId }))
+      stream.getTracks().forEach((t) => t.addEventListener("ended", () => !gone && lost("mic")))
       void list().catch(() => undefined)
       context = new AudioContext()
       // Without a click on this page the browser may start it paused (after a reload, Safari), and
@@ -211,7 +227,7 @@ export function CallPreview({
       stop(microphone.current)
       microphone.current = null
     }
-  }, [capturing, choice.mic, choice.micId, list])
+  }, [capturing, choice.mic, choice.micId, list, lost, restarts.mic])
 
   const cameraId = choice.cameraId ?? inUse.camera
   const micId = choice.micId ?? inUse.mic

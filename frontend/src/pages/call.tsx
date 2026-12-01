@@ -17,6 +17,7 @@ import { CallPreview, type MediaChoice } from "@/components/call-preview"
 import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { api, ApiError } from "@/lib/api"
+import { forgetCallDevices } from "@/lib/call"
 import type { Setup } from "@/lib/slots"
 import { formatMoment } from "@/lib/time"
 
@@ -77,6 +78,7 @@ export function CallPage() {
       (error) => {
         // Not logged in: the login leads back to the session page, which has the join button.
         if (error instanceof ApiError && error.status === 401) {
+          forgetCallDevices() // the session ended: nothing of the last call stays (lib/call.ts)
           window.location.assign(`/login?next=${encodeURIComponent(sessionPage)}`)
           return
         }
@@ -143,8 +145,12 @@ export function CallPage() {
         },
       })
       // Only after joinSession: before it, the toolkit has no session to listen to.
-      uitoolkit.onSessionClosed(() => window.location.assign(sessionPage))
-      await applyChoice(uitoolkit, choice)
+      let closed = false
+      uitoolkit.onSessionClosed(() => {
+        closed = true
+        window.location.assign(sessionPage)
+      })
+      await applyChoice(uitoolkit, choice, () => closed)
     } catch (error) {
       setState({ step: "error", message: message(error) })
     }
@@ -252,30 +258,33 @@ type ZoomClient = ReturnType<Toolkit["getClient"]> // typed as any by the toolki
 
 /**
  * Zoom's client. The toolkit sets window.zmClient once the session is connected, which comes after
- * joinSession: looked for twice a second, for 30 seconds at most. getClient() gives it only with
- * debug, which shows debug details in the call (review of #34 by CS 2). Neither is documented;
- * found in the toolkit 2.6.0-1, check after an update.
+ * joinSession: looked for ten times a second until then, however long joining takes, or until the
+ * session closes. With 30 seconds at most, the camera stayed off on a slow connection (second
+ * review of #34 by CS 2). getClient() gives it only with debug, which shows debug details in the
+ * call (review of #34 by CS 2). Neither is documented; found in the toolkit 2.6.0-1, check after an
+ * update.
  */
-async function zoomClient(uitoolkit: Toolkit): Promise<ZoomClient> {
+async function zoomClient(uitoolkit: Toolkit, closed: () => boolean): Promise<ZoomClient> {
   const found = () => (window as unknown as { zmClient?: ZoomClient }).zmClient ?? uitoolkit.getClient()
-  for (let tries = 0; !found() && tries < 60; tries++) await new Promise((done) => setTimeout(done, 500))
+  while (!found() && !closed()) await new Promise((done) => setTimeout(done, 100))
   return found()
 }
 
 /**
  * The choice of our preview, in the call. The devices: the preview stored them where the toolkit
- * looks for them (components/call-preview.tsx), and audio joins muted if the microphone was off
- * (muteEntry, join above). Without its own preview the toolkit joins with the camera off, so it is
- * turned on here through Zoom's client; the microphone is checked again once audio is joined (the
- * toolkit asks "Join audio?" itself: browsers start audio only after a click). Found in the test of
- * CS 1: without the client the camera stayed off and the default microphone was used. A step that
- * fails is logged and leaves the toolkit's state; its controls work as usual.
+ * looks for them (components/call-preview.tsx), and audio joins muted or not as chosen (muteEntry,
+ * join above). Without its own preview the toolkit joins with the camera off, so it is turned on
+ * here through Zoom's client, as soon as the session is connected; the microphone is checked again
+ * once audio is joined (the toolkit asks "Join audio?" itself: browsers start audio only after a
+ * click). Found in the test of CS 1: without the client the camera stayed off and the default
+ * microphone was used. A step that fails is logged and leaves the toolkit's state; its controls
+ * work as usual.
  */
-async function applyChoice(uitoolkit: Toolkit, choice: MediaChoice) {
-  const client = await zoomClient(uitoolkit)
+async function applyChoice(uitoolkit: Toolkit, choice: MediaChoice, closed: () => boolean) {
+  const client = await zoomClient(uitoolkit, closed)
   const stream = client?.getMediaStream?.()
   if (!stream) {
-    console.warn("Video call: no access to Zoom's client, the choice of the preview is not applied")
+    if (!closed()) console.warn("Video call: no access to Zoom's client, the choice of the preview is not applied")
     return
   }
   // Zoom's calls report a failure as their result, not as an error (ExecutedResult)
@@ -290,14 +299,18 @@ async function applyChoice(uitoolkit: Toolkit, choice: MediaChoice) {
   if (choice.camera && !stream.isCapturingVideo())
     await run("starting the camera", () => stream.startVideo(choice.cameraId ? { cameraId: choice.cameraId } : {}))
   else if (!choice.camera && stream.isCapturingVideo()) await run("stopping the camera", () => stream.stopVideo())
-  else if (choice.camera && choice.cameraId) await run("switching the camera", () => stream.switchCamera(choice.cameraId))
+  else if (choice.camera && choice.cameraId && stream.getActiveCamera?.() !== choice.cameraId)
+    await run("switching the camera", () => stream.switchCamera(choice.cameraId))
 
   // The microphone once audio is joined: looked at twice a second rather than through the toolkit's
   // events, which did not bring the chosen microphone in the test of CS 1. For 10 minutes at most.
+  // Only the device: muted or not is right from the start (muteEntry), and setting it again here
+  // overruled whoever pressed the toolkit's button in that moment (second review of #34 by CS 2).
+  const microphoneId = choice.micId
+  if (!microphoneId) return
   const microphone = async () => {
-    if (choice.micId) await run("switching the microphone", () => stream.switchMicrophone(choice.micId))
-    if (choice.mic && stream.isAudioMuted()) await run("unmuting", () => stream.unmuteAudio())
-    if (!choice.mic && !stream.isAudioMuted()) await run("muting", () => stream.muteAudio())
+    if (stream.getActiveMicrophone?.() !== microphoneId)
+      await run("switching the microphone", () => stream.switchMicrophone(microphoneId))
   }
   const joined = () => Boolean(client.getCurrentUserInfo?.()?.audio)
   const started = Date.now()

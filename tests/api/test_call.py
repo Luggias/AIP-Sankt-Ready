@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.config import get_settings
 from app.main import app
-from app.services import rules, video_call
+from app.services import rate_limit, rules, video_call
 from tests.api.conftest import Outbox, sign_up
 
 KEY, SECRET = "test-sdk-key", "test-sdk-secret-0123456789"
@@ -230,20 +230,49 @@ def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):
     assert anna.get("/api/overview").json()["upcoming"][0]["video_call"] is False
 
 
+def available(client: TestClient, booking: int) -> tuple[bool, bool]:
+    """`call_available` on the overview and on the session page."""
+    entry = client.get("/api/overview").json()["upcoming"][0]
+    return entry["call_available"], client.get(setup_url(booking)).json()["call_available"]
+
+
 def test_join_is_offered_only_where_the_token_is_given(session, db: Session, monkeypatch):
     """Review of #34 by CS 2: the overview and the session page showed "Join" also without Zoom keys
     and to a suspended student, and the click ended in 503 or 403."""
     anna, ben, booking = session
     anna.put(setup_url(booking), json=CALL)
-
-    def available(client: TestClient) -> tuple[bool, bool]:
-        entry = client.get("/api/overview").json()["upcoming"][0]
-        return entry["call_available"], client.get(setup_url(booking)).json()["call_available"]
-
-    assert available(anna) == (True, True)
+    assert available(anna, booking) == (True, True)
     ben_id = db.get(m.Booking, booking).booker_id
     monkeypatch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
-    assert available(ben) == (False, False)
-    assert available(anna) == (True, True)
+    assert available(ben, booking) == (False, False)
+    assert available(anna, booking) == (True, True)
     monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
-    assert available(anna) == (False, False)
+    assert available(anna, booking) == (False, False)
+
+
+def test_no_join_without_the_video_call(session):
+    """Second review of #34 by CS 2: a session without the video call offers no "Join", to neither
+    student: no setup yet, a meeting link, in person."""
+    anna, ben, booking = session
+    assert available(anna, booking) == available(ben, booking) == (False, False)
+    link = CALL | {"video_call": False, "location": "https://x.ch/m"}
+    in_person = CALL | {"online": False, "video_call": False, "location": "Room 1"}
+    for setup in (link, in_person):
+        assert anna.put(setup_url(booking), json=setup).status_code == 200
+        assert available(anna, booking) == available(ben, booking) == (False, False)
+    anna.put(setup_url(booking), json=CALL)  # the same session with the call: both may join
+    assert available(anna, booking) == available(ben, booking) == (True, True)
+
+
+def test_tokens_are_limited_per_student(session, db: Session, monkeypatch):
+    """Second review of #34 by CS 2: a limit per student on the token route, like in auth.py; every
+    request counts, and the partner keeps their own."""
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 5)
+    monkeypatch.setattr(rate_limit.call_tokens_by_student, "limit", 2)
+    token = {"accept_notice": True}
+    answers = [anna.post(token_url(booking), json=token).status_code for _ in range(3)]
+    assert answers == [200, 200, 429]
+    assert ben.post(token_url(booking), json=token).status_code == 200
+    assert anna.post(token_url(booking), json=token).status_code == 429

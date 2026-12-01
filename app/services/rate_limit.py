@@ -216,6 +216,12 @@ calendar_resends_by_student = RateLimiter(15, DAY)  # each counts 2 of the 30 an
 # (review of the calendar).
 calendar_connects_by_student = RateLimiter(10, HOUR)
 
+# The token of the video call (ADR-0006): only the two students of a session get one, and only
+# around it, so there is little to gain. A limit per student anyway, like the routes of auth.py
+# (second review of #34 by CS 2). Each load of the call page takes one, "Join" after 20 minutes
+# another: 60 leave room for reloading on a bad connection. Every request counts.
+call_tokens_by_student = RateLimiter(60, HOUR)
+
 ALL = [
     confirm_by_link,
     cv_requests_by_ip,
@@ -241,4 +247,5 @@ ALL = [
     invitation_mails_by_recipient,
     calendar_resends_by_student,
     calendar_connects_by_student,
+    call_tokens_by_student,
 ]

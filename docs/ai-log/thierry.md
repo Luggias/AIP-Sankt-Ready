@@ -1405,3 +1405,25 @@ Debug-Hinweise, Client ohne Debug gefunden, Layout im Vollbild (nur simuliert: d
 kein echtes Vollbild frei), Bens Vorschlag erscheint ohne falschen Konflikt. Danach selbst in Chrome mit
 echten Geräten getestet: Mikrofon bleibt stumm, wenn es in der Vorschau aus war, die Kamera ist im Call an,
 das Menü des roten Knopfs ist im Vollbild sichtbar.
+
+## 2026-12-01: Zweite Review CS 2 zu #34 (Videocall), die kleinen Punkte im PR
+
+**Prompt (gekürzt):** Die kleinen offenen Punkte aus der Freigabe von CS 2 zu #34 noch im PR umsetzen.
+
+**Was zurückkam:**
+- Vorschau: Geräte, die nicht mehr in den Listen stehen, werden vergessen, auch das Standardgerät; eine
+  Aufnahme, die endet (ausgesteckt), startet neu.
+- `applyChoice` wartet auf Zooms Client, bis die Session verbunden oder geschlossen ist (vorher 30 s), und
+  setzt beim Mikrofon nur noch das Gerät: Stumm oder nicht stellt `muteEntry` schon beim Beitritt.
+- `forgetCallDevices` auch bei gescheitertem Abmelden, nach Ende der Sitzung und für den Speicher des
+  Zoom-SDK.
+- Limit von 60 Tokens pro Person und Stunde; Tests für das Limit und für `call_available` ohne Videocall.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Bundle des Toolkits nachgesehen, dass `muteEntry` als `startAudio({ mute })` ankommt, also in beide
+  Richtungen stimmt. Erst danach den Zweig zum Ein- und Ausschalten des Mikrofons entfernt.
+- Den Schlüssel des SDK im Bundle gefunden: Er ist base64-kodiert, «zoom-local-storage» allein hätte nichts
+  gelöscht.
+- 717 Tests grün; ruff, oxlint und TypeScript sauber.
+- Mit echten Geräten noch nicht getestet: Kamera während der Vorschau ausstecken, langsame Verbindung,
+  Mikrofon in den ersten Sekunden im Call.

@@ -44,7 +44,10 @@ export function useMe() {
       try {
         return await api<Me>("/me")
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) return null
+        if (error instanceof ApiError && error.status === 401) {
+          forgetCallDevices() // nobody logged in, e.g. the session expired while the app was closed
+          return null
+        }
         throw error
       }
     },
@@ -67,12 +70,12 @@ export const LOGOUT_FROM_MENU = { fromMenu: true }
 export function useLogout() {
   return useMutation({
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
+    // ADR-0006: the names of the devices picked for the video call, also if the logout failed
+    // (second review of #34 by CS 2): whoever pressed it wants to leave nothing behind.
+    onSettled: () => forgetCallDevices(),
     // A full page load to the landing page drops every cached query of the old session.
     // (Clearing the cache first made protected pages redirect to /login before we left.)
-    onSuccess: () => {
-      forgetCallDevices() // ADR-0006: the names of the devices picked for the video call
-      window.location.assign("/")
-    },
+    onSuccess: () => window.location.assign("/"),
   })
 }
 
@@ -104,11 +107,13 @@ export function errorMessage(error: unknown): string {
 
 /**
  * A 401 while the app thinks someone is logged in means the session ended (expired, logged
- * out elsewhere, password reset). Forget the user, so RequireAuth sends them to the login.
+ * out elsewhere, password reset). Forget the user, so RequireAuth sends them to the login, and the
+ * devices of the video call (ADR-0006).
  */
 export function forgetUserOnSessionEnd(client: QueryClient, error: unknown) {
   if (error instanceof ApiError && error.status === 401 && client.getQueryData(ME)) {
     client.setQueryData(ME, null)
+    forgetCallDevices()
   }
 }
 

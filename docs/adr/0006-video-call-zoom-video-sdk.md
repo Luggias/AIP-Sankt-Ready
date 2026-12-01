@@ -93,6 +93,7 @@ fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
    - Nur die zwei Teilnehmenden einer aktiven Buchung bekommen ein Token.
    - Keine der beiden Personen ist gesperrt (FR-28).
    - Nur von 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende.
+   - Höchstens 60 Tokens pro Person und Stunde (zweite Review von #34 durch CS 2).
    - **Nicht** geprüft wird, ob beide dem Setup zugestimmt haben (FR-12), mit Absicht (Review PR #23 durch
      CS 2): Zustimmen geht nur bis zum Beginn. Würde der Call darauf warten, sperrte eine Änderung kurz vor
      Beginn ihn endgültig. Sessions, die mehr als 24 Stunden im Voraus gebucht sind, storniert FR-12 ohnehin,
@@ -204,11 +205,11 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   Host ist, kam nicht mehr aus dem Call), die Symbole für stummes Mikrofon, Kamera aus und schlechtes Netz,
   Fehler in Meldungen. Debug zeigte ausserdem «(WebRTC)», einen Info-Block und Knöpfe für die Auflösung.
   Jetzt ohne `debug` und ohne die Regel; den Client setzt das Toolkit bei «Connected» als `window.zmClient`
-  (im Bundle 2.6.0-1 gefunden, nicht dokumentiert, nach einem Update prüfen). `applyChoice` wartet bis zu
-  30 Sekunden darauf.
+  (im Bundle 2.6.0-1 gefunden, nicht dokumentiert, nach einem Update prüfen). `applyChoice` wartet darauf,
+  bis die Session verbunden oder geschlossen ist (zweite Review, unten).
 - **Mikrofon nie kurz offen:** `audio.muteEntry` (im Toolkit vorhanden, nicht in seinen Typen) ist
   `true`, wenn das Mikrofon in der Vorschau aus war: Der Ton verbindet sich stumm. Vorher war es bis zu einer
-  Sekunde offen, bis `applyChoice` stumm schaltete; das bleibt als Rückfall.
+  Sekunde offen, bis `applyChoice` stumm schaltete; dieser Rückfall ist nach der zweiten Review weg (unten).
 - **Vollbild für die ganze Seite:** Das Toolkit öffnet Menüs und Dialoge («Leave», «End for all») am Ende
   der Seite, ausserhalb des Calls. Im Vollbild nur des Calls wären sie unsichtbar gewesen. Jetzt geht
   `document.documentElement` ins Vollbild, der Kopf der Seite verschwindet, die eigene Leiste bleibt.
@@ -245,6 +246,29 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
     - Der Client kommt ohne Debug.
     - Das Layout im Vollbild ist nur simuliert geprüft.
     - Ein Vorschlag der anderen Person erscheint ohne falschen Konflikt.
+
+**Zweite Review CS 2 zu PR #34 (01.12.2026):** freigegeben; die kleinen Punkte sind im PR umgesetzt.
+- **Standardkamera ausgesteckt:** Die Vorschau vergisst Geräte, die nicht mehr in den Listen stehen, ob
+  gewählt oder Standard des Browsers. Endet eine Aufnahme (`ended`, z. B. ausgesteckt), startet sie neu, mit
+  dem neuen Standardgerät. Vorher ging die alte ID in den Call, und die Kamera blieb dort aus.
+- **Warten auf Zooms Client:** `applyChoice` sieht zehnmal pro Sekunde nach, bis die Session verbunden ist,
+  wie lange das auch dauert, oder bis sie geschlossen wird. Vorher höchstens 30 Sekunden: Auf einer
+  langsamen Verbindung blieb die Kamera aus, nur mit einer Warnung in der Konsole.
+- **Die ersten Sekunden im Call:** Beim Mikrofon setzt `applyChoice` nur noch das Gerät, und nur, wenn ein
+  anderes aktiv ist. Stumm oder nicht stellt `muteEntry` schon beim Beitritt richtig (im Bundle
+  nachgesehen: Das Toolkit ruft `startAudio({ mute: muteEntry })`). Vorher schaltete `applyChoice` 500 ms
+  nach dem Ton gemäss Vorschau um und überstimmte, wer in diesem Moment im Toolkit umschaltete. Die Kamera
+  wird nur gewechselt, wenn eine andere aktiv ist.
+- **Gerätenamen nach dem Ende der Sitzung:** `forgetCallDevices` läuft auch, wenn das Abmelden scheitert,
+  bei einem 401 während der Sitzung (`forgetUserOnSessionEnd`), beim Laden ohne Sitzung (`useMe`) und auf
+  der Call-Seite vor dem Weg zum Login. Es löscht auch den Speicher des SDK mit einer Geräte-ID von Zoom
+  (`zoom-local-storage`, als Schlüssel base64-kodiert; im SDK 2.6.10 gefunden, nach einem Update prüfen).
+- **Limit für Tokens:** höchstens 60 pro Person und Stunde (`rate_limit.call_tokens_by_student`), jede
+  Anfrage zählt, darüber 429. Ein Laden der Call-Seite holt eines, «Join» nach 20 Minuten ein zweites.
+- **Tests:** `call_available` ist ohne Videocall für beide `false` (noch kein Setup, Meeting-Link, vor Ort);
+  das Limit gilt pro Person.
+- **Nicht getestet:** die Fälle mit echten Geräten (Kamera ausstecken, langsame Verbindung, Mikrofon in den
+  ersten Sekunden im Call); der eingebaute Browser hat keine.
 
 ## Stand der offenen Punkte (28.11.2026)
 
