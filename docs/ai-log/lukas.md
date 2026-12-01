@@ -543,3 +543,22 @@ Stufen gilt immer, auch wenn BWL 3 eine liefert (sonst könnte eine lockere Vers
 von Schlüssel und Wert begrenzt, höchstens 4 Punkte; eine Prüfung in der Datenbank, dass nur bekannte Tracks
 stehen; der vorgewählte Track geht nur mit mindestens einem Punkt mit (sonst scheitert die ganze Bewertung, wenn
 die andere Person ihre Tracks inzwischen geändert hat); `Object.hasOwn` statt `in`; eindeutige IDs mit `useId`.
+
+## 2026-12-01: FR-13, Review von #39 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Drei kleine Punkte von Thierry, alle umgesetzt: Der Server speichert den Track jetzt nur mit
+mindestens einem Punkt, wie die Seite (ein Track allein wird nirgends gezeigt). Ein Test liest die Punkte und
+Stufen aus `frontend/src/lib/ratings.ts` und vergleicht sie mit `rules.SUB_FEEDBACK`, damit die zwei Listen nicht
+auseinanderlaufen. Ein Test prüft, dass Ben die Punkte vor dem Aufdecken weder in `/api/ratings/received` noch
+in der Übersicht sieht und danach in der Übersicht schon.
+
+**Was ich geprüft oder korrigiert habe:** Drei Mutationen, jede lässt einen Test fehlschlagen: Track ohne Punkte
+wieder speichern, einen Schlüssel in `ratings.ts` umbenennen, die Punkte in der Übersicht weglassen.
+
+**Fehler / Debugging:** Nach der ersten Mutation stellte ich die Datei mit `git checkout` zurück und verlor so
+auch meine eigene, noch nicht committete Änderung; der Testlauf danach zeigte es nicht, erst `git diff`. Neu
+eingefügt und den Test noch einmal laufen lassen.
+
+**Gelernt:** Für Mutationen eine Kopie der Datei sichern, nicht `git checkout`, solange eigene Änderungen offen sind.

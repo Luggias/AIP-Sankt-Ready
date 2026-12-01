@@ -86,7 +86,8 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
-    track = body.track.value if body.track else None
+    # FR-13: a track only with at least one point, as on the rating page; nothing shows it alone
+    track = body.track.value if body.track and body.sub_feedback else None
     repositories.add_rating(db, rating, track, body.sub_feedback)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)
     if point is not None:  # FR-26: 2 points for the other student
