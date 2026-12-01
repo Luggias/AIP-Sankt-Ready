@@ -4,7 +4,7 @@
 - **Review:** CS 1 (Thierry), automatische Review mit `/code-review` (Stufe medium)
 - **Stand:** PR #11 wurde am 24.11.2026 vor Session 2 freigegeben. Nach dem Merge von #8 ist er nicht mehr mergebar
   (Probe-Merge 25.11.2026: Konflikt in `domain/booking_rules.py`).
-- **Nachtrag 29.11.2026:** Protokoll der ersten Runde. CS 1 hat #11 am 28.11.2026 erneut freigegeben (CS 2 am 26.11.2026). Weitere Runden stehen als Kommentare auf dem PR.
+- **Nachtrag 29.11.2026:** Protokoll der ersten Runde. CS 1 hat #11 am 28.11.2026 erneut freigegeben (CS 2 am 26.11.2026); gemergt am 29.11.2026. Weitere Runden stehen als Kommentare auf dem PR.
 
 ## Inhalt
 

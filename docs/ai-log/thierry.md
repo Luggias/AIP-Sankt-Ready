@@ -1875,3 +1875,26 @@ sie Arbeit misst. Und eine Gegenprobe muss deutlich über der Grenze landen, son
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben, hier statt in einer eigenen Session. Messungen,
 Gegenproben und Läufe unter Last hat der Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
+
+## 2026-12-01: Zeittests und liegen gebliebene Review-Protokolle in einem PR (Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Öffne den PR zusammen mit all den Docs, die noch auf einem Branch rumliegen.
+
+**Was zurückkam:**
+- Der Branch der Zeittests (`claude/quirky-napier-8ab95d`, die zwei Einträge oben) als `cs1/test-timing-review-logs`,
+  mit `main` nach #35: Konflikt nur im AI-Log, `tests/test_busy.py` ging ohne Konflikt zusammen.
+- Gesucht, was sonst auf einem Branch liegt und nicht auf `main` ist: nur `cs1/review-pr11` vom 25. bis 29.11.,
+  nie als PR geöffnet. Darin die Protokolle meiner ersten Reviews von #1 (BWL 1), #11 (BWL 2) und #12 (BWL 3),
+  zwei Einträge im AI-Log und die Merge-Reihenfolge im Plan. In den Worktrees lag nichts Ungespeichertes.
+- Nachgeführt, was seither geschah: #1, #11 und #12 sind seit dem 29.11. gemergt (Plan, Nachträge in den
+  Protokollen); im Index `docs/reviews/README.md` die drei Zeilen dazu, #35, #37, #38 und #39 als gemergt, und
+  der Satz zu den PRs der BWL-Mitglieder.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die zwei Merges und die Nachträge je als eigener Commit.
+- Ohne Postgres 960 grün; der Pre-commit-Hook mit TypeScript und oxlint lief durch, nachdem `npm ci` die Pakete
+  im neuen Worktree installiert hatte.
+
+**Fehler / Debugging:** Der erste Commit des Merges scheiterte am Hook, weil im neuen Worktree
+`frontend/node_modules` fehlte. Der Agent wollte ihn zuerst mit `--no-verify` umgehen, das wurde zu Recht
+blockiert; danach `npm ci` und der Commit mit allen Prüfungen.
