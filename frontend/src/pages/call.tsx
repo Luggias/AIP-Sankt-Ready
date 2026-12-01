@@ -38,7 +38,8 @@ type State =
   | { step: "error"; message: string }
   | { step: "notice"; setup: Setup }
   | { step: "preparing" }
-  | { step: "preview"; setup: Setup; call: CallToken; toolkit: Toolkit; joining: boolean }
+  // joinError: why the last "Join" did not get through, "" if none
+  | { step: "preview"; setup: Setup; call: CallToken; toolkit: Toolkit; joining: boolean; joinError: string }
   | { step: "in-call" }
 
 // Two tokens per attempt: one with the preview, so the server says early who may not join (times,
@@ -57,6 +58,17 @@ function message(error: unknown) {
 }
 
 const loggedOut = (error: unknown) => error instanceof ApiError && error.status === 401
+
+/**
+ * Why the token for "Join" did not come, if trying again may help: no connection (also no answer
+ * through the gateway, 502 and 504) or too many tries (429). The preview then stays, with "Try
+ * again" (review of #43 by CS 2). "" for anything else: suspended, the call has ended, logged out.
+ */
+function retryMessage(error: unknown) {
+  if (error instanceof ApiError && error.status === 429) return error.message
+  const noAnswer = !(error instanceof ApiError) || error.status === 502 || error.status === 504
+  return noAnswer ? "Sankt Ready could not be reached. Check your connection and try again." : ""
+}
 
 /** Not logged in (any more): the login leads back to the session page, which has the join button. */
 function toLogin() {
@@ -104,7 +116,7 @@ export function CallPage() {
         // they sit outside our cascade layers and would restyle the preview (call.css).
         import("@zoom/videosdk-ui-toolkit"),
       ])
-      setState({ step: "preview", setup, call, toolkit, joining: false })
+      setState({ step: "preview", setup, call, toolkit, joining: false, joinError: "" })
     } catch (error) {
       fail(error)
     }
@@ -121,8 +133,17 @@ export function CallPage() {
     // (review of #34 by CS 2). In the toolkit (2.6.0-1, its defaults) but not in its types: set
     // apart, so TypeScript takes the extra field.
     const audio = { enable: true, muteEntry: !choice.mic }
+    let call: CallToken
     try {
-      const call = await fetchToken(false) // always a new one, checked by the server (fetchToken above)
+      call = await fetchToken(false) // always a new one, checked by the server (fetchToken above)
+    } catch (error) {
+      const joinError = retryMessage(error)
+      if (!joinError) return fail(error)
+      // Back to the preview, which turns camera and microphone on again
+      setState((now) => (now.step === "preview" ? { ...now, joining: false, joinError } : now))
+      return
+    }
+    try {
       await import("@zoom/videosdk-ui-toolkit/dist/videosdk-ui-toolkit.css")
       flushSync(() => setState({ step: "in-call" })) // the toolkit measures its container
       await uitoolkit.joinSession(container.current!, {
@@ -200,8 +221,9 @@ export function CallPage() {
             title={`Mock interview with ${state.setup.partner.name.split(" ")[0]}`}
             name={state.call.name}
             joining={state.joining}
+            joinError={state.joinError}
             onJoin={(choice) => {
-              setState({ ...state, joining: true })
+              setState({ ...state, joining: true, joinError: "" })
               join(state.setup, state.toolkit, choice)
             }}
           />

@@ -1449,3 +1449,35 @@ kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vors
   während des Calls verlassen wird.
 - 757 Tests grün (10 ohne Postgres übersprungen); ruff, oxlint und TypeScript sauber.
 - Danach selbst in Chrome mit echtem Call getestet: funktioniert.
+
+## 2026-12-01: Review CS 2 zu #43, die Kleinigkeiten (Branch `cs1/call-review-37`)
+
+**Prompt (gekürzt):** Die Kleinigkeiten aus der Freigabe von CS 2 zu #43 noch im PR umsetzen.
+
+**Was zurückkam:**
+- **Version:** Der Agent sah im Toolkit nach: Sein Bundle importiert `@zoom/videosdk` nicht, es bringt eine
+  eigene Kopie des SDK 2.6.0 mit. Kommentare in `lib/call.ts` und die ADR zeigen jetzt aufs Toolkit 2.6.0-1;
+  im letzten Eintrag oben stand noch «SDK 2.6.10». Die alte Regel mit 20 Minuten ist in der ADR als überholt
+  markiert.
+- **Daten im `localStorage`:** Der Agent ging alle Schlüssel durch, die die Kopie im Toolkit schreibt.
+  `forgetCallDevices` löscht jetzt auch `laplace-device-id` und `laplace-uuid` (Hinweis von CS 2, als
+  Schlüssel base64 mit `=`), dazu `probing_rid` (Zooms Tracking-ID des letzten Verbindungstests) und
+  `epr_suggested` (die zuletzt im Chat benutzten Emojis). Name und Avatar schreibt das Toolkit nur aus
+  seiner eigenen Vorschau, die bei uns aus ist.
+- **«Try again»:** Kommt das Token für «Join» wegen fehlender Verbindung (auch 502 und 504) oder 429 nicht,
+  bleibt die Vorschau mit Meldung und «Try again»; alles andere wie bisher.
+- **Token im Browser:** ein Satz in der ADR, dass ein absichtlich kopiertes Token weiter 30 Minuten gilt,
+  dieselbe Lücke wie beim Storno.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die base64-Schlüssel in Node nachgerechnet, wie das SDK sie bildet (CryptoJS, Standard-base64).
+- Im eingebauten Browser gegen ein nachgebautes Backend getestet (ohne Zoom): ohne Verbindung, 429 und 502
+  bleibt die Vorschau mit «Try again», 409 führt zur Fehlerseite, 401 zum Login, und alle Schlüssel sind
+  danach weg, fremde bleiben. Nicht mit echtem Call geprüft.
+- oxlint und TypeScript sauber.
+
+**Fehler / Debugging:** Der neue Prop hiess zuerst `problem` und überdeckte in der Vorschau eine Funktion
+gleichen Namens; TypeScript meldete es, jetzt `joinError`.
+
+**Gelernt:** Ein Paket in `node_modules` ist nicht unbedingt der Code, der läuft. Vor einer Versionsangabe
+im Bundle nachsehen, was tatsächlich importiert wird.

@@ -220,9 +220,10 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 - **Join nur, wo das Token kommt:** `call_available` in Übersicht und Setup (Zoom-Keys und keine Sperre,
   dieselben Prüfungen wie beim Token, `can_join_calls`); sonst steht «not available right now» statt
   «Join» (Test in `tests/api/test_call.py`).
-- **Token frisch beim Beitritt:** Das Token kommt schon mit der Vorschau (so meldet der Server früh, wer
-  nicht beitreten darf). Ist es beim Klick auf «Join» älter als 20 Minuten, holt die Seite ein neues; es
-  lebt 30 Minuten. Das «Retry» des Toolkits nach einem Abbruch nimmt weiter das Token vom Beitritt; nach
+- **Token frisch beim Beitritt** (überholt durch die Sicherheitsreview zu #37 unten: «Join» holt jetzt immer
+  ein neues Token): Das Token kam schon mit der Vorschau (so meldet der Server früh, wer nicht beitreten
+  darf). War es beim Klick auf «Join» älter als 20 Minuten, holte die Seite ein neues; es lebt 30 Minuten.
+  Weiter gültig: Das «Retry» des Toolkits nach einem Abbruch nimmt weiter das Token vom Beitritt; nach
   dessen Ablauf führt «Back to the session» und erneutes «Join» zu einem neuen.
 - **Vorschau:**
   - Anfragen an Kamera und Mikrofon laufen je nacheinander (eine Anfrage lässt sich nicht abbrechen).
@@ -262,9 +263,11 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 - **Gerätenamen nach dem Ende der Sitzung:** `forgetCallDevices` läuft auch, wenn das Abmelden scheitert,
   bei einem 401 während der Sitzung (`forgetUserOnSessionEnd`), beim Laden ohne Sitzung (`useMe`) und auf
   der Call-Seite vor dem Weg zum Login. Es löscht auch den Speicher des SDK mit einer Geräte-ID von Zoom
-  (`zoom-local-storage`, als Schlüssel base64-kodiert; im SDK 2.6.10 gefunden, nach einem Update prüfen).
+  (`zoom-local-storage`, als Schlüssel base64-kodiert; in der Kopie des SDK im Toolkit 2.6.0-1 gefunden, nach
+  einem Update prüfen; die Version korrigiert nach der Review von CS 2 zu #43, unten).
 - **Limit für Tokens:** höchstens 60 pro Person und Stunde (`rate_limit.call_tokens_by_student`), jede
-  Anfrage zählt, darüber 429. Ein Laden der Call-Seite holt eines, «Join» nach 20 Minuten ein zweites.
+  Anfrage zählt, darüber 429. Ein Laden der Call-Seite holte eines, «Join» nach 20 Minuten ein zweites
+  (überholt: seit der Sicherheitsreview zu #37 holt «Join» immer eines, unten).
 - **Tests:** `call_available` ist ohne Videocall für beide `false` (noch kein Setup, Meeting-Link, vor Ort);
   das Limit gilt pro Person.
 - **Getestet:** CS 1 in Chrome mit echten Geräten (01.12.2026), Anna und Ben lokal in zwei Fenstern, alles
@@ -285,19 +288,53 @@ PR statt als Issue.
   Token. Das Token der Vorschau bleibt als frühe Prüfung, wer beitreten darf (Zeiten, Hinweis, Sperre), und
   dient nicht mehr zum Beitreten. Ein 401 führt wie beim Laden der Seite zum Login (vorher «Please log in.»
   mit dem Knopf zurück zur Session). Pro Versuch zählen zwei Tokens: Das Limit von 60 pro Stunde lässt 30
-  Versuche.
+  Versuche. Das Token der Vorschau kommt weiterhin in den Browser und gilt 30 Minuten, ebenso das von
+  «Join»: Wer eines absichtlich aus den Entwicklertools kopiert, kommt damit auch nach dem Abmelden noch in
+  die eigene Session. Das ist dieselbe Lücke wie bei «Storno während eines Calls» (oben; Zoom kann ein
+  Token nicht zurückziehen). Geschlossen ist der Fall, der ohne Absicht passiert: der offene Tab nach dem
+  Abmelden (Review von CS 2 zu #43).
 - **Daten des SDK im `sessionStorage`:** Nach dem Beitritt legt das SDK einen Eintrag `zoom-storage-<mid>`
   an (`mid`: Zooms Meeting-ID aus der Antwort auf den Beitritt), darin u. a. ein Meeting-Token von Zoom und
-  der Name. Der Schlüssel ist base64-kodiert wie bei `zoom-local-storage`, aber URL-sicher und ohne `=` (im
-  Bundle `Gl`, also `Ol(e, true)`). Zoom löscht den Eintrag beim Verlassen selbst (`leaveMeeting`,
+  der Name. Der Schlüssel ist base64-kodiert wie `zoom-local-storage`, URL-sicher und ohne `=` (im Bundle
+  dieselbe Funktion für beide). Zoom löscht den Eintrag beim Verlassen selbst (`leaveMeeting`,
   `endMeeting`). Er bleibt, wenn die Seite während des Calls verlassen wird (Neuladen, «Back to the
   session»). `forgetCallDevices` löscht jetzt auch jeden Schlüssel im `sessionStorage`, dessen dekodierter
   Name mit `zoom-storage-` beginnt. Der `sessionStorage` gilt nur im eigenen Tab: Ein Abmelden in einem
-  anderen Tab erreicht ihn erst beim nächsten 401 in diesem Tab oder wenn der Tab geschlossen wird. Im SDK
-  2.6.10 gefunden, nach einem Update prüfen.
+  anderen Tab erreicht ihn erst beim nächsten 401 in diesem Tab oder wenn der Tab geschlossen wird. In der
+  Kopie des SDK im Toolkit 2.6.0-1 gefunden, nach einem Update prüfen (Version korrigiert, unten).
 - **Geprüft:** Die Dekodierung mit Schlüsseln, wie das SDK sie bildet (in Node nachgebaut), auch mit `-` und
   `_` im Schlüssel; andere Schlüssel wie `zoom-local-storage` oder `_sp_tab_id` bleiben. Danach von CS 1 in
   Chrome mit echtem Call getestet (01.12.2026): funktioniert.
+
+**Review CS 2 zu PR #43 (01.12.2026):** freigegeben; die Kleinigkeiten sind im PR umgesetzt.
+- **Version:** Was läuft, ist die Kopie des SDK im Toolkit 2.6.0-1 (SDK 2.6.0, in
+  `videosdk-ui-toolkit.min.esm.js`). Das Paket `@zoom/videosdk` 2.6.10 liegt nur als Abhängigkeit des
+  Toolkits daneben; das Bundle des Toolkits importiert es nicht. Kommentare und ADR zeigen jetzt aufs
+  Toolkit; die alte Regel mit 20 Minuten ist oben als überholt markiert.
+- **Daten im `localStorage`:** Alle Schlüssel nachgesehen, die die Kopie im Toolkit schreibt.
+  `forgetCallDevices` löscht jetzt auch:
+  - `laplace-device-id` und `laplace-uuid`: zufällige IDs der Nutzungsdaten an Zoom, dieselbe Art Daten wie
+    `zoom-local-storage`; der Schlüssel ist ebenfalls base64-kodiert, hier aber Standard-base64 mit `=`,
+    oder im Klartext, wenn das scheitert;
+  - `probing_rid`: Zooms Tracking-ID des letzten Verbindungstests;
+  - `epr_suggested`: die zuletzt im Chat benutzten Emojis.
+
+  Es bleiben `theme`, was der Browser kodieren kann (`webcodec…`) und ob WebRTC durchkommt; das gilt für
+  alle an diesem Gerät gleich. Name und Avatar schreibt das Toolkit nur aus seiner eigenen Vorschau, die bei
+  uns aus ist.
+- **«Try again» beim Join:** Kommt das Token für «Join» nicht, weil die Verbindung fehlt (auch 502 und 504
+  vom Gateway) oder es zu viele Versuche sind (429), bleibt die Vorschau mit der Meldung, und der Knopf
+  heisst «Try again». Kamera und Mikrofon gehen in der Vorschau wieder an. Alles andere (Sperre, Ende des
+  Fensters, 503 ohne Zoom-Keys) führt wie bisher zur Fehlerseite, ein 401 zum Login.
+- **Token im Browser:** dazu ein Satz oben, beim neuen Token für jedes «Join».
+- **Getestet** im eingebauten Browser mit einem nachgebauten Backend (ohne Zoom; Kamera und Mikrofon dort
+  blockiert):
+  - ohne Verbindung, bei 429 und bei 502 bleibt die Vorschau, mit der Meldung und «Try again»;
+  - bei 409 («The call has ended.») kommt die Fehlerseite;
+  - bei 401 geht es zum Login, und `forgetCallDevices` hat alle Schlüssel oben gelöscht, auch
+    `zoom-storage-<mid>` im `sessionStorage`; `theme`, `_sp_tab_id` und fremde Schlüssel bleiben.
+
+  Nicht mit echtem Call und echten Geräten geprüft.
 
 ## Stand der offenen Punkte (28.11.2026)
 
