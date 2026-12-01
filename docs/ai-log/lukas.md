@@ -620,8 +620,8 @@ sich nichts, nur die Beschreibung.
 **Gelernt:** Wenn eine Regel von der App ins Modul eines anderen Teams wandert, auch das Threat Model nachführen;
 sonst steht dort weiter «Vorschlag», obwohl es längst gilt.
 Die unabhängigen Reviews: Security ohne Befunde. Die Code-Review fand zwei Kleinigkeiten, beide korrigiert: A12
-sagte «die Route prüft dieselbe Regel», dabei prüft nur die App den Videocall (jetzt ausdrücklich, damit
-niemand die Prüfung für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
+sagte «die Route prüft dieselbe Regel», dabei prüft nur die Route den Videocall (jetzt ausdrücklich, damit
+niemand die Prüfung in der Route für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
 ein eigener Punkt. Dazu der Test der zweiten Absicherung im Testplan.
 Review von CS 1 (PR #44): Ich hatte «nur in der Route» geschrieben; die Prüfung steckt in `ratings.no_show_allowed`,
 das auch die Übersicht (`no_show_from`) und die Blacklist (`provisional_until`) nutzen. Korrigiert. Dazu im Testplan
