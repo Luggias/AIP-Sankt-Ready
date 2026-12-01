@@ -1433,7 +1433,7 @@ das Menü des roten Knopfs ist im Vollbild sichtbar.
 
 **Prompt (gekürzt):** Den Postgres-Test für die Zeilensperren von `busy.sync` schreiben, den CS 2 in der Review
 von #14 verlangt hat (SQLite setzt Sperren nicht durch). Ich hatte ihn als Issue nach dem Merge vorgeschlagen,
-angelegt wurde aber weder das Issue noch der Test. Eigener Branch, kein PR.
+angelegt wurde aber weder das Issue noch der Test. Eigener Branch, zuerst ohne PR; danach als #41 geöffnet.
 
 **Was zurückkam:**
 - 7 Testfälle in `tests/db/test_nfr3_concurrency.py`, im Stil der anderen Postgres-Tests (Threads, `engine`, nur
@@ -1463,4 +1463,39 @@ Einstellungen (Autoflush), dann das DELETE der Belegt-Zeiten. Umgekehrt wartet d
 gelöschten Zeilen, sieht danach dessen neue nicht (READ COMMITTED) und lässt sie stehen. Gegenprobe gemacht: Der
 Fall «Trennen beim Speichern» scheitert dann; er hält die Reihenfolge also fest.
 
-**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Das Ergebnis habe ich noch nicht selbst durchgesehen.
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben und den PR (#41) eröffnen lassen. Geprüft hat ihn
+CS 2 in seiner Review: alles mit eigenem Postgres nachgestellt, dieselben Gegenproben, freigegeben. Seine
+Kleinigkeiten stehen im nächsten Eintrag.
+
+## 2026-12-01: Review CS 2 zu #41, die Kleinigkeiten und «schon vorher da» (Branch `cs1/calendar-sync-locks`)
+
+**Prompt (gekürzt):** Die Kleinigkeiten aus der Freigabe von CS 2 zu #41 im Branch umsetzen, auch den Punkt
+«schon vorher da», dann pushen.
+
+**Was zurückkam:**
+- **Test:** Im Test der zwei Ticks hängt `saved.append` vor dem `commit()`; danach konnte der andere Tick
+  dazwischen anhängen. Die Threads der neuen Fälle sind Daemons, und jede Verbindung des Tests gibt nach 30 s
+  Warten auf eine Sperre auf (`lock_timeout`), statt die CI hängen zu lassen. Der Docstring der Datei nennt
+  jetzt auch die Kalender-Fälle.
+- **«Schon vorher da» (`busy.sync`):** Der Tick verglich nur den Link. Wer trennte und denselben Link neu
+  verband, während der Tick las, bekam dessen älteres Ergebnis zurück, oder gleich nach dem Verbinden einen
+  Fehler. Jetzt vergleicht er auch, wann der Link verbunden wurde (`source_connected_at`). Und vor dem Lesen
+  prüft er, ob der Link noch derselbe ist: Der Tick lädt die fälligen Kalender am Anfang und las einen eben
+  entfernten Link noch einmal.
+- **Tests:** zwei neue auf SQLite (derselbe Link neu, mit gelesenen Zeiten und mit Fehler; ein entfernter Link
+  wird nicht mehr gelesen) und im Postgres-Test der Fall «same link again» beim Lesen (2 Fälle).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegen ein frisches Postgres 16 (Wegwerf-Container, Zufallspasswort): `alembic upgrade head` und `check`
+  sauber, `tests/db/test_nfr3_concurrency.py` 14 grün.
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): Vergleicht die Prüfung unter der Sperre nur den Link,
+  scheitern die zwei neuen SQLite-Fälle und die zwei neuen auf Postgres; ohne die Prüfung vor dem Lesen, oder
+  ohne die für einen fehlenden Link, scheitert der Test mit dem entfernten Link.
+
+**Fehler / Debugging (vom Agent gefunden):** Die Prüfung vor dem Lesen verglich zuerst nur mit der Datenbank.
+Ist die Kopie des Ticks nach einem Commit neu geladen, zeigt sie für einen entfernten Link ebenfalls `None`, der
+Vergleich stimmte, und der Tick las `None`. Der neue Test fand das; ein fehlender Link wird jetzt ausdrücklich
+übersprungen.
+
+**Gelernt:** «Derselbe Link» heisst nicht «nichts geändert»: Für den Vergleich zählt auch, wann er verbunden
+wurde.

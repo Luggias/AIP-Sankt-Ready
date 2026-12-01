@@ -1,4 +1,6 @@
 """NFR-3 against Postgres: simultaneous booking requests for one slot create exactly one booking.
+Also the row locks of the tick: mails sent once by two ticks at the same moment, and a calendar
+the tick reads while the student changes it (FR-31, FR-32; review of PR #14 by CS 2).
 
 Test setup by CS 1 (package D); further test cases are BWL 2's (plan, package D). Use the
 fixtures below: `scenario` creates an owner with one free slot and N students who are logged
@@ -49,7 +51,13 @@ class Scenario:
 
 @pytest.fixture
 def engine():
-    engine = create_engine(POSTGRES_URL, pool_size=25, max_overflow=5)
+    # A wait for a lock gives up after 30 s instead of hanging the run (review of PR #41 by CS 2)
+    engine = create_engine(
+        POSTGRES_URL,
+        pool_size=25,
+        max_overflow=5,
+        connect_args={"options": "-c lock_timeout=30000"},
+    )
     yield engine
     engine.dispose()
 
@@ -499,23 +507,26 @@ def stub_reading(monkeypatch: pytest.MonkeyPatch, tick_fetch=None, tick_busy=Non
 
 
 def change(connected: Connected, what: str) -> None:
-    """The student disconnects or pastes NEW_LINK, through the API."""
-    if what == "disconnect":
+    """The student disconnects, pastes NEW_LINK, or disconnects and connects OLD_LINK again,
+    through the API."""
+    if what in ("disconnect", "same link again"):
         assert connected.client.delete("/api/calendar/source").status_code == 204
-    else:
-        body = {"url": NEW_LINK, "consent": True}
+    if what != "disconnect":
+        body = {"url": NEW_LINK if what == "new link" else OLD_LINK, "consent": True}
         assert connected.client.put("/api/calendar/source", json=body).status_code == 200
 
 
 def assert_the_change_won(engine, connected: Connected, what: str) -> None:
-    """Nothing of the tick's read of OLD_LINK is left: neither its busy times nor its error."""
+    """Nothing of the tick's read of OLD_LINK is left: neither its busy times nor its error. After
+    "same link again" what the page read when connecting (NEW) stays, not the tick's older read."""
     settings = settings_row(engine, connected.student_id)
     if what == "disconnect":
         assert settings.source_url is None
         assert settings.source_synced_at is None
         assert busy_times(engine, connected.student_id) == []
     else:
-        assert settings.source_url == NEW_LINK
+        assert settings.source_url == (NEW_LINK if what == "new link" else OLD_LINK)
+        assert settings.source_connected_at >= connected.began
         assert settings.source_synced_at >= connected.began  # the connect, not the old tick
         assert busy_times(engine, connected.student_id) == NEW
     assert settings.source_error is None
@@ -531,7 +542,12 @@ def run_threads(*targets) -> list[str]:
         except Exception as error:  # noqa: BLE001  (reported in the result instead)
             errors.append(f"{type(error).__name__}: {error}")
 
-    threads = [threading.Thread(target=run, args=(t,), name=str(i)) for i, t in enumerate(targets)]
+    # Daemons: one that hangs fails the assert below without keeping pytest from ending (review
+    # of PR #41 by CS 2)
+    threads = [
+        threading.Thread(target=run, args=(t,), name=str(i), daemon=True)
+        for i, t in enumerate(targets)
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -548,7 +564,7 @@ def tick(engine, student_id: int, now: datetime, session=AppSession) -> None:
 
 @pytest.mark.parametrize("scenario", [0], indirect=True)
 @pytest.mark.parametrize("read", ["busy times", "error"])
-@pytest.mark.parametrize("what", ["disconnect", "new link"])
+@pytest.mark.parametrize("what", ["disconnect", "new link", "same link again"])
 def test_fr31_a_change_while_the_tick_reads_the_link_wins(
     engine, connected: Connected, monkeypatch: pytest.MonkeyPatch, what: str, read: str
 ):
@@ -556,7 +572,10 @@ def test_fr31_a_change_while_the_tick_reads_the_link_wins(
     commits before the tick saves. The tick reads the row again under the lock, sees another link
     and saves nothing: neither the old link's busy times nor, if it could not be read, its error.
     The tick's fetch waits until the change is committed. Fails without the check "link
-    unchanged" in busy.sync, and without populate_existing (the tick would see its old copy)."""
+    unchanged" in busy.sync, and without populate_existing (the tick would see its old copy).
+    "same link again": disconnected and connected again, the same link; the time it was connected
+    tells the two apart (review of PR #41 by CS 2), otherwise the tick wrote its older read, or its
+    error right after the student connected."""
     reading, changed = threading.Event(), threading.Event()
 
     def tick_fetch() -> None:
@@ -647,8 +666,10 @@ def test_fr32_two_ticks_read_the_same_calendar_at_the_same_moment(
             other = done["1" if me == "0" else "0"]
             pid = self.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar()
             wait_for(lambda: other.is_set() or blocked_by(engine, pid))
-            super().commit()
+            # Before the commit: the other tick waits for this lock, so this is the order of the
+            # commits; after it, the other could append first (review of PR #41 by CS 2)
             saved.append(me)
+            super().commit()
 
     def run_tick() -> None:
         me = threading.current_thread().name
