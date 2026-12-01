@@ -517,3 +517,24 @@ optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free un
 Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
 auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
 ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
+
+## 2026-12-01: FR-13, Teilfeedback pro Ziel-Track
+
+**Prompt (gekürzt):** > Ja, starte mit FR-13 und räume auf.
+
+**Was zurückkam:** Zuerst ein Vorschlag und drei Fragen an mich (Skala, Pflicht, wer schreibt an Aurel). Mein
+Entscheid: drei Stufen «Strong / OK / Work on it», jeder Punkt freiwillig, Issue an Aurel von mir (#36). Dann die
+App: zwei Spalten in `ratings` (Migration `a2b8736c8032`), die Regel als Platzhalter in `rules.py` (wie bei den
+anderen Regeln von BWL), die Prüfung, dass der Track einer der anderen Person ist, das Formular auf der
+Bewertungsseite und die Anzeige bei den erhaltenen Bewertungen und in der Übersicht.
+
+**Was ich geprüft oder korrigiert habe:** `domain/` (BWL 3) bleibt unverändert; die neuen Felder gehen nicht in
+BWL 3s `Rating`, sondern daneben in die Datenbank. Mutationen: Prüfung des Tracks, der Stufen, des No-Show und
+das Speichern schlagen je in einem Test fehl. Nicht im Browser angesehen.
+
+**Fehler / Debugging:** Der erste Lauf scheiterte, weil die Route BWL 3s `Rating` aus `body.model_dump()` baut,
+und das enthielt jetzt die neuen Felder; sie sind dort ausgenommen. Eine Radio-Gruppe lässt sich nicht
+abwählen, für freiwillige Punkte sind es deshalb Knöpfe mit `aria-pressed`.
+
+**Gelernt:** Bei einem Modul eines anderen Teams lieber daneben speichern als dessen Typen ändern; der Vorschlag im
+Issue sagt, wie es später zusammenkommt.

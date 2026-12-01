@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
-import type { Format } from "@/lib/auth"
+import type { Format, Track } from "@/lib/auth"
 
 /** Package G (CS 2): rating a session (FR-13, FR-26), one's ratings (FR-15, FR-16), the blacklist (FR-27). */
 
@@ -21,6 +21,49 @@ export const SCORE_FIELDS = [
 
 export type ScoreKey = (typeof SCORE_FIELDS)[number]["key"]
 
+/** FR-13 (issue #36): per point of the partner's target track one of three levels, each optional. */
+export type SubLevel = "strong" | "ok" | "work_on"
+
+export const SUB_LEVELS: { value: SubLevel; label: string }[] = [
+  { value: "strong", label: "Strong" },
+  { value: "ok", label: "OK" },
+  { value: "work_on", label: "Work on it" },
+]
+
+/** The points per track; the keys are those of app/services/rules.py SUB_FEEDBACK. */
+export const SUB_FEEDBACK: Record<Track, { key: string; label: string }[]> = {
+  consulting: [
+    { key: "structure", label: "Structure" },
+    { key: "math", label: "Math" },
+    { key: "synthesis", label: "Synthesis" },
+    { key: "communication", label: "Communication" },
+  ],
+  investment_banking: [
+    { key: "technicals", label: "Technicals (valuation, accounting)" },
+    { key: "market", label: "Markets and deals" },
+    { key: "story", label: "Story (why IB)" },
+    { key: "precision", label: "Precision" },
+  ],
+  private_equity: [
+    { key: "judgement", label: "Investment judgement" },
+    { key: "modelling", label: "Modelling (LBO)" },
+    { key: "industry", label: "Industry insight" },
+    { key: "communication", label: "Communication" },
+  ],
+  law: [
+    { key: "legal_reasoning", label: "Legal reasoning" },
+    { key: "argument", label: "Structure of the argument" },
+    { key: "language", label: "Precise language" },
+    { key: "commercial", label: "Commercial awareness" },
+  ],
+  other: [
+    { key: "problem_solving", label: "Problem solving" },
+    { key: "communication", label: "Communication" },
+    { key: "knowledge", label: "Subject knowledge" },
+    { key: "motivation", label: "Motivation" },
+  ],
+}
+
 export interface RatingInput {
   no_show: boolean
   punctuality?: number
@@ -28,6 +71,8 @@ export interface RatingInput {
   preparation?: number
   performance?: number
   feedback?: string
+  track?: Track
+  sub_feedback?: Record<string, SubLevel>
 }
 
 export interface ReceivedRating {
@@ -40,6 +85,8 @@ export interface ReceivedRating {
   preparation: number | null
   performance: number | null
   feedback: string
+  track: Track | null // FR-13: only for the rated student, like performance
+  sub_feedback: Record<string, SubLevel>
 }
 
 export interface Received {

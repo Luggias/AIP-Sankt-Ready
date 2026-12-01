@@ -116,7 +116,11 @@ def to_domain_point(row: m.Point) -> d.Point:
     )
 
 
-def add_rating(db: Session, rating: d.Rating) -> None:
+def add_rating(
+    db: Session, rating: d.Rating, track: str | None = None, sub_feedback: dict | None = None
+) -> None:
+    """``track``, ``sub_feedback``: FR-13, stored next to BWL 3's Rating until its type has them
+    (issue #36)."""
     db.add(
         m.Rating(
             booking_id=rating.booking_id,
@@ -129,8 +133,23 @@ def add_rating(db: Session, rating: d.Rating) -> None:
             preparation=rating.preparation,
             performance=rating.performance,
             feedback=rating.feedback,
+            track=track,
+            sub_feedback=sub_feedback or {},
         )
     )
+
+
+def sub_feedback_received(
+    db: Session, student_id: int, booking_ids: Iterable[int]
+) -> dict[int, tuple[str | None, dict[str, str]]]:
+    """FR-13, FR-16: per booking, the track and feedback points the student received there (one
+    rating per booking can be about them). Only for the student themselves."""
+    rows = db.execute(
+        select(m.Rating.booking_id, m.Rating.track, m.Rating.sub_feedback).where(
+            m.Rating.rated_id == student_id, m.Rating.booking_id.in_(list(booking_ids))
+        )
+    )
+    return {booking: (track, sub or {}) for booking, track, sub in rows}
 
 
 def add_point(db: Session, point: d.Point) -> None:

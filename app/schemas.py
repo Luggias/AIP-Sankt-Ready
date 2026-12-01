@@ -399,6 +399,10 @@ class RatingIn(BaseModel):
     preparation: StrictInt | None = None
     performance: StrictInt | None = None  # FR-16: only the rated student sees it
     feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
+    # FR-13: the partner's target track the feedback is for, and per point of it "strong", "ok"
+    # or "work_on" (rules.SUB_FEEDBACK); every point optional, checked by rules.sub_feedback_errors.
+    track: Track | None = None
+    sub_feedback: Annotated[dict[str, str], Field(max_length=8)] = {}
 
 
 class RatingOut(BaseModel):
@@ -422,6 +426,8 @@ class ReceivedRatingOut(BaseModel):
     preparation: int | None
     performance: int | None  # FR-16: private
     feedback: str  # FR-16: private
+    track: Track | None = None  # FR-13: private, like performance
+    sub_feedback: dict[str, str] = {}
 
 
 class ReceivedOut(BaseModel):

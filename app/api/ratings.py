@@ -16,8 +16,9 @@ from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import DbSession, utcnow
-from app.models import BookingSetup, Slot
+from app.models import BookingSetup, Profile, Slot
 from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
+from app.services import rules
 from domain import ratings_blacklist
 from domain import types as d
 
@@ -63,7 +64,7 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         rater_id=user.id,
         rated_id=partner,
         submitted=utcnow(),
-        **body.model_dump(),
+        **body.model_dump(exclude={"track", "sub_feedback"}),  # FR-13: not in BWL 3's type yet
     )
     domain_booking = repositories.to_domain_booking(db, booking, slot)
     existing = repositories.ratings_of_booking(db, booking.id)
@@ -72,6 +73,10 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if any(r.rater_id == user.id for r in existing):
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
     errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
+    rated = db.get(Profile, partner)  # FR-13: the track must be one of the partner's
+    errors += rules.sub_feedback_errors(
+        body.no_show, body.track, body.sub_feedback, rated.tracks if rated else []
+    )
     setup = db.get(BookingSetup, booking.id)
     if body.no_show and not no_show_allowed(
         slot.owner_id, booking.booker_id, domain_booking.agreed, setup
@@ -81,7 +86,8 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
-    repositories.add_rating(db, rating)
+    track = body.track.value if body.track else None
+    repositories.add_rating(db, rating, track, body.sub_feedback)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)
     if point is not None:  # FR-26: 2 points for the other student
         repositories.add_point(db, point)
@@ -110,14 +116,19 @@ def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
     session as well, or 7 days after it (repositories.ratings_received). There is no route for
     anyone else's ratings: others only ever see the scores (PersonOut.scores)."""
     rows = repositories.received_with_sessions(db, user.id, utcnow())
+    sub = repositories.sub_feedback_received(db, user.id, [r.booking_id for r, _ in rows])
     return ReceivedOut(
         scores=ratings_blacklist.scores([r for r, _ in rows]),
-        ratings=[received_out(r, slot) for r, slot in rows],
+        ratings=[received_out(r, slot, *sub.get(r.booking_id, (None, {}))) for r, slot in rows],
     )
 
 
-def received_out(r: d.Rating, slot: Slot) -> ReceivedRatingOut:
+def received_out(
+    r: d.Rating, slot: Slot, track: str | None = None, sub_feedback: dict | None = None
+) -> ReceivedRatingOut:
     return ReceivedRatingOut(
+        track=track,
+        sub_feedback=sub_feedback or {},
         session_start=slot.start,
         format=slot.format,
         submitted_at=r.submitted,

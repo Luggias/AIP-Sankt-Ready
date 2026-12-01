@@ -6,7 +6,18 @@ import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage } from "@/lib/auth"
-import { MAX_FEEDBACK, type RatingInput, SCORE_FIELDS, type ScoreKey, useRate } from "@/lib/ratings"
+import {
+  MAX_FEEDBACK,
+  type RatingInput,
+  SCORE_FIELDS,
+  type ScoreKey,
+  SUB_FEEDBACK,
+  SUB_LEVELS,
+  type SubLevel,
+  useRate,
+} from "@/lib/ratings"
+import type { Track } from "@/lib/auth"
+import { label } from "@/lib/slots"
 import { useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
@@ -50,6 +61,7 @@ export function RatePage() {
           <RatingForm
             bookingId={session.id}
             partner={session.partner.name.split(" ")[0]}
+            partnerTracks={session.partner.tracks.filter((t): t is Track => t in SUB_FEEDBACK)}
             noShowFrom={session.no_show_from}
           />
         </>
@@ -66,12 +78,17 @@ export function RatePage() {
 function RatingForm({
   bookingId,
   partner,
+  partnerTracks,
   noShowFrom,
 }: {
   bookingId: number
   partner: string
+  partnerTracks: Track[]
   noShowFrom: string | null
 }) {
+  // FR-13: feedback per point of one of the partner's tracks, preselected if there is only one.
+  const [track, setTrack] = useState<Track | null>(partnerTracks.length === 1 ? partnerTracks[0] : null)
+  const [sub, setSub] = useState<Record<string, SubLevel>>({})
   const navigate = useNavigate()
   const rate = useRate(bookingId)
   const [noShow, setNoShow] = useState(false)
@@ -108,6 +125,7 @@ function RatingForm({
         no_show: false,
         ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
         feedback,
+        ...(track ? { track, sub_feedback: sub } : {}),
       }
     }
     rate.mutate(body, { onSuccess: () => navigate("/overview?rated", { replace: true }) })
@@ -162,6 +180,19 @@ function RatingForm({
               error={missing && !scores[field.key] ? "Choose from 1 (poor) to 5 (excellent)." : undefined}
             />
           ))}
+          {partnerTracks.length > 0 && (
+            <SubFeedback
+              partner={partner}
+              tracks={partnerTracks}
+              track={track}
+              onTrack={(t) => {
+                setTrack(t)
+                setSub({})
+              }}
+              value={sub}
+              onChange={setSub}
+            />
+          )}
           <div className="grid gap-2">
             <Label htmlFor={feedbackId}>Feedback for {partner} (optional)</Label>
             <textarea
@@ -214,5 +245,78 @@ function RatingForm({
         )}
       </div>
     </form>
+  )
+}
+
+/**
+ * FR-13 (issue #36): per point of the partner's target track "Strong", "OK" or "Work on it". Every point is
+ * optional; clicking the chosen level again clears it. Only the partner sees it, like the performance score.
+ */
+function SubFeedback({
+  partner,
+  tracks,
+  track,
+  onTrack,
+  value,
+  onChange,
+}: {
+  partner: string
+  tracks: Track[]
+  track: Track | null
+  onTrack: (track: Track) => void
+  value: Record<string, SubLevel>
+  onChange: (value: Record<string, SubLevel>) => void
+}) {
+  return (
+    <fieldset className="grid gap-4 rounded-2xl border px-5 py-4">
+      <legend className="px-1 text-sm font-medium">How did {partner} do, point by point? (optional)</legend>
+      {tracks.length > 1 && (
+        <Choices
+          legend="For which track"
+          hint={`${partner} prepares for more than one.`}
+          options={tracks.map((t) => ({ value: t, label: label(t) }))}
+          multiple={false}
+          value={track ? [track] : []}
+          onChange={([t]) => onTrack(t)}
+        />
+      )}
+      {track && (
+        <ul className="grid gap-3">
+          {SUB_FEEDBACK[track].map((point) => (
+            <li key={point.key} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm" id={`sub-${point.key}`}>
+                {point.label}
+              </span>
+              <span role="group" aria-labelledby={`sub-${point.key}`} className="flex gap-1">
+                {SUB_LEVELS.map((level) => {
+                  const on = value[point.key] === level.value
+                  return (
+                    <button
+                      key={level.value}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => {
+                        const next = { ...value }
+                        if (on) delete next[point.key]
+                        else next[point.key] = level.value
+                        onChange(next)
+                      }}
+                      className={
+                        on
+                          ? "rounded-full border border-primary bg-primary px-3 py-1 text-sm text-primary-foreground"
+                          : "rounded-full border bg-background px-3 py-1 text-sm hover:bg-muted"
+                      }
+                    >
+                      {level.label}
+                    </button>
+                  )
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-sm text-muted-foreground">Only {partner} sees this. Click a chosen level again to clear it.</p>
+    </fieldset>
   )
 }

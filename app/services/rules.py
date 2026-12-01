@@ -19,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Point, Profile, Reason, Slot
+from domain.types import Booking, Gpa, Point, Profile, Reason, Slot, Track
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -229,3 +229,45 @@ def free_cancel_until(start: datetime) -> datetime:
     """FR-10 for the pages: until when cancelling gives no point. The same rule as
     cancellation_points above; if BWL 2 changes it there, change it here too."""
     return start - LATE_CANCEL
+
+
+# FR-13: "detailed sub-feedback points per target track". Stand-in for BWL 3 (issue #36, decided
+# by Lukas as PO on 1.12.2026): per point of the chosen track one of three levels, each optional,
+# only for the rated student (FR-16). Once BWL 3's module has validate_sub_feedback and these
+# lists, they apply instead.
+SUB_LEVELS = ("strong", "ok", "work_on")
+SUB_FEEDBACK: dict[Track, tuple[str, ...]] = {
+    Track.CONSULTING: ("structure", "math", "synthesis", "communication"),
+    Track.IB: ("technicals", "market", "story", "precision"),
+    Track.PE: ("judgement", "modelling", "industry", "communication"),
+    Track.LAW: ("legal_reasoning", "argument", "language", "commercial"),
+    Track.OTHER: ("problem_solving", "communication", "knowledge", "motivation"),
+}
+
+
+def sub_feedback_errors(
+    no_show: bool, track: Track | None, points: dict[str, str], rated_tracks: list[str]
+) -> list[str]:
+    """FR-13 (BWL 3, stand-in): messages for the student, [] if valid. Whether the track is one of
+    the rated student's is the app's check: domain/ does not know the profiles."""
+    validate = getattr(ratings_blacklist, "validate_sub_feedback", None)
+    errors: list[str] = []
+    if validate is not None:
+        try:
+            errors = list(validate(no_show, track, points))
+        except NotImplementedError:
+            validate = None
+    if validate is None:
+        if no_show and (track is not None or points):
+            errors.append("A no-show rating has no feedback per track.")
+        elif track is None and points:
+            errors.append("Choose the track the feedback is for.")
+        elif track is not None:
+            allowed = SUB_FEEDBACK[track]
+            if any(key not in allowed for key in points):
+                errors.append("This feedback point does not belong to the chosen track.")
+            if any(level not in SUB_LEVELS for level in points.values()):
+                errors.append("Each feedback point is strong, ok or work on it.")
+    if track is not None and track.value not in rated_tracks:
+        errors.append("Choose one of the tracks your partner prepares for.")
+    return errors

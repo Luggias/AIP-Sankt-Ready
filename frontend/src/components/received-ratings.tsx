@@ -2,7 +2,7 @@ import { Link } from "react-router"
 
 import { ScoreLine } from "@/components/app-shell"
 import { errorMessage } from "@/lib/auth"
-import { type ReceivedRating, SCORE_FIELDS, useReceived } from "@/lib/ratings"
+import { type ReceivedRating, SCORE_FIELDS, SUB_FEEDBACK, SUB_LEVELS, useReceived } from "@/lib/ratings"
 import { label } from "@/lib/slots"
 import { formatDay } from "@/lib/time"
 
@@ -85,6 +85,23 @@ export function RatingDetails({ rating }: { rating: ReceivedRating }) {
               </div>
             ))}
           </dl>
+          {rating.track && Object.keys(rating.sub_feedback).length > 0 && (
+            <div className="grid gap-1 text-sm">
+              <p className="text-muted-foreground">Point by point, for {label(rating.track)}:</p>
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+                {SUB_FEEDBACK[rating.track]
+                  .filter((p) => rating.sub_feedback[p.key])
+                  .map((p) => (
+                    <div key={p.key} className="flex justify-between gap-2">
+                      <dt className="text-muted-foreground">{p.label}</dt>
+                      <dd className="font-medium">
+                        {SUB_LEVELS.find((l) => l.value === rating.sub_feedback[p.key])?.label}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            </div>
+          )}
           {rating.feedback && <p className="text-sm whitespace-pre-line">{rating.feedback}</p>}
         </>
       )}
