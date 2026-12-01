@@ -1154,7 +1154,9 @@ Ende jeder Liste Presence und Communication; Namen und Anker für 1, 3 und 5 in 
 - `/code-review` vor dem Push fand zwei Folgefehler dieser Korrektur: Ein einzelnes `\r` ging jetzt auch durch (es
   springt in Logs und Text-Mails an den Zeilenanfang und kann Text überschreiben), und `\r\n` zählte bei der Länge
   als zwei Zeichen. Korrigiert, Tests zuerst (rot): `\r\n` wird vor der Prüfung zu `\n`, zählt also als ein
-  Zeichen; ein einzelnes `\r` bleibt verboten. Gegenprobe mit 2 eingebauten Fehlern, jeder gefunden.
+  Zeichen; ein einzelnes `\r` bleibt verboten. Gegenprobe mit 2 eingebauten Fehlern, jeder gefunden. Die zweite
+  Runde fand nur noch Doku: Im Hinweis für den Einbau steht jetzt, dass die App `\r\n` vor dem Speichern genauso
+  umwandelt, sonst würde längerer Text gespeichert als geprüft.
 - Antwort an CS 2 mit den Kriterien als kompakte Tabellen, damit die Gruppe sie schnell absegnen kann; PR-Beschreibung
   auf den Feedbackbogen nachgeführt.
 

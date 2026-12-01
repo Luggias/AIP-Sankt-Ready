@@ -34,7 +34,9 @@ Notes for the integration (CS 2):
   Show the status as provisional until 7 days after the student's last session.
 - validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
   otherwise criteria of another format could be sent; check in the app that the track is
-  one of the rated student's tracks; strip blanks from the comments before the check; the
+  one of the rated student's tracks; before the check, turn Windows line breaks (CRLF) into LF in
+  the comments and strip blanks, and store them like that (the check counts CRLF as one
+  character); the
   sub-feedback is shown only to the rated student (FR-16), like performance. Serve labels,
   anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE to the rating page
   (an API endpoint; the page cannot import Python), so the page and the check cannot drift
@@ -541,7 +543,8 @@ def validate_sub_feedback(
     `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
     text}; each part is optional (missing or None), but a criterion that is sent has a score or
     a visible comment; a comment has at most SUB_COMMENT_MAX characters (the app strips blanks
-    first) and no control characters except line breaks and tabs. Personal fit needs no track,
+    and turns CRLF into LF first, a CRLF counts as one) and no control characters except line
+    breaks and tabs (a lone CR is refused). Personal fit needs no track,
     its criteria are the same for all. A no-show
     has no sub-feedback; points need a track; every criterion must belong to the chosen track
     and to the format of the session. Whether the track is one of the rated student's is the
