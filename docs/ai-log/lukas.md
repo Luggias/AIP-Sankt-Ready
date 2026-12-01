@@ -539,3 +539,21 @@ Die unabhängigen Reviews fanden ausserdem: Mein Kommentar zu `replace` versprac
 nur, dass «Zurück» wieder auf `/logout` landet); die früheren Seiten der alten Sitzung bleiben im Verlauf und
 können aus dem Back/Forward-Cache des Browsers mit ihren Daten zurückkommen. Deshalb lädt die App eine solche
 Seite neu (`pageshow` mit `persisted`), dann entscheidet der Server. Im Browser nicht von Hand nachgeprüft.
+
+## 2026-12-01: Aufräumen, Review von #37 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Das Neuladen aus dem Back/Forward-Cache steht jetzt in einem kleinen Modul
+`frontend/src/lib/reload-from-cache.ts`, das beide Einstiege importieren, `main.tsx` und neu auch `call.tsx`. Auf
+der Call-Seite liegt das Token im Speicher, und «Join» nimmt es bis 20 Minuten ohne neue Anfrage; nach einem
+Logout am geteilten Rechner hätte «Zurück» sonst die Vorschau der vorherigen Person zeigen können.
+
+**Was ich geprüft oder korrigiert habe:** `main` vorher in den Branch gemergt (mit #34, das die Call-Seite
+ändert). `tsc` und oxlint sauber; im Build importieren beide Einstiege (`main-*.js`, `call-*.js`) den Chunk mit
+dem Listener. Nicht im Browser mit dem Test für den Back/Forward-Cache geprüft.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Eine Seite mit eigenem Einstieg (`call.html`) erbt nichts aus `main.tsx`; was für alle Seiten gelten
+soll, gehört in ein Modul, das jeder Einstieg importiert.
