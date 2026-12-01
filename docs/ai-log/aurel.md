@@ -680,7 +680,15 @@ Modul. Sein Entwurf ordnete die Kriterien nur nach dem **Track**.
 
 **Fehler / Debugging:** –
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** Bei Details der Geschäftslogik, hier den Kriterien für das Teilfeedback, muss ich das
+Fachliche selbst genau verstehen. Die KI füllt Lücken mit Vorschlägen, die plausibel klingen, aber
+unscharf oder falsch sind. Der erste Entwurf ordnete die Kriterien nur nach Track und vermischte damit
+die Formate. Der nächste Vorschlag nannte Case Studies über die Tracks «weitgehend gleich» und fasste IB
+und PE zusammen. Erst durch meine Rückfragen und Hinweise auf Fehler in der Logik wurde das Ergebnis gut:
+Kann man sich für einzelne Formate anmelden? Sind Cases wirklich ähnlich? Bei IB baut man Modelle, bei
+PE stellt man Thesen auf. Darauf hat die KI gut reagiert, die Analyse vertieft und die Vorschläge sauber
+angepasst. Für mich heisst das: Fachliche Entscheidungen treffe ich selbst und prüfe jede Annahme der KI
+gegen mein eigenes Verständnis, statt den ersten Vorschlag zu übernehmen.
 
 ---
 
