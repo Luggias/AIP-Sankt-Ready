@@ -11,6 +11,7 @@ import threading
 import zlib
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
+from time import thread_time
 
 import pytest
 
@@ -567,6 +568,15 @@ def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
     assert busy.clock.monotonic() - started < 3
 
 
+def weekly_series(count: int, since: int, tzid: str) -> list[str]:
+    """Weekly series at 08:00 since 5 January of ``since``, on the five weekdays in turn."""
+    return [
+        f"DTSTART;TZID={tzid}:{since}0105T080000\r\nDTEND;TZID={tzid}:{since}0105T083000\r\n"
+        f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
+        for i in range(count)
+    ]
+
+
 def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time") -> bytes:
     """Weekly series at 08:00 in Outlook's own time zone (Windows name, rules from 1601)."""
     tzid = f'"{name}"' if any(c in name for c in ":;,") else name
@@ -577,12 +587,16 @@ def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time"
         "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
         "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
     )
-    events = [
-        f"DTSTART;TZID={tzid}:{since}0105T080000\r\nDTEND;TZID={tzid}:{since}0105T083000\r\n"
-        f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
-        for i in range(count)
-    ]
-    return ics_in_zone(zone_text, *events)
+    return ics_in_zone(zone_text, *weekly_series(count, since, tzid))
+
+
+def processor_seconds(calendar: bytes) -> float:
+    """Processor time of reading ``calendar`` in this thread. Not the wall time of the process of
+    its own: it runs at a lower priority (nice 10), so with every core busy one second there
+    became 4 to 8 (three test suites at once, CS 2 on PR #39)."""
+    started = thread_time()
+    ics_parse.parse(calendar, NOW, END, ics_parse.limits())
+    return thread_time() - started
 
 
 @pytest.mark.parametrize(
@@ -596,16 +610,23 @@ def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time"
 )
 def test_outlook_series_are_read_quickly_with_the_right_times(name):
     """Outlook's own time zone made every series expensive: 40 weekly series since 2010 were
-    refused after 5 seconds. The Windows name is read as Europe/Berlin instead, another name with
-    the same rules as Europe/Zurich."""
-    parse_busy(ics(), NOW, END)  # the fork server starts once; not part of the time (fifth round)
-    started = busy.clock.monotonic()
-    found = parse_busy(outlook_series(40, 2010, name), NOW, END)
-    # Locally about 1 s, on a CI runner 2.4 s; the old code was refused after 5 s.
-    assert busy.clock.monotonic() - started < 4
+    refused after 5 seconds. Its rules are those of Europe/Zurich, so it is read as that zone
+    (KNOWN_RULES); a Windows name would also be read as the zone it stands for (Europe/Berlin).
+
+    So the series cost as much processor time as the same series in Europe/Zurich (Google,
+    Apple): measured factor 1.0, 0.94 to 1.10 with every core busy. Read by the rules from 1970
+    (KNOWN_RULES left out) they cost 10 times as much, by the rules from 1601 (the code before
+    the fourth round) 50 times: 40 series took 46 s instead of 0.9 s."""
+    # 10, not 40: with every core busy, 40 reached the 8 s of the process of its own
+    calendar = outlook_series(10, 2010, name)
+    found = parse_busy(calendar, NOW, END)  # in a process of its own, as in the app
     # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
     assert found[0] == (utc(2026, 12, 2, 7), utc(2026, 12, 2, 7, 30))
-    assert len(found) == 40 * 4  # each weekday 8 times in four weeks, 40 series over 5 days
+    assert len(found) == 10 * 4  # each series once a week, four weeks
+    same_in_zurich = ics(*weekly_series(10, 2010, "Europe/Zurich"))
+    # Alternately, the smallest of three: another process may slow either down for a moment
+    runs = [(processor_seconds(calendar), processor_seconds(same_in_zurich)) for _ in range(3)]
+    assert min(outlook for outlook, _ in runs) < 3 * min(zurich for _, zurich in runs)
 
 
 def test_another_time_zone_with_rules_since_1601_starts_in_1970():

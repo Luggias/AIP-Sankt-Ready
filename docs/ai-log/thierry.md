@@ -1552,3 +1552,49 @@ Vergleich stimmte, und der Tick las `None`. Der neue Test fand das; ein fehlende
 
 **Gelernt:** «Derselbe Link» heisst nicht «nichts geändert»: Für den Vergleich zählt auch, wann er verbunden
 wurde.
+
+## 2026-12-01: Outlook-Test misst Rechenzeit statt Wanduhr (Branch `claude/quirky-napier-8ab95d`, gemeldet von CS 2 auf #39)
+
+**Prompt (gekürzt):** `test_outlook_series_are_read_quickly_with_the_right_times` unter Last robust machen, ohne
+zu verlieren, was er schützt. CS 2 sah auf #39 mit drei Testläufen gleichzeitig 5 bis 8 s statt unter 4 s; allein
+lief er durch. Zuerst herausfinden, was der Test schützt, alt und neu messen, dann eine Lösung wählen, bei der eine
+echte Regression rot bleibt, mit Gegenprobe.
+
+**Was zurückkam:**
+- **Was er schützt:** Der Test kam in der vierten Runde von #14 (Windows-Namen von Outlook als die Zone, für die
+  sie stehen) und bekam in der fünften die zwei anderen Namen (Regeln einer bekannten Zone, `KNOWN_RULES`). Den
+  Start der Regeln 1970 schützt er nicht: Alle drei Zeitzonen haben die Regeln von Europe/Zurich und kommen gar
+  nicht bis dorthin. Den schützt der Test daneben (`..._starts_in_1970`) am vorbereiteten Text.
+- **Gemessen** (Laptop, im Prozess, Rechenzeit, 40 Wochenserien seit 2010): heute 0,9 s für alle drei Namen. Ohne
+  `KNOWN_RULES`, mit Start 1970: «W. Europe Standard Time» 0,9 s (der Windows-Name reicht), die zwei anderen 9,6 s.
+  Code vor der vierten Runde (Regeln ab 1601): 46 s.
+- **Warum er unter Last scheitert:** Der Kalender wird in einem eigenen Prozess gelesen, der mit `nice 10` läuft
+  (`_fence`). Sind alle Kerne belegt, bekommt er kaum Rechenzeit: Mit 16 Rechenschleifen auf 14 Kernen scheiterten
+  alle drei Fälle (4 bis 7 s), einer sogar an den 8 s im Prozess selbst. Drei Suiten gleichzeitig reichten auf
+  meinem Laptop (14 Kerne) dafür nicht.
+- **Neu:** Der Test liest den Kalender (10 Serien statt 40) wie in der App im eigenen Prozess und prüft dort nur
+  noch die Zeiten. Das Tempo misst er im Testprozess als Rechenzeit des Threads (`thread_time`), im Vergleich mit
+  denselben Serien in `Europe/Zurich` (wie bei Google und Apple): höchstens das Dreifache, abwechselnd gemessen,
+  jeweils das Kleinste von drei. Heute Faktor 1,0 (mit allen Kernen belegt 0,94 bis 1,10), ohne `KNOWN_RULES`
+  10,5, mit Regeln ab 1601 etwa 50. Rechenzeit hängt nicht an der Priorität, der Vergleich nicht am Tempo des
+  Rechners (CI, Azure).
+- **Gegenprobe** (Code kurz geändert, danach zurückgesetzt): Ohne `KNOWN_RULES` scheitern «Customized Time Zone»
+  und der übersetzte Name (2,44 s gegen 3 × 0,23 s), der Prozess der App las sie noch in der Frist; «W. Europe
+  Standard Time» bleibt grün, weil der Windows-Name allein schon reicht. Code vor der vierten Runde: alle drei rot,
+  schon im eigenen Prozess («takes too long»). Nur den Start 1970 zurückgenommen: dieser Test grün, der daneben rot.
+- **Unter Last:** 8 Läufe des Tests mit 16 Rechenschleifen auf 14 Kernen grün (vorher 2 von 2 rot). Die ganze
+  Suite dreimal gleichzeitig, vier Runden, zwei davon mit 8 Rechenschleifen dazu: der Test in allen 12 Läufen grün.
+  Einmal scheiterte dabei ein anderer Test mit Wanduhr (`test_an_hourly_event_since_year_1_is_refused_at_once`,
+  3,8 s statt unter 1 s); in `tests/test_busy.py` messen noch fünf weitere so, offen. `uv run pytest -q` 856 grün,
+  ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Der Auftrag nahm an, der Test schütze den Start 1970; die Gegenprobe
+«wieder ab 1601» liess ihn aber grün. Erst die Messung zeigte, warum: `KNOWN_RULES` erkennt alle drei Zeitzonen,
+bevor `_from_1970` drankommt. Dabei kam auch heraus: Der Start 1970 allein ist für 40 Serien zu langsam (9,6 s
+Rechenzeit, mehr als die 8 s zum Lesen). Das betrifft nur Zeitzonen, die nicht in `KNOWN_RULES` stehen; offen.
+
+**Gelernt:** Eine Wanduhr im Test misst die Maschine mit, hier sogar einen Prozess mit absichtlich tiefer
+Priorität. Rechenzeit im Vergleich mit einem bekannten Fall misst nur die eigene Arbeit.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Messungen, Gegenproben und Läufe unter Last hat der
+Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
