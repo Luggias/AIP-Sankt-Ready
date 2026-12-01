@@ -36,7 +36,7 @@ Notes for the integration (CS 2):
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from domain.types import POINTS, Booking, Point, Rating, Reason
+from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Track
 
 RATING_WINDOW = timedelta(days=7)  # FR-14: until 7 days after the scheduled end
 NO_SHOW_DELAY = timedelta(minutes=15)  # no-show only from 15 min after the start (PR #12)
@@ -47,6 +47,33 @@ MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
+
+
+# FR-13, issue #36: sub-feedback on the interview performance, one of three levels per
+# criterion; every criterion is optional. The criteria depend on the FORMAT of the session and
+# the TRACK the rater chose (decided by BWL 3, 01.12.2026; still to be approved by the group):
+# a session has exactly one format (Session 2, point 4), and case studies differ per track too
+# (consulting: business problem, IB: build and explain a model, PE: thesis and reasoning,
+# law: legal case without maths). Personal fit is the same for every track.
+SUB_LEVELS = ("strong", "ok", "work_on")
+_FIT = ("motivation", "story", "behavioural", "presence")
+SUB_FEEDBACK: dict[Format, dict[Track, tuple[str, ...]]] = {
+    Format.CASE: {
+        Track.CONSULTING: ("structure", "case_math", "business_judgement", "synthesis"),
+        Track.IB: ("model_setup", "calculation_accuracy", "interpretation", "presentation"),
+        Track.PE: ("investment_thesis", "value_drivers", "risks", "decision"),
+        Track.LAW: ("issue_spotting", "legal_assessment", "client_advice", "clarity"),
+        Track.OTHER: ("problem_definition", "approach", "analysis", "conclusion"),
+    },
+    Format.TECHNICAL: {
+        Track.CONSULTING: ("mental_math", "market_sizing", "charts", "business_knowledge"),
+        Track.IB: ("accounting", "valuation", "ma_lbo", "market_knowledge"),
+        Track.PE: ("lbo_mechanics", "returns_valuation", "exits_fund_structure", "industry"),
+        Track.LAW: ("legal_knowledge", "legal_method", "legal_language", "commercial_awareness"),
+        Track.OTHER: ("domain_knowledge", "problem_solving", "analytical_thinking", "explaining"),
+    },
+    Format.FIT: dict.fromkeys(Track, _FIT),
+}
 
 
 @dataclass(frozen=True)
@@ -129,6 +156,29 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
         field: sum(getattr(r, field) for r in with_scores) / len(with_scores)
         for field in PUBLIC_SCORES
     }
+
+
+def validate_sub_feedback(
+    no_show: bool, format: Format, track: Track | None, points: dict[str, str]
+) -> list[str]:
+    """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
+    `points` maps criteria of SUB_FEEDBACK[format][track] to one of SUB_LEVELS. A no-show has
+    no sub-feedback; points need a track; every criterion must belong to the format of the
+    session and the chosen track. Whether the track is one of the rated student's is the app's
+    check (domain/ does not know the profiles). Like performance, it is shown only to the rated
+    student (FR-16) and is not part of the public scores."""
+    if no_show:
+        if track is not None or points:
+            return ["A no-show rating has no feedback per track."]
+        return []
+    if track is None:
+        return ["Choose the track the feedback is for."] if points else []
+    errors = []
+    if any(key not in SUB_FEEDBACK[format][track] for key in points):
+        errors.append("This feedback point does not belong to the chosen track and format.")
+    if any(level not in SUB_LEVELS for level in points.values()):
+        errors.append("Each feedback point is strong, ok or work on it.")
+    return errors
 
 
 def point_from_rating(rating: Rating, booking: Booking) -> Point | None:

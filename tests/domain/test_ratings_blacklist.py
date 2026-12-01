@@ -11,15 +11,18 @@ from datetime import timedelta
 import pytest
 
 from domain.ratings_blacklist import (
+    SUB_FEEDBACK,
+    SUB_LEVELS,
     Status,
     mutual_no_shows,
     point_from_rating,
     scores,
     status,
     validate_rating,
+    validate_sub_feedback,
 )
 from domain.testing import utc
-from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Slot
+from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Slot, Track
 
 # Gemeinsame Testdaten: Student 1 besitzt den Slot, Student 2 hat ihn gebucht,
 # Student 3 ist unbeteiligt. Session 10.12.2026 13:00-14:00 UTC (14:00 in St. Gallen).
@@ -719,3 +722,91 @@ def test_fr15_scores_ignore_ratings_outside_1_to_5():
     assert scores([rating(), rating(), broken]) is None
     result = scores([rating(p=5), rating(p=4), rating(p=3), broken])
     assert result["punctuality"] == 4.0
+
+
+# --- Issue #36: Teilfeedback pro Format und Track (FR-13) -------------------
+
+
+def test_fr13_sub_feedback_has_4_criteria_for_every_format_and_track():
+    """#36: Einheitliche Struktur (Entscheid BWL 3): jedes Format für jeden
+    Track, je 4 Kriterien, ohne doppelte Schlüssel in einer Liste."""
+    assert set(SUB_FEEDBACK) == set(Format)
+    for fmt in Format:
+        assert set(SUB_FEEDBACK[fmt]) == set(Track)
+        for track in Track:
+            criteria = SUB_FEEDBACK[fmt][track]
+            assert len(criteria) == 4 and len(set(criteria)) == 4, (fmt, track)
+
+
+def test_fr13_case_and_technical_differ_per_track_fit_is_the_same():
+    """#36: Case Study und Technical haben pro Track eigene Kriterien (z. B. IB
+    Modell, PE These, Law ohne Rechnen); Personal Fit ist für alle gleich."""
+    for fmt in (Format.CASE, Format.TECHNICAL):
+        lists = [SUB_FEEDBACK[fmt][t] for t in Track]
+        assert len(set(lists)) == len(Track), fmt
+    assert len({SUB_FEEDBACK[Format.FIT][t] for t in Track}) == 1
+
+
+def test_fr13_three_levels():
+    assert SUB_LEVELS == ("strong", "ok", "work_on")
+
+
+def test_fr13_valid_sub_feedback():
+    """Ein Teil der Kriterien des IB-Case mit gültigen Stufen; jedes Kriterium
+    ist freiwillig."""
+    points = {"model_setup": "strong", "interpretation": "work_on"}
+    assert validate_sub_feedback(False, Format.CASE, Track.IB, points) == []
+
+
+@pytest.mark.parametrize("fmt", list(Format))
+@pytest.mark.parametrize("track", list(Track))
+def test_fr13_every_criterion_is_accepted_in_its_format_and_track(fmt, track):
+    points = dict.fromkeys(SUB_FEEDBACK[fmt][track], "ok")
+    assert validate_sub_feedback(False, fmt, track, points) == []
+
+
+def test_fr13_track_without_points_is_valid():
+    assert validate_sub_feedback(False, Format.TECHNICAL, Track.PE, {}) == []
+
+
+def test_fr13_no_sub_feedback_at_all_is_valid():
+    assert validate_sub_feedback(False, Format.FIT, None, {}) == []
+
+
+def test_fr13_criterion_of_another_track_is_invalid():
+    """Gleiches Format, anderer Track: ein Consulting-Kriterium im IB-Case."""
+    assert len(validate_sub_feedback(False, Format.CASE, Track.IB, {"structure": "ok"})) == 1
+
+
+def test_fr13_criterion_of_another_format_is_invalid():
+    """Gleicher Track, anderes Format: ein IB-Technical-Kriterium im IB-Case.
+    Das Format zählt, darum braucht die Prüfung es (Hinweis an CS 2 im PR)."""
+    assert len(validate_sub_feedback(False, Format.CASE, Track.IB, {"accounting": "ok"})) == 1
+
+
+@pytest.mark.parametrize("level", ["great", "", "OK", None, 1])
+def test_fr13_unknown_level_is_invalid(level):
+    assert len(validate_sub_feedback(False, Format.CASE, Track.IB, {"model_setup": level})) == 1
+
+
+def test_fr13_wrong_criterion_and_wrong_level_give_two_errors():
+    points = {"structure": "ok", "model_setup": "great"}
+    assert len(validate_sub_feedback(False, Format.CASE, Track.IB, points)) == 2
+
+
+def test_fr13_points_without_track_are_invalid():
+    """Ohne gewählten Track ist unklar, wofür die Punkte gelten."""
+    assert len(validate_sub_feedback(False, Format.FIT, None, {"motivation": "ok"})) == 1
+
+
+@pytest.mark.parametrize(
+    "track, points",
+    [(Track.IB, {}), (None, {"motivation": "ok"}), (Track.IB, {"model_setup": "ok"})],
+)
+def test_fr26_no_show_has_no_sub_feedback(track, points):
+    """Bei einem No-Show gibt es kein Teilfeedback (wie bei den Scores)."""
+    assert len(validate_sub_feedback(True, Format.CASE, track, points)) == 1
+
+
+def test_fr26_no_show_without_sub_feedback_is_valid():
+    assert validate_sub_feedback(True, Format.CASE, None, {}) == []

@@ -632,3 +632,93 @@ Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+---
+
+# Issue #36: Teilfeedback pro Ziel-Track (FR-13)
+
+Ab hier arbeite ich an Issue #36 (von CS 2, 30.11.2026), Branch `bwl3/sub-feedback`.
+
+## 2026-12-01: Start von Issue #36, das Problem und die Kriterien
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Ich will zuerst verstehen, wie die aktuelle Software aufgebaut ist bezüglich Arten von Interviews –
+> kann man sich spezifisch für Technische und Personal-Fit-Interviews anmelden? Je nachdem müsste es ja
+> dann auch andere Kriterien geben. … Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen.
+
+**Problem:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback points per target
+track». `Rating` hat dafür kein Feld. CS 2 hat die App-Seite in PR #39 gebaut (Formular, Speicherung,
+Anzeige nur für die bewertete Person, FR-16). Die Prüfregel steht dort vorläufig in
+`rules.sub_feedback_errors`, mit einem Anschluss für eine Funktion `validate_sub_feedback` in meinem
+Modul. Sein Entwurf ordnete die Kriterien nur nach dem **Track**.
+
+**Was die Analyse der Software ergab:**
+- Jede Session hat genau **ein Format**: Case Study, Technical oder Personal Fit (Entscheid Session 2,
+  Punkt 4). Das Format ist ein Pflichtfilter der Suche, beide üben dasselbe Format abwechselnd.
+- Der **Track** gehört zur Person, nicht zur Session. Für das Teilfeedback wählt die bewertende Person
+  einen Track der anderen.
+- Folge: Kriterien nur nach Track vermischen die Formate. «Rechnen» lässt sich in einer Personal-Fit-Session
+  nicht bewerten; IB mischte technisches Wissen und die Story «Why IB».
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob man sich für einzelne Interviewarten anmelden kann. Entschieden: Die Kriterien hängen von
+  **Format und Track** ab, damit jedes Kriterium in jeder Session Sinn ergibt.
+- Geprüft, ob Case Studies über die Tracks ähnlich sind. Sie sind es nicht:
+  - Consulting: Geschäftsproblem
+  - IB: Modell aufsetzen und erklären
+  - PE: These aufstellen und begründen
+  - Law: Fallbearbeitung ohne Rechnen
+
+  Darum auch bei Case Study **eigene Kriterien pro Track**. So ist die Struktur einheitlich: jedes Format
+  für jeden Track, je 4 Kriterien. Personal Fit ist für alle Tracks gleich.
+- Kriterien vorerst festgelegt; **die Gruppe muss sie noch absegnen** (vielleicht hat jemand weitere Ideen).
+- **Vorschlag an die Gruppe:** den Track auch auf die Session festlegen. Dann kann man sich gleichzeitig auf
+  IB und Consulting vorbereiten, und die Kriterien sind pro Session eindeutig.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Kriterien und `validate_sub_feedback` (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen. Klarer Hinweis im PR reicht, begründe es
+> auch.
+
+**Was zurückkam:**
+- `SUB_LEVELS` («strong», «ok», «work_on») und `SUB_FEEDBACK[format][track]`: je 4 Kriterien pro Format
+  und Track, mit englischen Schlüsseln. Case Study und Technical haben pro Track eigene Kriterien,
+  Personal Fit ist für alle gleich.
+- `validate_sub_feedback(no_show, format, track, points) -> list[str]`:
+  - Ein No-Show hat kein Teilfeedback.
+  - Punkte brauchen einen Track.
+  - Jedes Kriterium gehört zum Format der Session und zum gewählten Track.
+  - Jede Stufe ist eine der drei.
+
+  Ob der Track einer der bewerteten Person ist, prüft die App.
+- Die Funktion verlangt das **Format** als Pflichtargument. Der vorbereitete Anschluss von CS 2 (PR #39)
+  übergibt es noch nicht; Hinweis und Begründung im PR.
+- Tests zuerst (14 Testfunktionen, mit allen Kombinationen 40 Fälle), zuerst rot, weil die Funktion fehlte:
+  - Struktur der Tabelle (jedes Format, jeder Track, je 4); Case und Technical pro Track verschieden, Fit gleich
+  - jedes Kriterium in seinem Format und Track gültig
+  - Kriterium eines anderen Tracks / eines anderen Formats ungültig
+  - unbekannte Stufen; Punkte ohne Track; No-Show mit Teilfeedback
+- Gegenprobe mit 6 eingebauten Fehlern, jeder gefunden: Format ignoriert, Track ignoriert, Kriterien nicht
+  geprüft, Stufen nicht geprüft, No-Show nicht geprüft, Punkte ohne Track erlaubt.
+- Ergebnis: 120 Tests im Modul, 100 % (Zeilen und Zweige); ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Bei der Gegenprobe meldete «Track ignoriert» zuerst den falschen Test. Ursache: Die
+eingebauten Fehler «Format ignoriert» und «Track ignoriert» waren genau gleich lang, und die Datei wurde
+in derselben Sekunde neu geschrieben. Python erkannte die Änderung nicht und verwendete die
+zwischengespeicherte kompilierte Fassung (`__pycache__`) des vorherigen Fehlers. Mit gelöschtem Cache und
+`PYTHONDONTWRITEBYTECODE=1` wiederholt: Beide Fehler werden von ihrem eigenen Test gefunden.
+
+**Gelernt:** _(selbst ergänzen)_
