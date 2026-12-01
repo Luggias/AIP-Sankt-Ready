@@ -113,15 +113,7 @@ def _is_score(value) -> bool:
 def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist."""
-    # "Ratings with scores" = not a no-show AND all three public scores are
-    # whole numbers 1-5 (same check as validate_rating); an incomplete or
-    # unchecked rating (e.g. from a migration) is skipped instead of crashing
-    # or distorting the average.
-    with_scores = [
-        r
-        for r in received
-        if not r.no_show and all(_is_score(getattr(r, f)) for f in PUBLIC_SCORES)
-    ]
+    with_scores = [r for r in received if _has_scores(r)]
     if len(with_scores) < MIN_RATINGS_FOR_SCORES:
         return None
     # performance stays private (FR-16) and is not part of the public scores
@@ -129,6 +121,23 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
         field: sum(getattr(r, field) for r in with_scores) / len(with_scores)
         for field in PUBLIC_SCORES
     }
+
+
+def ratings_with_scores(received: list[Rating]) -> int:
+    """FR-15, issue #29: how many of the received ratings scores() averages,
+    for «from N ratings» next to the scores. Same rule as scores(), so the
+    number always matches the averages; scores() shows them from
+    MIN_RATINGS_FOR_SCORES on."""
+    return sum(1 for r in received if _has_scores(r))
+
+
+def _has_scores(rating: Rating) -> bool:
+    # "Rating with scores" = not a no-show AND all three public scores are
+    # whole numbers 1-5 (same check as validate_rating); an incomplete or
+    # unchecked rating (e.g. from a migration) is skipped instead of crashing
+    # or distorting the average. The one rule for scores() and
+    # ratings_with_scores(), so «from N ratings» cannot drift (issue #29).
+    return not rating.no_show and all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
 
 
 def point_from_rating(rating: Rating, booking: Booking) -> Point | None:

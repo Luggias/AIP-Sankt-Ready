@@ -632,3 +632,88 @@ Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+---
+
+# Issue #29: `scores()` soll die Anzahl der Bewertungen mitliefern (FR-15, FR-26)
+
+Ab hier arbeite ich an Issue #29 (von CS 2, 30.11.2026), Branch `bwl3/scores-count`. PR #12 mit dem
+Modul ist am 29.11. in `main` gemergt.
+
+## 2026-12-01: Start von Issue #29, das Problem
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> führe mich durch Issue #29 durch … Gehe so vor, wie du vorgeschlagen hast … Mache im AI-Log klar,
+> dass ab jetzt an diesem Issue gearbeitet wird, und beschreibe das Problem, das wir hier lösen.
+> Zu deinen Fragen: 1. setze die Empfehlung mit einer neuen Funktion um; 2. Ja
+
+**Problem 1, die Anzahl hinter den Scores:** Die App zeigt in der Suche und auf der Buchungsseite neben
+den Durchschnitten «from N ratings». Dafür braucht sie die Anzahl der Bewertungen, die `scores()`
+mitzählt: kein No-Show, alle drei öffentlichen Scores ganze Zahlen von 1 bis 5. `scores()` gibt diese
+Zahl nicht heraus. CS 2 zählt sie darum mit einem Umweg (`rules._with_scores`): `scores()` wird für jede
+Bewertung einzeln aufgerufen (dreifach kopiert) und gezählt, wie oft ein Ergebnis kommt. Das stimmt,
+hängt aber davon ab, wie sich `scores()` bei kopierten Bewertungen verhält. CS 1 merkte in der Review von
+PR #28 an: Ändert sich die Regel, passt «from N» womöglich nicht mehr zu den Durchschnitten.
+→ **Lösung:** eine neue Funktion `ratings_with_scores(received) -> int`. `scores()` bleibt unverändert,
+damit nichts bricht (auch nicht die Suche von BWL 1). Beide nutzen dieselbe interne Regel, darum können
+Anzahl und Durchschnitte nie auseinanderlaufen.
+
+**Problem 2, No-Show ohne vereinbartes Setup:** Die Regel «Ein No-Show ist nur möglich, wenn beide dem
+Setup zugestimmt haben» steht heute nur in der App (`no_show_allowed` in `app/api/ratings.py`). Ohne
+sie könnte man jemanden sperren lassen: einen Slot kurz vor Beginn buchen, kein Setup vereinbaren, den
+anderen als No-Show melden, zweimal (A12 im Threat Model). Fachlich gehört sie in `validate_rating`.
+→ **Lösung:** `validate_rating` lehnt einen No-Show ab, wenn nicht beide in `Booking.agreed` stehen. Der
+Teil zum Videocall («ohne Zoom-Schlüssel kein No-Show») bleibt in der App, weil er von App-Einstellungen
+abhängt und das Modul nur `types.py` und die Standardbibliothek nutzen darf.
+
+**Vorbereitung:**
+- `main` aktualisiert und den neuen Branch nach dem Muster der Gruppe benannt (`<rolle>/<thema>`, z. B.
+  `cs1/call-ui`, `bwl2/booking-rules`).
+- Beim `git pull` hat iCloud 155 Kopien mit «2» im Namen angelegt (ältere Stände der Dateien) und eine
+  Kopie von `.git/index`. Geprüft: Zu jeder Kopie gibt es die echte, versionierte Datei, und
+  `git fsck` ist sauber. Die Kopien nach `~/sankt-ready-icloud-duplikate-2026-12-01` verschoben, nicht
+  gelöscht. Danach 753 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: neue Funktion statt geänderter Signatur von `scores()`; die No-Show-Regel gleich mit in
+  diesen PR.
+- Verlangt, dass der Branch-Name zu den Namen der Gruppe passt und meine Rolle enthält.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** iCloud und Git vertragen sich schlecht. Das Repo liegt in iCloud Drive, und bei
+vielen gleichzeitigen Dateiänderungen (Pull) entstehen Konfliktkopien. Abhilfe auf Dauer: das Repo
+ausserhalb von iCloud klonen.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: `ratings_with_scores` (FR-15, Issue #29, Teil 1)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 1. setze die Empfehlung mit einer neuen Funktion um
+
+**Was zurückkam:**
+- Neue Funktion `ratings_with_scores(received) -> int`: Sie zählt die Bewertungen, die `scores()`
+  mittelt.
+- Die Regel «Bewertung mit Scores» (kein No-Show, alle drei öffentlichen Scores ganze Zahlen 1–5) steht
+  jetzt in einer einzigen internen Funktion `_has_scores`, die `scores()` und `ratings_with_scores()`
+  beide nutzen. `scores()` selbst verhält sich unverändert.
+- Tests zuerst (5 neue, davon einer mit 5 Fällen), zuerst rot, weil die Funktion fehlte:
+  - zählt nur gültige Bewertungen
+  - leere Liste → 0
+  - Performance zählt nicht mit
+  - `scores()` liefert genau dann `None`, wenn die Anzahl unter 3 liegt
+  - Der Durchschnitt stammt genau aus den gezählten Bewertungen.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden: Anzahl mit eigener Regel, Anzahl zählt alles,
+  `scores()` mit eigener Regel.
+- Ergebnis: 95 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_

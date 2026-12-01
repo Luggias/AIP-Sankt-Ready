@@ -14,6 +14,7 @@ from domain.ratings_blacklist import (
     Status,
     mutual_no_shows,
     point_from_rating,
+    ratings_with_scores,
     scores,
     status,
     validate_rating,
@@ -719,3 +720,47 @@ def test_fr15_scores_ignore_ratings_outside_1_to_5():
     assert scores([rating(), rating(), broken]) is None
     result = scores([rating(p=5), rating(p=4), rating(p=3), broken])
     assert result["punctuality"] == 4.0
+
+
+# --- Issue #29: Anzahl der Bewertungen hinter den Scores (FR-15) ------------
+
+
+def test_fr15_ratings_with_scores_counts_only_ratings_with_valid_scores():
+    """#29: Gezählt wird, was scores() mittelt: kein No-Show, alle drei
+    öffentlichen Scores ganze Zahlen von 1 bis 5. 5 Bewertungen, davon ein
+    No-Show, eine mit fehlendem und eine mit ungültigem Score -> 2."""
+    missing = Rating(100, BOOKER, OWNER, END, punctuality=None, engagement=4, preparation=4)
+    invalid = Rating(100, BOOKER, OWNER, END, punctuality=True, engagement=0, preparation=9)
+    received = [rating(), rating(p=5), rating(no_show=True), missing, invalid]
+    assert ratings_with_scores(received) == 2
+
+
+def test_fr15_ratings_with_scores_of_no_ratings_is_0():
+    assert ratings_with_scores([]) == 0
+
+
+def test_fr15_ratings_with_scores_ignores_performance():
+    """Performance ist privat (FR-16) und zählt nicht zu den öffentlichen
+    Scores: Eine Bewertung ohne Performance zählt trotzdem mit, wie in scores()."""
+    no_perf = Rating(100, BOOKER, OWNER, END, punctuality=4, engagement=4, preparation=4)
+    assert ratings_with_scores([no_perf]) == 1
+
+
+@pytest.mark.parametrize("n_valid", [0, 1, 2, 3, 4])
+def test_fr15_scores_are_shown_exactly_from_3_counted_ratings(n_valid):
+    """#29, Übereinstimmung: scores() liefert genau dann None, wenn
+    ratings_with_scores() unter 3 liegt. No-Shows kommen jeweils dazu und
+    ändern nichts."""
+    received = [rating(p=4)] * n_valid + [rating(no_show=True)] * 2
+    assert ratings_with_scores(received) == n_valid
+    assert (scores(received) is None) == (n_valid < 3)
+
+
+def test_fr15_average_comes_from_exactly_the_counted_ratings():
+    """#29: «from N ratings» passt zum Durchschnitt: Die 3 gezählten Bewertungen
+    (Pünktlichkeit 5, 4, 3) ergeben 4.0; No-Show und ungültige Bewertung zählen
+    weder bei der Anzahl noch beim Durchschnitt."""
+    invalid = Rating(100, BOOKER, OWNER, END, punctuality=1, engagement=9, preparation=1)
+    received = [rating(p=5), rating(p=4), rating(p=3), rating(no_show=True), invalid]
+    assert ratings_with_scores(received) == 3
+    assert scores(received)["punctuality"] == 4.0
