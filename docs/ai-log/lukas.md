@@ -620,6 +620,42 @@ sich nichts, nur die Beschreibung.
 **Gelernt:** Wenn eine Regel von der App ins Modul eines anderen Teams wandert, auch das Threat Model nachführen;
 sonst steht dort weiter «Vorschlag», obwohl es längst gilt.
 Die unabhängigen Reviews: Security ohne Befunde. Die Code-Review fand zwei Kleinigkeiten, beide korrigiert: A12
-sagte «die Route prüft dieselbe Regel», dabei prüft nur die Route den Videocall (jetzt ausdrücklich, damit
-niemand die Prüfung in der Route für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
+sagte «die Route prüft dieselbe Regel», dabei prüft nur die App den Videocall (jetzt ausdrücklich, damit
+niemand die Prüfung für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
 ein eigener Punkt. Dazu der Test der zweiten Absicherung im Testplan.
+Review von CS 1 (PR #44): Ich hatte «nur in der Route» geschrieben; die Prüfung steckt in `ratings.no_show_allowed`,
+das auch die Übersicht (`no_show_from`) und die Blacklist (`provisional_until`) nutzen. Korrigiert. Dazu im Testplan
+die Zeile von BWL 3 nachgeführt (126 Testfunktionen, 181 Fälle mit `parametrize`, gezählt nach dem Merge von #42).
+
+## 2026-12-01: FR-13 Teilfeedback wie ein Feedbackbogen, Commit auf #42 (BWL 3)
+
+**Prompt (gekürzt):** > #42 möchte ich doch noch nicht mergen. Feedbacks an diesem Vorbild strukturieren
+(Feedbackbogen eines Case-Interviews, insb. für Consulting, ähnlich für die anderen Tracks). Ausserdem überall
+Freitext ermöglichen. Entscheide: Skala 1–5 mit Ankern, Kommentar pro Kriterium plus Zusammenfassung, weiter pro
+Format und Track, ich committe direkt auf #42.
+
+**Was zurückkam:** In `domain/ratings_blacklist.py` (Modul von BWL 3) ersetzt ein Score 1–5 und ein Kommentar pro
+Kriterium die drei Stufen «strong / ok / work_on». Consulting-Case: Structuring, Math, Judgement and insights,
+Creativity, Synthesis, Case leadership; die anderen Tracks analog mit eigenen Kriterien; Technical und Fit mit je 4.
+Jede Liste endet mit dem allgemeinen Eindruck (Presence, Communication). Name und Anker für 1, 3 und 5 stehen als
+`SUB_CRITERIA` im Modul, die Bedeutung der Skala als `SUB_SCALE`, damit die Seite sie von dort nimmt statt einer
+eigenen Liste. Die Zusammenfassung ist das bestehende Freitextfeld der Bewertung.
+
+**Was ich geprüft oder korrigiert habe:** Die Anker sind eigene Formulierungen, nicht vom Vorbild abgeschrieben;
+übernommen sind nur der Aufbau und gängige Namen der Kriterien. Leere Einträge (ohne Score und ohne Kommentar)
+werden abgelehnt, sonst sähe die bewertete Person leere Zeilen. 6 Mutationen der neuen Prüfung, jede von einem Test
+gefunden. Auf `main` ruft noch niemand die Funktion auf; #39 stellt danach auf das Modul um.
+
+**Fehler / Debugging:** Ein neuer Testname war schon vergeben (`test_fr13_score_outside_1_to_5_is_invalid` für die
+vier Scores); ruff meldete die Neudefinition, umbenannt in `test_fr13_sub_score_…`.
+
+**Gelernt:** Wenn Namen und Anker im Modul stehen, muss die Seite sie nur anzeigen. Die unabhängige Code-Review
+korrigierte meine erste Annahme: TypeScript kann die Python-Konstanten nicht importieren, die Seite braucht dafür
+einen Endpunkt (in #39), sonst kommt die zweite Liste zurück.
+Die unabhängigen Reviews (Code und Security) fanden ausserdem: `comment: null` wurde abgelehnt, `score: null` nicht;
+ein unlesbarer Eintrag gab zwei Meldungen; Kommentare aus unsichtbaren Zeichen (Zero-Width Space) galten als
+Kommentar, NUL hätte Postgres mit einem 500 scheitern lassen, Richtungszeichen können Text umdrehen; bei Personal
+Fit musste man einen Track wählen, der nichts ändert; einige Anker wiederholten sich («Basics unclear» fünfmal),
+«Explaining» doppelte «Communication». Alles behoben, 6 weitere Mutationen, jede gefunden. Was #39 für die
+Kommentare braucht (Schema mit 8 Einträgen, Strip, Ausgabe nur an die bewertete Person, nie in Mails oder Logs),
+steht für die Umstellung von #39 an.

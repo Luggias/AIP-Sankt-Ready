@@ -12,6 +12,12 @@ import pytest
 
 from domain.ratings_blacklist import (
     NO_SHOW_NEEDS_AGREED_SETUP,
+    SUB_COMMENT_MAX,
+    SUB_CRITERIA,
+    SUB_FEEDBACK,
+    SUB_GENERAL,
+    SUB_SCALE,
+    SUB_SCORES,
     Status,
     mutual_no_shows,
     point_from_rating,
@@ -19,9 +25,10 @@ from domain.ratings_blacklist import (
     scores,
     status,
     validate_rating,
+    validate_sub_feedback,
 )
 from domain.testing import utc
-from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Slot
+from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Slot, Track
 
 # Gemeinsame Testdaten: Student 1 besitzt den Slot, Student 2 hat ihn gebucht,
 # Student 3 ist unbeteiligt. Session 10.12.2026 13:00-14:00 UTC (14:00 in St. Gallen).
@@ -804,3 +811,309 @@ def test_fr26_agreements_as_a_list_are_understood():
     """Code-Review: Die Zustimmungen dürfen auch als Liste kommen (wie in der App)."""
     booking = Booking(100, SLOT, BOOKER, [OWNER, BOOKER], utc(2026, 12, 1, 9))
     assert validate_rating(rating(no_show=True), booking, []) == []
+
+
+# --- Issue #36: Teilfeedback pro Format und Track (FR-13) -------------------
+# Aufbau wie ein Feedbackbogen eines Mock-Interviews (CS 2, 01.12.2026): pro
+# Kriterium ein Score 1-5 und ein Kommentar, beides freiwillig; die
+# Zusammenfassung ist das Feedback der Bewertung (Rating.feedback).
+
+OK = {"score": 3}
+
+
+def test_fr13_every_format_and_track_has_its_criteria_and_the_general_impression():
+    """Jedes Format für jeden Track; Case mit 6 Kriterien zum Problemlösen,
+    Technical und Fit mit 4; jede Liste endet mit dem allgemeinen Eindruck."""
+    assert set(SUB_FEEDBACK) == set(Format)
+    expected = {Format.CASE: 6, Format.TECHNICAL: 4, Format.FIT: 4}
+    for fmt in Format:
+        assert set(SUB_FEEDBACK[fmt]) == set(Track)
+        for track in Track:
+            criteria = SUB_FEEDBACK[fmt][track]
+            assert len(set(criteria)) == len(criteria), (fmt, track)
+            assert criteria[-len(SUB_GENERAL) :] == SUB_GENERAL, (fmt, track)
+            assert len(criteria) == expected[fmt] + len(SUB_GENERAL), (fmt, track)
+
+
+def test_fr13_consulting_case_follows_the_feedback_sheet():
+    assert SUB_FEEDBACK[Format.CASE][Track.CONSULTING] == (
+        "structuring",
+        "math",
+        "judgement",
+        "creativity",
+        "synthesis",
+        "case_leadership",
+        "presence",
+        "communication",
+    )
+
+
+def test_fr13_case_and_technical_differ_per_track_fit_is_the_same():
+    """#36: Case Study und Technical haben pro Track eigene Kriterien (z. B. IB
+    Modell, PE These, Law ohne Rechnen); Personal Fit ist für alle gleich."""
+    for fmt in (Format.CASE, Format.TECHNICAL):
+        lists = [SUB_FEEDBACK[fmt][t] for t in Track]
+        assert len(set(lists)) == len(Track), fmt
+    assert len({SUB_FEEDBACK[Format.FIT][t] for t in Track}) == 1
+
+
+def test_fr13_every_criterion_has_a_label_and_three_anchors():
+    """Die Seite zeigt Name und Anker für 1, 3 und 5 aus dem Modul; keines darf
+    fehlen oder leer sein, und es gibt keine Kriterien ohne Verwendung."""
+    used = {c for tracks in SUB_FEEDBACK.values() for cs in tracks.values() for c in cs}
+    assert used == set(SUB_CRITERIA)
+    for key, criterion in SUB_CRITERIA.items():
+        texts = (criterion.label, criterion.low, criterion.mid, criterion.high)
+        assert all(t.strip() for t in texts), key
+        assert len({criterion.low, criterion.mid, criterion.high}) == 3, key
+
+
+def test_fr13_scale_is_1_to_5_with_meaning_of_1_3_and_5():
+    assert list(SUB_SCORES) == [1, 2, 3, 4, 5]
+    assert set(SUB_SCALE) == {1, 3, 5}
+
+
+def test_fr13_valid_sub_feedback():
+    """Ein Teil der Kriterien des IB-Case, mit Score, Kommentar oder beidem;
+    jedes Kriterium ist freiwillig."""
+    points = {
+        "model_setup": {"score": 4},
+        "interpretation": {"comment": "Link the result to the price."},
+        "presence": {"score": 5, "comment": "Calm and friendly."},
+    }
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
+@pytest.mark.parametrize("fmt", list(Format))
+@pytest.mark.parametrize("track", list(Track))
+def test_fr13_every_criterion_is_accepted_in_its_format_and_track(fmt, track):
+    points = dict.fromkeys(SUB_FEEDBACK[fmt][track], {"score": 3, "comment": "ok"})
+    assert validate_sub_feedback(False, track, points, slot_format=fmt) == []
+
+
+def test_fr13_track_without_points_is_valid():
+    assert validate_sub_feedback(False, Track.PE, {}, slot_format=Format.TECHNICAL) == []
+
+
+def test_fr13_no_sub_feedback_at_all_is_valid():
+    assert validate_sub_feedback(False, None, {}, slot_format=Format.FIT) == []
+
+
+def test_fr13_criterion_of_another_track_is_invalid():
+    """Gleiches Format, anderer Track: ein Consulting-Kriterium im IB-Case."""
+    assert (
+        len(validate_sub_feedback(False, Track.IB, {"creativity": OK}, slot_format=Format.CASE))
+        == 1
+    )
+
+
+def test_fr13_criterion_of_another_format_is_invalid():
+    """Gleicher Track, anderes Format: ein IB-Technical-Kriterium im IB-Case.
+    Das Format zählt, darum braucht die Prüfung es (Hinweis an CS 2 im PR)."""
+    assert (
+        len(validate_sub_feedback(False, Track.IB, {"accounting": OK}, slot_format=Format.CASE))
+        == 1
+    )
+
+
+@pytest.mark.parametrize("score", [0, 6, -1, 2.5, "3", True])
+def test_fr13_sub_score_outside_1_to_5_is_invalid(score):
+    points = {"model_setup": {"score": score}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == [
+        "Each feedback point has a score from 1 to 5."
+    ]
+
+
+@pytest.mark.parametrize("score", [1, 5])
+def test_fr13_sub_score_boundaries_are_valid(score):
+    points = {"model_setup": {"score": score}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
+def test_fr13_comment_length_limit():
+    at_limit = {"model_setup": {"comment": "x" * SUB_COMMENT_MAX}}
+    assert validate_sub_feedback(False, Track.IB, at_limit, slot_format=Format.CASE) == []
+    over = {"model_setup": {"comment": "x" * (SUB_COMMENT_MAX + 1)}}
+    assert validate_sub_feedback(False, Track.IB, over, slot_format=Format.CASE) == [
+        f"A comment has at most {SUB_COMMENT_MAX} characters."
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {},
+        {"comment": ""},
+        {"comment": "   "},
+        {"score": None},
+        {"comment": "\u200b\u2060"},
+        {"comment": "\u3164\u00ad"},
+    ],
+)
+def test_fr13_a_point_without_score_and_comment_is_invalid(entry):
+    """Wer ein Kriterium schickt, gibt einen Score oder einen Kommentar; ein leerer
+    Eintrag würde der bewerteten Person als leere Zeile angezeigt."""
+    points = {"model_setup": entry}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == [
+        "Give a score or a comment for each feedback point you send."
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry", ["ok", 3, None, ["score"], {"score": 3, "level": "ok"}, {"comment": 5}]
+)
+def test_fr13_a_point_that_cannot_be_read_gives_an_error_not_a_crash(entry):
+    """Eine Meldung, nicht zusätzlich «Give a score or a comment» (Review #42)."""
+    points = {"model_setup": entry}
+    errors = validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE)
+    assert errors == ["The feedback per point could not be read."]
+
+
+def test_fr13_wrong_criterion_and_wrong_score_give_two_errors():
+    points = {"creativity": OK, "model_setup": {"score": 7}}
+    assert len(validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE)) == 2
+
+
+def test_fr13_points_without_track_are_invalid():
+    """Ohne gewählten Track ist unklar, wofür die Punkte gelten."""
+    assert validate_sub_feedback(False, None, {"structuring": OK}, slot_format=Format.CASE) == [
+        "Choose the track the feedback is for."
+    ]
+
+
+@pytest.mark.parametrize("fmt", [Format.FIT, "personal_fit"])
+def test_fr13_personal_fit_needs_no_track(fmt):
+    """Review (#42): Personal Fit hat für alle Tracks dieselben Kriterien; eine
+    Track-Wahl ohne Unterschied wäre nur ein Schritt mehr im Formular."""
+    points = {"motivation": OK, "presence": {"comment": "Calm."}}
+    assert validate_sub_feedback(False, None, points, slot_format=fmt) == []
+
+
+def test_fr13_comment_none_counts_as_no_comment():
+    """Review (#42): Ein Formular schickt oft beide Felder; None heisst «kein
+    Kommentar», wie bei score."""
+    points = {"model_setup": {"score": 3, "comment": None}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+    empty = {"model_setup": {"score": None, "comment": None}}
+    assert validate_sub_feedback(False, Track.IB, empty, slot_format=Format.CASE) == [
+        "Give a score or a comment for each feedback point you send."
+    ]
+
+
+@pytest.mark.parametrize(
+    "text", ["a\x00b", "ok\u202etxt", "bell\x07", "x\u2066y", "Great, hire!\rTerrible"]
+)
+def test_fr13_comment_with_control_characters_is_invalid(text):
+    """Security-Review (#42): NUL bricht JSON in Postgres, Steuer- und
+    Richtungszeichen können Text verstecken oder umdrehen."""
+    points = {"model_setup": {"score": 3, "comment": text}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == [
+        "A comment may not contain control characters."
+    ]
+
+
+def test_fr13_line_breaks_tabs_and_emoji_are_fine_in_a_comment():
+    points = {"model_setup": {"comment": "Good:\n\t- clear model 👩\u200d💻"}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
+@pytest.mark.parametrize("text", ["Good model.\r\nCheck the math.", "a\r\nb\r\n"])
+def test_fr13_windows_line_breaks_are_fine_in_a_comment(text):
+    """Code-Review (BWL 3): Ein Formular oder ein Text aus Windows schickt
+    Zeilenumbrüche als \\r\\n. Das ist ein normaler Zeilenumbruch, kein
+    verstecktes Steuerzeichen."""
+    points = {"model_setup": {"score": 4, "comment": text}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
+def test_fr13_windows_line_break_counts_as_one_character():
+    """Code-Review (BWL 3): \\r\\n ist ein Zeilenumbruch und zählt wie im Textfeld
+    als ein Zeichen. 500 Zeichen mit Windows-Umbrüchen sind gültig, 501 nicht."""
+    at_limit = "x" * 490 + "\r\n" * 10  # 500 characters as the user sees them
+    points = {"model_setup": {"comment": at_limit}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+    points = {"model_setup": {"comment": at_limit + "x"}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == [
+        f"A comment has at most {SUB_COMMENT_MAX} characters."
+    ]
+
+
+@pytest.mark.parametrize(
+    "track, points",
+    [(Track.IB, {}), (None, {"structuring": OK}), (Track.IB, {"model_setup": OK})],
+)
+def test_fr26_no_show_has_no_sub_feedback(track, points):
+    """Bei einem No-Show gibt es kein Teilfeedback (wie bei den Scores)."""
+    assert len(validate_sub_feedback(True, track, points, slot_format=Format.CASE)) == 1
+
+
+def test_fr26_no_show_without_sub_feedback_is_valid():
+    assert validate_sub_feedback(True, None, {}, slot_format=Format.CASE) == []
+
+
+def test_fr13_slot_format_is_required():
+    """Review CS 2 (PR #42): slot_format ist Pflicht. Ohne Format liessen sich
+    Kriterien aller Formate mischen (z. B. IB-Technical und IB-Case in einer
+    Session)."""
+    with pytest.raises(TypeError):
+        validate_sub_feedback(False, Track.IB, {"accounting": OK, "model_setup": OK})
+
+
+def test_fr13_wrong_criterion_has_the_same_text_as_the_app():
+    """Gleicher Wortlaut wie der Platzhalter der App, damit Nutzer nicht zwei
+    fast gleiche Meldungen sehen (der Anschluss entfernt gleiche Texte)."""
+    assert validate_sub_feedback(False, Track.IB, {"creativity": OK}, slot_format=Format.CASE) == [
+        "This feedback point does not belong to the chosen track."
+    ]
+
+
+@pytest.mark.parametrize(
+    "fmt, track", [("case_study", Track.IB), (Format.CASE, "investment_banking")]
+)
+def test_fr13_format_and_track_as_text_are_understood(fmt, track):
+    """Kommen Format oder Track als Text (z. B. aus der Datenbank), werden sie
+    umgewandelt, statt jede Eingabe abzulehnen."""
+    assert validate_sub_feedback(False, track, {"model_setup": OK}, slot_format=fmt) == []
+
+
+@pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
+def test_fr13_unknown_format_or_track_gives_its_own_error(fmt, track):
+    """Review CS 2 (PR #42): Ein unbekanntes Format oder ein unbekannter Track
+    bekommt eine eigene Meldung, nicht die zum falschen Kriterium."""
+    assert validate_sub_feedback(False, track, {"model_setup": OK}, slot_format=fmt) == [
+        "The track or the format of this session is unknown."
+    ]
+
+
+@pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
+def test_fr13_no_points_is_valid_even_with_unknown_format_or_track(fmt, track):
+    """Review CS 2 (PR #42): Ohne Punkte gibt es nichts zu prüfen, also [],
+    bevor Track und Format gelesen werden."""
+    assert validate_sub_feedback(False, track, {}, slot_format=fmt) == []
+
+
+def test_fr13_points_that_are_not_a_dict_give_an_error_not_a_crash():
+    assert (
+        len(validate_sub_feedback(False, Track.IB, ["model_setup"], slot_format=Format.CASE)) == 1
+    )
+
+
+def test_fr13_points_none_counts_as_no_sub_feedback():
+    assert validate_sub_feedback(False, Track.IB, None, slot_format=Format.CASE) == []
+    assert validate_sub_feedback(True, None, None, slot_format=Format.CASE) == []
+
+
+@pytest.mark.parametrize("points", [[], "", 0, ()])
+def test_fr13_empty_points_of_the_wrong_type_give_an_error(points):
+    """Code-Review: Nur None heisst «kein Teilfeedback». Ein leeres, aber falsches
+    Format (Liste, Text) ist eine kaputte Eingabe und gibt eine Fehlermeldung."""
+    assert len(validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE)) == 1
+
+
+def test_fr13_empty_track_counts_as_no_track():
+    """Code-Review: Ein Webformular ohne Auswahl schickt "" statt None. Das darf
+    einen gültigen No-Show nicht blockieren und gilt ohne Punkte als gültig."""
+    assert validate_sub_feedback(True, "", {}, slot_format=Format.CASE) == []
+    assert validate_sub_feedback(False, "", {"model_setup": OK}, slot_format=Format.CASE) == [
+        "Choose the track the feedback is for."
+    ]
