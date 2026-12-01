@@ -11,6 +11,7 @@ from datetime import timedelta
 import pytest
 
 from domain.ratings_blacklist import (
+    NO_SHOW_NEEDS_AGREED_SETUP,
     Status,
     mutual_no_shows,
     point_from_rating,
@@ -778,7 +779,7 @@ def test_fr26_no_show_needs_both_to_have_agreed_to_the_setup(booking):
     No-Show. Sonst könnte man jemanden sperren lassen: Slot kurz vor Beginn
     buchen, kein Setup vereinbaren, No-Show melden, zweimal. Sonst gültig ->
     genau eine Fehlermeldung."""
-    assert len(validate_rating(rating(no_show=True), booking, [])) == 1
+    assert validate_rating(rating(no_show=True), booking, []) == [NO_SHOW_NEEDS_AGREED_SETUP]
 
 
 def test_fr26_no_show_with_both_agreed_is_valid():
@@ -796,4 +797,4 @@ def test_fr26_agreement_of_an_outsider_does_not_count():
     """Zwei Zustimmungen reichen nicht, es müssen die beiden Beteiligten sein:
     OWNER und eine unbeteiligte Person, BOOKER fehlt -> genau eine Fehlermeldung."""
     booking = Booking(100, SLOT, BOOKER, frozenset({OWNER, OUTSIDER}), utc(2026, 12, 1, 9))
-    assert len(validate_rating(rating(no_show=True), booking, [])) == 1
+    assert validate_rating(rating(no_show=True), booking, []) == [NO_SHOW_NEEDS_AGREED_SETUP]

@@ -822,3 +822,25 @@ Tests des Moduls.
 Nebeneffekt, den erst die zweite Runde gefunden hat: Sie unterdrückte auch die Videocall-Meldung.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Letzte Code-Review-Runde vor dem Push (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** nur Kleinigkeiten, 3 übernommen:
+- Route: Die Meldung «beide müssen zustimmen» kommt, sobald sie in den Fehlern noch fehlt (Vergleich mit
+  der gemeinsamen Konstante, nicht mit einem Wortlaut), statt nur bei sonst leerer Fehlerliste. So erfährt
+  die Person alle Gründe auf einmal.
+- Kommentar in der Route an das Verhalten angepasst.
+- Die Modul-Tests zur Zustimmung prüfen die genaue Meldung statt nur «eine Meldung».
+- Nicht geändert, im PR genannt: App nutzt `ratings_with_scores` noch nicht (CS 2); erweiterte
+  Schnittstelle (im Issue gewünscht).
+- Ergebnis: 769 passed, Modul und Route 100 %, ruff grün. Danach gepusht und PR angelegt.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
