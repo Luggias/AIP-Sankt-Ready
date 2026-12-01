@@ -517,3 +517,19 @@ optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free un
 Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
 auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
 ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
+
+## 2026-12-01: Aufräumen, was in Reviews liegen blieb
+
+**Prompt (gekürzt):** > Ja (zum kleinen PR für die drei vergessenen Review-Punkte).
+
+**Was zurückkam:** Beim Schreiben der Review-Protokolle fielen drei kleine Punkte aus Reviews auf, die nie umgesetzt
+wurden: nach dem Abmelden `location.replace` statt `assign` (#18), `opt` statt `alt` für Blöcke ohne zweiten
+Zweig im Sequenzdiagramm (#30), und die Beschreibung von #19. Dazu der Text «the PDF is sent once» im CV-Upload,
+den die Reviews von #30 als ungenau gefunden hatten (es sind zwei Aufrufe: Zählen und Lesen).
+
+**Was ich geprüft oder korrigiert habe:** Den Mermaid-Block mit dem Parser geprüft; im Diagramm gab es einen
+zweiten Block mit nur einem Zweig, auch der ist jetzt `opt`. Die Beschreibung von #19 ist auf GitHub korrigiert,
+nicht im Code.
+
+**Gelernt:** Kleine Punkte aus einer Freigabe brauchen einen Ort, an dem sie nicht verloren gehen, sonst gehen sie
+mit dem Merge unter.

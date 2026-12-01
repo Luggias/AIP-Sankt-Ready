@@ -128,8 +128,9 @@ export function CvUpload({
       />
 
       <p className="text-sm text-muted-foreground">
-        To suggest values, the PDF is sent once to Claude on Amazon Bedrock (AWS), processed only in the
-        EU, and then discarded. If you prefer not to, fill in your profile yourself.
+        To suggest values, the PDF is sent to Claude on Amazon Bedrock (AWS), first to count its length and
+        then to read it, processed only in the EU, and then discarded. If you prefer not to, fill in your
+        profile yourself.
       </p>
 
       <FormError>{localError ?? (upload.isError ? errorMessage(upload.error) : notice)}</FormError>
