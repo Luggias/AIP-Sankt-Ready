@@ -251,6 +251,9 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     settings = _settings(db, student_id)
     settings.source_url = url
     settings.source_connected_at = now
+    # A new link has not been read by the tick yet: slow until it has (jobs.py, review of PR #35
+    # by CS 2). The read above does not count: whoever connects knows when it comes.
+    settings.source_seconds = None
     busy.store(db, settings, times, now)
     return _out(db, student_id)
 
@@ -309,6 +312,7 @@ def disconnect(user: CurrentUser, db: DbSession) -> None:
         settings.source_connected_at = None
         settings.source_synced_at = None
         settings.source_error = None
+        settings.source_seconds = None
     db.execute(delete(BusyTime).where(BusyTime.student_id == user.id))
     db.commit()
 

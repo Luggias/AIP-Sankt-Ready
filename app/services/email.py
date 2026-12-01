@@ -33,6 +33,7 @@ from typing import Protocol
 import httpx
 
 from app.config import Settings, get_settings
+from app.services import names
 from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
@@ -335,8 +336,10 @@ def quoted(text: str, one_line: bool = False) -> str:
 
 def visible_name(name: str) -> str:
     """A student's name in a mail: one line, only visible characters (second round of the
-    reviews of package H; the profile allows more)."""
-    return visible_text(name)[:120] or "your partner"
+    reviews of package H). A name from before the rule of the profile that breaks it (a link,
+    full-width letters, …) shows as "your partner" (names.py, review of PR #35 by CS 2)."""
+    shown = unicodedata.normalize("NFC", visible_text(name)[:120])
+    return shown if shown and names.is_a_name(shown) else "your partner"
 
 
 def _setup_block(plan: SessionPlan) -> str:
@@ -415,20 +418,25 @@ def suspended_cancelled_mail(
     """FR-29: to the suspended student, once per tick with every session cancelled in it, and the
     end of the suspension (#32: one per session were up to 300 mails in one tick). ``calendar``:
     removes the entry of the one session (FR-37). A mail can remove one entry only, so with several
-    sessions the entries of invitations by e-mail are to be deleted by hand; the feed drops the
-    sessions by itself."""
-    lines = "".join(
-        f"- {_when(s.start)} (Zurich time), with {visible_name(s.partner)}\n" for s in sessions
-    )
+    sessions the entries of invitations by e-mail are to be deleted by hand, and only those are
+    marked (review of PR #35 by CS 2): the feed drops the other sessions by itself."""
     several = len(sessions) > 1
-    entries = sum(s.entry for s in sessions)
+    by_hand = calendar is None and any(s.entry for s in sessions)
+    mark = by_hand and several  # with one session, the note below says it
+    lines = "".join(
+        f"- {_when(s.start)} (Zurich time), with {visible_name(s.partner)}"
+        f"{' *' if mark and s.entry else ''}\n"
+        for s in sessions
+    )
     left = ""
-    if entries and calendar is None:
+    if mark:
         left = (
-            "\nPlease delete these sessions from your calendar yourself; this e-mail cannot\n"
-            "remove the entries of the invitations.\n"
-            if entries > 1 or several
-            else "\nPlease delete this session from your calendar yourself; this e-mail cannot\n"
+            "\n* Came as an invitation by e-mail: please delete it from your calendar yourself;\n"
+            "this e-mail cannot remove it.\n"
+        )
+    elif by_hand:
+        left = (
+            "\nPlease delete this session from your calendar yourself; this e-mail cannot\n"
             "remove the entry of the invitation.\n"
         )
     subject = (

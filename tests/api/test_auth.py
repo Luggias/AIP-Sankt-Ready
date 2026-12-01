@@ -271,3 +271,30 @@ def test_link_is_used_up_after_5_wrong_passwords(client: TestClient, outbox: Out
     right = {"token": token, "password": PASSWORD}
     assert client.post("/api/auth/confirm", json=right).status_code == 400
     assert db.scalar(select(m.PendingRegistration)) is None
+
+
+def test_35_a_reset_counts_the_same_with_or_without_an_account(client: TestClient, outbox: Outbox):
+    """Review of PR #35 by CS 2: a reset counted on the 80 only if the account existed, so at 79
+    the answers told which addresses have one; so did the 3 per hour of one address. Now both
+    count either way, and an unknown address still gets no mail."""
+    from app.services import rate_limit
+
+    sign_up(client, outbox)
+    outbox.mails.clear()
+    rate_limit.mails_by_account_and_ip.reset()  # the confirmation mail of the sign-up
+    left = rate_limit.account_mails_total.left("all")
+    for address in ("anna.muster@student.unisg.ch", "nobody@student.unisg.ch"):
+        answers = [
+            client.post("/api/auth/password-reset", json={"email": address}).status_code
+            for _ in range(4)
+        ]
+        assert answers == [202, 202, 202, 429]
+    assert rate_limit.account_mails_total.left("all") == left - 6
+    assert [mail.to for mail in outbox.mails] == ["anna.muster@student.unisg.ch"] * 3
+
+    rate_limit.mails_by_account_and_ip.reset()
+    for _ in range(rate_limit.account_mails_total.left("all")):
+        rate_limit.account_mails_total.hit("all")
+    for address in ("anna.muster@student.unisg.ch", "nobody@student.unisg.ch"):
+        response = client.post("/api/auth/password-reset", json={"email": address})
+        assert response.status_code == 503

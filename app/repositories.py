@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, union_all
 from sqlalchemy.orm import Session, aliased
 
 import app.models as m
@@ -24,6 +24,42 @@ def is_booked(db: Session, slot_id: int) -> bool:
             )
         )
         is not None
+    )
+
+
+# #32 (from the ninth round of the review of PR #14, agreed by CS 1, to confirm with BWL 2): at
+# most this many upcoming sessions per student, booked or in their own slots. A suspension (FR-29)
+# cancels them all at once, with a mail to each partner: counting only the booked ones let 15
+# bookings and 30 own slots that others booked make 46 mails (review of PR #35 by CS 2).
+MAX_UPCOMING_SESSIONS = 15
+
+
+def upcoming_sessions(db: Session, student_id: int, now: datetime) -> int:
+    """Active sessions of the student that have not started, as booker or slot owner."""
+    return db.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            Slot.start > now,
+            or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
+        )
+    )
+
+
+def students_without_room(db: Session, now: datetime) -> set[int]:
+    """Students with MAX_UPCOMING_SESSIONS upcoming sessions: their slots cannot be booked."""
+    upcoming = (Booking.status == BookingStatus.ACTIVE) & (Slot.start > now)
+    joined = select(Booking.booker_id.label("student_id")).join(Slot, Slot.id == Booking.slot_id)
+    owners = select(Slot.owner_id.label("student_id")).join(Booking, Booking.slot_id == Slot.id)
+    sessions = union_all(joined.where(upcoming), owners.where(upcoming)).subquery()
+    return set(
+        db.scalars(
+            select(sessions.c.student_id)
+            .group_by(sessions.c.student_id)
+            .having(func.count() >= MAX_UPCOMING_SESSIONS)
+        )
     )
 
 

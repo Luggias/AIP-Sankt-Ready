@@ -202,7 +202,7 @@ def test_removals_gathered_over_days_stop_at_their_own_cap():
 def test_a_cancellation_shortly_before_reaches_the_partner_within_the_own_limit():
     """Within 48 hours past the partner's inbox limit (review of PR #13); without a point it
     still counts on the canceller's own limit, so it cannot be repeated without end (sixth
-    round). With a point it always goes."""
+    round; 5 since the review of PR #35, urgent_mails_by_sender). With a point it goes."""
     mailer = Mailer()
     for _ in range(rate_limit.cancel_mails_by_recipient.limit):
         rate_limit.cancel_mails_by_recipient.hit(ANNA_MAIL)
@@ -215,7 +215,7 @@ def test_a_cancellation_shortly_before_reaches_the_partner_within_the_own_limit(
 
     assert not late()  # Anna's inbox is at its limit
     sent = [late(urgent=True) for _ in range(40)]
-    assert sent.count(True) == rate_limit.session_mails_by_sender.limit
+    assert sent.count(True) == rate_limit.urgent_mails_by_sender.limit == 5
     assert late(always=True)
 
 
@@ -291,20 +291,59 @@ def test_32_the_mails_that_must_go_out_stop_at_200_too():
     and reset on their own 80, 280 + 80 = 360 mails in one day. Now mails_total is a hard 200 for
     every mail but sign-up and reset, so the two together stay at 280."""
     mailer = Mailer()
-
-    def with_point(i: int) -> bool:
-        mail = Mail(to=f"s{i}@x.ch", subject="Your mock interview was cancelled", text="...")
-        return session_mail.send(mailer, mail, sender=i, kind="cancel", booking_id=i, always=True)
-
-    sent = [with_point(i) for i in range(rate_limit.mails_total.limit + 5)]
-    assert sent.count(True) == rate_limit.mails_total.limit == 200
+    for _ in range(rate_limit.mails_total.limit - 10):  # the day's other mails
+        rate_limit.mails_total.hit("all")
+    sent = [with_point(mailer, i) for i in range(20)]
+    assert sent.count(True) == 10
+    assert rate_limit.mails_total.limit == 200
     assert rate_limit.mails_total.limit + rate_limit.account_mails_total.limit == 280
+
+
+def with_point(mailer: Mailer, i: int) -> bool:
+    mail = Mail(to=f"s{i}@x.ch", subject="Your mock interview was cancelled", text="...")
+    return session_mail.send(mailer, mail, sender=i, kind="cancel", booking_id=i, always=True)
+
+
+def late(mailer: Mailer, sender: int, i: int = 0) -> bool:
+    mail = Mail(to=f"s{i}@x.ch", subject="Your mock interview was cancelled", text="...")
+    return session_mail.send(mailer, mail, sender=sender, kind="cancel", booking_id=i, urgent=True)
+
+
+def test_35_students_cannot_use_up_the_mails_of_the_tick():
+    """Review of PR #35 by CS 2: 7 accounts that cancelled 24 to 48 hours ahead, for free, filled
+    the 200, and then no mail of the tick went. Now urgent and pointed cancellations stop at 25,
+    and with the 120 + 40 the tick keeps 15 that no student can fill."""
+    mailer = Mailer()
+    fill(rate_limit.session_mails_total)
+    fill(rate_limit.removal_mails_total)
+    for _ in range(rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit):
+        rate_limit.mails_total.hit("all")  # a full day of the other mails
+    sent = [late(mailer, sender, i) for sender in range(100, 110) for i in range(5)]
+    sent += [with_point(mailer, 200 + i) for i in range(10)]
+    assert sent.count(True) == rate_limit.urgent_mails_total.limit == 25
+    assert rate_limit.mails_total.left("all") == 15
+    assert (
+        rate_limit.session_mails_total.limit
+        + rate_limit.removal_mails_total.limit
+        + rate_limit.urgent_mails_total.limit
+        == rate_limit.mails_total.limit - 15
+    )
+
+
+def test_35_one_account_has_5_free_cancellations_shortly_before_a_day():
+    """A cancellation 24 to 48 hours ahead costs no point: 5 a day per account, so it takes 5
+    accounts to fill the 25. Not on the 30 of the account, which bookings may have used."""
+    mailer = Mailer()
+    fill(rate_limit.session_mails_by_sender, str(BEN))  # Ben booked a lot today
+    sent = [late(mailer, BEN, i) for i in range(10)]
+    assert sent.count(True) == rate_limit.urgent_mails_by_sender.limit == 5
+    assert late(mailer, CARLA)
 
 
 def test_32_a_cancellation_over_the_removal_caps_still_reaches_the_partner():
     """More than 48 h before the start, with the removals (3 accounts x 15) and session_mails_total
     (6 more accounts) used up by others, nobody was told (measured: []). Now it goes without its
-    calendar part, on mails_total and the canceller's own limit, and says to delete the entry."""
+    calendar part, on the urgent caps (review of PR #35), and says to delete the entry."""
     fill(rate_limit.removal_mails_total)
     fill(rate_limit.session_mails_total)
     mailer = Mailer()
@@ -318,7 +357,8 @@ def test_32_a_cancellation_over_the_removal_caps_still_reaches_the_partner():
     assert sent.text == (
         "Hello,\n\nBen cancelled your session.\n\n" + email.ENTRY_LEFT + "\n\nSankt Ready"
     )
-    assert rate_limit.session_mails_by_sender.left(str(BEN)) == 29  # on Ben's own 30
+    assert rate_limit.urgent_mails_by_sender.left(str(BEN)) == 4  # on Ben's own 5
+    assert rate_limit.urgent_mails_total.left("all") == 24
 
 
 def test_32_without_its_calendar_part_a_mail_says_to_delete_the_entry():

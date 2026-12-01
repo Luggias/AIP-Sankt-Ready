@@ -232,3 +232,18 @@ def test_a_slot_when_my_calendar_is_busy_gets_a_note(
     [match] = searcher.get("/api/search", params=BASE).json()["matches"]
     flags = {slot["id"]: slot["calendar_busy"] for slot in match["slots"]}
     assert flags == {busy_slot: True, free_slot: False}  # 13:00-14:30 overlaps 14:00-15:00
+
+
+def test_35_students_without_room_are_not_found(
+    searcher: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """#32, review of PR #35 by CS 2: with 15 upcoming sessions a student's slots cannot be booked
+    (api/bookings.py), so the search does not offer them."""
+    from app.api import search
+
+    ben = student(outbox, "Ben Beispiel")
+    publish(ben, 2)
+    ben_id = ben.get("/api/me").json()["id"]
+    assert names(searcher) == ["Ben Beispiel"]
+    monkeypatch.setattr(search, "students_without_room", lambda db, now: {ben_id})
+    assert names(searcher) == []

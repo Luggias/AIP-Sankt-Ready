@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
@@ -30,7 +30,13 @@ from app.models import (
     SetupAgreement,
     Slot,
 )
-from app.repositories import is_booked, received_with_sessions, to_domain_slot
+from app.repositories import (
+    MAX_UPCOMING_SESSIONS,
+    is_booked,
+    received_with_sessions,
+    to_domain_slot,
+    upcoming_sessions,
+)
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
 from app.services import calendar, rules, session_mail
 from app.services.email import (
@@ -49,18 +55,23 @@ CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
-# #32 (from the ninth round of the review of PR #14, agreed by CS 1, to confirm with BWL 2): at
-# most this many upcoming sessions one has booked. Without it only the clash check limited them, and
-# a suspension (FR-29) cancels them all at once, with a mail to each partner. Like MAX_OPEN_SLOTS
-# for one's own slots (api/slots.py).
-MAX_UPCOMING_BOOKINGS = 15
+NOT_AVAILABLE = "This slot is no longer available."
+FULL = (
+    f"You can have at most {MAX_UPCOMING_SESSIONS} upcoming sessions, booked or in your own "
+    "slots. Cancel one or wait until one has taken place."
+)
 
 
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
 def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> BookingOut:
     """FR-7: book a free slot of another student. FR-36: both get the calendar invitation."""
     now = utcnow()
-    lock_student(db, user.id)  # a double click books once, and the clash check sees it
+    # Both students are locked, in the order of their ids (no deadlock when two book each other's
+    # slots): a double click books once, the clash check sees it, and the sessions of both are
+    # counted (#32) while nobody else books with them. The owner of a slot never changes.
+    owner_id = db.scalar(select(Slot.owner_id).where(Slot.id == body.slot_id))
+    for student_id in sorted({user.id, owner_id or user.id}):
+        lock_student(db, student_id)
     # Lock the slot: it cannot be deleted while this booking is made (review of PR #5).
     slot = db.scalar(
         select(Slot).where(Slot.id == body.slot_id, Slot.deleted_at.is_(None)).with_for_update()
@@ -81,25 +92,16 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot book.")
         raise HTTPException(status.HTTP_409_CONFLICT, "This slot has already started or passed.")
     if slot.owner_id in suspended:  # FR-29: a suspended student's slots cannot be booked
-        raise HTTPException(status.HTTP_409_CONFLICT, "This slot is no longer available.")
+        raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE)
     problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
     if problem:  # review of PR #5: nobody has two sessions at the same time
         raise HTTPException(status.HTTP_409_CONFLICT, problem)
-    upcoming = db.scalar(
-        select(func.count())
-        .select_from(Booking)
-        .join(Slot, Slot.id == Booking.slot_id)
-        .where(
-            Booking.booker_id == user.id,
-            Booking.status == BookingStatus.ACTIVE,
-            Slot.start > now,
-        )
-    )
-    if upcoming >= MAX_UPCOMING_BOOKINGS:  # counted under lock_student, like the clash check
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"You can have at most {MAX_UPCOMING_BOOKINGS} upcoming sessions you booked.",
-        )
+    # #32: upcoming sessions in both roles, of both students (repositories.py); the search hides
+    # the slots of a student without room
+    if upcoming_sessions(db, user.id, now) >= MAX_UPCOMING_SESSIONS:
+        raise HTTPException(status.HTTP_409_CONFLICT, FULL)
+    if upcoming_sessions(db, slot.owner_id, now) >= MAX_UPCOMING_SESSIONS:
+        raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE)
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)

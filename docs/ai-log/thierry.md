@@ -1384,3 +1384,35 @@ Eintrags (FR-37) für die gesperrte Person ganz gestrichen; jetzt entfernt sie i
 bisher. Und ein Befehl zur Gegenprobe hätte mit `git checkout -- datei` meine offenen Änderungen gelöscht;
 das Sicherheitsnetz hat ihn gestoppt, danach mit Sicherungskopien. Jede neue Regel schlägt als Mutation
 fehl; Migration gegen ein frisches Postgres rauf, runter, rauf.
+
+## 2026-12-01: Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der Review von CS 2 (fünf wichtige Punkte, mit denen er freigibt, Punkt 6 zu den
+Namen «hier oder als Issue», acht kleinere). Alles in diesem PR, wie seit der sechsten Runde von #14 verlangt,
+auch die Zähler in Postgres, die CS 2 als eigenes Issue vorgeschlagen hatte.
+
+**Was zurückkam:**
+- Mails des Ticks gehen nicht mehr verloren: Jede Mail einer Absage durch den Tick (FR-12, FR-29) ist eine
+  Zeile in `pending_notices`, im selben Commit wie das Storno; ein späterer Tick sendet sie, bis die Session
+  beginnt.
+- Budget: Mails mit Vorrang, die Studis auslösen, höchstens 25 pro Tag und 5 pro Person ohne Punkt; damit
+  bleiben 15, die nur der Tick nutzt. FR-12 mit eigenem Limit pro buchender Person (Gewicht 4 mit den zwei
+  möglichen Absagen), nicht mehr auf ihren 30.
+- Höchstens 15 kommende Sessions pro Person in beiden Rollen, für beide Personen beim Buchen geprüft (gesperrt
+  in der Reihenfolge der IDs); die Suche zeigt Slots ohne Platz nicht. Entfernungen bei FR-29 auch auf den 15
+  der gesperrten Person.
+- Die Tagesbudgets (Mails, CV) in Postgres (`rate_counts`, pro Stunde, Advisory Lock), damit sie einen
+  Neustart des Containers überstehen; nur mit Postgres, die Tests auf SQLite zählen im Speicher. «whatever
+  happens» ist aus `rate_limit.py` gestrichen.
+- Namen: eigenes Modul `names.py` für Profil und Mails (NFKC, unsichtbare Zeichen, Satzzeichen-Buchstaben,
+  Punkt nur am Wortende; `l·l`, persischer Nicht-Verbinder und U+2010 erlaubt), dieselbe Regel im Formular;
+  ältere Namen zeigen Mails als «your partner».
+- Kleinere Punkte: Ort vor Ort ohne Link (Setup und `LOCATION`), Fairness im Tick (neuer Link langsam, 0,8
+  pro Lesen, 20 s für die langsamen), Reset zählt auch ohne Konto, Log von `_system_mail`, Sammelmail
+  markiert nur Einladungen, alte Texte, Meldung bei 15 Sessions, `KEEP_FOR_OTHERS` 30.
+
+**Was ich geprüft oder korrigiert habe:** Die Namensregel hätte nach dem NFC drei Akzente auf einem Buchstaben
+durchgelassen («ú» und zwei weitere); die Akzente werden jetzt am zerlegten Namen gezählt. Ein neuer Link galt
+als langsam, also stand im Test zur Minute des Ticks plötzlich nur ein Kalender; der Test setzt jetzt eine
+Dauer. 14 Gegenproben mit Sicherungskopien, jede schlägt fehl. Gegen ein frisches Postgres: ein Kopf,
+Migration rauf, runter, rauf, `alembic check`, `tests/db` 20 grün; die App zählt dort in der Datenbank.

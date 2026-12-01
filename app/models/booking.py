@@ -118,3 +118,27 @@ class SetupAgreement(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     agreed_at: Mapped[datetime] = created_at()
+
+
+class NoticeKind(enum.Enum):
+    SETUP_CANCELLED = "setup_cancelled"  # FR-12, to both students
+    PARTNER_SUSPENDED = "partner_suspended"  # FR-29, to the other student of the session
+    SUSPENDED = "suspended"  # FR-29, to the suspended student: one mail with all their sessions
+
+
+class PendingNotice(Base):
+    """A mail of the tick about a session it cancelled, not sent yet (review of PR #35 by CS 2).
+    Written in the same commit as the cancellation and deleted when the mail goes out, so a mail
+    that does not fit the daily budget waits for a later tick instead of being lost, as long as
+    the session has not started (jobs._send_notices)."""
+
+    __tablename__ = "pending_notices"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[NoticeKind] = mapped_column(str_enum(NoticeKind, "notice_kind"))
+    created_at: Mapped[datetime] = created_at()

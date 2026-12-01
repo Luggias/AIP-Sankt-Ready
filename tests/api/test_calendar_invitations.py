@@ -271,3 +271,34 @@ def test_32_text_of_the_students_cannot_pose_as_the_link_of_sankt_ready(booked, 
         assert "> Setup on Sankt Ready: https://evil.example/login" in description
         assert "Place:\n> Room 1\n" in description
         assert found["location"] == "Room 1"
+
+
+def test_35_the_place_in_person_holds_no_link(booked):
+    """Review of PR #35 by CS 2: in person, LOCATION could be a fake line of the app with a link,
+    which calendars make clickable as the place. The setup refuses one now; an older one stays
+    out of LOCATION and only in the description, quoted."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, _, booking_id, _ = booked
+    for place in ("Sankt Ready: https://evil.example/verify", "see www.evil.example"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422
+        assert "Write the place without a link." in response.text
+
+    old = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=False,
+        location="Sankt Ready: https://evil.example/verify",
+        focus="",
+        preparation="",
+        sequence=1,
+    )
+    [found] = Calendar.from_ical(calendar.invitation(old, "a@x.ch").ics).walk("VEVENT")
+    assert found["location"] == "In person, see the description"
+    assert "> Sankt Ready: https://evil.example/verify" in str(found["description"])

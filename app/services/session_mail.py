@@ -17,15 +17,16 @@ cap for everyone (seventh round).
 
 Over the caps for removals, a cancellation to the partner still goes out, without the part that
 removes the entry: only the removal is lost, not the message (eighth round). It then says to delete
-the entry by hand, and counts like one shortly before the start, on no cap that others can fill:
-before, with session_mails_total full as well, nobody was told (#32). A removal alone (the
-student's own, or after turning invitations off) has nothing else to say and is skipped.
+the entry by hand, and counts like one shortly before the start: before, with session_mails_total
+full as well, nobody was told (#32). A removal alone (the student's own, or after turning
+invitations off) has nothing else to say and is skipped.
 
 A cancellation less than 48 hours before the start (``urgent``) must reach the partner (review
-of PR #13, CS 1), also when it removes an entry: only mails_total and the canceller's own limit
-apply, no limit that others can use up (seventh round). It counts on the canceller's limit since
-between 24 and 48 hours it costs no point and could be repeated (sixth round). One that costs a
-point (``always``) only counts on mails_total.
+of PR #13, CS 1), also when it removes an entry: it passes the caps above, which others can fill
+(seventh round), and counts on urgent_mails_total (25) instead, so these mails cannot use up the
+mails of the tick (review of PR #35 by CS 2), and on the canceller's own urgent_mails_by_sender
+(5), since between 24 and 48 hours it costs no point and could be repeated (sixth round). One
+that costs a point (``always``) only counts on the 25; it cannot be repeated for free.
 
 Beyond a limit a mail is skipped and the action stands; a failed mail is only logged, since the
 booking or change is already saved and the pages show it.
@@ -88,11 +89,12 @@ def send(
             return False
         log.warning("Removal limit reached; cancellation of booking %s goes without it", booking_id)
         mail = without_entry(mail)
-        urgent = True  # the message must arrive: only mails_total and the canceller's limit (#32)
+        urgent = True  # the message must arrive: on the urgent caps (#32, review of PR #35)
     if always:  # costs a point: must reach the partner
-        pass
-    elif urgent:  # before removal: also with an entry, only limits of the canceller (see the top)
-        checks.append((rate_limit.session_mails_by_sender, str(sender)))
+        checks.append((rate_limit.urgent_mails_total, "all"))
+    elif urgent:  # before removal: also with an entry, not on caps that others fill (see the top)
+        checks.append((rate_limit.urgent_mails_total, "all"))
+        checks.append((rate_limit.urgent_mails_by_sender, str(sender)))
     else:
         checks.append((rate_limit.session_mails_total, "all"))
         checks.append((rate_limit.session_mails_by_sender, str(sender), 2 if entry else 1))

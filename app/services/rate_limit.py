@@ -1,4 +1,4 @@
-"""In-memory rate limits for login and e-mails (threat model of CS 2).
+"""Rate limits for login, e-mails and the CV upload (threat model of CS 2).
 
 Two facts shape the limits (review of package B):
 
@@ -10,39 +10,61 @@ Two facts shape the limits (review of package B):
   tries hundreds of addresses. Limits that lock a person out are keyed by address **and** IP,
   so a stranger cannot lock someone else's account.
 
-Kept in the process, which is why the Container App runs with **at most one replica**
-(maxReplicas 1, review of PR #4 by CS 2): with two, each would count on its own, the login limits
-would double and the daily mail budget would become 560, above Brevo's 300.
+The limits per IP, address, student and pair are kept in the process, which is why the Container
+App runs with **at most one replica** (maxReplicas 1, review of PR #4 by CS 2): with two, each
+would count on its own and the login limits would double.
+
+The **daily budgets** (``shared``: the mails, the CV calls) are counted in Postgres, in the table
+rate_counts (review of PR #35 by CS 2): with minReplicas 0 the container stops after a quiet
+phase, and in memory every counter started from zero again, so 80 sign-ups, a pause and 80 more
+used up Brevo's 300 after a few rounds. In the database they hold across restarts. Tests on
+SQLite count them in memory (count_in_database is only called for Postgres, app/main.py).
 
 The daily mail budget (#32, from the ninth round of the review of PR #14): sign-up, confirmation
 and reset mails have their 80 (account_mails_total), every other mail counts on mails_total
-(200), so 280 of Brevo's 300 hold whatever happens. Within the 200, session mails stop at 120 and
-removals of calendar entries at 40: the last 40 are only for mails that must go out (a cancellation
-within 48 hours or with a point, the tick's own cancellations and notices).
+(200): 280 of Brevo's 300 in any 24 hours. Within the 200, session mails stop at 120, removals of
+calendar entries at 40, and the mails students cause that must go out (a cancellation within 48
+hours or with a point) at 25 (review of PR #35): the last 15 are kept for the tick's own mails
+(FR-12, FR-29, FR-27), which wait for a later tick when they do not fit (app/services/jobs.py).
 
-
-Known limit: with minReplicas 0 the container stops after a quiet phase and the counters start
-from zero. Someone guessing slowly, with pauses longer than the scale-down, is not stopped by
-these limits; argon2 keeps each guess slow, and the 10 mails per address and day still hold
-within one container's life. If that is not enough: move the counters to Postgres.
+Known limit: after a restart the limits in memory start from zero. Someone guessing passwords
+slowly, with pauses longer than the scale-down, is not stopped by them; argon2 keeps each guess
+slow. Mails and CV calls stay within their daily budgets, which are in the database.
 """
 
+import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.models import RateCount
+
+log = logging.getLogger(__name__)
 
 
 class RateLimiter:
-    def __init__(self, limit: int, window_seconds: float) -> None:
+    def __init__(self, limit: int, window_seconds: float, shared: str | None = None) -> None:
         self.limit = limit
         self.window = window_seconds
         self._hits: dict[str, deque[float]] = {}
         self._lock = threading.Lock()
         self._calls = 0
+        # A daily budget with one key ("all"): its name in rate_counts, counted in the database
+        # once count_in_database was called (see the top).
+        assert shared is None or window_seconds == DAY
+        self.shared = shared
+
+    def _in_database(self) -> bool:
+        return self.shared is not None and _database is not None
 
     def _prune(self, key: str, now: float) -> deque[float] | None:
         hits = self._hits.get(key)
@@ -64,16 +86,24 @@ class RateLimiter:
 
     def left(self, key: str) -> int:
         """How many hits ``key`` has left in the window (FR-9 keeps room for others, package H)."""
+        if self._in_database():
+            used = _counted(self.shared)
+            return 0 if used is None else self.limit - used  # unreadable: as if used up
         with self._lock:
             hits = self._prune(key, time.monotonic())
             return self.limit - len(hits or ())
 
     def blocked(self, key: str) -> bool:
+        if self._in_database():
+            return self.left(key) <= 0
         with self._lock:
             hits = self._prune(key, time.monotonic())
             return hits is not None and len(hits) >= self.limit
 
     def hit(self, key: str) -> None:
+        if self._in_database():
+            _count({self.shared: (1, None)})
+            return
         with self._lock:
             now = time.monotonic()
             self._sweep(now)
@@ -91,6 +121,9 @@ class RateLimiter:
     def undo(self, key: str) -> None:
         """Take back the last hit of ``key``: the request it counted did not happen after all
         (connecting a calendar while no process was free, sixth round)."""
+        if self._in_database():
+            _take_back(self.shared)
+            return
         with self._lock:
             hits = self._prune(key, time.monotonic())
             if hits:
@@ -99,6 +132,9 @@ class RateLimiter:
                     del self._hits[key]
 
     def reset(self, key: str | None = None) -> None:
+        if self._in_database():
+            _forget(self.shared)
+            return
         with self._lock:
             if key is None:
                 self._hits.clear()
@@ -114,10 +150,18 @@ def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int])
     counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
     request that a later one refuses. The locks are taken in a fixed order, so two calls with
     the same limiters cannot wait for each other. A third value counts the hit that many times
-    (session_mail.py: a mail that pays its removal ahead)."""
+    (session_mail.py: a mail that pays its removal ahead).
+
+    The budgets in the database are checked and counted last, in one transaction, while the locks
+    of the others are held: a refusal there counts none of them either."""
     weights: dict[tuple[int, str], int] = {}
+    in_database: dict[str, tuple[int, int | None]] = {}
     by_id = {}
     for limiter, key, *weight in checks:
+        if limiter._in_database():
+            before = in_database.get(limiter.shared, (0, limiter.limit))[0]
+            in_database[limiter.shared] = (before + (weight or [1])[0], limiter.limit)
+            continue
         by_id[id(limiter)] = limiter
         weights[id(limiter), key] = weights.get((id(limiter), key), 0) + (weight or [1])[0]
     limiters = sorted(by_id.values(), key=id)
@@ -130,6 +174,8 @@ def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int])
             hits = limiter._prune(key, now)
             if len(hits or ()) + weight > limiter.limit:
                 return False
+        if in_database and not _count(in_database):
+            return False
         for (limiter_id, key), weight in weights.items():
             limiter = by_id[limiter_id]
             limiter._sweep(now)
@@ -141,6 +187,94 @@ def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int])
     finally:
         for limiter in reversed(limiters):
             limiter._lock.release()
+
+
+# The budgets in the database (review of PR #35 by CS 2). Counted per hour of UTC: a budget is the
+# sum of the current hour and the 24 before, so its window is 24 to 25 hours, never less than the
+# 24 of Brevo's daily limit.
+_database: Callable[[], Session] | None = None
+_LOCK = 3207  # pg_advisory_xact_lock: one transaction at a time checks and counts the budgets
+_KEEP = timedelta(days=2)  # older rows are deleted
+
+
+def count_in_database(make_session: Callable[[], Session] | None) -> None:
+    """Count the budgets (``shared``) in the table rate_counts from now on; None: in memory."""
+    global _database
+    _database = make_session
+
+
+def _hour(now: datetime) -> datetime:
+    return now.replace(minute=0, second=0, microsecond=0)
+
+
+def _sums(db: Session, names, now: datetime) -> dict[str, int]:
+    since = _hour(now) - timedelta(seconds=DAY)
+    rows = db.execute(
+        select(RateCount.name, func.sum(RateCount.n))
+        .where(RateCount.name.in_(list(names)), RateCount.hour >= since)
+        .group_by(RateCount.name)
+    )
+    return {name: int(n) for name, n in rows}
+
+
+def _counted(name: str) -> int | None:
+    try:
+        with _database() as db:
+            return _sums(db, [name], datetime.now(UTC)).get(name, 0)
+    except SQLAlchemyError:
+        log.exception("Reading the budget %s failed", name)
+        return None
+
+
+def _count(weights: dict[str, tuple[int, int | None]]) -> bool:
+    """Check and count several budgets together, all or nothing: ``{name: (weight, limit)}``,
+    no check for a limit of None. Under an advisory lock, so two requests at the same moment
+    cannot both pass the last free place. If the database fails, nothing is counted and the
+    caller is refused (no mail rather than more than the budget)."""
+    now = datetime.now(UTC)
+    try:
+        with _database() as db, db.begin():
+            db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+            used = _sums(db, weights, now)
+            for name, (weight, limit) in weights.items():
+                if limit is not None and used.get(name, 0) + weight > limit:
+                    return False
+            for name, (weight, _) in weights.items():
+                row = insert(RateCount).values(name=name, hour=_hour(now), n=weight)
+                db.execute(
+                    row.on_conflict_do_update(
+                        index_elements=[RateCount.name, RateCount.hour],
+                        set_={"n": RateCount.n + row.excluded.n},
+                    )
+                )
+            db.execute(delete(RateCount).where(RateCount.hour < _hour(now) - _KEEP))
+        return True
+    except SQLAlchemyError:
+        log.exception("Counting %s in the database failed", ", ".join(weights))
+        return False
+
+
+def _take_back(name: str) -> None:
+    """undo for a budget in the database: one less in the latest hour that has one."""
+    try:
+        with _database() as db, db.begin():
+            db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
+            hour = db.scalar(
+                select(func.max(RateCount.hour)).where(RateCount.name == name, RateCount.n > 0)
+            )
+            if hour is not None:
+                db.execute(
+                    update(RateCount)
+                    .where(RateCount.name == name, RateCount.hour == hour)
+                    .values(n=RateCount.n - 1)
+                )
+    except SQLAlchemyError:
+        log.exception("Taking back a hit of %s failed", name)
+
+
+def _forget(name: str) -> None:
+    with _database() as db, db.begin():
+        db.execute(delete(RateCount).where(RateCount.name == name))
 
 
 def client_ip(request: Request) -> str:
@@ -171,13 +305,14 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 # Every mail but sign-up, confirmation and reset (#32): together with account_mails_total the 280
 # of Brevo's 300. Before, cancellations within 48 h, those with a point and the tick's mails counted
-# on 280 for all mails, and sign-up and reset only on their own 80: 360 in one day.
-mails_total = RateLimiter(200, DAY)
+# on 280 for all mails, and sign-up and reset only on their own 80: 360 in one day. Both in the
+# database, like every budget marked ``shared`` (see the top).
+mails_total = RateLimiter(200, DAY, shared="mails")
 # Sign-up, confirmation and reset mails together (review of PR #14 by CS 2, eighth round): they need
 # no account (100 per hour and IP, made-up addresses), and without a cap of their own they could
 # use up the mails about sessions, so not even a cancellation shortly before a session went out.
 # Only on this cap, not on mails_total (#32).
-account_mails_total = RateLimiter(80, DAY)
+account_mails_total = RateLimiter(80, DAY, shared="account_mails")
 # FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
 # within the 200 of mails_total), and take at most this share of it, so booking and setup mails keep
 # room (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
@@ -185,7 +320,7 @@ account_mails_total = RateLimiter(80, DAY)
 # (second round). Per pair, not per student: otherwise someone who books another student's slots
 # again and again would use up that student's reminders for sessions with others (automated security
 # review). Over a limit, the next tick tries again.
-reminder_mails_total = RateLimiter(60, DAY)
+reminder_mails_total = RateLimiter(60, DAY, shared="reminder_mails")
 reminder_mails_by_pair = RateLimiter(6, DAY)
 # And at most 3 sessions (6 mails) a day per booker, who causes them (second automated security
 # review; 3 instead of 5 after #14, so it takes 10 accounts to use up the 60): otherwise one
@@ -195,7 +330,7 @@ reminder_mails_by_booker = RateLimiter(6, DAY)
 # Package H: the mail when a connected calendar has not been read for 24 h is a session mail too,
 # at most 20 a day: an outage of one provider fails every calendar at once (security review of
 # package H, part 2). Over it, the next tick tries again.
-calendar_mails_total = RateLimiter(20, DAY)
+calendar_mails_total = RateLimiter(20, DAY, shared="calendar_mails")
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -205,21 +340,37 @@ cv_by_ip = RateLimiter(60, HOUR)
 # One IP must not use up the shared budget (automated security review of #7): a lecture hall
 # gets 80 a day, so at least 3 IPs are needed to exhaust cv_total.
 cv_by_ip_day = RateLimiter(80, DAY)
-cv_total = RateLimiter(200, DAY)  # caps the daily bill whatever happens (50 users, NFR-7)
+# Caps the daily bill (50 users, NFR-7), in the database, so also across restarts (review of #35)
+cv_total = RateLimiter(200, DAY, shared="cv")
 
 # Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
 # cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
-# up another student's limit and block their reset mails (review of FR-10). Session mails and
-# removals of calendar entries together stay below mails_total: 120 + 40 of 200, so the mails
-# that must go out keep 40 a day (review of PR #14, sixth round; #32, see the top). Removals have
-# a cap of their own, so entries gathered over many days cannot use up the day's mails when they
-# are removed at once. Only a cancellation that costs a point (session_mail.send, always=True) or
-# comes shortly before the start passes both caps; it cannot be repeated for free.
-session_mails_total = RateLimiter(120, DAY)
-removal_mails_total = RateLimiter(40, DAY)
+# up another student's limit and block their reset mails (review of FR-10). Session mails,
+# removals of calendar entries and urgent mails together stay below mails_total: 120 + 40 + 25 of
+# 200, so the tick's own mails keep 15 a day (review of PR #14, sixth round; #32 and the review
+# of PR #35, see the top). Removals have a cap of their own, so entries gathered over many days
+# cannot use up the day's mails when they are removed at once.
+session_mails_total = RateLimiter(120, DAY, shared="session_mails")
+removal_mails_total = RateLimiter(40, DAY, shared="removal_mails")
+# A cancellation that costs a point (session_mail.send, always=True), comes within 48 hours of
+# the start (urgent) or goes without its removal: past the caps above, which others can fill, but
+# on a cap of its own (review of PR #35 by CS 2: before only on mails_total, so 7 accounts that
+# cancelled 24 to 48 hours ahead, for free, used up the 200 and the tick's mails with them).
+urgent_mails_total = RateLimiter(25, DAY, shared="urgent_mails")
+# And at most 5 a day per student who cancels without a point: a cancellation 24 to 48 hours
+# ahead costs nothing and can be repeated, so 5 accounts are needed to fill the 25. Its own limit,
+# not the 30 below, which a student with several bookings that day may have used already.
+urgent_mails_by_sender = RateLimiter(5, DAY)
 # And per student who causes them (seventh round): otherwise 2 or 3 accounts that gather sessions
 # for a few days and then turn invitations off use up the 40 for everyone, every day.
 removal_mails_by_sender = RateLimiter(15, DAY)
+# FR-12 (review of PR #35 by CS 2): the two reminders of a booking whose setup is not agreed, and
+# the two cancellations that may follow, counted together at the reminder: 4 per booking, so 5
+# bookings a day per booker. On a limit of its own, not on session_mails_by_sender: when those 30
+# were used up (8 bookings with invitations, or a setup saved again and again), the reminder fell
+# out of its window and the deadline with it. The cancellations then cost no further limit of the
+# booker; before, 4 accounts with 15 bookings each and no setup filled the 200 every day.
+deadline_mails_by_booker = RateLimiter(20, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
 # account can cause at most a quarter of session_mails_total (a fifth before #32 lowered it to 120).
 # A mail that brings a calendar entry counts twice here (fifth round), since its removal later
@@ -266,6 +417,9 @@ ALL = [
     account_mails_total,
     session_mails_total,
     removal_mails_total,
+    urgent_mails_total,
+    urgent_mails_by_sender,
+    deadline_mails_by_booker,
     removal_mails_by_sender,
     session_mails_by_sender,
     cancel_mails_by_pair,

@@ -16,7 +16,7 @@ students grant calendar rights to third-party apps (calendar spike, docs/plan-cs
 
 The server fetches a link the student typed, so the fetch is fenced (server-side request forgery):
 only https on port 443, every address the host resolves to must be public, also after a
-redirect, at most 3 redirects, 20 seconds in all (also while headers or the TLS handshake
+redirect, at most 3 redirects, 10 seconds in all (also while headers or the TLS handshake
 trickle in: a watchdog closes the socket at the deadline) and 5 MB, also packed. The connection
 goes to the address
 that was checked, with the host name only for TLS and the Host header, so a DNS server that
@@ -288,7 +288,7 @@ def _remaining(deadline: float) -> float:
 
 
 def _fetch(url: str, seconds: float) -> bytes:
-    """The 20 seconds hold for all hops together, also for connecting, the TLS handshake and
+    """The 10 seconds hold for all hops together, also for connecting, the TLS handshake and
     the headers (review of PR #14 by CS 2, third and sixth round): every hop ends at the same
     deadline (_DeadlineStream). Only the DNS lookup has its own timeout, the resolver's."""
     deadline = clock.monotonic() + seconds

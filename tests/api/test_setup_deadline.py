@@ -217,24 +217,52 @@ def test_fr12_a_cancellation_over_the_caps_goes_without_the_removal(
 
 def test_32_the_reminder_counts_on_the_bookers_limit(session, db: Session, outbox: Outbox):
     """Nachtrag of #32: a pair that books 30 slots and agrees on nothing made 60 reminders in 15 h
-    and filled session_mails_total. Now both count on the booker's 30 (weight 2), like FR-9."""
+    and filled session_mails_total. Now per booker, like FR-9; since the review of PR #35 on a
+    limit of FR-12 (deadline_mails_by_booker), with the two cancellations that may follow."""
     from app.services import rate_limit
 
     _, ben, booking_id, start = session
     ben_id = db.get(m.Booking, booking_id).booker_id
-    for _ in range(rate_limit.session_mails_by_sender.limit - 1):
-        rate_limit.session_mails_by_sender.hit(str(ben_id))
+    for _ in range(rate_limit.deadline_mails_by_booker.limit - 3):
+        rate_limit.deadline_mails_by_booker.hit(str(ben_id))
     assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
     assert db.get(m.Booking, booking_id).setup_reminded_at is None
-    rate_limit.session_mails_by_sender.reset()
+    rate_limit.deadline_mails_by_booker.reset()
     assert run(db, outbox, start - timedelta(hours=46))["setup_reminders"] == 1
-    assert rate_limit.session_mails_by_sender.left(str(ben_id)) == 28
+    assert rate_limit.deadline_mails_by_booker.left(str(ben_id)) == 16  # 2 reminders, 2 ahead
+
+
+def test_35_the_reminder_does_not_wait_for_the_30_of_the_booker(
+    session, db: Session, outbox: Outbox
+):
+    """Review of PR #35 by CS 2: on the 30 of the booker, a reminder fell out of its window once
+    they were used (8 bookings with invitations, or a setup saved again and again), and the
+    deadline with it. The reminder has its own limit now, and the cancellations then count on
+    no limit of the booker."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    ben_id = db.get(m.Booking, booking_id).booker_id
+    for _ in range(rate_limit.session_mails_by_sender.limit):
+        rate_limit.session_mails_by_sender.hit(str(ben_id))
+    remind(db, outbox, start)
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+    assert len(outbox.mails) == 2
+    assert rate_limit.deadline_mails_by_booker.left(str(ben_id)) == 16
+
+
+def test_35_five_bookings_a_day_per_booker_get_a_deadline(db: Session, outbox: Outbox):
+    """4 per booking (2 reminders, 2 cancellations): 5 a day. 4 accounts with 15 bookings each and
+    no setup filled the 200 every day, for free."""
+    from app.services import rate_limit
+
+    assert rate_limit.deadline_mails_by_booker.limit // 4 == 5
 
 
 def test_32_a_cancellation_by_the_tick_stops_at_the_hard_200(session, db: Session, outbox: Outbox):
     """Before, the tick's cancellations always went and only counted, past every cap. Now over
     the 200 of mails_total no mail goes; the booking is cancelled all the same (the pages show
-    it)."""
+    it). Review of PR #35 by CS 2: the mails were lost then; now a later tick sends them."""
     from app.services import rate_limit
 
     _, _, booking_id, start = session
@@ -244,6 +272,39 @@ def test_32_a_cancellation_by_the_tick_stops_at_the_hard_200(session, db: Sessio
     assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
     assert outbox.mails == []
+    assert len(notices(db)) == 2
+
+    rate_limit.mails_total.reset()
+    assert run(db, outbox, start - timedelta(hours=22))["setup_cancellations"] == 0
+    assert sorted(mail.to for mail in outbox.mails) == [
+        "anna.muster@student.unisg.ch",
+        "ben.beispiel@student.unisg.ch",
+    ]
+    assert notices(db) == []
+    run(db, outbox, start - timedelta(hours=21))
+    assert len(outbox.mails) == 2  # once
+
+
+def notices(db: Session) -> list:
+    from sqlalchemy import select
+
+    return list(db.scalars(select(m.PendingNotice)).all())
+
+
+def test_35_a_cancellation_mail_is_dropped_once_the_session_started(
+    session, db: Session, outbox: Outbox
+):
+    from app.services import rate_limit
+
+    _, _, _, start = session
+    remind(db, outbox, start)
+    for _ in range(rate_limit.mails_total.limit):
+        rate_limit.mails_total.hit("all")
+    run(db, outbox, start - timedelta(hours=23))
+    rate_limit.mails_total.reset()
+    run(db, outbox, start + timedelta(minutes=1))
+    assert outbox.mails == []
+    assert notices(db) == []
 
 
 def test_fr12_no_reminder_and_no_deadline_once_it_is_too_late_for_one(

@@ -307,7 +307,7 @@ def test_ipv4_is_preferred(monkeypatch):
 
 def test_fetch_gives_up_on_a_server_that_sends_drop_by_drop(web, monkeypatch):
     """httpx's timeout counts per read; a server that sends a byte every few seconds would keep
-    the tick busy. 20 seconds for all hops together."""
+    the tick busy. 10 seconds for all hops together (busy.FETCH_SECONDS)."""
     ticks = iter(range(0, 1000, 15))  # every call to the clock is 15 seconds later
     monkeypatch.setattr(busy.clock, "monotonic", lambda: next(ticks))
     web.pages["https://calendar.example.com/slow.ics"] = FakeResponse(body=b"x" * (3 * 1024 * 1024))

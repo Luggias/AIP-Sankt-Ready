@@ -24,7 +24,9 @@ from app.models import (
     BookingStatus,
     CalendarSettings,
     CancelReason,
+    NoticeKind,
     PasswordResetToken,
+    PendingNotice,
     PendingRegistration,
     Profile,
     SetupAgreement,
@@ -35,7 +37,6 @@ from app.models import (
 from app.repositories import to_domain_slot
 from app.services import busy, calendar, rate_limit, rules
 from app.services.email import (
-    CalendarPart,
     CancelledSession,
     EmailSender,
     Mail,
@@ -87,7 +88,8 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     told of the deadline, so the booking stays, like one made shortly before the start.
 
     Each booking is locked while it is decided, like saving and agreeing to a setup (setup.py),
-    so an agreement in the same moment either counts or comes after the cancellation.
+    so an agreement in the same moment either counts or comes after the cancellation. The mails
+    of a cancellation are PendingNotices, written with it and sent at the end (_send_notices).
     """
     counts = {"setup_reminders": 0, "setup_cancellations": 0}
     soon = (
@@ -128,10 +130,9 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             booking.cancelled_at = now
             booking.cancel_reason = CancelReason.SETUP_TIMEOUT  # FR-12: no points
             booking.calendar_sequence += 1  # FR-37: the cancellation removes the entry
+            for student_id in (booking.booker_id, slot.owner_id):
+                db.add(_notice(booking, student_id, NoticeKind.SETUP_CANCELLED))
             db.commit()
-            _tell_both(
-                db, mailer, booking, slot, setup_cancelled_mail, remove_entry=True, system=True
-            )
             counts["setup_cancellations"] += 1
         elif decision == SetupStatus.REMIND and booking.setup_reminded_at is None:
             if now > slot.start - rules.CANCEL_BEFORE - rules.REMIND_AT_LEAST:
@@ -139,13 +140,14 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
                 continue
             # Both mails counted before the booking is marked (review of PR #14 by CS 2, seventh
             # round): over the limit, it stays unmarked and the next tick tries again. Without a
-            # reminder there is no cancellation either (see above). Also on the 30 of the booker
-            # (#32, like FR-9): otherwise a pair that books many slots and agrees on nothing fills
-            # session_mails_total with reminders, and booking mails and FR-9 wait.
+            # reminder there is no cancellation either (see above). Also per booker (#32, like
+            # FR-9), on deadline_mails_by_booker with the two cancellations that may follow
+            # (review of PR #35 by CS 2, rate_limit.py): otherwise a few accounts that book many
+            # slots and agree on nothing fill the budgets with reminders and cancellations.
             if not rate_limit.try_hit_all(
                 (rate_limit.mails_total, "all", 2),
                 (rate_limit.session_mails_total, "all", 2),
-                (rate_limit.session_mails_by_sender, str(booking.booker_id), 2),
+                (rate_limit.deadline_mails_by_booker, str(booking.booker_id), 4),
             ):
                 db.rollback()
                 log.warning(
@@ -156,19 +158,22 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             db.commit()
             link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
             reminder = partial(setup_reminder_mail, link=link)
-            _tell_both(db, mailer, booking, slot, reminder, system=False)
+            _remind_both(db, mailer, booking, slot, reminder)
             counts["setup_reminders"] += 1
         else:
             db.rollback()  # release the lock
+    _send_notices(db, now, mailer, [NoticeKind.SETUP_CANCELLED])
     return counts
 
 
 REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
 
 
-# FR-9 leaves this many session mails of the day to booking invitations and FR-12 reminders,
-# which are not tried again; a reminder is, every tick until the start (review after #14).
-KEEP_FOR_OTHERS = 40
+# FR-9 leaves this many session mails of the day, a quarter of the 120, to booking and setup mails,
+# which are not tried again, and to the reminders of FR-12, which are tried again only until 36 h
+# before the start; a reminder of FR-9 is, every tick until the start (review after #14; 30
+# instead of 40 since #32 lowered the 160, review of PR #35 by CS 2).
+KEEP_FOR_OTHERS = 30
 
 
 def session_reminders(
@@ -238,16 +243,15 @@ def session_reminders(
         booking.reminded_at = now
         db.commit()
         reminder = partial(_reminder, plan=plan, booking_id=booking.id)
-        # system=False: _reserve counted both mails already
-        _tell_both(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder, system=False)
+        _remind_both(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder)
         counts["session_reminders"] += 1
     return counts
 
 
 def _reserve(booker_id: int, owner_id: int) -> bool:
     """The two FR-9 mails, counted together and all or nothing: towards Brevo's daily budget
-    (mails_total), the session mails in it (session_mails_total, #14, so the 160 + 40 + 80 of
-    rate_limit.py hold), the share of reminders (reminder_mails_total), the reminders of this
+    (mails_total), the session mails in it (session_mails_total, #14, so the 120 + 40 + 25 of the
+    200 in rate_limit.py hold), the share of reminders (reminder_mails_total), the reminders of this
     pair of students (reminder_mails_by_pair) and those of the booker, who causes them
     (reminder_mails_by_booker, session_mails_by_sender). Only while KEEP_FOR_OTHERS session mails
     are left for mails that are not tried again. See rate_limit.py. Not given back if a mail is
@@ -320,15 +324,14 @@ def suspension_cancellations(
     student is withdrawn; a slot they booked is free again for others.
 
     Runs in every tick, so a suspension from a late cancellation (FR-10) reaches the bookings
-    within 10 minutes. Each booking is locked while it is decided, like in setup_deadlines.
+    within 10 minutes. Each booking is locked while it is decided, like in setup_deadlines; its
+    mails are PendingNotices, written with the cancellation and sent at the end (_send_notices).
     ``until``: rules.suspensions, computed once by the tick for this job and suspension_lifted
     (review of PR #28 by CS 1).
     """
     counts = {"suspension_cancellations": 0}
     if until is None:
         until = rules.suspensions(db, now)
-    if not until:
-        return counts
     due = (
         select(Booking.id)
         .join(Slot, Slot.id == Booking.slot_id)
@@ -339,9 +342,8 @@ def suspension_cancellations(
         )
         .order_by(Slot.start)
     )
-    # per suspended student, for their mail: the sessions and the removal of each entry
-    cancelled: dict[int, list[tuple[CancelledSession, CalendarPart | None]]] = {}
-    for booking_id in db.scalars(due).all():
+    ids = db.scalars(due).all() if until else []  # none suspended: only the notices below
+    for booking_id in ids:
         row = db.execute(
             select(Booking, Slot)
             .join(Slot, Slot.id == Booking.slot_id)
@@ -358,31 +360,18 @@ def suspension_cancellations(
         booking.calendar_sequence += 1  # FR-37: the cancellation removes the entry
         if slot.owner_id in until:
             slot.deleted_at = now  # withdrawn, like when the owner cancels (FR-10)
-        teams = has_teams_meeting(db.get(BookingSetup, booking.id))
+        for student_id in (booking.booker_id, slot.owner_id):
+            suspended = student_id in until
+            kind = NoticeKind.SUSPENDED if suspended else NoticeKind.PARTNER_SUSPENDED
+            db.add(_notice(booking, student_id, kind))
         db.commit()
-        pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
-        for student_id, partner_id in pair:
-            if student_id in until:
-                removal = None
-                if calendar.has_entry(booking, student_id):
-                    email = db.scalar(select(User.email).where(User.id == student_id))
-                    item = calendar.entry(db, booking, slot, student_id)
-                    removal = calendar.cancellation(item, email)
-                session = CancelledSession(_name(db, partner_id), slot.start, removal is not None)
-                cancelled.setdefault(student_id, []).append((session, removal))
-            else:
-                _tell_partner_of_suspended(
-                    db, mailer, booking, slot, student_id, partner_id, teams, now
-                )
         counts["suspension_cancellations"] += 1
-    for student_id, told in cancelled.items():
-        email = db.scalar(select(User.email).where(User.id == student_id))
-        sessions = [session for session, _ in told]
-        # One session: its entry leaves the calendar with the mail, as before (FR-37)
-        removal = told[0][1] if len(told) == 1 else None
-        mail = suspended_cancelled_mail(email, sessions, until[student_id], calendar=removal)
-        _send_logged(mailer, _system_mail(mail, None, priority=True), None)
+    _send_notices(db, now, mailer, [NoticeKind.PARTNER_SUSPENDED, NoticeKind.SUSPENDED], until)
     return counts
+
+
+def _notice(booking: Booking, student_id: int, kind: NoticeKind) -> PendingNotice:
+    return PendingNotice(booking_id=booking.id, student_id=student_id, kind=kind)
 
 
 def _name(db: Session, student_id: int) -> str:
@@ -390,102 +379,197 @@ def _name(db: Session, student_id: int) -> str:
     return profile.name if profile else "your partner"
 
 
-def _tell_partner_of_suspended(
+# A mail of the tick about a session that starts within this time must reach the student
+# (_send_notices): like a cancellation within 48 hours (api/bookings.py, CANCEL_MAIL_ALWAYS).
+PRIORITY_BEFORE = timedelta(hours=48)
+
+
+def _send_notices(
     db: Session,
-    mailer: EmailSender,
-    booking: Booking,
-    slot: Slot,
-    student_id: int,
-    partner_id: int,
-    teams: bool,
     now: datetime,
+    mailer: EmailSender,
+    kinds: list[NoticeKind],
+    until: dict[int, datetime] | None = None,
 ) -> None:
-    """FR-29: the other student of one cancelled session, with the removal of its entry (FR-37).
-    A mail that must go out (priority) if the session is within PRIORITY_BEFORE: then a student
-    must know in time; a later one counts on session_mails_total as well (#32)."""
+    """The mails of the tick's cancellations (PendingNotice of ``kinds``), the earliest session
+    first. Review of PR #35 by CS 2: before, a mail that did not fit the budget was lost, with
+    the booking already cancelled; now its notice stays and a later tick sends it, as long as the
+    session has not started (then it is dropped: the overview shows the cancellation).
+
+    Each notice is locked, its mail counted and the notice deleted in one commit, then the mail is
+    sent: a tick at the same moment skips it (skip_locked), so it goes once. A failure of the mail
+    service is logged and not tried again, like the other mails of the tick.
+
+    Budgets: FR-12 and a session of FR-29 within PRIORITY_BEFORE only on mails_total, whose last
+    15 no student can fill (rate_limit.py); a later session of FR-29 on session_mails_total as
+    well. The suspended student gets one mail with all their sessions (SUSPENDED), with the end of
+    the suspension from ``until``; no longer suspended, their notices are dropped."""
+    pending = db.execute(
+        select(PendingNotice.booking_id, PendingNotice.student_id, PendingNotice.kind, Slot.start)
+        .join(Booking, Booking.id == PendingNotice.booking_id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(PendingNotice.kind.in_(kinds))
+        .order_by(
+            Slot.start,
+            PendingNotice.booking_id,
+            PendingNotice.student_id != Booking.booker_id,  # the booker first
+        )
+    ).all()
+    db.rollback()
+    summaries: dict[int, list[int]] = {}
+    for booking_id, student_id, kind, start in pending:
+        if kind is NoticeKind.SUSPENDED:
+            summaries.setdefault(student_id, []).append(booking_id)
+            continue
+        notice = db.scalar(
+            select(PendingNotice)
+            .where(PendingNotice.booking_id == booking_id, PendingNotice.student_id == student_id)
+            .with_for_update(skip_locked=True)
+        )
+        if notice is None:  # sent by another tick, or being sent
+            db.rollback()
+            continue
+        if start <= now:
+            _drop(db, [notice])
+            continue
+        mail = _system_mail(*_notice_mail(db, notice, now))
+        if mail is None:  # over the budget: the notice stays for a later tick
+            db.rollback()
+            continue
+        db.delete(notice)
+        db.commit()
+        _send_logged(mailer, mail, booking_id)
+    for student_id, booking_ids in summaries.items():
+        _send_summary(db, now, mailer, student_id, booking_ids, (until or {}).get(student_id))
+
+
+def _notice_mail(db: Session, notice: PendingNotice, now: datetime) -> tuple:
+    """The mail of one notice to the other student, with its budgets, for _system_mail."""
+    booking = db.get(Booking, notice.booking_id)
+    slot = db.get(Slot, booking.slot_id)
+    student_id = notice.student_id
+    partner_id = slot.owner_id if student_id == booking.booker_id else booking.booker_id
     email = db.scalar(select(User.email).where(User.id == student_id))
     removal = None
-    if calendar.has_entry(booking, student_id):
+    if calendar.has_entry(booking, student_id):  # FR-37: the mail removes the entry
         removal = calendar.cancellation(calendar.entry(db, booking, slot, student_id), email)
-    mail = partner_suspended_mail(
+    checks: list = [(rate_limit.mails_total, "all")]
+    if notice.kind is NoticeKind.SETUP_CANCELLED:  # FR-12: always within 48 h of the start
+        mail = setup_cancelled_mail(email, _name(db, partner_id), slot.start, calendar=removal)
+        return mail, booking.id, checks, None
+    mail = partner_suspended_mail(  # FR-29: the partner is the suspended student
         email,
         _name(db, partner_id),
         slot.start,
         slot_open=student_id == slot.owner_id,
-        teams=teams,
+        teams=has_teams_meeting(db.get(BookingSetup, booking.id)),
         calendar=removal,
     )
-    mail = _system_mail(mail, booking.id, priority=slot.start - now <= PRIORITY_BEFORE)
-    _send_logged(mailer, mail, booking.id)
-
-
-# A mail of the tick about a session that starts within this time must reach the student
-# (_system_mail): like a cancellation within 48 hours (api/bookings.py, CANCEL_MAIL_ALWAYS).
-PRIORITY_BEFORE = timedelta(hours=48)
-
-
-def _system_mail(mail: Mail, booking_id: int | None, *, priority: bool) -> Mail | None:
-    """A mail of the tick (FR-12, FR-29), at most one per student and booking, or one per
-    suspension. It counts on mails_total like every mail but sign-up and reset, checked and counted
-    in one step (#32: before it always went and only counted, so a suspension with 150 bookings
-    used up the day). ``priority``: only mails_total, which keeps 40 for such mails; otherwise
-    session_mails_total as well. Its calendar part, which removes the entry, only while
-    removal_mails_total has room; otherwise the mail goes without it and says so. None: over the
-    limit, not sent (logged); the pages show the cancellation."""
-    checks: list = [(rate_limit.mails_total, "all")]
-    if not priority:
+    if slot.start - now > PRIORITY_BEFORE:  # #32: a later session counts as a session mail
         checks.append((rate_limit.session_mails_total, "all"))
+    return mail, booking.id, checks, partner_id
+
+
+def _send_summary(
+    db: Session,
+    now: datetime,
+    mailer: EmailSender,
+    student_id: int,
+    booking_ids: list[int],
+    ends: datetime | None,
+) -> None:
+    """FR-29: the one mail to the suspended student, with every session of their notices."""
+    notices = db.scalars(
+        select(PendingNotice)
+        .where(
+            PendingNotice.student_id == student_id,
+            PendingNotice.kind == NoticeKind.SUSPENDED,
+            PendingNotice.booking_id.in_(booking_ids),
+        )
+        .with_for_update(skip_locked=True)
+    ).all()
+    email = db.scalar(select(User.email).where(User.id == student_id))
+    sessions, removals = [], []
+    for notice in notices:
+        booking = db.get(Booking, notice.booking_id)
+        slot = db.get(Slot, booking.slot_id)
+        if slot.start <= now:
+            continue
+        partner_id = slot.owner_id if student_id == booking.booker_id else booking.booker_id
+        removal = None
+        if calendar.has_entry(booking, student_id):
+            removal = calendar.cancellation(calendar.entry(db, booking, slot, student_id), email)
+        sessions.append(CancelledSession(_name(db, partner_id), slot.start, removal is not None))
+        removals.append(removal)
+    if ends is None or not sessions:  # started, or no longer suspended (FR-27 tells them)
+        _drop(db, notices)
+        return
+    # One session: its entry leaves the calendar with the mail, as before (FR-37)
+    removal = removals[0] if len(sessions) == 1 else None
+    mail = suspended_cancelled_mail(email, sessions, ends, calendar=removal)
+    mail = _system_mail(mail, None, [(rate_limit.mails_total, "all")], student_id)
+    if mail is None:  # over the budget: the notices stay for a later tick
+        db.rollback()
+        return
+    for notice in notices:  # also those of sessions that started: they are not in the mail
+        db.delete(notice)
+    db.commit()
+    _send_logged(mailer, mail, None)
+
+
+def _drop(db: Session, notices: list[PendingNotice]) -> None:
+    """Notices whose mail would come too late: the session started or the suspension ended."""
+    for notice in notices:
+        log.info("No mail for booking %s any more; notice dropped", notice.booking_id)
+        db.delete(notice)
+    db.commit()
+
+
+def _system_mail(
+    mail: Mail, booking_id: int | None, checks: list, removed_by: int | None = None
+) -> Mail | None:
+    """A mail of the tick, checked and counted in one step on ``checks`` (#32: before it always
+    went and only counted, so a suspension with 150 bookings used up the day). Its calendar part,
+    which removes the entry, only while removal_mails_total has room and, for FR-29, the removals of
+    the suspended student (``removed_by``, review of PR #35 by CS 2: otherwise one suspension used
+    up the 40 of everyone); otherwise the mail goes without it and says so. None: over the limit,
+    not sent; the caller keeps its notice for a later tick."""
     if mail.calendar is not None and mail.calendar.method == "CANCEL":
-        if rate_limit.try_hit_all(*checks, (rate_limit.removal_mails_total, "all")):
+        removal: list = [(rate_limit.removal_mails_total, "all")]
+        if removed_by is not None:
+            removal.append((rate_limit.removal_mails_by_sender, str(removed_by)))
+        if rate_limit.try_hit_all(*checks, *removal):
             return mail
-        log.warning("Removal limit reached; booking %s is cancelled without it", booking_id)
-        mail = without_entry(mail)
-    if rate_limit.try_hit_all(*checks):
+        if rate_limit.try_hit_all(*checks):
+            log.warning("Removal limit reached; booking %s is cancelled without it", booking_id)
+            return without_entry(mail)
+    elif rate_limit.try_hit_all(*checks):
         return mail
-    log.warning("Mail limit reached; no %r (booking %s)", mail.subject, booking_id)
+    log.warning(
+        "Mail limit reached; %r (booking %s) waits for a later tick", mail.subject, booking_id
+    )
     return None
 
 
-def _send_logged(mailer: EmailSender, mail: Mail | None, booking_id: int | None) -> None:
+def _send_logged(mailer: EmailSender, mail: Mail, booking_id: int | None) -> None:
     """A mail of the tick: a failure is logged and does not stop the other jobs."""
-    if mail is None:
-        return
     try:
         mailer.send(mail)
     except Exception:
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
 
 
-def _tell_both(
-    db: Session,
-    mailer: EmailSender,
-    booking: Booking,
-    slot: Slot,
-    template: Callable[..., Mail],
-    remove_entry: bool = False,
-    *,
-    system: bool,
+def _remind_both(
+    db: Session, mailer: EmailSender, booking: Booking, slot: Slot, template: Callable[..., Mail]
 ) -> None:
-    """One mail to each student, from ``template(to, partner, start)``. A failed mail is logged and
-    does not stop the other jobs: the booking is already decided, and the overview shows it.
-    ``remove_entry``: the mail also removes the calendar entry of the booking (FR-37).
-
-    ``system``, to be given every time (#32: before, leaving out ``counted`` made a mail that
-    counted on no limit): True for a cancellation by the tick (FR-12), counted here as a mail that
-    must go out (_system_mail); False if the caller counted both mails already (the reminders of
-    FR-9 and FR-12)."""
+    """The reminders of FR-9 and FR-12: one mail to each student, from ``template(to, partner,
+    start)``. Both mails were counted by the caller before the booking was marked (_reserve,
+    setup_deadlines); the tick's other mails go through _send_notices. A failed mail is logged
+    and does not stop the other jobs: the overview shows the session."""
     pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
-        name = _name(db, partner_id)
-        if remove_entry and calendar.has_entry(booking, student_id):
-            item = calendar.entry(db, booking, slot, student_id)
-            mail = template(email, name, slot.start, calendar=calendar.cancellation(item, email))
-        else:
-            mail = template(email, name, slot.start)
-        _send_logged(
-            mailer, _system_mail(mail, booking.id, priority=True) if system else mail, booking.id
-        )
+        _send_logged(mailer, template(email, _name(db, partner_id), slot.start), booking.id)
 
 
 SYNC_EVERY = timedelta(minutes=9)  # the tick runs every 10 minutes; FR-32 asks for 15 at most
@@ -517,12 +601,22 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
 
 _SYNCING = threading.Lock()
 # A calendar that took longer than this lately is read after the quick ones: an honest feed answers
-# and is read within 2 s (#32: 5 s let calendars of 4.9 s go first every time).
+# and is read within 2 s (#32: 5 s let calendars of 4.9 s go first every time). One never read by
+# the tick (source_seconds None: new, or a new link) counts as slow (review of PR #35 by CS 2: as
+# quick, every new account had one read of 21 s in front).
 SLOW = 2.5
-# What a calendar took at worst lately (source_seconds) halves with every read, so one slow answer
-# counts for a few ticks and slow and quick in turn stays slow (#32: in memory, the last read only,
-# alternating or a restart every 3 ticks kept a slow calendar in front).
-SLOW_FADES = 0.5
+# What a calendar took at worst lately (source_seconds) fades by this with every read, so one slow
+# answer counts for about 10 reads and a calendar must be quick that often to be in front again
+# (#32: in memory, the last read only, alternating kept a slow calendar in front; review of PR #35:
+# halved, 4 quick reads and a slow one were in front every 5th time).
+SLOW_FADES = 0.8
+# Seconds of a tick's SYNC_BUDGET for the slow calendars together (review of PR #35 by CS 2): a few
+# slow ones cannot take the time of all the others; the rest of them is read in a later tick.
+SLOW_BUDGET = 20.0
+
+
+def _slow(settings: CalendarSettings) -> bool:
+    return settings.source_seconds is None or settings.source_seconds > SLOW
 
 
 def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int]) -> dict[str, int]:
@@ -543,12 +637,19 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
     ).all()
     # Calendars that failed come last (above), and so do those that took long lately, if they
     # worked: a few slow ones must not hold up all the others (eighth round, #32).
-    due.sort(key=lambda s: (s.source_error is not None, (s.source_seconds or 0) > SLOW))
+    due.sort(key=lambda s: (s.source_error is not None, _slow(s)))
     stop_at = time.monotonic() + budget
+    slow_until = None  # the slow ones share SLOW_BUDGET, from the first of them on
+    postponed = 0
     for index, settings in enumerate(due):
         if time.monotonic() > stop_at:
-            counts["calendars_postponed"] = len(due) - index
+            postponed += len(due) - index
             break
+        if _slow(settings):
+            slow_until = slow_until or time.monotonic() + SLOW_BUDGET
+            if time.monotonic() > slow_until:
+                postponed += 1  # the quick ones that failed last time still get their turn
+                continue
         student_id, before = settings.student_id, settings.source_seconds
         began = time.monotonic()
         try:
@@ -556,7 +657,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
         except busy.Busy:  # the tick's own fetch or process is not available (a process that
             # could not start): the rest comes later
             db.rollback()
-            counts["calendars_postponed"] = len(due) - index
+            postponed += len(due) - index
             break
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
@@ -565,11 +666,12 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             continue
         counts["calendars_synced"] += 1
         _note_seconds(db, student_id, time.monotonic() - began, before)
+    counts["calendars_postponed"] = postponed
     return counts
 
 
 def _note_seconds(db: Session, student_id: int, seconds: float, before: float | None) -> None:
-    """The worst time lately (source_seconds): this read, or the one before, halved."""
+    """The worst time lately (source_seconds): this read, or the one before, faded."""
     worst = max(seconds, (before or 0.0) * SLOW_FADES)
     db.execute(
         update(CalendarSettings)

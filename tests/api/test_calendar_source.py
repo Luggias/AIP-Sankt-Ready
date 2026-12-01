@@ -281,6 +281,8 @@ def test_the_tick_reads_calendars_for_at_most_a_minute(
     first_sync = rows[0].source_synced_at
     rows[0].source_error = "The calendar server answered 404. Is the calendar still published?"
     rows[1].source_synced_at = first_sync - timedelta(minutes=5)  # the oldest
+    for row in rows:
+        row.source_seconds = 0.5  # quick lately (a new link counts as slow, see below)
     db.commit()
 
     clock = [0.0]
@@ -335,7 +337,8 @@ def test_a_calendar_that_cannot_be_read_for_24_hours_is_reported(anna, server, d
 def test_a_tick_does_not_write_back_what_the_student_changed_while_it_read(
     anna, server, db: Session, monkeypatch, change
 ):
-    """Reading takes up to 20 seconds; disconnecting meanwhile brought the busy times back."""
+    """Reading takes up to 21 seconds (10 to load, 11 to parse); disconnecting meanwhile brought
+    the busy times back."""
     soon = quarter_hour(timedelta(days=2))
     connect(anna)
     settings = db.scalar(select(m.CalendarSettings))
@@ -564,7 +567,7 @@ def test_the_tick_takes_calendars_that_were_slow_last(
 ):
     """A calendar that took long lately comes after the quick ones (eighth round). #32: the time
     is in the database (a restart does not make it quick), slow is from 2.5 s (4.9 s went first),
-    and the worst time halves per read, so quick and slow in turn stays slow."""
+    and the worst time fades per read, so quick and slow in turn stays slow."""
     anna, ben, *_ = booked
     for client in (anna, ben):
         assert connect(client).status_code == 200
@@ -572,25 +575,80 @@ def test_the_tick_takes_calendars_that_were_slow_last(
     later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
     first, second = (r.student_id for r in rows)
     rows[0].source_seconds = 4.9
-    rows[1].source_seconds = None
+    rows[1].source_seconds = 1.0
     db.commit()
     order: list[int] = []
     monkeypatch.setattr(busy, "sync", lambda db, settings, now: order.append(settings.student_id))
     jobs.sync_calendars(db, later)
     assert order == [second, first]
     db.expire_all()
-    # read quickly now (the stand-in above): halved, 2.45, quick again next time
-    assert db.get(m.CalendarSettings, first).source_seconds == 2.45
+    # read quickly now (the stand-in above): 4.9 x 0.8, still slow next time (review of PR #35)
+    assert db.get(m.CalendarSettings, first).source_seconds == 3.92
     assert db.get(m.CalendarSettings, second).source_seconds < jobs.SLOW
 
 
 def test_32_slow_and_quick_in_turn_stays_slow():
     """Simulated with 50 honest calendars, slow and quick in turn kept 6 calendars in front for
-    30 minutes. The worst time halves with each read: 20 s, then quick, is still 10 s."""
+    30 minutes. Review of PR #35 by CS 2: halved, 4 quick reads and a slow one were in front every
+    5th time. Fading by 0.8, one slow read of 21 s counts for 9 quick reads after it."""
     worst = None
-    for seconds in (20.0, 0.1, 20.0, 0.1):
+    for seconds in (21.0, *[0.1] * 9):
         worst = max(seconds, (worst or 0.0) * jobs.SLOW_FADES)
         assert worst > jobs.SLOW
+    assert worst * jobs.SLOW_FADES < jobs.SLOW  # the 10th quick read is in front again
+
+
+def test_35_a_new_link_counts_as_slow_until_the_tick_read_it(anna, server, db: Session):
+    """Review of PR #35 by CS 2: a calendar never read by the tick (None) counted as quick, so every
+    new account had one read of 21 s in front. Connecting does not count: whoever connects knows
+    when the read comes. A new link starts over."""
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    assert settings.source_seconds is None and jobs._slow(settings)
+    settings.source_seconds = 0.4
+    db.commit()
+    connect(anna)  # a new link
+    db.refresh(settings)
+    assert settings.source_seconds is None
+    assert anna.delete("/api/calendar/source").status_code == 204
+    settings.source_seconds = 0.4
+    db.commit()
+    connect(anna)
+    db.refresh(settings)
+    assert settings.source_seconds is None
+
+
+def test_35_the_slow_calendars_share_20_seconds_of_a_tick(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """Review of PR #35 by CS 2: 10 to 15 accounts with slow calendars delayed the others by 50
+    to 60 min (FR-32: 15). Now the slow ones share SLOW_BUDGET; the quick ones that failed last
+    time, which come after them, still get their turn."""
+    names = ["anna", "ben", "carla", "dora"]
+    for name in names:
+        student = TestClient(client.app)
+        sign_up(student, outbox, f"{name}.test@student.unisg.ch", name=f"{name.title()} Test")
+        connect(student)
+    rows = db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)).all()
+    later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
+    for row, seconds in zip(rows, (9.0, 9.0, 9.0, 0.5), strict=True):
+        row.source_seconds = seconds
+    rows[3].source_error = "The calendar server answered 404. Is the calendar still published?"
+    db.commit()
+    ids = [r.student_id for r in rows]
+
+    clock = [0.0]
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    order = []
+
+    def sync(db, settings, now):  # each slow one takes 11 seconds
+        order.append(settings.student_id)
+        clock[0] += 11 if jobs._slow(settings) else 1
+
+    monkeypatch.setattr(busy, "sync", sync)
+    counts = jobs.sync_calendars(db, later)
+    assert order == [ids[0], ids[1], ids[3]]  # 22 s on slow ones, then the quick failed one
+    assert counts == {"calendars_synced": 3, "calendars_postponed": 1}
 
 
 def test_32_connecting_has_the_deadline_of_the_tick_and_waits_for_the_other_fetches(

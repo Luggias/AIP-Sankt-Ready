@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.services import names
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
@@ -52,21 +53,11 @@ HsgEmail = Annotated[str, Field(max_length=254)]
 Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)]
 
 
-# A name shows in mails to others, also in their subject, and in calendar entries (#32, from the
-# review of package H, part 2): letters of any script with their accents, spaces and ' ’ . - only.
-# Mails filter names already (email.visible_name); this keeps out text that reads like a message
-# of the app, e.g. "Sankt Ready: verify at https://…".
-_NAME_SIGNS = set(" '’.-")
-
-
-def _is_a_name(name: str) -> bool:
-    marks = 0  # at most two accents in a row: no text that spills over its neighbours
-    for c in name:
-        category = unicodedata.category(c)
-        marks = marks + 1 if category[0] == "M" else 0
-        if not (category[0] in "LM" or c in _NAME_SIGNS) or marks > 2:
-            return False
-    return True
+# A name shows in mails to others, also in their subject, and in calendar entries: letters, spaces,
+# ' ’ - and a dot at the end of a word only (#32, review of PR #35 by CS 2; app/services/names.py).
+NOT_A_NAME = (
+    "Use only letters, spaces and ' - in your name; a dot only at the end of a word (J. Doe)."
+)
 
 
 class _ProfileFields(BaseModel):
@@ -107,9 +98,10 @@ class ProfileIn(_ProfileFields):
     def _full_name(cls, value: str) -> str:
         if len(value.split()) < 2:
             raise ValueError("Enter your full name: first and last name.")
-        name = " ".join(value.split())
-        if not _is_a_name(name):
-            raise ValueError("Use only letters, spaces and ' . - in your name.")
+        # NFC: "ü" typed as u and its accent is stored as the one letter, as names.py expects
+        name = unicodedata.normalize("NFC", " ".join(value.split()))
+        if not names.is_a_name(name):
+            raise ValueError(NOT_A_NAME)
         return name
 
     @field_validator("programme")
@@ -339,6 +331,10 @@ Text500 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500
 Text2000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
+# A link in a text: "://" or "www." (the place of a session in person, review of PR #35 by CS 2).
+LINKISH = re.compile(r"://|\bwww\.", re.IGNORECASE)
+
+
 class SetupIn(BaseModel):
     """FR-11: what the two students agree on for one session."""
 
@@ -360,6 +356,10 @@ class SetupIn(BaseModel):
         # Only https links: the page shows the link as a link, so "javascript:..." must not pass.
         if self.online and self.location and not re.fullmatch(r"https://\S+", self.location):
             raise ValueError("Paste the meeting link, starting with https://.")
+        # In person, the place is text: calendars show it as the place of the entry and make a
+        # link in it clickable, where it could pose as one of the app (review of PR #35 by CS 2).
+        if not self.online and LINKISH.search(self.location):
+            raise ValueError("Write the place without a link.")
         return self
 
 

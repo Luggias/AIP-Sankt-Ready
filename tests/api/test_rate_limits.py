@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
+from app.services import rate_limit
 from app.services.rate_limit import RateLimiter, try_hit_all
 from tests.api.conftest import PASSWORD, PROFILE, Outbox, register, sign_up
 
@@ -135,3 +136,36 @@ def test_32_sign_up_counts_on_its_80_only_in_one_step_and_a_failed_mail_not_at_a
     monkeypatch.setattr(outbox, "send", refuse)
     assert register(client, "other.student@student.unisg.ch").status_code == 503
     assert rate_limit.account_mails_total.left("all") == 79
+
+
+def test_35_without_the_database_a_budget_refuses_instead_of_letting_mails_through(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Review of PR #35 by CS 2: the daily budgets are counted in Postgres. If it cannot be
+    reached, nothing is counted and the mail is not sent (no mail rather than more than Brevo's
+    300); the limits in memory are not counted either."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    unreachable = create_engine("postgresql+psycopg://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr(rate_limit, "_database", lambda: Session(unreachable))
+    shared = rate_limit.RateLimiter(5, rate_limit.DAY, shared="test")
+    memory = rate_limit.RateLimiter(5, rate_limit.DAY)
+    assert not rate_limit.try_hit_all((shared, "all"), (memory, "ben"))
+    assert (shared.left("all"), memory.left("ben")) == (0, 5)
+    shared.undo("all")  # logged, no exception
+    unreachable.dispose()
+
+
+def test_35_the_daily_budgets_are_the_ones_in_the_database():
+    shared = {limiter.shared for limiter in rate_limit.ALL if limiter.shared}
+    assert shared == {
+        "mails",
+        "account_mails",
+        "session_mails",
+        "removal_mails",
+        "urgent_mails",
+        "reminder_mails",
+        "calendar_mails",
+        "cv",
+    }

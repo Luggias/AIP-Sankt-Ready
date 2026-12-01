@@ -235,7 +235,9 @@ def test_32_the_suspended_student_gets_one_mail_and_deletes_several_entries_by_h
     [to_ben] = [mail for mail in outbox.mails if mail.to == BEN]
     assert to_ben.subject == "Your mock interviews were cancelled"
     assert to_ben.calendar is None
-    assert "Please delete these sessions from your calendar yourself" in to_ben.text
+    # review of PR #35 by CS 2: only the sessions from invitations are marked to delete
+    assert to_ben.text.count(" *\n") == 2
+    assert "* Came as an invitation by e-mail: please delete it from your calendar" in to_ben.text
     to_anna = [mail for mail in outbox.mails if mail.to != BEN]
     assert len(to_anna) == 2
     for mail, booking in zip(to_anna, (first, second), strict=True):
@@ -267,20 +269,106 @@ def test_32_a_partner_far_from_the_session_counts_on_the_session_mails(
     assert [mail.to for mail in outbox.mails].count(BEN) == 1  # Ben's own mail must arrive too
 
 
-def test_32_at_most_15_upcoming_sessions_one_has_booked(pair, db: Session):
+def test_32_at_most_15_upcoming_sessions_booked_or_in_own_slots(pair, db: Session, outbox: Outbox):
     """#32 (agreed by CS 1, to confirm with BWL 2): only the clash check limited bookings, and a
-    suspension cancels them all at once with a mail to each partner."""
-    from app.api.bookings import MAX_UPCOMING_BOOKINGS
+    suspension cancels them all at once with a mail to each partner. Review of PR #35 by CS 2:
+    only the booked ones counted, so 15 bookings and 30 own slots that others booked made 46
+    mails. Now 15 sessions in both roles; the slots of someone without room cannot be booked."""
+    from app.repositories import MAX_UPCOMING_SESSIONS, students_without_room
 
-    anna, ben, _ = pair
-    for i in range(MAX_UPCOMING_BOOKINGS):
-        assert (
-            ben.post("/api/bookings", json={"slot_id": publish(anna, 30 + 2 * i)}).status_code
-            == 201
-        )
+    anna, ben, ben_id = pair
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.rossi@student.unisg.ch", name="Carla Rossi")
+    for i in range(10):  # Ben books 10 of Anna's slots
+        booked = ben.post("/api/bookings", json={"slot_id": publish(anna, 30 + 2 * i)})
+        assert booked.status_code == 201
+    bens = [publish(ben, 60 + 2 * i) for i in range(6)]
+    for slot in bens[:5]:  # and Carla 5 of Ben's: 15 for Ben
+        assert carla.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    assert MAX_UPCOMING_SESSIONS == 15
+    assert students_without_room(db, datetime.now(UTC)) == {ben_id}
+
     refused = ben.post("/api/bookings", json={"slot_id": publish(anna, 80)})
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
-        "You can have at most 15 upcoming sessions you booked.",
+        "You can have at most 15 upcoming sessions, booked or in your own slots. Cancel one or "
+        "wait until one has taken place.",
     )
-    assert anna.post("/api/bookings", json={"slot_id": publish(ben, 90)}).status_code == 201
+    refused = carla.post("/api/bookings", json={"slot_id": bens[5]})  # Ben has no room
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "This slot is no longer available.",
+    )
+    assert carla.post("/api/bookings", json={"slot_id": publish(anna, 90)}).status_code == 201
+
+
+# --- Review of PR #35 by CS 2 ---------------------------------------------------------------
+
+
+def test_35_mails_of_a_suspension_over_the_budget_wait_for_a_later_tick(
+    pair, db: Session, outbox: Outbox
+):
+    """Point 1: the bookings were cancelled first and then the mails refused, with nothing left
+    to send them later; the partner learnt nothing and kept the entry. Now each mail is a
+    PendingNotice until it goes out."""
+    from app.services import rate_limit
+
+    anna, ben, _ = pair
+    ben.post("/api/bookings", json={"slot_id": publish(anna, 50)})
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+    for _ in range(rate_limit.mails_total.limit):
+        rate_limit.mails_total.hit("all")
+    now = datetime.now(UTC)
+    assert jobs.suspension_cancellations(db, now, outbox) == {"suspension_cancellations": 1}
+    assert outbox.mails == []
+    assert len(db.scalars(select(m.PendingNotice)).all()) == 2
+
+    rate_limit.mails_total.reset()
+    later = now + timedelta(minutes=10)
+    assert jobs.suspension_cancellations(db, later, outbox) == {"suspension_cancellations": 0}
+    assert sorted(mail.to for mail in outbox.mails) == ["anna.muster@student.unisg.ch", BEN]
+    assert db.scalars(select(m.PendingNotice)).all() == []
+    jobs.suspension_cancellations(db, later + timedelta(minutes=10), outbox)
+    assert len(outbox.mails) == 2  # once
+
+
+def test_35_a_suspension_removes_entries_on_the_limit_of_the_suspended_student(
+    pair, db: Session, outbox: Outbox
+):
+    """Point 4: removals of FR-29 counted on removal_mails_total only, so one suspension used up
+    the 40 of everyone. Now on the 15 of the suspended student as well; beyond, the partner's
+    mail goes without it and says to delete the entry."""
+    from app.services import rate_limit
+
+    anna, ben, ben_id = pair
+    ben.post("/api/bookings", json={"slot_id": publish(anna, 50)})
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    outbox.mails.clear()
+    for _ in range(rate_limit.removal_mails_by_sender.limit):
+        rate_limit.removal_mails_by_sender.hit(str(ben_id))
+    removals_left = rate_limit.removal_mails_total.left("all")
+    jobs.suspension_cancellations(db, datetime.now(UTC), outbox)
+    [to_anna] = [mail for mail in outbox.mails if mail.to != BEN]
+    assert to_anna.calendar is None
+    assert email.ENTRY_LEFT in to_anna.text
+    assert rate_limit.removal_mails_total.left("all") == removals_left  # the 40 of the others
+
+
+def test_35_the_summary_marks_only_the_entries_from_invitations():
+    """Minor point: "Please delete these sessions" stood there for the feed's sessions as well,
+    which leave the calendar by themselves."""
+    start = datetime(2026, 12, 3, 9, tzinfo=UTC)
+    sessions = [
+        email.CancelledSession("Anna Muster", start, entry=True),
+        email.CancelledSession("Carla Rossi", start + timedelta(days=1), entry=False),
+    ]
+    mail = email.suspended_cancelled_mail(BEN, sessions, start + timedelta(days=120))
+    lines = [line for line in mail.text.splitlines() if line.startswith("- ")]
+    assert lines[0].endswith("with Anna Muster *")
+    assert lines[1].endswith("with Carla Rossi")
+    feed_only = [email.CancelledSession("Carla Rossi", start, entry=False)] * 2
+    plain = email.suspended_cancelled_mail(BEN, feed_only, start + timedelta(days=120))
+    assert "*" not in plain.text and "delete" not in plain.text

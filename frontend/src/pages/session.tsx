@@ -202,6 +202,11 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       setError("Paste the meeting link, starting with https://.")
       return
     }
+    // In person no link: calendars make it clickable as the place (app/schemas.py LINKISH)
+    if (!body.online && /:\/\/|\bwww\./i.test(body.location)) {
+      setError("Write the place without a link.")
+      return
+    }
     setError(undefined)
     save.mutate(body)
   }

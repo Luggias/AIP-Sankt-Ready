@@ -78,25 +78,30 @@ def _check_mail_limits(request: Request, email: str) -> bool:
     return not rate_limit.mails_by_account.blocked(email)
 
 
-def _send(request: Request, mailer: EmailSender, mail: Mail) -> None:
+def _send(request: Request, mailer: EmailSender, mail: Mail | None, to: str) -> None:
     """Send and count the mail. A provider error becomes a clear 503 instead of a 500, and is
     not counted, so trying again is possible (review of package B).
 
     The daily 80 are checked and counted in one step before sending (#32): with blocked() first
     and hit() after, sign-ups at the same moment all passed the check. Only on this cap, not on
-    mails_total, so the two caps together stay at 280 (rate_limit.py)."""
+    mails_total, so the two caps together stay at 280 (rate_limit.py).
+
+    ``mail`` None: a reset for an address without an account, counted all the same (review of
+    PR #35 by CS 2): otherwise the 80, and the 3 per hour of one address, ran out only for
+    addresses with an account, and the answers told which ones have one."""
     if not rate_limit.account_mails_total.try_hit("all"):
         log.error("Daily mail budget for sign-up and reset used up; no more until tomorrow")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
-    try:
-        mailer.send(mail)
-    except Exception:
-        rate_limit.account_mails_total.undo("all")
-        log.exception("Sending %r failed", mail.subject)
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED) from None
+    if mail is not None:
+        try:
+            mailer.send(mail)
+        except Exception:
+            rate_limit.account_mails_total.undo("all")
+            log.exception("Sending %r failed", mail.subject)
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED) from None
     ip = rate_limit.client_ip(request)
-    rate_limit.mails_by_account_and_ip.hit(f"{mail.to}|{ip}")
-    rate_limit.mails_by_account.hit(mail.to)
+    rate_limit.mails_by_account_and_ip.hit(f"{to}|{ip}")
+    rate_limit.mails_by_account.hit(to)
     rate_limit.mails_by_ip.hit(ip)
 
 
@@ -116,7 +121,7 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
         return Accepted()
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
         mail = already_registered_mail(body.email, _link("/login"), _link("/forgot-password"))
-        _send(request, mailer, mail)
+        _send(request, mailer, mail, body.email)
         return Accepted()
 
     # A second registration before confirming replaces the first one (new link, new 24 h).
@@ -136,7 +141,9 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     except IntegrityError:  # a second registration for the address arrived at the same moment
         db.rollback()
         return Accepted()
-    _send(request, mailer, confirmation_mail(body.email, _link("/confirm", token=token)))
+    _send(
+        request, mailer, confirmation_mail(body.email, _link("/confirm", token=token)), body.email
+    )
     return Accepted()
 
 
@@ -247,6 +254,7 @@ def request_password_reset(
         return Accepted()
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
+        _send(request, mailer, None, email)  # counted like a mail: see _send
         return Accepted()
 
     # Only the newest link works.
@@ -262,7 +270,7 @@ def request_password_reset(
         )
     )
     db.commit()
-    _send(request, mailer, password_reset_mail(email, _link("/reset-password", token=token)))
+    _send(request, mailer, password_reset_mail(email, _link("/reset-password", token=token)), email)
     return Accepted()
 
 
