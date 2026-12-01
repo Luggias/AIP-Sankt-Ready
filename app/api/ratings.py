@@ -29,7 +29,12 @@ ALREADY_RATED = "This session has already been rated by this student."
 # student had no place or link to come to: a last-minute booking, a booking the tick never
 # reminded, or a setup changed shortly before the start would otherwise let one student give the
 # other 2 points (A12 in docs/threat-model.md). [Decision Lukas, 30.11.2026; proposed to BWL 3
-# for validate_rating; moved there in issue #29 by BWL 3, only the video-call part stays here.]
+# for validate_rating; there since issue #29 (BWL 3). Checked here as well as a second line of
+# defence, but only reported if validate_rating reported nothing, so there is one message.]
+NO_AGREED_SETUP = (
+    "A no-show can only be reported when you both agreed on the setup. You can still rate the "
+    "session."
+)
 NO_VIDEO_CALL = (
     "A no-show cannot be reported: the video call in Sankt Ready was not available. You can "
     "still rate the session."
@@ -69,15 +74,17 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
     errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
     setup = db.get(BookingSetup, booking.id)
-    # Without a setup both agreed to, validate_rating already refuses the no-show (issue #29,
-    # BWL 3). Only the video-call part needs the app's settings and is checked here.
-    both = {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed)
+    # Since issue #29 validate_rating refuses a no-show without a setup both agreed to. The full
+    # rule (with the video-call part, which needs the app's settings) is still checked here, but
+    # only reported if validate_rating found nothing else: one message, and A12 stays covered
+    # even if the domain rule changes (review of issue #29).
     if (
         body.no_show
-        and both
+        and not errors
         and not no_show_allowed(slot.owner_id, booking.booker_id, domain_booking.agreed, setup)
     ):
-        errors.append(NO_VIDEO_CALL)
+        both = {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed)
+        errors.append(NO_VIDEO_CALL if both else NO_AGREED_SETUP)
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 

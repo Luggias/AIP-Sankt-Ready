@@ -790,3 +790,10 @@ def test_fr13_normal_rating_without_agreed_setup_is_still_valid(booking):
     """Die Regel gilt nur für No-Shows: Bewerten geht auch ohne vereinbartes
     Setup (die App sagt «You can still rate the session»)."""
     assert validate_rating(rating(), booking, []) == []
+
+
+def test_fr26_agreement_of_an_outsider_does_not_count():
+    """Zwei Zustimmungen reichen nicht, es müssen die beiden Beteiligten sein:
+    OWNER und eine unbeteiligte Person, BOOKER fehlt -> genau eine Fehlermeldung."""
+    booking = Booking(100, SLOT, BOOKER, frozenset({OWNER, OUTSIDER}), utc(2026, 12, 1, 9))
+    assert len(validate_rating(rating(no_show=True), booking, [])) == 1

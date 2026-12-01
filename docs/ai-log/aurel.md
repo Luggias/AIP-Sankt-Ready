@@ -758,3 +758,31 @@ zwei Stellen, und beide meldeten. Gefunden, weil vor dem Commit die ganze Testsu
 Tests des Moduls.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, zweite Absicherung (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> Vor du den Code pushst, lass Code-Review nochmals den Code prüfen.
+
+**Was zurückkam:** 5 Kleinigkeiten, 2 davon übernommen:
+- **Zweite Absicherung in der Route:** Mit Option A hing der Schutz gegen A12 allein am Modul. Würde die
+  Regel dort später gelockert, fiele er unbemerkt weg. Jetzt prüft die Route wieder die ganze Regel
+  (`no_show_allowed`), meldet sich aber nur, wenn `validate_rating` nichts gemeldet hat. So bleibt es bei
+  einer Meldung, und die Regel steht doppelt. Gegenprobe: Fehlt die Regel im Modul, werden die
+  Modul-Tests rot, die API-Tests von CS 2 bleiben grün (die Route schützt allein).
+- **Neuer Testfall:** Zustimmung einer unbeteiligten Person plus nur einer beteiligten → Fehler. Sonst
+  bliebe eine Abkürzung wie «zwei Zustimmungen reichen» unbemerkt. Mit Mutation geprüft.
+- Nicht geändert, im PR genannt:
+  - Die App ruft `ratings_with_scores` noch nicht auf (CS 2 stellt das laut Issue selbst um).
+  - Erweiterte Schnittstelle und geänderter Docstring (so von CS 2 im Issue gewünscht).
+  - Die API-Tests von CS 2 prüfen den Anfang des Meldungstexts (Hinweis an CS 2).
+- Ergebnis: 101 Tests im Modul, Modul und Route 100 %; gesamt 768 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
