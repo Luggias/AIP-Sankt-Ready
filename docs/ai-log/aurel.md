@@ -881,4 +881,8 @@ Punkte drin sind. Beide sehen A und B gleich, bei C und D widersprechen sie sich
 das Verhalten falsch. Beide Reviewer haben es bemerkt. Der Test, der eine doppelte Meldung finden
 sollte, fehlte; erst die Mutation `else:` zeigte die Lücke.
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** Widersprechen sich die Kommentare verschiedener Reviewer, hier CS 1 und CS 2 bei C und
+D, entscheide ich mich klar und schreibe die Entscheidung ausdrücklich in den PR: wer was erledigt und
+warum. Ohne diese Klarheit warten womöglich beide aufeinander, oder zwei Personen ändern dieselbe
+Stelle. Hier stand im PR deshalb ausdrücklich, dass C in diesem PR erledigt ist und CS 2 dafür nichts
+mehr tun muss, und dass CS 2 das Threat Model (D) wie angekündigt selbst nachführt.
