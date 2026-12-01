@@ -603,3 +603,19 @@ Die unabhängigen Reviews (Code und Security) der Änderung: im Build importiere
 Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-Review nennt zwei ältere Punkte der
 Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
 `sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
+
+## 2026-12-01: Threat Model A12 nach PR #40
+
+**Prompt (gekürzt):** > Bitte reviewe #35 und fahre danach mit A12 fort.
+
+**Was zurückkam:** A12 nennt jetzt `validate_rating` im Modul von BWL 3 als Hauptprüfung (seit PR #40, Issue
+#29) und die Route als zweite Absicherung, mit den Tests aus Modul und API. Im Plan ist der Vorschlag an BWL 3
+abgehakt.
+
+**Was ich geprüft oder korrigiert habe:** Die genannten Testnamen gibt es auf `main` (`grep`). Am Verhalten ändert
+sich nichts, nur die Beschreibung.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Wenn eine Regel von der App ins Modul eines anderen Teams wandert, auch das Threat Model nachführen;
+sonst steht dort weiter «Vorschlag», obwohl es längst gilt.

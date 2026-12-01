@@ -142,7 +142,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Übersicht (FR-17), Bestätigung vor einer No-Show-Meldung
 - [ ] **Offen, eigener PR mit BWL 3:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback
   points per target track». `Rating` hat dafür kein Feld; Vorschlag: pro Track einige Punkte zum Abhaken.
-- [ ] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen
+- [x] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen (PR #40,
+  Issue #29; die Route prüft weiter als zweite Absicherung, A12 im Threat Model nachgeführt). Mit #40 zählt die
+  App «from N ratings» mit `ratings_with_scores` von BWL 3
 - [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
