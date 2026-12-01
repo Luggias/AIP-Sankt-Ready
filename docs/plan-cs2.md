@@ -148,7 +148,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   1, 3, 5) und Kommentar, General impression zuletzt, das Feedback als Zusammenfassung; Personal Fit ohne Track.
   Die App nimmt Kriterien, Skala und Prüfung aus dem Modul (`GET /api/ratings/criteria`, keine Kopie im Frontend),
   `rules.sub_feedback_errors` prüft nur noch die Tracks der Person. Merge nach #42
-- [ ] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen
+- [x] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen (PR #40,
+  Issue #29; die Route prüft weiter als zweite Absicherung, A12 im Threat Model nachgeführt)
+- [x] FR-15: «from N ratings» zählt die App seit PR #40 mit `ratings_with_scores` von BWL 3 (Issue #29)
 - [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
