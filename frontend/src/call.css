@@ -21,3 +21,8 @@
   outline-color: revert;
   cursor: revert;
 }
+
+/* Full screen (pages/call.tsx): the whole page, without its header; the call fills it. */
+.call-page[data-full] {
+  background: #111;
+}
