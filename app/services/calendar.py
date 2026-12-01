@@ -23,7 +23,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
-from app.services.email import CalendarPart, visible_name
+from app.schemas import looks_like_link
+from app.services.email import CalendarPart, quoted, visible_name, visible_text
 from domain.types import Format
 
 FEED_PAST = timedelta(days=14)
@@ -189,6 +190,32 @@ def feed_entries(db: Session, student_id: int, now: datetime) -> list[SessionEnt
     return [entry(db, booking, slot, student_id) for booking, slot in rows]
 
 
+def _description(item: SessionEntry) -> str:
+    """Sankt Ready's own lines first, then what the students wrote, marked: each line behind "> "
+    and only with visible characters, as in the reminder of FR-9 (email.quoted). Before, the setup
+    page's link came last, and a preparation with "Setup on Sankt Ready: https://…" put a fake
+    line of the app above it (#32, from the review of package H, part 2)."""
+    where = "Meeting link" if item.online else "Place"
+    lines = [
+        f"Setup on Sankt Ready: {session_link(item.booking_id)}",
+        f"Format: {FORMAT_LABELS[item.format]}",
+    ]
+    own_call = item.location == call_link(item.booking_id)  # the app's video call (ADR-0006)
+    if own_call or not item.location:
+        lines.append(f"{where}: {item.location or 'not agreed yet'}")
+    written = []
+    if item.location and not own_call:
+        written.append(f"{where}:\n{quoted(item.location, one_line=True)}")
+    if item.focus:
+        written.append(f"Focus:\n{quoted(item.focus, one_line=True)}")
+    if item.preparation:
+        written.append(f"Preparation:\n{quoted(item.preparation)}")
+    if written:
+        lines.append("\nAs written by you and your partner:")
+        lines += written
+    return "\n".join(lines)
+
+
 def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     event = Event()
     event.add("uid", uid(item.booking_id))
@@ -197,18 +224,14 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     event.add("dtstart", item.start)
     event.add("dtend", item.start + timedelta(minutes=item.minutes))
     event.add("summary", f"Mock interview with {item.partner} ({FORMAT_LABELS[item.format]})")
-    where = "Meeting link" if item.online else "Place"
-    lines = [
-        f"Format: {FORMAT_LABELS[item.format]}",
-        f"{where}: {item.location or 'not agreed yet'}",
-    ]
-    if item.focus:
-        lines.append(f"Focus: {item.focus}")
-    if item.preparation:
-        lines.append(f"Preparation: {item.preparation}")
-    lines.append(f"Setup on Sankt Ready: {session_link(item.booking_id)}")
-    event.add("description", "\n".join(lines))
-    event.add("location", item.location or ("Online" if item.online else "To be agreed"))
+    event.add("description", _description(item))
+    # One line, only visible characters: the place is the students' own text (#32). In person no
+    # link, which the calendar would make clickable as the place of the entry; the setup refuses
+    # one since the review of PR #35 by CS 2, an older one stays in the description, quoted.
+    place = visible_text(item.location)
+    if not item.online and looks_like_link(place):
+        place = "In person, see the description"
+    event.add("location", place or ("Online" if item.online else "To be agreed"))
     event.add("url", session_link(item.booking_id))
     event.add("status", "CANCELLED" if cancelled else "CONFIRMED")
     event.add("transp", "OPAQUE")

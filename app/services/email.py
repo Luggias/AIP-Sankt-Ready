@@ -23,7 +23,7 @@ import smtplib
 import ssl
 import textwrap
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
@@ -33,6 +33,7 @@ from typing import Protocol
 import httpx
 
 from app.config import Settings, get_settings
+from app.services import names
 from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
@@ -52,6 +53,22 @@ class Mail:
     subject: str
     text: str
     calendar: CalendarPart | None = None
+
+
+ENTRY_LEFT = (
+    "This e-mail could not remove the session from your calendar: please delete\n"
+    "the entry yourself."
+)
+
+
+def without_entry(mail: Mail) -> Mail:
+    """A cancellation without its calendar part, over the cap for removals (session_mail.py,
+    jobs._system_mail). The entry it would have removed stays in the calendar for good, so the
+    mail says so, before the signature (#32)."""
+    signature = "\n\nSankt Ready"
+    head, found, _ = mail.text.rpartition(signature)
+    text = f"{head}\n\n{ENTRY_LEFT}{signature}" if found else f"{mail.text}\n\n{ENTRY_LEFT}"
+    return replace(mail, calendar=None, text=text)
 
 
 class EmailSender(Protocol):
@@ -283,7 +300,7 @@ _BLANK = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
 QUOTE_WIDTH = 72
 
 
-def _visible(line: str) -> str:
+def visible_text(line: str) -> str:
     """One line of user text as it is shown: no control, bidi or blank characters, at most two
     combining marks in a row (no text that spills over its neighbours), and every run of spaces,
     also non-breaking ones, as one space (no padding that pushes text onto a line of its own)."""
@@ -298,7 +315,7 @@ def _visible(line: str) -> str:
     return " ".join("".join(kept).split())
 
 
-def _quoted(text: str, one_line: bool = False) -> str:
+def quoted(text: str, one_line: bool = False) -> str:
     """User text in a mail, marked as such (security review of package H): every line behind "> ",
     so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines with
     spaces are wrapped here, each part behind "> ", so a mail app that wraps them does not start
@@ -311,7 +328,7 @@ def _quoted(text: str, one_line: bool = False) -> str:
         # A link (no spaces) stays whole on its line, or mail apps link only its first part
         # (review of #31 by CS 1); text with spaces is still wrapped.
         parts = textwrap.wrap(
-            _visible(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
+            visible_text(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
         )
         out += [f"> {part}" for part in parts] or [">"]
     return "\n".join(out)
@@ -319,8 +336,10 @@ def _quoted(text: str, one_line: bool = False) -> str:
 
 def visible_name(name: str) -> str:
     """A student's name in a mail: one line, only visible characters (second round of the
-    reviews of package H; the profile allows more)."""
-    return _visible(name)[:120] or "your partner"
+    reviews of package H). A name from before the rule of the profile that breaks it (a link,
+    full-width letters, …) shows as "your partner" (names.py, review of PR #35 by CS 2)."""
+    shown = unicodedata.normalize("NFC", visible_text(name)[:120])
+    return shown if shown and names.is_a_name(shown) else "your partner"
 
 
 def _setup_block(plan: SessionPlan) -> str:
@@ -337,13 +356,13 @@ def _setup_block(plan: SessionPlan) -> str:
         )
     else:
         where = ("Online, link:" if plan.online else "In person, place:") + "\n"
-        place = _quoted(plan.location, one_line=True) if _visible(plan.location) else "> -"
+        place = quoted(plan.location, one_line=True) if visible_text(plan.location) else "> -"
         where += place + "\n"
     parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
     if plan.focus:
-        parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
+        parts.append("Focus:\n" + quoted(plan.focus, one_line=True) + "\n")
     if plan.preparation:
-        parts.append("Preparation:\n" + _quoted(plan.preparation) + "\n")
+        parts.append("Preparation:\n" + quoted(plan.preparation) + "\n")
     return "".join(parts)
 
 
@@ -384,21 +403,55 @@ TEAMS_MEETING_STAYS = (
 )
 
 
+@dataclass(frozen=True)
+class CancelledSession:
+    """One session in the mail to a suspended student (FR-29)."""
+
+    partner: str
+    start: datetime
+    entry: bool  # it came to the student's calendar as an invitation by e-mail
+
+
 def suspended_cancelled_mail(
-    to: str, partner: str, start: datetime, until: datetime, calendar: CalendarPart | None = None
+    to: str, sessions: list[CancelledSession], until: datetime, calendar: CalendarPart | None = None
 ) -> Mail:
-    """FR-29: to the suspended student, one per cancelled session, with the end of the
-    suspension. ``calendar``: removes the entry (FR-37)."""
-    partner = visible_name(partner)  # only visible characters (package H, #32)
+    """FR-29: to the suspended student, once per tick with every session cancelled in it, and the
+    end of the suspension (#32: one per session were up to 300 mails in one tick). ``calendar``:
+    removes the entry of the one session (FR-37). A mail can remove one entry only, so with several
+    sessions the entries of invitations by e-mail are to be deleted by hand, and only those are
+    marked (review of PR #35 by CS 2): the feed drops the other sessions by itself."""
+    several = len(sessions) > 1
+    by_hand = calendar is None and any(s.entry for s in sessions)
+    mark = by_hand and several  # with one session, the note below says it
+    lines = "".join(
+        f"- {_when(s.start)} (Zurich time), with {visible_name(s.partner)}"
+        f"{' *' if mark and s.entry else ''}\n"
+        for s in sessions
+    )
+    left = ""
+    if mark:
+        left = (
+            "\n* Came as an invitation by e-mail: please delete it from your calendar yourself;\n"
+            "this e-mail cannot remove it.\n"
+        )
+    elif by_hand:
+        left = (
+            "\nPlease delete this session from your calendar yourself; this e-mail cannot\n"
+            "remove the entry of the invitation.\n"
+        )
+    subject = (
+        "Your mock interviews were cancelled" if several else "Your mock interview was cancelled"
+    )
     return Mail(
         to=to,
         calendar=calendar,
-        subject="Your mock interview was cancelled",
+        subject=subject,
         text=(
             "Hello,\n\n"
-            f"your session with {partner} on {_when(start)} (Zurich time) was cancelled,\n"
-            f"because your account is suspended until {_when(until)} (Zurich time).\n"
-            "Until then you cannot book or publish slots.\n\n"
+            f"your account is suspended until {_when(until)} (Zurich time). Until then you cannot\n"
+            f"book or publish slots, so {'these sessions were' if several else 'this session was'} "
+            "cancelled:\n\n"
+            f"{lines}{left}\n"
             "Sankt Ready"
         ),
     )
@@ -675,7 +728,7 @@ def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> M
             "Hello,\n\n"
             "Sankt Ready has not read your connected calendar successfully since\n"
             f"{_when(since)} (Zurich time). The last reason was:\n\n"
-            f"{_quoted(reason, one_line=True)}\n\n"
+            f"{quoted(reason, one_line=True)}\n\n"
             "Until it works again, Sankt Ready uses your busy times from that day: new\n"
             "appointments are missing, so proposed slots and the note when someone books\n"
             "you can be wrong.\n\n"

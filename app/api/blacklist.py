@@ -15,7 +15,7 @@ from app import repositories
 from app.api.ratings import no_show_allowed
 from app.api.slots import LONGEST
 from app.auth import CurrentUser
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import (
     Booking,
     BookingSetup,
@@ -31,7 +31,7 @@ from app.services import rules
 from domain import ratings_blacklist
 from domain.types import POINTS
 
-router = APIRouter(tags=["blacklist"])
+router = APIRouter(tags=["blacklist"], route_class=ReleasingRoute)
 
 
 @router.get("/blacklist")

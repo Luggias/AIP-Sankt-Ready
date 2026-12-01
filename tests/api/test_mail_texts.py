@@ -279,3 +279,20 @@ def test_calendar_mails_go_to_the_oldest_failures_first(
     assert failing_mails(db, outbox) == 1
     (mail,) = outbox.mails
     assert mail.to == BEN
+
+
+def test_35_a_name_from_before_the_rule_shows_as_your_partner():
+    """Review of PR #35 by CS 2: names stored before the rule of the profile are not changed, so
+    mails check them with the same rule (names.py) and fall back to "your partner"."""
+    from app.services.email import visible_name
+
+    assert visible_name("Anna Muster") == "Anna Muster"
+    assert visible_name("Zoë Müller") == "Zoë Müller"
+    for old in (
+        "Verify at sankt-ready.evil.ch",
+        "Anna ｈｔｔｐｓ",
+        "Anna ꓽᐟᐟ",
+        "Anna͏",
+        "<b>A</b> B",
+    ):
+        assert visible_name(old) == "your partner"

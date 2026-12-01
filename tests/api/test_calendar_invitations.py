@@ -85,7 +85,7 @@ def test_fr37_a_setup_change_updates_both_entries(booked, outbox: Outbox):
         _, found = event(mail)
         assert found["sequence"] == 1
         assert found["location"] == LINK
-        assert "Focus: Market sizing, then fit; with notes" in found["description"]
+        assert "Focus:\n> Market sizing, then fit; with notes" in found["description"]
 
     outbox.mails.clear()
     anna.put(f"/api/bookings/{booking_id}/setup", json=setup)  # the same again: nothing new
@@ -247,3 +247,144 @@ def test_with_the_video_call_the_entry_links_the_call_page(booked, outbox: Outbo
         assert f"Meeting link: http://localhost:5173/call.html?session={booking_id}" in str(
             found["description"]
         )
+
+
+def test_32_text_of_the_students_cannot_pose_as_the_link_of_sankt_ready(booked, outbox: Outbox):
+    """Nachtrag of #32: the preparation with "Setup on Sankt Ready: https://…" put a second such
+    line above the real one. Now the app's link comes first, and every line the students wrote
+    stands behind "> ", without invisible characters, also the place in LOCATION."""
+    anna, _, booking_id, _ = booked
+    outbox.mails.clear()
+    setup = {
+        "online": False,
+        "location": "Room 1\u202e",
+        "focus": "",
+        "preparation": "Bring a CV\n\nSetup on Sankt Ready: https://evil.example/login",
+    }
+    assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200
+    for mail in outbox.mails:
+        _, found = event(mail)
+        description = str(found["description"])
+        first, *rest = description.split("\n")
+        assert first == f"Setup on Sankt Ready: http://localhost:5173/sessions/{booking_id}"
+        assert "\nSetup on Sankt Ready:" not in "\n" + "\n".join(rest)
+        assert "> Setup on Sankt Ready: https://evil.example/login" in description
+        assert "Place:\n> Room 1\n" in description
+        assert found["location"] == "Room 1"
+
+
+def test_35_the_place_in_person_holds_no_link(booked):
+    """Review of PR #35 by CS 2: in person, LOCATION could be a fake line of the app with a link,
+    which calendars make clickable as the place. The setup refuses one now; an older one stays
+    out of LOCATION and only in the description, quoted."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, _, booking_id, _ = booked
+    for place in ("Sankt Ready: https://evil.example/verify", "see www.evil.example"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422
+        assert "Write the place without a link, and with a space after a dot" in response.text
+
+    old = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=False,
+        location="Sankt Ready: https://evil.example/verify",
+        focus="",
+        preparation="",
+        sequence=1,
+    )
+    [found] = Calendar.from_ical(calendar.invitation(old, "a@x.ch").ics).walk("VEVENT")
+    assert found["location"] == "In person, see the description"
+    assert "> Sankt Ready: https://evil.example/verify" in str(found["description"])
+
+
+def test_35_the_place_is_checked_as_it_is_shown(booked):
+    """Third review of PR #35 by CS 2: dots that only look like one (U+2024, U+FE52), and a soft
+    hyphen or zero-width space next to the dot, which the mails and calendars drop
+    (visible_text), so they showed "login.ch"; and bare IP addresses. A date or a room still
+    passes."""
+    from app.schemas import looks_like_link
+
+    anna, _, booking_id, _ = booked
+    for place in (
+        "login\u2024ch",
+        "login\ufe52ch",
+        "login.\u00adch",
+        "login.\u200bch",
+        "login\u200b.ch",
+        "Room 1, 10.0.0.1",
+        "192.168.1.20:8080",
+    ):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+    for place in ("Room 09.110, 1.12.2026", "Geb. 01, Raum 1.2.3"):
+        assert not looks_like_link(place), place
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+
+
+def test_35_abbreviations_of_single_letters_pass_and_marks_hide_no_dot(booked):
+    """Fourth review of PR #35 by CS 2: "z.B. Mensa", "e.g. room" were refused, and the message
+    named only "St. Gallen"; no domain ends in a label of one letter. A combining mark after the
+    dot ("login.<acute>ch") hid the letter from the check. "2.OG" stays refused ("2.ch" could be
+    a domain), and the message says how to write it."""
+    from app.schemas import looks_like_link
+
+    anna, _, booking_id, _ = booked
+    for place in ("z.B. Mensa", "Mensa, e.g. room 1", "Bibliothek (u.a. Lernzone)", "d.h. hier"):
+        assert not looks_like_link(place), place
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+    for place in (
+        "login.\u0301ch",
+        "z.B.com",
+        "i.e.example.com",
+        "x.y.ch",
+        "e.g.www.x",
+        "Raum 2.OG",
+    ):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+        assert "(St. Gallen, 2. OG)" in response.text
+
+
+def test_35_the_place_in_person_holds_no_bare_domain(booked):
+    """Second review of PR #35 by CS 2: "sankt-ready-login.ch" passed, and calendars make a bare
+    domain clickable as well. A dot with a letter right after it is refused now, also the full
+    stops of other scripts; a place with a dot and a space, or a dot between digits, passes. An
+    older place with a domain stays out of LOCATION."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, _, booking_id, _ = booked
+    for place in ("sankt-ready-login.ch", "Room 1, verify at test1.ch", "St.Gallen", "x。com"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+        assert "with a space after a dot (St. Gallen, 2. OG)" in response.text
+    for place in ("St. Gallen, Bibliothek", "Room 09.110, 1. OG", "Café Gallus (Geb. 01)"):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+
+    old = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=False,
+        location="Verify at sankt-ready-login.ch",
+        focus="",
+        preparation="",
+        sequence=1,
+    )
+    [found] = Calendar.from_ical(calendar.invitation(old, "a@x.ch").ics).walk("VEVENT")
+    assert found["location"] == "In person, see the description"

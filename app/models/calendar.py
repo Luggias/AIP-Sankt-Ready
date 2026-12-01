@@ -7,6 +7,7 @@ from datetime import datetime, time
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Float,
     ForeignKey,
     Integer,
     SmallInteger,
@@ -45,6 +46,10 @@ class CalendarSettings(Base):
     # Package H: when the student was told that the calendar has not been read for 24 h. One mail
     # per failure: a new one only after a successful read (source_synced_at later than this).
     source_failing_mailed_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    # FR-32, #32: how long reading this calendar took at worst lately, in seconds (jobs._sync_due):
+    # the slow ones come after the quick ones in the tick. In the database, so a restart does not
+    # make every calendar quick again.
+    source_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # FR-33: what the proposed slots look like.
     proposal_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

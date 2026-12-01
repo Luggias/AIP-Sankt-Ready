@@ -118,7 +118,12 @@ def test_fr27_a_failed_mail_is_sent_again_later(pair, db: Session, outbox: Outbo
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
 
+    from app.services import rate_limit
+
+    left = rate_limit.mails_total.left("all")
     assert lift(db, Broken()) == {"suspension_lifted_mails": 0}  # counted only when sent
+    # third review of PR #35 by CS 2: each try took one of the 15 for good
+    assert rate_limit.mails_total.left("all") == left
     notice = db.scalar(select(m.SuspensionNotice))
     db.refresh(notice)
     assert (notice.lifted_mail_at, notice.lifted_mail_tries) == (None, 1)
@@ -176,3 +181,25 @@ def test_fr27_runs_in_the_tick(client: TestClient):
     secret = get_settings().tick_secret
     counts = client.post("/internal/tick", headers={"X-Tick-Secret": secret}).json()
     assert counts["suspension_lifted_mails"] == 0
+
+
+def test_32_the_mail_counts_on_the_budget_and_waits_without_losing_a_try(
+    pair, db: Session, outbox: Outbox
+):
+    """#32: it counted on no limit. Now on mails_total; over it, the notice waits for the next tick
+    and the refusal is not a failed try (only MAX_LIFTED_MAIL_TRIES are made)."""
+    from app.services import rate_limit
+
+    anna, ben = pair
+    suspend_ben(anna, ben)
+    tick(db, outbox)
+    move_points_back(db, timedelta(days=121))
+    for _ in range(rate_limit.mails_total.limit):
+        rate_limit.mails_total.hit("all")
+    assert tick(db, outbox) == {"suspension_lifted_mails": 0}
+    notice = db.scalar(select(m.SuspensionNotice))
+    db.refresh(notice)
+    assert (notice.lifted_mail_at, notice.lifted_mail_tries) == (None, 0)
+    rate_limit.mails_total.reset()
+    assert tick(db, outbox) == {"suspension_lifted_mails": 1}
+    assert rate_limit.mails_total.left("all") == rate_limit.mails_total.limit - 1

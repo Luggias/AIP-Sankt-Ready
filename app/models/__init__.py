@@ -6,10 +6,13 @@ from app.models.booking import (
     BookingSetup,
     BookingStatus,
     CancelReason,
+    NoticeKind,
+    PendingNotice,
     SetupAgreement,
     Slot,
 )
 from app.models.calendar import AvailabilityWindow, BusyTime, CalendarSettings
+from app.models.limits import RateCount
 from app.models.profile import Profile
 from app.models.rating import Point, Rating, SuspensionNotice
 
@@ -22,10 +25,13 @@ __all__ = [
     "BusyTime",
     "CalendarSettings",
     "CancelReason",
+    "NoticeKind",
     "PasswordResetToken",
+    "PendingNotice",
     "PendingRegistration",
     "Point",
     "Profile",
+    "RateCount",
     "Rating",
     "SetupAgreement",
     "Slot",

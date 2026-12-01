@@ -1552,3 +1552,200 @@ Vergleich stimmte, und der Tick las `None`. Der neue Test fand das; ein fehlende
 
 **Gelernt:** «Derselbe Link» heisst nicht «nichts geändert»: Für den Vergleich zählt auch, wann er verbunden
 wurde.
+
+## 2026-11-30: Issue #32, Mail-Budget hart, FR-29 als Sammelmail, Fairness im Tick (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** «Fang an mit Issue 32». Entscheide dazu: höchstens 15 kommende Buchungen einbauen (mit
+BWL 2 noch zu bestätigen), Namen im Profil selbst prüfen (Code von CS 2), alles in einem PR.
+
+**Was zurückkam:**
+- Hartes Budget: 200 für alle Mails ausser Registrierung und Reset (120 Sessions, 40 Entfernungen, 40 für
+  Mails, die rausmüssen), dazu deren eigene 80, mit `try_hit` und Rückgabe bei Fehler; die Mails des Ticks
+  zählen in einem Schritt und halten an den 200.
+- FR-29: eine Sammelmail an die gesperrte Person; die Mail an die Partnerin ab 48 h vor Beginn auch auf den
+  Session-Mails. FR-12-Erinnerung auf den 30 der buchenden Person. Absagen über dem Limit für Entfernungen
+  wie unter 48 h, mit dem Hinweis, den Eintrag selbst zu löschen. `_tell_both` mit Pflicht-Flag `system`.
+- Einladung: der Link von Sankt Ready zuerst, Text der Studis hinter «> ». Namen nur Buchstaben, Akzente und
+  `' ’ . -` (Server und Formular); Test A5 von CS 2 angepasst.
+- Tick: Dauer pro Kalender in der DB (`source_seconds`, halbiert sich pro Lesen), langsam ab 2,5 s;
+  Verbinden mit 10 s wie der Tick; das Verbinden wartet bis 24 s auf den Prozess.
+
+**Was ich geprüft oder korrigiert habe:** Zwei Dinge selbst gesehen: Die Sammelmail hätte das Entfernen des
+Eintrags (FR-37) für die gesperrte Person ganz gestrichen; jetzt entfernt sie ihn bei einer Session wie
+bisher. Und ein Befehl zur Gegenprobe hätte mit `git checkout -- datei` meine offenen Änderungen gelöscht;
+das Sicherheitsnetz hat ihn gestoppt, danach mit Sicherungskopien. Jede neue Regel schlägt als Mutation
+fehl; Migration gegen ein frisches Postgres rauf, runter, rauf.
+
+## 2026-12-01: Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der Review von CS 2 (fünf wichtige Punkte, mit denen er freigibt, Punkt 6 zu den
+Namen «hier oder als Issue», acht kleinere). Alles in diesem PR, wie seit der sechsten Runde von #14 verlangt,
+auch die Zähler in Postgres, die CS 2 als eigenes Issue vorgeschlagen hatte.
+
+**Was zurückkam:**
+- Mails des Ticks gehen nicht mehr verloren: Jede Mail einer Absage durch den Tick (FR-12, FR-29) ist eine
+  Zeile in `pending_notices`, im selben Commit wie das Storno; ein späterer Tick sendet sie, bis die Session
+  beginnt.
+- Budget: Mails mit Vorrang, die Studis auslösen, höchstens 25 pro Tag und 5 pro Person ohne Punkt; damit
+  bleiben 15, die nur der Tick nutzt. FR-12 mit eigenem Limit pro buchender Person (Gewicht 4 mit den zwei
+  möglichen Absagen), nicht mehr auf ihren 30.
+- Höchstens 15 kommende Sessions pro Person in beiden Rollen, für beide Personen beim Buchen geprüft (gesperrt
+  in der Reihenfolge der IDs); die Suche zeigt Slots ohne Platz nicht. Entfernungen bei FR-29 auch auf den 15
+  der gesperrten Person.
+- Die Tagesbudgets (Mails, CV) in Postgres (`rate_counts`, pro Stunde, Advisory Lock), damit sie einen
+  Neustart des Containers überstehen; nur mit Postgres, die Tests auf SQLite zählen im Speicher. «whatever
+  happens» ist aus `rate_limit.py` gestrichen.
+- Namen: eigenes Modul `names.py` für Profil und Mails (NFKC, unsichtbare Zeichen, Satzzeichen-Buchstaben,
+  Punkt nur am Wortende; `l·l`, persischer Nicht-Verbinder und U+2010 erlaubt), dieselbe Regel im Formular;
+  ältere Namen zeigen Mails als «your partner».
+- Kleinere Punkte: Ort vor Ort ohne Link (Setup und `LOCATION`), Fairness im Tick (neuer Link langsam, 0,8
+  pro Lesen, 20 s für die langsamen), Reset zählt auch ohne Konto, Log von `_system_mail`, Sammelmail
+  markiert nur Einladungen, alte Texte, Meldung bei 15 Sessions, `KEEP_FOR_OTHERS` 30.
+
+**Was ich geprüft oder korrigiert habe:** Die Namensregel hätte nach dem NFC drei Akzente auf einem Buchstaben
+durchgelassen («ú» und zwei weitere); die Akzente werden jetzt am zerlegten Namen gezählt. Ein neuer Link galt
+als langsam, also stand im Test zur Minute des Ticks plötzlich nur ein Kalender; der Test setzt jetzt eine
+Dauer. 14 Gegenproben mit Sicherungskopien, jede schlägt fehl. Gegen ein frisches Postgres: ein Kopf,
+Migration rauf, runter, rauf, `alembic check`, `tests/db` 20 grün; die App zählt dort in der Datenbank.
+
+## 2026-12-01: Zweite Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der zweiten Review von CS 2 (drei wichtige Punkte, mit denen er freigibt, acht
+kleinere). Alles in diesem PR, auch der Reset, der älter ist als der PR.
+
+**Was zurückkam:**
+- Die Budgets zählen auf einem eigenen Pool von 3 Verbindungen (`db.counting_sessions`): Auf dem Pool der
+  Anfragen warteten 16 gleichzeitige Anfragen 30 Sekunden aufeinander, und die App stand still.
+- FR-12: Die Erinnerung zahlt die zwei möglichen Absagen gleich mit, auf die 200 und die 120; die Absagen
+  zählen beim Senden nur noch ihre Entfernungen, auf die 15 der buchenden Person.
+- Statt 15 Sessions für beide Rollen: 15 Buchungen, 15 gebuchte eigene Slots und 3 Sessions pro Paar; die
+  Suche zeigt Slots nicht, die man wegen einer Grenze nicht buchen könnte.
+- Kleinere Punkte: keine nackte Domain im Ort vor Ort (auch nicht mit den Punkten anderer Schriften), jeder Job
+  des Ticks für sich, eine Mail, die sich nicht bauen lässt, wartet; Mail zum Reset nach der Antwort, argon2
+  auch für eine Adresse mit Konto; abgelehnte Anfragen zählen auf die IP; ehrlicheres Log, wenn die Datenbank
+  nicht zählen kann; Doku zu den Limits im Speicher und zu den Absagen mit Punkt; alte Kommentare.
+
+**Was ich geprüft oder korrigiert habe:** Gegen ein frisches Postgres mit dem echten Engine der App gemessen:
+30 gleichzeitige Resets mit der alten Verdrahtung 30,2 s und 25-mal 503 (CS 2 hatte 30,2 s und 22-mal), mit
+dem eigenen Pool 0,2 s und alle 202. Die neuen Tests zu FR-12 zählten zuerst absolut und schlugen fehl, weil
+die Buchung selbst schon Session-Mails zählt; sie vergleichen jetzt vorher und nachher. 14 Gegenproben, jede
+schlägt fehl. Migration rauf, runter, rauf, `alembic check`, `tests/db` 21 grün.
+
+## 2026-12-01: Dritte Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der dritten Review von CS 2 (drei wichtige Punkte, mit denen er freigibt, ein Entscheid
+mit BWL 2, acht kleinere). Alles in diesem PR.
+
+**Was zurückkam:**
+- Jede Route gibt ihre Verbindung frei, bevor sie eine Mail zählt oder sendet (`db.release`): Registrierung,
+  Reset, Buchung, Setup, Absage, Einladungen. Die Registrierung hasht vor der Abfrage, der Reset schreibt das
+  Token nach der Antwort.
+- Absagen ohne Punkt nehmen höchstens 15 der 25 (`free_urgent_mails_total`), einer mit Punkt bleiben 10.
+- FR-12: Über dem Limit der buchenden Person gilt die Frist ohne Erinnerung, mit vorausbezahlten Absagen.
+- Kleinere Punkte: Absagen von FR-12 zählen für die Stunde der Frist und kommen zurück, wenn jemand die
+  Buchung anders storniert; die Migration zahlt für schon erinnerte Buchungen voraus; `try_hit_all` lässt die
+  Locks im Speicher los, bevor es in der Datenbank zählt; die Limits des CV in einem Thread; der Ort vor Ort
+  wird geprüft, wie er angezeigt wird (NFKC, ohne unsichtbare Zeichen, auch IPv4), im Formular gleich;
+  `_note_seconds` prüft die URL; eine gescheiterte Mail von FR-27 zählt nicht. Der Entscheid zum Blockieren
+  von Slots steht als offenes Restrisiko für BWL 2 im Threat Model.
+
+**Was ich geprüft oder korrigiert habe:** Für Punkt 3 hätte ein Limit für 15 Buchungen gereicht, aber dann
+füllen 2 Konten die 120; mit der Frist ohne Erinnerung sind es 3, und keine Frist entfällt mehr. Selbst
+gesehen: Dieselbe Klasse wie beim Reset steckte in Buchung, Setup, Absage und Einladungen (lesen, dann zählen
+und senden); die Freigabe dort prüft ein Test, der beim Zählen nach offenen Transaktionen fragt. Ein `undo`
+ohne Stunde hätte von einer vorausbezahlten Stunde genommen; es nimmt jetzt nur bis zur laufenden. Der Test
+zu den Locks hing mit der alten Version, statt fehlzuschlagen; er wartet jetzt höchstens 1 s. Ein Test zum
+Zählen ausserhalb der Transaktion bestand zuerst mit dem alten Code, weil die Registrierung an der
+Validierung scheiterte. Gegen ein frisches Postgres: 100 gleichzeitige Resets, alle 202, keine Verbindung
+gehalten; die Migration zahlt genau für die erinnerte aktive Buchung voraus; rauf, runter, rauf,
+`alembic check`, `tests/db` 24 grün. 19 Gegenproben, jede schlägt fehl.
+
+## 2026-12-01: Vierte Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der vierten Review von CS 2 (zwei Punkte, mit denen er freigibt, drei Entscheide,
+die älter sind als der PR, sechs kleinere). Alles in diesem PR.
+
+**Was zurückkam:**
+- `auth._session_user` gibt die Verbindung nach dem Lesen zurück: Mit irgendeinem Cookie, auch einem
+  erfundenen, hielt `require_login` sie vorher während der ganzen Route.
+- Jede Route beendet ihre Transaktion, wenn sie zurückkehrt (`db.ReleasingRoute`): 100 GETs auf einmal legten
+  die App sonst still, auch auf `main`.
+- Absagen über dem Limit für Entfernungen gehen über die Limits der Mails zu Sessions, nicht mehr über die 15
+  Absagen ohne Punkt.
+- Mails, die Studis auslösen, nehmen höchstens 90 der 120; FR-12 bleiben 30.
+- Von den 80 Mails für Registrierung und Reset bleiben 15 für Resets von Konten; ein Reset antwortet immer 202.
+  Dazu höchstens 60 solche Anfragen pro IP und Tag.
+- Kleinere Punkte: Über dem Limit der buchenden Person bekommt die Person mit dem Slot die Erinnerung; der Tick
+  zählt, ohne die Buchung zu sperren, und gibt die Zahlung zurück, wenn sie nicht mehr nötig ist; Schutz um
+  `_note_seconds` und das Lesen der Sperren; Ort: Kürzel wie «z.B.» gehen, kombinierende Zeichen verstecken
+  keinen Punkt mehr, die Meldung nennt «2. OG»; die Kosten der vorausbezahlten Absagen im Kommentar; Tests für
+  die Rückgabe bei einer Sperre und für die Migration. Turnstile gegen Registrierungen mit erfundenen Adressen
+  steht als offener Entscheid im Threat Model.
+
+**Was ich geprüft oder korrigiert habe:** Der erste Versuch gegen den Stillstand ohne Mail war
+`Depends(get_db, scope="function")`; der neue Test zeigte, dass FastAPI 0.165 auch damit erst nach der Prüfung
+der Antwort schliesst. Ersetzt durch eine eigene Routenklasse. Ein Tageslimit von 40 pro IP brach den Test,
+nach dem 50 Registrierungen von einer IP gehen müssen (Hörsaal); darum die Reserve für Resets. Beim Schreiben
+der Antwort an CS 2 fiel mir auf, dass eine IP mit 100 pro Stunde die 65 allein leeren konnte; darum dazu 60
+pro IP und Tag, genug für den Hörsaal. Der alte Test
+mit 100 Resets schickte jede Anfrage über einen eigenen TestClient, also mit eigener Event-Loop und eigenen 40
+Threads, und konnte den Stillstand mit Cookie so nicht finden. Die neuen Tests laufen in einer Event-Loop wie
+unter uvicorn und schlagen mit der alten Version fehl. Gegen ein frisches Postgres: alle 861 Tests grün
+(Abdeckung 92,7 %), `alembic check` ohne Änderungen. 23 Gegenproben (18 auf SQLite, 5 auf Postgres), jede
+schlägt fehl.
+
+## 2026-12-01: `main` in #35 nach dem Merge von #41, #42 und #43 (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** #43, #41 und #42 mergen; danach hatte #35 Konflikte (Auto-fix).
+
+**Was zurückkam:**
+- Konflikte nur, weil beide Seiten anhängen: AI-Log, Testplan (neue Zeile aus #42), Ende von
+  `tests/api/test_calendar_source.py`. Beide Seiten behalten; die alte Prüfung auf `TICK_FETCH_SECONDS` von
+  `main` fällt weg, weil #35 diese Konstante entfernt hat (eine Frist für jeden Abruf).
+- `busy.sync` ging ohne Konflikt zusammen: die Prüfungen aus #41 mit der Frist von 10 s aus #35.
+- Beim Zusammenführen gefunden: `_note_seconds` aus #35 verglich nach dem Lesen nur den Link. Wer denselben
+  Link neu verband, während der Tick las, bekam die Dauer des alten Lesens statt eines Neustarts. Dieselbe Lücke,
+  die #41 in `busy.sync` geschlossen hat; jetzt vergleicht auch `_note_seconds` den Zeitpunkt des Verbindens.
+  Der Test der dritten Runde hat dafür den Fall «same link again».
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe: Ohne den neuen Vergleich scheitert der Fall «same link again».
+- Ohne Postgres 939 grün (Merge allein). Gegen ein frisches Postgres 16 (Wegwerf-Container, Zufallspasswort):
+  ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, ganze Suite 971 grün. TypeScript und oxlint sauber.
+
+## 2026-12-01: Fünfte Review von CS 2 zu PR #35, die Kleinigkeiten (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** Schau dir jetzt noch die Kleinigkeiten von meinem PR 35 an.
+
+**Was zurückkam:** CS 2 gab frei, mit sechs Kleinigkeiten «kein Muss»; alle im PR umgesetzt.
+- **Tageslimit pro IP und die 15 für Resets (1 bis 3):** nur Doku, wie CS 2 vorschlug. Das Limit von 60 pro IP
+  liegt im Speicher und beginnt nach einem Deploy oder Herunterskalieren bei null; ein Gerät sperrt sein Netz
+  (HSG-WLAN) 24 h lang; sind die 65 weg, brauchen zwei erratbare Adressen von zwei IPs auch die 15 auf.
+  Kommentar in `rate_limit.py`, `docs/calendar.md` und Threat Model (Zeile 69, Abschnitt 6).
+- **Erinnerung nur an die Person mit dem Slot (4):** ein eigenes Limit, 5 am Tag pro buchender Person
+  (`owner_reminders_by_booker`). Abgewogen: Darüber wird eine Buchung weder erinnert noch storniert, wie bei
+  vollem Budget; das trifft erst die 11. Session einer Person innerhalb eines Tages. Der Kommentar zu
+  `deadline_mails_by_booker` sprach noch von 40 Mails ohne Erinnerung; jetzt 35, mit der Erinnerung.
+- **`ReleasingRoute` (5, 6):** `main.py` setzt die Klasse auch für Routen direkt auf der App; der Test prüft
+  zusätzlich `app.routes`. Scheitert das Rollback selbst, wird es geloggt, und der Fehler der Route bleibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): ohne die Klasse für die App, ohne das `try` um das
+  Rollback und ohne das neue Limit scheitert je ein Test.
+- Abgewogen mit CS 2s Punkt der dritten Runde (Slots ohne Setup bis zum Beginn belegt): Mit 5 bleibt das für
+  ehrliche Personen aus; offen in Threat Model und Antwort genannt, damit CS 2 widersprechen kann.
+
+## 2026-12-01: `main` in #35 nach dem Merge von #39, Migration umgehängt (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** #39 ist gemerged.
+
+**Was zurückkam:**
+- `main` gemergt. Konflikte nur in den Imports von `app/api/bookings.py` und `app/api/ratings.py`; beide
+  Seiten behalten (die Grenzen aus #35, `sub_feedback_received` und der Feedbackbogen aus #39,
+  `ReleasingRoute` aus #35).
+- Wie mit CS 2 abgemacht, hängt der Zweite um: `7a1c4e9b2f30` hängt jetzt an `a2b8736c8032` statt an
+  `6ce774e61946`. Die beiden ändern verschiedene Tabellen, die Reihenfolge spielt keine Rolle.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegen ein frisches Postgres 16: ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, die Kette rauf, zurück bis
+  `6ce774e61946` und wieder rauf; ganze Suite 991 grün.

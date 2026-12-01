@@ -9,13 +9,14 @@ from datetime import timedelta
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import delete, select
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from sqlalchemy import Connection, Engine, delete, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, end_session, public, set_session_cookie, start_session
 from app.config import get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import AuthSession, PasswordResetToken, PendingRegistration, Profile, User
 from app.schemas import (
     Accepted,
@@ -46,7 +47,7 @@ from app.services.security import (
 )
 
 log = logging.getLogger(__name__)
-router = APIRouter(tags=["auth"])
+router = APIRouter(tags=["auth"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 CONFIRMATION_VALID = timedelta(hours=24)  # FR-23
@@ -62,36 +63,109 @@ def _link(path: str, **params: str) -> str:
 
 
 TOO_MANY_MAILS = "Too many e-mails. Try again in an hour."
+TOO_MANY_MAILS_TODAY = "Too many e-mails from this network today. Try again tomorrow."
 MAIL_FAILED = "We could not send the e-mail. Try again in a few minutes."
+# A sign-up or reset counts on both: the 80 of all account mails, and the 65 of them any request
+# can use; the last 15 are kept for resets (rate_limit.open_account_mails_total)
+OPEN_ACCOUNT_MAILS = [
+    (rate_limit.account_mails_total, "all"),
+    (rate_limit.open_account_mails_total, "all"),
+]
 
 
-def _check_mail_limits(request: Request, email: str) -> bool:
+def _check_mail_limits(request: Request, email: str, *, reset: bool = False) -> bool:
     """Raise 429/503 for the requester's own excess; return False if the mail must be skipped
-    silently (the inbox of ``email`` had enough today, maybe because of someone else)."""
+    silently (the inbox of ``email`` had enough today, maybe because of someone else).
+
+    Every request that gets past the 429 counts on the limit of its IP, also one refused with 503
+    or skipped (second review of PR #35 by CS 2): before, only a mail that went counted, so a
+    machine could send requests into a full budget without end. So does the limit of the IP per
+    day (fourth review): one machine cannot use up the 65 of everyone alone. The 503 for a full
+    budget is for sign-ups only: a reset answers 202 all the same (``reset``,
+    request_password_reset).
+
+    The request holds no connection here: require_login gave it back (auth._session_user), and
+    blocked() can wait up to 5 s for the pool of the budgets (fourth review of PR #35 by CS 2)."""
     ip = rate_limit.client_ip(request)
     own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
     if own or rate_limit.mails_by_ip.blocked(ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS)
-    if rate_limit.account_mails_total.blocked("all"):  # their own 80 (rate_limit.py)
-        log.error("Daily mail budget used up; no more mails until tomorrow")
+    if rate_limit.mails_by_ip_day.blocked(ip):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS_TODAY)
+    rate_limit.mails_by_ip.hit(ip)
+    rate_limit.mails_by_ip_day.hit(ip)
+    if not reset and rate_limit.open_account_mails_total.blocked("all"):
+        log.error("Daily mail budget used up or not readable; no mail sent")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
     return not rate_limit.mails_by_account.blocked(email)
 
 
-def _send(request: Request, mailer: EmailSender, mail: Mail) -> None:
-    """Send and count the mail. A provider error becomes a clear 503 instead of a 500, and is
-    not counted, so trying again is possible (review of package B)."""
+def _count_for(request: Request, to: str) -> None:
+    ip = rate_limit.client_ip(request)
+    rate_limit.mails_by_account_and_ip.hit(f"{to}|{ip}")
+    rate_limit.mails_by_account.hit(to)
+
+
+def _send(request: Request, mailer: EmailSender, mail: Mail, to: str) -> None:
+    """Send and count a sign-up mail. A provider error becomes a clear 503 instead of a 500, and
+    is not counted, so trying again is possible (review of package B).
+
+    The daily budget is checked and counted in one step before sending (#32): with blocked()
+    first and hit() after, sign-ups at the same moment all passed the check. Only on the account
+    mails, not on mails_total, so the caps together stay at 280 (rate_limit.py).
+
+    The caller has released its connection (db.release): counting can wait for the pool of the
+    budgets, and Brevo takes its time (third review of PR #35 by CS 2)."""
+    if not rate_limit.try_hit_all(*OPEN_ACCOUNT_MAILS):
+        log.error("Daily mail budget for sign-up and reset used up or not countable; no mail")
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)
     try:
         mailer.send(mail)
     except Exception:
+        for limiter, key in OPEN_ACCOUNT_MAILS:
+            limiter.undo(key)
         log.exception("Sending %r failed", mail.subject)
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED) from None
-    ip = rate_limit.client_ip(request)
-    rate_limit.mails_by_account_and_ip.hit(f"{mail.to}|{ip}")
-    rate_limit.mails_by_account.hit(mail.to)
-    rate_limit.mails_by_ip.hit(ip)
-    rate_limit.mails_total.hit("all")
-    rate_limit.account_mails_total.hit("all")
+    _count_for(request, to)
+
+
+def _send_reset_link(
+    bind: Engine | Connection, mailer: EmailSender, user_id: int, to: str, counted: bool
+) -> None:
+    """FR-24, after the answer (a background task): write the link and send it. Before, the
+    answer waited for Brevo (second review of PR #35 by CS 2) and for writing the link (third
+    review: about 1 ms) only for an address with an account, so its time told which ones have
+    one; so did a 503 when Brevo failed. A failure is logged, and the mail not counted. On a
+    session of its own: the request's session is closed by now.
+
+    ``counted``: the request counted the mail on the 65 that any request can use. If they were
+    used up, it takes one of the 15 kept for resets here, after the answer, so the answer does not
+    tell (fourth review of PR #35 by CS 2, rate_limit.open_account_mails_total)."""
+    paid = OPEN_ACCOUNT_MAILS if counted else OPEN_ACCOUNT_MAILS[:1]
+    if not counted and not rate_limit.account_mails_total.try_hit("all"):
+        log.error("Mail budget for resets used up or not countable; no reset link sent")
+        return
+    try:
+        with Session(bind) as db:
+            # Only the newest link works.
+            db.execute(
+                delete(PasswordResetToken).where(
+                    PasswordResetToken.user_id == user_id, PasswordResetToken.used_at.is_(None)
+                )
+            )
+            token, token_hash = new_token()
+            db.add(
+                PasswordResetToken(
+                    user_id=user_id, token_hash=token_hash, expires_at=utcnow() + RESET_VALID
+                )
+            )
+            db.commit()
+        mail = password_reset_mail(to, _link("/reset-password", token=token))
+        mailer.send(mail)
+    except Exception:
+        for limiter, key in paid:
+            limiter.undo(key)
+        log.exception("Sending the reset link failed")
 
 
 def me_out(user: User, profile: Profile | None) -> MeOut:
@@ -108,9 +182,13 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     """FR-18, FR-23, FR-24: keep the confirmed profile and send the confirmation link."""
     if not _check_mail_limits(request, body.email):
         return Accepted()
+    # argon2 for every address, so the time of the answer does not tell that one has an account
+    # (second review of PR #35 by CS 2); before the query, so no connection waits for it (third)
+    password_hash = hash_password(body.password)
     if db.scalar(select(User.id).where(User.email == body.email)) is not None:
+        release(db)  # nothing held while the mail is counted and sent (db.release)
         mail = already_registered_mail(body.email, _link("/login"), _link("/forgot-password"))
-        _send(request, mailer, mail)
+        _send(request, mailer, mail, body.email)
         return Accepted()
 
     # A second registration before confirming replaces the first one (new link, new 24 h).
@@ -119,7 +197,7 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     db.add(
         PendingRegistration(
             email=body.email,
-            password_hash=hash_password(body.password),
+            password_hash=password_hash,
             profile=body.profile.model_dump(mode="json"),
             token_hash=token_hash,
             expires_at=utcnow() + CONFIRMATION_VALID,
@@ -130,7 +208,9 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     except IntegrityError:  # a second registration for the address arrived at the same moment
         db.rollback()
         return Accepted()
-    _send(request, mailer, confirmation_mail(body.email, _link("/confirm", token=token)))
+    _send(
+        request, mailer, confirmation_mail(body.email, _link("/confirm", token=token)), body.email
+    )
     return Accepted()
 
 
@@ -230,33 +310,31 @@ def logout(request: Request, response: Response, db: DbSession) -> None:
 @router.post("/auth/password-reset", status_code=status.HTTP_202_ACCEPTED)
 @public
 def request_password_reset(
-    body: ResetRequestIn, request: Request, db: DbSession, mailer: Mailer
+    body: ResetRequestIn,
+    request: Request,
+    db: DbSession,
+    mailer: Mailer,
+    later: BackgroundTasks,
 ) -> Accepted:
-    """FR-24: send a reset link if the address has an account; answer the same either way."""
+    """FR-24: send a reset link if the address has an account; answer the same either way, also
+    in time: the request only reads and counts, the link is written and sent after the answer
+    (_send_reset_link)."""
     try:
         email = normalize_hsg_email(body.email)
     except ValueError:
         return Accepted()
-    if not _check_mail_limits(request, email):
+    if not _check_mail_limits(request, email, reset=True):
         return Accepted()
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None:
-        return Accepted()
-
-    # Only the newest link works.
-    db.execute(
-        delete(PasswordResetToken).where(
-            PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None)
-        )
-    )
-    token, token_hash = new_token()
-    db.add(
-        PasswordResetToken(
-            user_id=user.id, token_hash=token_hash, expires_at=utcnow() + RESET_VALID
-        )
-    )
-    db.commit()
-    _send(request, mailer, password_reset_mail(email, _link("/reset-password", token=token)))
+    user_id = db.scalar(select(User.id).where(User.email == email))
+    release(db)  # nothing held while the mail is counted (db.release)
+    # Counted for every address (review of PR #35 by CS 2): otherwise the budget, and the 3 per
+    # hour of one address, ran out only for addresses with an account, and the answers told which
+    # ones have one. When the 65 are used up, the answer is 202 all the same (fourth review), and
+    # a reset for an address with an account takes one of the 15 kept for resets, after it.
+    counted = rate_limit.try_hit_all(*OPEN_ACCOUNT_MAILS)
+    _count_for(request, email)
+    if user_id is not None:
+        later.add_task(_send_reset_link, db.get_bind(), mailer, user_id, email, counted)
     return Accepted()
 
 

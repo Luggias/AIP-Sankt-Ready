@@ -31,13 +31,13 @@ from sqlalchemy import delete, select
 from app.api.slots import person
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
 from app.services import calendar, rules, session_mail, video_call
 from app.services.email import EmailSender, get_email_sender, setup_changed_mail
 
-router = APIRouter(tags=["setup"])
+router = APIRouter(tags=["setup"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 NOT_FOUND = "Session not found."
@@ -242,6 +242,7 @@ def _tell_both(
             draft=draft,
             agree_by=deadline,
         )
+        release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,

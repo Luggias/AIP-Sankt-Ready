@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import public
+from app.db import ReleasingRoute
 from app.services import rate_limit
 from app.services.cv import (
     MAX_CV_BYTES,
@@ -25,7 +26,7 @@ from app.services.cv import (
 )
 
 log = logging.getLogger(__name__)
-router = APIRouter(tags=["cv"])
+router = APIRouter(tags=["cv"], route_class=ReleasingRoute)
 Extractor = Annotated[CvExtractor | None, Depends(get_cv_extractor)]
 
 
@@ -61,19 +62,26 @@ def _count_model_call(ip: str) -> None:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
 
-@router.post("/cv/suggestions")
-@public  # FR-18/19: the CV step comes before the account exists
-async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
-    ip = rate_limit.client_ip(request)
-    # Every request counts before its body is read, also those refused later (non-PDF, no key):
-    # nobody sends 5 MB bodies without end (review of PR #7 by CS 1). The model limits below are
-    # only an early answer here; the binding check for them is try_hit before the call.
-    if (
+def _too_many(ip: str) -> bool:
+    """Every request counts before its body is read, also those refused later (non-PDF, no key):
+    nobody sends 5 MB bodies without end (review of PR #7 by CS 1). The model limits are only an
+    early answer here; the binding check for them is _count_model_call before the call."""
+    return (
         not rate_limit.cv_requests_by_ip.try_hit(ip)
         or rate_limit.cv_by_ip.blocked(ip)
         or rate_limit.cv_by_ip_day.blocked(ip)
         or rate_limit.cv_total.blocked("all")
-    ):
+    )
+
+
+@router.post("/cv/suggestions")
+@public  # FR-18/19: the CV step comes before the account exists
+async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
+    ip = rate_limit.client_ip(request)
+    # The limits in threads, like the call below: cv_total is counted in the database, which can
+    # wait up to 5 s for a connection, and in the event loop every request waited with it (third
+    # review of PR #35 by CS 2).
+    if await run_in_threadpool(_too_many, ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
 
     pdf = await _read_limited(request)
@@ -87,7 +95,7 @@ async def cv_suggestions(request: Request, extractor: Extractor) -> CvOut:
 
     # Check and count in one step, right before the call that costs money: uploads sent at the
     # same moment cannot all pass a separate check (regression test: simultaneous uploads).
-    _count_model_call(ip)
+    await run_in_threadpool(_count_model_call, ip)
     try:
         # The SDK call blocks; a thread keeps the event loop free for other students.
         raw = await run_in_threadpool(extractor.extract, pdf)

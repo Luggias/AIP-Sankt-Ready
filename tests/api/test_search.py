@@ -232,3 +232,25 @@ def test_a_slot_when_my_calendar_is_busy_gets_a_note(
     [match] = searcher.get("/api/search", params=BASE).json()["matches"]
     flags = {slot["id"]: slot["calendar_busy"] for slot in match["slots"]}
     assert flags == {busy_slot: True, free_slot: False}  # 13:00-14:30 overlaps 14:00-15:00
+
+
+def test_35_slots_the_searcher_cannot_book_are_not_found(
+    searcher: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """#32, review of PR #35 by CS 2: a slot that a limit of api/bookings.py would refuse is not
+    offered. Second round: per searcher, since a pair has at most 3 upcoming sessions; with them
+    Ben's other slots are gone for this searcher, not for others."""
+    from app.api import search
+
+    ben = student(outbox, "Ben Beispiel")
+    slots = [publish(ben, 2 + i) for i in range(4)]
+    assert names(searcher) == ["Ben Beispiel"]
+    for slot in slots[:3]:
+        assert searcher.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    assert names(searcher) == []
+    carla = student(outbox, "Carla Rossi")
+    assert names(carla) == ["Ben Beispiel"]
+
+    ben_id = ben.get("/api/me").json()["id"]
+    monkeypatch.setattr(search, "owners_not_bookable", lambda db, student_id, now: {ben_id})
+    assert names(carla) == []
