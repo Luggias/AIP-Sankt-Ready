@@ -604,6 +604,29 @@ Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-
 Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
 `sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
 
+## 2026-12-01: Threat Model A12 nach PR #40
+
+**Prompt (gekürzt):** > Bitte reviewe #35 und fahre danach mit A12 fort.
+
+**Was zurückkam:** A12 nennt jetzt `validate_rating` im Modul von BWL 3 als Hauptprüfung (seit PR #40, Issue
+#29) und die Route als zweite Absicherung, mit den Tests aus Modul und API. Im Plan ist der Vorschlag an BWL 3
+abgehakt.
+
+**Was ich geprüft oder korrigiert habe:** Die genannten Testnamen gibt es auf `main` (`grep`). Am Verhalten ändert
+sich nichts, nur die Beschreibung.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Wenn eine Regel von der App ins Modul eines anderen Teams wandert, auch das Threat Model nachführen;
+sonst steht dort weiter «Vorschlag», obwohl es längst gilt.
+Die unabhängigen Reviews: Security ohne Befunde. Die Code-Review fand zwei Kleinigkeiten, beide korrigiert: A12
+sagte «die Route prüft dieselbe Regel», dabei prüft nur die Route den Videocall (jetzt ausdrücklich, damit
+niemand die Prüfung in der Route für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
+ein eigener Punkt. Dazu der Test der zweiten Absicherung im Testplan.
+Review von CS 1 (PR #44): Ich hatte «nur in der Route» geschrieben; die Prüfung steckt in `ratings.no_show_allowed`,
+das auch die Übersicht (`no_show_from`) und die Blacklist (`provisional_until`) nutzen. Korrigiert. Dazu im Testplan
+die Zeile von BWL 3 nachgeführt (126 Testfunktionen, 181 Fälle mit `parametrize`, gezählt nach dem Merge von #42).
+
 ## 2026-12-01: FR-13 Teilfeedback wie ein Feedbackbogen, Commit auf #42 (BWL 3)
 
 **Prompt (gekürzt):** > #42 möchte ich doch noch nicht mergen. Feedbacks an diesem Vorbild strukturieren
