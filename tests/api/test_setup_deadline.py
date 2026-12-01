@@ -101,6 +101,7 @@ def test_fr12_agreed_by_both_is_neither_reminded_nor_cancelled(
     for hours in (47, 23):
         assert run(db, outbox, start - timedelta(hours=hours)) == {
             "setup_reminders": 0,
+            "setup_deadlines_without_reminder": 0,
             "setup_cancellations": 0,
         }
     assert outbox.mails == []
@@ -119,6 +120,7 @@ def test_fr12_no_cancellation_without_a_reminder(session, db: Session, outbox: O
     _, _, booking_id, start = session
     assert run(db, outbox, start - timedelta(hours=23)) == {
         "setup_reminders": 0,
+        "setup_deadlines_without_reminder": 0,
         "setup_cancellations": 0,
     }
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
@@ -150,6 +152,7 @@ def test_fr12_no_deadline_when_booked_less_than_24_hours_before(
     assert ben.get(f"/api/bookings/{booking_id}/setup").json()["agree_by"] is None
     assert run(db, outbox, start - timedelta(hours=1)) == {
         "setup_reminders": 0,
+        "setup_deadlines_without_reminder": 0,
         "setup_cancellations": 0,
     }
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
@@ -223,13 +226,73 @@ def test_32_the_reminder_counts_on_the_bookers_limit(session, db: Session, outbo
 
     _, ben, booking_id, start = session
     ben_id = db.get(m.Booking, booking_id).booker_id
-    for _ in range(rate_limit.deadline_mails_by_booker.limit - 3):
-        rate_limit.deadline_mails_by_booker.hit(str(ben_id))
-    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
-    assert db.get(m.Booking, booking_id).setup_reminded_at is None
-    rate_limit.deadline_mails_by_booker.reset()
     assert run(db, outbox, start - timedelta(hours=46))["setup_reminders"] == 1
     assert rate_limit.deadline_mails_by_booker.left(str(ben_id)) == 16  # 2 reminders, 2 ahead
+
+
+def test_35_over_the_bookers_limit_the_deadline_applies_without_the_reminders(
+    session, db: Session, outbox: Outbox
+):
+    """Third review of PR #35 by CS 2: the booker's limit lets 5 bookings a day be reminded, but
+    one may have 15. The others were never reminded and so never cancelled: 8 bookings without a
+    setup on one day held 3 slots until the start. Now the deadline applies to them without the
+    reminders, with their cancellations paid ahead; the pages show it to both."""
+    from app.services import rate_limit
+
+    anna, ben, booking_id, start = session
+    ben_id = str(db.get(m.Booking, booking_id).booker_id)
+    for _ in range(rate_limit.deadline_mails_by_booker.limit - 3):  # 4 other bookings and a bit
+        rate_limit.deadline_mails_by_booker.hit(ben_id)
+    before = rate_limit.session_mails_total.left("all")
+    assert run(db, outbox, start - timedelta(hours=47)) == {
+        "setup_reminders": 0,
+        "setup_deadlines_without_reminder": 1,
+        "setup_cancellations": 0,
+    }
+    assert outbox.mails == []
+    assert db.get(m.Booking, booking_id).setup_reminded_at is not None
+    assert rate_limit.session_mails_total.left("all") == before - 2  # the cancellations, ahead
+    assert rate_limit.deadline_mails_by_booker.left(ben_id) == 3  # not on the booker's limit
+    deadline = start - timedelta(hours=24)
+    for client in (anna, ben):
+        entry = client.get("/api/overview").json()["upcoming"][0]
+        assert datetime.fromisoformat(entry["agree_by"]) == deadline
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 1
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+    assert len(outbox.mails) == 2  # both learn of it
+
+
+def test_35_over_the_bookers_limit_and_the_budget_it_waits(session, db: Session, outbox: Outbox):
+    """Without room for the cancellations either, nothing is marked: the next tick tries again,
+    and a booking that was never marked keeps its session (review of PR #8)."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    ben_id = str(db.get(m.Booking, booking_id).booker_id)
+    for _ in range(rate_limit.deadline_mails_by_booker.limit):
+        rate_limit.deadline_mails_by_booker.hit(ben_id)
+    for _ in range(rate_limit.session_mails_total.limit - 1):
+        rate_limit.session_mails_total.hit("all")
+    assert run(db, outbox, start - timedelta(hours=47))["setup_deadlines_without_reminder"] == 0
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+
+
+def test_35_a_booking_cancelled_by_a_student_gives_back_the_cancellations_paid_ahead(
+    session, db: Session, outbox: Outbox
+):
+    """Third review of PR #35 by CS 2: the two cancellations paid with the reminder were never
+    given back when the booking was cancelled otherwise, so they took room of the day for
+    nothing. A student who cancels after the reminder gives them back; FR-12 cancels nothing
+    then. Not on an agreement: a new setup before the start takes it back (session_mail.py)."""
+    from app.services import rate_limit
+
+    _, ben, booking_id, start = session
+    remind(db, outbox, start)
+    before = rate_limit.session_mails_total.left("all")
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").status_code == 200
+    # the cancellation's own mails within 48 hours are urgent, not on the session mails
+    assert rate_limit.session_mails_total.left("all") == before + 2
+    assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 0
 
 
 def test_35_the_reminder_does_not_wait_for_the_30_of_the_booker(

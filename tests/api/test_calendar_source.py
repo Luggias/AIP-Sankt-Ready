@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
@@ -585,6 +585,34 @@ def test_the_tick_takes_calendars_that_were_slow_last(
     # read quickly now (the stand-in above): 4.9 x 0.8, still slow next time (review of PR #35)
     assert db.get(m.CalendarSettings, first).source_seconds == 3.92
     assert db.get(m.CalendarSettings, second).source_seconds < jobs.SLOW
+
+
+def test_35_a_link_connected_during_the_read_keeps_its_start(
+    booked,  # noqa: F811
+    server,
+    db: Session,
+    monkeypatch,
+):
+    """Third review of PR #35 by CS 2: the tick wrote the time of its read without looking at the
+    link, so a new link connected meanwhile got the time of the old one instead of None (a new
+    link counts as slow until the tick read it)."""
+    anna, *_ = booked
+    assert connect(anna).status_code == 200
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+
+    def read_while_a_new_link_comes(db, settings, now):
+        db.execute(
+            update(m.CalendarSettings).values(
+                source_url="https://calendar.example.com/new.ics", source_seconds=None
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(busy, "sync", read_while_a_new_link_comes)
+    jobs.sync_calendars(db, later)
+    db.expire_all()
+    assert db.scalar(select(m.CalendarSettings)).source_seconds is None
 
 
 def test_32_slow_and_quick_in_turn_stays_slow():

@@ -1506,3 +1506,32 @@ kleinere). Alles in diesem PR, auch der Reset, der älter ist als der PR.
 dem eigenen Pool 0,2 s und alle 202. Die neuen Tests zu FR-12 zählten zuerst absolut und schlugen fehl, weil
 die Buchung selbst schon Session-Mails zählt; sie vergleichen jetzt vorher und nachher. 14 Gegenproben, jede
 schlägt fehl. Migration rauf, runter, rauf, `alembic check`, `tests/db` 21 grün.
+
+## 2026-12-01: Dritte Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der dritten Review von CS 2 (drei wichtige Punkte, mit denen er freigibt, ein Entscheid
+mit BWL 2, acht kleinere). Alles in diesem PR.
+
+**Was zurückkam:**
+- Jede Route gibt ihre Verbindung frei, bevor sie eine Mail zählt oder sendet (`db.release`): Registrierung,
+  Reset, Buchung, Setup, Absage, Einladungen. Die Registrierung hasht vor der Abfrage, der Reset schreibt das
+  Token nach der Antwort.
+- Absagen ohne Punkt nehmen höchstens 15 der 25 (`free_urgent_mails_total`), einer mit Punkt bleiben 10.
+- FR-12: Über dem Limit der buchenden Person gilt die Frist ohne Erinnerung, mit vorausbezahlten Absagen.
+- Kleinere Punkte: Absagen von FR-12 zählen für die Stunde der Frist und kommen zurück, wenn jemand die
+  Buchung anders storniert; die Migration zahlt für schon erinnerte Buchungen voraus; `try_hit_all` lässt die
+  Locks im Speicher los, bevor es in der Datenbank zählt; die Limits des CV in einem Thread; der Ort vor Ort
+  wird geprüft, wie er angezeigt wird (NFKC, ohne unsichtbare Zeichen, auch IPv4), im Formular gleich;
+  `_note_seconds` prüft die URL; eine gescheiterte Mail von FR-27 zählt nicht. Der Entscheid zum Blockieren
+  von Slots steht als offenes Restrisiko für BWL 2 im Threat Model.
+
+**Was ich geprüft oder korrigiert habe:** Für Punkt 3 hätte ein Limit für 15 Buchungen gereicht, aber dann
+füllen 2 Konten die 120; mit der Frist ohne Erinnerung sind es 3, und keine Frist entfällt mehr. Selbst
+gesehen: Dieselbe Klasse wie beim Reset steckte in Buchung, Setup, Absage und Einladungen (lesen, dann zählen
+und senden); die Freigabe dort prüft ein Test, der beim Zählen nach offenen Transaktionen fragt. Ein `undo`
+ohne Stunde hätte von einer vorausbezahlten Stunde genommen; es nimmt jetzt nur bis zur laufenden. Der Test
+zu den Locks hing mit der alten Version, statt fehlzuschlagen; er wartet jetzt höchstens 1 s. Ein Test zum
+Zählen ausserhalb der Transaktion bestand zuerst mit dem alten Code, weil die Registrierung an der
+Validierung scheiterte. Gegen ein frisches Postgres: 100 gleichzeitige Resets, alle 202, keine Verbindung
+gehalten; die Migration zahlt genau für die erinnerte aktive Buchung voraus; rauf, runter, rauf,
+`alembic check`, `tests/db` 24 grün. 19 Gegenproben, jede schlägt fehl.

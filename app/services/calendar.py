@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
-from app.schemas import LINKISH
+from app.schemas import looks_like_link
 from app.services.email import CalendarPart, quoted, visible_name, visible_text
 from domain.types import Format
 
@@ -229,7 +229,7 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     # link, which the calendar would make clickable as the place of the entry; the setup refuses
     # one since the review of PR #35 by CS 2, an older one stays in the description, quoted.
     place = visible_text(item.location)
-    if not item.online and LINKISH.search(place):
+    if not item.online and looks_like_link(place):
         place = "In person, see the description"
     event.add("location", place or ("Online" if item.online else "To be agreed"))
     event.add("url", session_link(item.booking_id))

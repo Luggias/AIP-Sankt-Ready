@@ -41,7 +41,8 @@ import logging
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 from fastapi import Request
@@ -107,7 +108,7 @@ class RateLimiter:
 
     def hit(self, key: str) -> None:
         if self._in_database():
-            _count({self.shared: (1, None)})
+            _count([(self.shared, 1, None, None)])
             return
         with self._lock:
             now = time.monotonic()
@@ -123,18 +124,22 @@ class RateLimiter:
         arrive together all pass the check before any of them is counted."""
         return try_hit_all((self, key))
 
-    def undo(self, key: str) -> None:
-        """Take back the last hit of ``key``: the request it counted did not happen after all
-        (connecting a calendar while no process was free, sixth round)."""
+    def undo(self, key: str, weight: int = 1, at: datetime | None = None) -> None:
+        """Take back the last ``weight`` hits of ``key``: the request they counted did not happen
+        after all (connecting a calendar while no process was free, sixth round). ``at``: hits
+        that were counted for that hour (try_hit_all), like the cancellations of FR-12 paid ahead
+        for a booking that is cancelled otherwise (third review of PR #35 by CS 2); in memory
+        (tests) the last ones."""
         if self._in_database():
-            _take_back(self.shared)
+            _take_back(self.shared, weight, at)
             return
         with self._lock:
             hits = self._prune(key, time.monotonic())
-            if hits:
-                hits.pop()
-                if not hits:
-                    del self._hits[key]
+            for _ in range(weight):
+                if hits:
+                    hits.pop()
+            if hits is not None and not hits:
+                del self._hits[key]
 
     def reset(self, key: str | None = None) -> None:
         if self._in_database():
@@ -150,37 +155,43 @@ class RateLimiter:
         return len(self._hits)
 
 
-def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int]) -> bool:
+def try_hit_all(
+    *checks: tuple[RateLimiter, str]
+    | tuple[RateLimiter, str, int]
+    | tuple[RateLimiter, str, int, datetime],
+) -> bool:
     """Like ``try_hit`` for several limits at once, all or nothing: if one is reached, none is
     counted (review of PR #13). Chained ``try_hit`` calls would count the earlier limits for a
     request that a later one refuses. The locks are taken in a fixed order, so two calls with
     the same limiters cannot wait for each other. A third value counts the hit that many times
-    (session_mail.py: a mail that pays its removal ahead).
+    (session_mail.py: a mail that pays its removal ahead). A fourth, for a budget in the database,
+    counts it for that hour instead of the current one: a mail paid ahead for the hour in which it
+    will go (FR-12, third review of PR #35 by CS 2); in memory (tests) it counts now.
 
-    The budgets in the database are checked and counted last, in one transaction, while the locks
-    of the others are held: a refusal there counts none of them either."""
+    The limits in memory are checked and counted first, under their locks, and the locks are
+    released before the budgets in the database are counted, in one transaction (third review:
+    held while counting waited up to 5 s for the pool of the budgets, they held up every request
+    with the same limiter). A refusal there takes the hits in memory back. In between, another
+    request may be refused because of them: a refusal too many, never a mail too many."""
     weights: dict[tuple[int, str], int] = {}
-    in_database: dict[str, tuple[int, int | None]] = {}
+    in_database: list[tuple[str, int, int | None, datetime | None]] = []
     by_id = {}
-    for limiter, key, *weight in checks:
+    for limiter, key, *rest in checks:
+        weight = rest[0] if rest else 1
+        at = rest[1] if len(rest) > 1 else None
         if limiter._in_database():
-            before = in_database.get(limiter.shared, (0, limiter.limit))[0]
-            in_database[limiter.shared] = (before + (weight or [1])[0], limiter.limit)
+            in_database.append((limiter.shared, weight, limiter.limit, at))
             continue
         by_id[id(limiter)] = limiter
-        weights[id(limiter), key] = weights.get((id(limiter), key), 0) + (weight or [1])[0]
+        weights[id(limiter), key] = weights.get((id(limiter), key), 0) + weight
     limiters = sorted(by_id.values(), key=id)
-    for limiter in limiters:
-        limiter._lock.acquire()
-    try:
-        now = time.monotonic()
+    now = time.monotonic()
+    with _all_locked(limiters):
         for (limiter_id, key), weight in weights.items():
             limiter = by_id[limiter_id]
             hits = limiter._prune(key, now)
             if len(hits or ()) + weight > limiter.limit:
                 return False
-        if in_database and not _count(in_database):
-            return False
         for (limiter_id, key), weight in weights.items():
             limiter = by_id[limiter_id]
             limiter._sweep(now)
@@ -188,7 +199,25 @@ def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int])
             if hits is None:
                 hits = limiter._hits[key] = deque()
             hits.extend([now] * weight)
+    if not in_database or _count(in_database):
         return True
+    with _all_locked(limiters):  # refused in the database: take back what was counted above
+        for (limiter_id, key), weight in weights.items():
+            hits = by_id[limiter_id]._hits.get(key)
+            for _ in range(weight):
+                if hits and now in hits:
+                    hits.remove(now)
+            if hits is not None and not hits:
+                del by_id[limiter_id]._hits[key]
+    return False
+
+
+@contextmanager
+def _all_locked(limiters: list[RateLimiter]) -> Iterator[None]:
+    for limiter in limiters:
+        limiter._lock.acquire()
+    try:
+        yield
     finally:
         for limiter in reversed(limiters):
             limiter._lock.release()
@@ -196,7 +225,7 @@ def try_hit_all(*checks: tuple[RateLimiter, str] | tuple[RateLimiter, str, int])
 
 # The budgets in the database (review of PR #35 by CS 2). Counted per hour of UTC: a budget is the
 # sum of the current hour and the 24 before, so its window is 24 to 25 hours, never less than the
-# 24 of Brevo's daily limit.
+# 24 of Brevo's daily limit; and of the hours ahead, which hold mails paid ahead (_count).
 _database: Callable[[], Session] | None = None
 _LOCK = 3207  # pg_advisory_xact_lock: one transaction at a time checks and counts the budgets
 _KEEP = timedelta(days=2)  # older rows are deleted
@@ -231,21 +260,33 @@ def _counted(name: str) -> int | None:
         return None
 
 
-def _count(weights: dict[str, tuple[int, int | None]]) -> bool:
-    """Check and count several budgets together, all or nothing: ``{name: (weight, limit)}``,
-    no check for a limit of None. Under an advisory lock, so two requests at the same moment
-    cannot both pass the last free place. If the database fails, nothing is counted and the
-    caller is refused (no mail rather than more than the budget)."""
+def _count(entries: list[tuple[str, int, int | None, datetime | None]]) -> bool:
+    """Check and count several budgets together, all or nothing: ``(name, weight, limit, at)``,
+    no check for a limit of None, counted for the hour of ``at`` or the current one. Under an
+    advisory lock, so two requests at the same moment cannot both pass the last free place. If
+    the database fails, nothing is counted and the caller is refused (no mail rather than more
+    than the budget).
+
+    A budget is the sum from 24 hours ago on, also of hours still ahead: a mail paid ahead counts
+    from now until a day after the hour it goes, so the day it goes has room for it (third review
+    of PR #35 by CS 2: counted in the hour of the reminder, the cancellation went a day later on
+    top of that day's budget)."""
     now = datetime.now(UTC)
+    needed: dict[str, int] = {}
+    limits: dict[str, int | None] = {}
+    for name, weight, limit, _ in entries:
+        needed[name] = needed.get(name, 0) + weight
+        limits[name] = limit
     try:
         with _database() as db, db.begin():
             db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
-            used = _sums(db, weights, now)
-            for name, (weight, limit) in weights.items():
+            used = _sums(db, needed, now)
+            for name, weight in needed.items():
+                limit = limits[name]
                 if limit is not None and used.get(name, 0) + weight > limit:
                     return False
-            for name, (weight, _) in weights.items():
-                row = insert(RateCount).values(name=name, hour=_hour(now), n=weight)
+            for name, weight, _, at in entries:
+                row = insert(RateCount).values(name=name, hour=_hour(at or now), n=weight)
                 db.execute(
                     row.on_conflict_do_update(
                         index_elements=[RateCount.name, RateCount.hour],
@@ -256,19 +297,32 @@ def _count(weights: dict[str, tuple[int, int | None]]) -> bool:
         return True
     except SQLAlchemyError:
         # the caller then logs its limit as reached: it is this error (second review of #35)
-        log.exception("Counting %s in the database failed; refused", ", ".join(weights))
+        log.exception("Counting %s in the database failed; refused", ", ".join(needed))
         return False
 
 
-def _take_back(name: str) -> None:
-    """undo for a budget in the database: one less in the latest hour that has one."""
+def _take_back(name: str, weight: int, at: datetime | None) -> None:
+    """undo for a budget in the database: ``weight`` less in the hour of ``at``, or one at a time
+    in the latest hour up to now that has one (not in one ahead, which a mail paid ahead holds)."""
+    now = datetime.now(UTC)
     try:
         with _database() as db, db.begin():
             db.execute(select(func.pg_advisory_xact_lock(_LOCK)))
-            hour = db.scalar(
-                select(func.max(RateCount.hour)).where(RateCount.name == name, RateCount.n > 0)
-            )
-            if hour is not None:
+            if at is not None:
+                db.execute(
+                    update(RateCount)
+                    .where(RateCount.name == name, RateCount.hour == _hour(at))
+                    .values(n=func.greatest(RateCount.n - weight, 0))
+                )
+                return
+            for _ in range(weight):
+                hour = db.scalar(
+                    select(func.max(RateCount.hour)).where(
+                        RateCount.name == name, RateCount.n > 0, RateCount.hour <= _hour(now)
+                    )
+                )
+                if hour is None:
+                    return
                 db.execute(
                     update(RateCount)
                     .where(RateCount.name == name, RateCount.hour == hour)
@@ -363,8 +417,14 @@ removal_mails_total = RateLimiter(40, DAY, shared="removal_mails")
 # on a cap of its own (review of PR #35 by CS 2: before only on mails_total, so 7 accounts that
 # cancelled 24 to 48 hours ahead, for free, used up the 200 and the tick's mails with them).
 urgent_mails_total = RateLimiter(25, DAY, shared="urgent_mails")
+# Of these 25, the ones without a point (24 to 48 hours ahead, or without their removal) take at
+# most 15, so the ones with a point always have 10 (third review of PR #35 by CS 2): before, 5
+# accounts that cancelled 5 sessions each 30 hours ahead, for free and every day, filled the 25,
+# and a cancellation 3 hours ahead did not reach the partner.
+free_urgent_mails_total = RateLimiter(15, DAY, shared="free_urgent_mails")
 # And at most 5 a day per student who cancels without a point: a cancellation 24 to 48 hours
-# ahead costs nothing and can be repeated, so 5 accounts are needed to fill the 25. Its own limit,
+# ahead costs nothing and can be repeated, so 3 accounts are needed to fill the 15 of them (5
+# before free_urgent_mails_total, for the 25). Its own limit,
 # not the 30 below, which a student with several bookings that day may have used already. One with
 # a point has no limit per student (second review of PR #35 by CS 2): the fourth point suspends
 # for 120 days (FR-28), so an account sends at most four, and the partner must learn of it.
@@ -374,12 +434,19 @@ urgent_mails_by_sender = RateLimiter(5, DAY)
 removal_mails_by_sender = RateLimiter(15, DAY)
 # FR-12 (review of PR #35 by CS 2): the two reminders of a booking whose setup is not agreed, and
 # the two cancellations that may follow, counted together at the reminder: 4 per booking, so 5
-# bookings a day per booker. On a limit of its own, not on session_mails_by_sender: when those 30
-# were used up (8 bookings with invitations, or a setup saved again and again), the reminder fell
-# out of its window and the deadline with it. The cancellations are paid ahead with the reminder,
-# on mails_total and session_mails_total as well (second round: counted only on mails_total when
-# they went, 4 accounts that booked and agreed on nothing used up the 25 for urgent mails), and
-# remove their entries on removal_mails_by_sender of the booker.
+# bookings a day per booker get the reminder. On a limit of its own, not on
+# session_mails_by_sender: when those 30 were used up (8 bookings with invitations, or a setup saved
+# again and again), the reminder fell out of its window and the deadline with it. Further bookings
+# of the booker in the window (up to 15, MAX_UPCOMING_BOOKINGS) are under the deadline without a
+# reminder, with only their cancellations paid ahead (third review: before they were never
+# reminded and so never cancelled, a cheap way to hold slots without a setup); so one booker
+# causes at most 5 * 4 + 10 * 2 = 40 of these mails a day. The cancellations are paid ahead on
+# mails_total and session_mails_total as well (second round: counted only on mails_total when they
+# went, 4 accounts that booked and agreed on nothing used up the 25 for urgent mails), for the hour
+# of the deadline, when they go (third round: counted in the hour of the reminder, they went a day
+# later on top of that day's budget), given back when the booking is cancelled otherwise
+# (session_mail.give_back_deadline), and remove their entries on removal_mails_by_sender of the
+# booker.
 deadline_mails_by_booker = RateLimiter(20, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
 # account can cause at most a quarter of session_mails_total (a fifth before #32 lowered it to 120).
@@ -434,6 +501,7 @@ ALL = [
     session_mails_total,
     removal_mails_total,
     urgent_mails_total,
+    free_urgent_mails_total,
     urgent_mails_by_sender,
     deadline_mails_by_booker,
     removal_mails_by_sender,

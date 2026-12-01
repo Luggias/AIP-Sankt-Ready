@@ -73,7 +73,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     minReplicas 0 stoppt der Container nach einer ruhigen Phase, und im Speicher begann jeder Zähler wieder
     bei null, sodass 80 Registrierungen, eine Pause und 80 weitere nach ein paar Runden Brevos 300
     aufbrauchten. Ein Budget ist die Summe der laufenden und der 24 Stunden davor, also ein Fenster von 24
-    bis 25 Stunden. Ist die Datenbank nicht erreichbar, geht die Mail nicht raus (lieber keine Mail als
+    bis 25 Stunden, und der Stunden danach, in denen vorausbezahlte Mails gehen (siehe FR-12 unten). Ist die
+    Datenbank nicht erreichbar, geht die Mail nicht raus (lieber keine Mail als
     über dem Budget). Die Limits pro IP, Adresse, Person und Paar bleiben im Speicher und beginnen nach
     einem Neustart bei null; die Budgets begrenzen, was das erlaubt.
   - Gezählt wird auf einem eigenen kleinen Pool von Verbindungen (3, höchstens 5 Sekunden Warten), nicht
@@ -81,6 +82,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Verbindung hält, und aus demselben Pool (5 + 10) warteten 16 gleichzeitige Anfragen auf eine 16., die
     nie frei wurde, 30 Sekunden lang; die ganze App stand still. Gemessen gegen Postgres: 30 gleichzeitige
     Resets dauerten so 30,2 Sekunden, 25 gaben 503; mit dem eigenen Pool 0,2 Sekunden, alle 202.
+  - Und keine Anfrage hält ihre Verbindung, während sie zählt oder sendet (dritte Review PR #35, CS 2): Wer
+    etwas gelesen hatte, blieb «idle in transaction», während er auf den Pool der Budgets wartete, und 100
+    Resets von einer IP belegten alle 15 Verbindungen der Anfragen (etwa 40-mal 500, `/api/health/db` 26,8
+    Sekunden). Jetzt geben Registrierung, Reset, Buchung, Setup, Absage und die Einladungen ihre
+    Verbindung vorher frei (`app/db.release`). Die Locks der Limits im Speicher sind beim Zählen in der
+    Datenbank schon wieder frei; lehnt die Datenbank ab, nimmt die App die Treffer im Speicher zurück.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
     Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
@@ -97,8 +104,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Runde). Sie zählt auf die 25 für Mails mit Vorrang und auf 5 pro Person, die storniert (Review PR #35,
     CS 2: vorher auf die 30 der Person; 7 Konten, die 24 bis 48 Stunden vorher gratis stornierten, füllten
     die 200, und danach ging auch keine Mail des Ticks mehr). Pro Person, weil sie zwischen 24 und 48
-    Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde); so braucht es 5 Konten für die
-    25. Kostet sie einen Punkt (unter 24 Stunden), zählt sie nur auf die 25.
+    Stunden keinen Punkt kostet und sich wiederholen liesse (sechste Runde). Kostet sie einen Punkt (unter 24
+    Stunden), zählt sie nur auf die 25. Die ohne Punkt nehmen davon höchstens 15 (dritte Review PR #35,
+    CS 2): Vorher füllten 5 Konten mit je 5 Gratis-Absagen die 25, und eine Absage mit Punkt kurz vor Beginn
+    erreichte die Partnerin nicht mehr. Jetzt bleiben ihr immer 10; 3 Konten füllen die 15.
   - Die Erinnerung von FR-12 zahlt die zwei Absagen, die folgen können, gleich mit: 4 auf die 200, die 120
     und pro buchender Person auf ein eigenes Limit von 20 (#32, wie FR-9: sonst füllte ein Paar mit 30
     Buchungen ohne Setup die 120 mit Erinnerungen). Also eine Frist für 5 Buchungen pro Person und Tag.
@@ -112,6 +121,17 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Später als 12 Stunden vor der Frist geht sie nicht mehr raus, und ohne Erinnerung gilt keine Frist: Die
     Session bleibt, und die Seiten zeigen keine Frist mehr (achte Runde; sonst kam die Erinnerung 10 Minuten
     vor dem Storno). Das schadet nicht, denn ohne vereinbartes Setup gibt es auch keinen No-Show.
+  - Hält das Limit der buchenden Person die Erinnerung zurück, gilt die Frist trotzdem (dritte Review PR #35,
+    CS 2): Erlaubt sind 15 Buchungen, erinnert werden 5 pro Tag, und die übrigen wurden nie erinnert, also
+    nie storniert; so liessen sich Slots ohne Setup bis zum Beginn belegen. Jetzt wird die Buchung ohne die
+    zwei Erinnerungen markiert, ihre zwei Absagen sind vorausbezahlt (nicht auf das Limit der Person), und
+    die Seiten zeigen beiden die Frist. Eine Person löst so höchstens 5 × 4 + 10 × 2 = 40 Mails von FR-12 am
+    Tag aus.
+  - Die vorausbezahlten Absagen zählen für die Stunde der Frist, wenn sie gehen (dritte Review): vorher in
+    der Stunde der Erinnerung, und einen Tag später kamen sie auf das Budget jenes Tages obendrauf. Eine
+    Buchung, die eine Person oder eine Sperre storniert, gibt sie zurück; eine vereinbarte nicht, denn ein
+    neues Setup vor dem Beginn hebt die Zustimmung auf, und dann storniert die Frist doch. Für Buchungen,
+    die vor dieser Version erinnert wurden, zahlt die Migration die Absagen voraus.
   - Damit bekommt eine Buchung 24 bis 36 Stunden vor Beginn nie eine Frist (FR-12): Die Erinnerung käme
     später als 12 Stunden vor der Frist. Session 2 hat nur Buchungen unter 24 Stunden ausgenommen. Seit #28
     ist das unschädlich (kein No-Show ohne vereinbartes Setup), bewusst so (#32, Punkt 7); BWL 2 kann es

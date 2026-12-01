@@ -191,12 +191,32 @@ def test_removals_gathered_over_days_stop_at_their_own_cap():
     """Entries collected over two weeks, removed in one day, must not use up the day's mails
     (sixth round)."""
     mailer = Mailer()
-    for i in range(60):
-        assert cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch")
-    # Eighth round: over the cap the cancellation still goes, only without the removal.
+    sent = [cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch") for i in range(60)]
+    # Eighth round: over the cap the cancellation still goes, only without the removal; then on
+    # the 15 of the 25 urgent mails that need no point (third review of PR #35 by CS 2).
     assert removals(mailer) == rate_limit.removal_mails_total.limit == 40
-    assert len(mailer.mails) == 60
+    assert sent.count(True) == len(mailer.mails) == 40 + 15
     assert invite(mailer, BEN)  # the other session mails are not touched
+    late = Mail(to=ANNA_MAIL, subject="Your mock interview was cancelled", text="...")
+    assert session_mail.send(mailer, late, sender=BEN, kind="cancel", booking_id=1, always=True)
+
+
+def test_35_cancellations_without_a_point_leave_10_of_the_25_for_one_with_a_point():
+    """Third review of PR #35 by CS 2: free cancellations 24 to 48 hours ahead filled the 25 (5
+    accounts with 5 each, every day), and a cancellation 3 hours ahead, which costs a point, did
+    not reach the partner. Now the free ones stop at 15."""
+    mailer = Mailer()
+
+    def late(sender: int, i: int, always=False):
+        mail = Mail(to=f"p{sender}-{i}@x.ch", subject="Your mock interview was cancelled", text="")
+        return session_mail.send(
+            mailer, mail, sender=sender, kind="cancel", booking_id=i, urgent=True, always=always
+        )
+
+    free = [late(100 + account, i) for account in range(5) for i in range(5)]
+    assert free.count(True) == rate_limit.free_urgent_mails_total.limit == 15
+    with_a_point = [late(200 + i, i, always=True) for i in range(12)]
+    assert with_a_point.count(True) == rate_limit.urgent_mails_total.limit - 15 == 10
 
 
 def test_a_cancellation_shortly_before_reaches_the_partner_within_the_own_limit():

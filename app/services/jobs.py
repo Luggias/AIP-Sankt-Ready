@@ -35,7 +35,7 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import busy, calendar, rate_limit, rules
+from app.services import busy, calendar, rate_limit, rules, session_mail
 from app.services.email import (
     CancelledSession,
     EmailSender,
@@ -85,13 +85,17 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
 
     Only a booking whose reminder went out is cancelled (review of PR #8): if the job did not run
     in the 24 hours before the deadline (an outage, or bookings older than the job), nobody was
-    told of the deadline, so the booking stays, like one made shortly before the start.
+    told of the deadline, so the booking stays, like one made shortly before the start. A reminder
+    held back by the booker's own limit (deadline_mails_by_booker) is the exception: the booking is
+    marked all the same and cancelled at the deadline (third review of PR #35 by CS 2: otherwise a
+    booker with more than 5 such bookings a day held the others without a setup until the start).
+    The booker caused it; the pages show the deadline to both.
 
     Each booking is locked while it is decided, like saving and agreeing to a setup (setup.py),
     so an agreement in the same moment either counts or comes after the cancellation. The mails
     of a cancellation are PendingNotices, written with it and sent at the end (_send_notices).
     """
-    counts = {"setup_reminders": 0, "setup_cancellations": 0}
+    counts = {"setup_reminders": 0, "setup_deadlines_without_reminder": 0, "setup_cancellations": 0}
     soon = (
         select(Booking.id)
         .join(Slot, Slot.id == Booking.slot_id)
@@ -146,10 +150,19 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             # with reminders and cancellations. The two cancellations that may follow are paid
             # here as well, on all three (second round): counted only when they went, on
             # mails_total alone, they used up the mails for urgent cancellations and the tick.
-            if not rate_limit.try_hit_all(
-                (rate_limit.mails_total, "all", 4),
-                (rate_limit.session_mails_total, "all", 4),
-                (rate_limit.deadline_mails_by_booker, str(booking.booker_id), 4),
+            # Paid for the hour of the deadline, when they go (third round, rate_limit._count).
+            paid_ahead = session_mail.deadline_paid_ahead(slot.start)
+            booker = str(booking.booker_id)
+            remind = rate_limit.try_hit_all(
+                (rate_limit.mails_total, "all", 2),
+                (rate_limit.session_mails_total, "all", 2),
+                (rate_limit.deadline_mails_by_booker, booker, 4),
+                *paid_ahead,
+            )
+            if not remind and not (
+                # the booker's own limit: the deadline without the reminders (see above)
+                rate_limit.deadline_mails_by_booker.left(booker) < 4
+                and rate_limit.try_hit_all(*paid_ahead)
             ):
                 db.rollback()
                 log.warning(
@@ -158,6 +171,13 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
                 continue
             booking.setup_reminded_at = now
             db.commit()
+            if not remind:
+                log.warning(
+                    "Booker's limit reached; booking %s has its deadline without the reminders",
+                    booking_id,
+                )
+                counts["setup_deadlines_without_reminder"] += 1
+                continue
             link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
             reminder = partial(setup_reminder_mail, link=link)
             _remind_both(db, mailer, booking, slot, reminder)
@@ -367,6 +387,7 @@ def suspension_cancellations(
             kind = NoticeKind.SUSPENDED if suspended else NoticeKind.PARTNER_SUSPENDED
             db.add(_notice(booking, student_id, kind))
         db.commit()
+        session_mail.give_back_deadline(booking, slot.start)  # FR-12 will not cancel it now
         counts["suspension_cancellations"] += 1
     _send_notices(db, now, mailer, [NoticeKind.PARTNER_SUSPENDED, NoticeKind.SUSPENDED], until)
     return counts
@@ -681,6 +702,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
                 postponed += 1  # the quick ones that failed last time still get their turn
                 continue
         student_id, before = settings.student_id, settings.source_seconds
+        url = settings.source_url
         began = time.monotonic()
         try:
             busy.sync(db, settings, now)
@@ -692,20 +714,24 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
             log.exception("Reading the calendar of student %s failed", student_id)
-            _note_seconds(db, student_id, time.monotonic() - began, before)
+            _note_seconds(db, student_id, url, time.monotonic() - began, before)
             continue
         counts["calendars_synced"] += 1
-        _note_seconds(db, student_id, time.monotonic() - began, before)
+        _note_seconds(db, student_id, url, time.monotonic() - began, before)
     counts["calendars_postponed"] = postponed
     return counts
 
 
-def _note_seconds(db: Session, student_id: int, seconds: float, before: float | None) -> None:
-    """The worst time lately (source_seconds): this read, or the one before, faded."""
+def _note_seconds(
+    db: Session, student_id: int, url: str | None, seconds: float, before: float | None
+) -> None:
+    """The worst time lately (source_seconds): this read, or the one before, faded. Only while
+    the link is still the one read (third review of PR #35 by CS 2): a new link connected during
+    the read starts without a time (connect), and this one is not its time."""
     worst = max(seconds, (before or 0.0) * SLOW_FADES)
     db.execute(
         update(CalendarSettings)
-        .where(CalendarSettings.student_id == student_id)
+        .where(CalendarSettings.student_id == student_id, CalendarSettings.source_url == url)
         .values(source_seconds=round(worst, 2))
     )
     db.commit()
@@ -786,6 +812,8 @@ def suspension_lifted(
         try:
             mailer.send(suspension_lifted_mail(email, link))
         except Exception:
+            # not sent, so not counted: each of the 3 tries took one more (third review of #35)
+            rate_limit.mails_total.undo("all")
             locked.lifted_mail_tries += 1
             locked.lifted_mail_tried_at = now
             tries = locked.lifted_mail_tries

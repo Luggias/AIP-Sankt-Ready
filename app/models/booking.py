@@ -61,7 +61,9 @@ class Booking(Base):
         str_enum(BookingStatus, "booking_status"), default=BookingStatus.ACTIVE
     )
     created_at: Mapped[datetime] = created_at()
-    # FR-12: when both were reminded to agree on the setup (48 h before); sent once.
+    # FR-12: when both were reminded to agree on the setup (48 h before); sent once. Also set
+    # without the mails when the booker's own limit held them back: the deadline applies then
+    # too, and the pages show it (third review of PR #35 by CS 2, jobs.setup_deadlines).
     setup_reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     # FR-36, FR-37: version of the calendar entry sent by mail; each change or cancellation
     # sends a higher number, so calendars replace the entry instead of adding a second one.

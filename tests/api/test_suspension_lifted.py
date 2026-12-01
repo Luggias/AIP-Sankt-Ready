@@ -118,7 +118,12 @@ def test_fr27_a_failed_mail_is_sent_again_later(pair, db: Session, outbox: Outbo
     tick(db, outbox)
     move_points_back(db, timedelta(days=121))
 
+    from app.services import rate_limit
+
+    left = rate_limit.mails_total.left("all")
     assert lift(db, Broken()) == {"suspension_lifted_mails": 0}  # counted only when sent
+    # third review of PR #35 by CS 2: each try took one of the 15 for good
+    assert rate_limit.mails_total.left("all") == left
     notice = db.scalar(select(m.SuspensionNotice))
     db.refresh(notice)
     assert (notice.lifted_mail_at, notice.lifted_mail_tries) == (None, 1)

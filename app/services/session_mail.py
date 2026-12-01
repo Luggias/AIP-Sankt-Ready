@@ -25,17 +25,22 @@ A cancellation less than 48 hours before the start (``urgent``) must reach the p
 of PR #13, CS 1), also when it removes an entry: it passes the caps above, which others can fill
 (seventh round), and counts on urgent_mails_total (25) instead, so these mails cannot use up the
 mails of the tick (review of PR #35 by CS 2), and on the canceller's own urgent_mails_by_sender
-(5), since between 24 and 48 hours it costs no point and could be repeated (sixth round). One
-that costs a point (``always``) only counts on the 25; it cannot be repeated for free.
+(5), since between 24 and 48 hours it costs no point and could be repeated (sixth round), and
+on free_urgent_mails_total (15 of the 25, third review of PR #35 by CS 2). One that costs a point
+(``always``) only counts on the 25, of which the free ones leave it 10: it cannot be repeated for
+free, and before, accounts that cancelled 24 to 48 hours ahead, for free, filled the 25, so it
+did not reach the partner. So does a cancellation that goes without its removal (urgent below).
 
 Beyond a limit a mail is skipped and the action stands; a failed mail is only logged, since the
 booking or change is already saved and the pages show it.
 """
 
 import logging
+from datetime import datetime
 from typing import Literal
 
-from app.services import rate_limit
+from app.models import Booking
+from app.services import rate_limit, rules
 from app.services.email import EmailSender, Mail, without_entry
 
 log = logging.getLogger(__name__)
@@ -94,6 +99,7 @@ def send(
         checks.append((rate_limit.urgent_mails_total, "all"))
     elif urgent:  # before removal: also with an entry, not on caps that others fill (see the top)
         checks.append((rate_limit.urgent_mails_total, "all"))
+        checks.append((rate_limit.free_urgent_mails_total, "all"))  # 10 stay for a point
         checks.append((rate_limit.urgent_mails_by_sender, str(sender)))
     else:
         checks.append((rate_limit.session_mails_total, "all"))
@@ -119,3 +125,26 @@ def _deliver(mailer: EmailSender, mail: Mail, booking_id: int) -> bool:
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
         return False
     return True
+
+
+def deadline_paid_ahead(start: datetime) -> list:
+    """FR-12: the two cancellations of a booking whose setup is not agreed, paid ahead with its
+    reminder (jobs.setup_deadlines), for the hour of the deadline, when they go (third review of
+    PR #35 by CS 2: counted in the hour of the reminder, they went a day later on top of that
+    day's budget)."""
+    deadline = start - rules.CANCEL_BEFORE
+    return [
+        (rate_limit.mails_total, "all", 2, deadline),
+        (rate_limit.session_mails_total, "all", 2, deadline),
+    ]
+
+
+def give_back_deadline(booking: Booking, start: datetime) -> None:
+    """The cancellations of FR-12 paid ahead for a booking that is cancelled otherwise, by a
+    student (FR-10) or a suspension (FR-29), before the tick did: they will not go (third review
+    of PR #35 by CS 2). Call it once, with the cancellation. Not for an agreed booking: a new
+    setup before the start takes the agreement back, and the deadline cancels it after all."""
+    if booking.setup_reminded_at is None:
+        return
+    for limiter, key, weight, at in deadline_paid_ahead(start):
+        limiter.undo(key, weight, at)

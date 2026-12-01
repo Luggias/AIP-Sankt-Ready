@@ -304,6 +304,32 @@ def test_35_the_place_in_person_holds_no_link(booked):
     assert "> Sankt Ready: https://evil.example/verify" in str(found["description"])
 
 
+def test_35_the_place_is_checked_as_it_is_shown(booked):
+    """Third review of PR #35 by CS 2: dots that only look like one (U+2024, U+FE52), and a soft
+    hyphen or zero-width space next to the dot, which the mails and calendars drop
+    (visible_text), so they showed "login.ch"; and bare IP addresses. A date or a room still
+    passes."""
+    from app.schemas import looks_like_link
+
+    anna, _, booking_id, _ = booked
+    for place in (
+        "login\u2024ch",
+        "login\ufe52ch",
+        "login.\u00adch",
+        "login.\u200bch",
+        "login\u200b.ch",
+        "Room 1, 10.0.0.1",
+        "192.168.1.20:8080",
+    ):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+    for place in ("Room 09.110, 1.12.2026", "Geb. 01, Raum 1.2.3"):
+        assert not looks_like_link(place), place
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+
+
 def test_35_the_place_in_person_holds_no_bare_domain(booked):
     """Second review of PR #35 by CS 2: "sankt-ready-login.ch" passed, and calendars make a bare
     domain clickable as well. A dot with a letter right after it is refused now, also the full

@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
-from app.db import DbSession, utcnow
+from app.db import DbSession, release, utcnow
 from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
 from app.services import busy, calendar, ics_parse, rate_limit, session_mail
 from app.services.email import (
@@ -179,6 +179,7 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
         else:
             removal = calendar.cancellation(item, to)
             mail = calendar_entry_removed_mail(to, item.partner, slot.start, removal)
+        release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,

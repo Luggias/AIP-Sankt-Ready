@@ -43,6 +43,17 @@ def counting_sessions(url: str) -> sessionmaker:
     return sessionmaker(bind=counting, expire_on_commit=False)
 
 
+def release(db: Session) -> None:
+    """End the request's transaction and give its connection back to the pool, before a mail is
+    counted or sent (third review of PR #35 by CS 2). Counting can wait up to 5 s for the pool of
+    counting_sessions and its advisory lock, Brevo takes as long as it takes; a request that held
+    its connection meanwhile, idle in transaction, left the other requests without one: 100 resets
+    at the same moment took all 15, and the app stood still for 30 s. Nothing is pending here, so
+    the commit writes nothing; the loaded rows stay usable (expire_on_commit=False), and the next
+    query takes a connection again."""
+    db.commit()
+
+
 def get_db() -> Iterator[Session]:
     """FastAPI dependency: one session per request."""
     with SessionLocal() as session:

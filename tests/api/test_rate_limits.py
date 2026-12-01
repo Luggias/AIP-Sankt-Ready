@@ -165,6 +165,7 @@ def test_35_the_daily_budgets_are_the_ones_in_the_database():
         "session_mails",
         "removal_mails",
         "urgent_mails",
+        "free_urgent_mails",
         "reminder_mails",
         "calendar_mails",
         "cv",
@@ -192,3 +193,57 @@ def test_35_the_budgets_count_on_a_pool_of_their_own(monkeypatch: pytest.MonkeyP
     assert counting is not engine  # nothing connects before the first count
     assert (counting.pool.size(), counting.pool._max_overflow, counting.pool._timeout) == (3, 0, 5)
     counting.dispose()
+
+
+def test_35_no_request_holds_its_transaction_while_a_mail_is_counted(
+    client: TestClient, engine, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Third review of PR #35 by CS 2: a request that read something kept its connection, idle in
+    transaction, while counting waited up to 5 s for the pool of the budgets (and Brevo after it),
+    so many requests at once left the others without a connection. Every route that counts a mail
+    releases it first (app/db.release): sign-up, reset, booking, setup, cancellation. The load
+    test against Postgres is tests/db/test_request_connections.py."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db import get_db
+    from app.main import app
+    from app.services import rate_limit
+
+    sessions: list = []
+    make = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def recorded():
+        with make() as session:
+            sessions.append(session)
+            yield session
+
+    app.dependency_overrides[get_db] = recorded
+    held: list[bool] = []
+    real = rate_limit.try_hit_all
+
+    def counting(*checks):
+        held.append(any(session.in_transaction() for session in sessions))
+        return real(*checks)
+
+    monkeypatch.setattr(rate_limit, "try_hit_all", counting)
+    from tests.api.conftest import register, sign_up
+
+    sign_up(client, outbox)  # the confirmation mail
+    assert register(client).status_code == 202  # the address has an account
+    client.post("/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"})
+    ben = TestClient(app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(minute=0, second=0, microsecond=0)
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": False}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    setup = {"online": False, "location": "Bibliothek", "focus": "", "preparation": ""}
+    assert client.put(f"/api/bookings/{booking['id']}/setup", json=setup).status_code == 200
+    assert client.post("/api/calendar/feed").status_code == 200
+    off = client.put("/api/calendar/invitations", json={"invitations": False})
+    assert off.status_code == 200  # removes Anna's entry by mail
+    assert ben.post(f"/api/bookings/{booking['id']}/cancel").status_code == 200
+    assert len(held) >= 9
+    assert not any(held)

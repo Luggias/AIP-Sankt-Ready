@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from app.services import names
+from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
@@ -340,8 +341,19 @@ Text2000 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=20
 # A link in a text (the place of a session in person, review of PR #35 by CS 2): "://", "www.",
 # and a dot with a letter right after it, like in a domain ("sankt-ready-login.ch", second round;
 # calendars make those clickable too). Also the full stops of other scripts that browsers read as
-# a dot. So "St.Gallen" needs a space after the dot; "J. Doe", "Room 09.110" pass.
-LINKISH = re.compile(r"://|\bwww\.|\w[.\u3002\uff0e\uff61][^\W\d_]", re.IGNORECASE)
+# a dot, and an IP address (third round). So "St.Gallen" needs a space after the dot; "J. Doe",
+# "Room 09.110" pass. Checked with looks_like_link, on the text as it is shown.
+LINKISH = re.compile(
+    r"://|\bwww\.|\w[.\u3002\uff0e\uff61][^\W\d_]|\b\d{1,3}(?:\.\d{1,3}){3}\b", re.IGNORECASE
+)
+
+
+def looks_like_link(text: str) -> bool:
+    """LINKISH in the text as mails and calendars show it (third review of PR #35 by CS 2):
+    without the characters visible_text drops there, which hid the dot from the check
+    ("login.<zero-width space>ch" showed as "login.ch"), and in NFKC, which turns the dots that
+    only look like one into "." (U+2024 and U+FE52 in "login<dot>ch")."""
+    return LINKISH.search(unicodedata.normalize("NFKC", visible_text(text))) is not None
 
 
 PLACE_WITH_LINK = "Write the place without a link, and with a space after a dot (St. Gallen)."
@@ -370,7 +382,7 @@ class SetupIn(BaseModel):
             raise ValueError("Paste the meeting link, starting with https://.")
         # In person, the place is text: calendars show it as the place of the entry and make a
         # link in it clickable, where it could pose as one of the app (review of PR #35 by CS 2).
-        if not self.online and LINKISH.search(self.location):
+        if not self.online and looks_like_link(self.location):
             raise ValueError(PLACE_WITH_LINK)
         return self
 

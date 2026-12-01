@@ -18,7 +18,7 @@ from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
-from app.db import DbSession, utcnow
+from app.db import DbSession, release, utcnow
 from app.models import (
     Booking,
     BookingSetup,
@@ -139,6 +139,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             free_until=rules.free_cancel_until(slot.start),
             now=now,
         )
+        release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,
@@ -201,6 +202,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
         slot.deleted_at = now
     booking.calendar_sequence += 1  # FR-37: the cancellation replaces the invitation
     db.commit()
+    session_mail.give_back_deadline(booking, slot.start)  # FR-12 will not cancel it now
 
     partner_id = booking.booker_id if by_owner else slot.owner_id
     soon = slot.start - now < CANCEL_MAIL_ALWAYS  # a real cancellation: the partner must know
@@ -220,6 +222,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
             mail = you_cancelled_mail(to, item.partner, slot.start, removal)
         else:  # the feed drops the session by itself; nothing to tell the one who cancelled
             continue
+        release(db)  # nothing held while it is counted and sent (db.release)
         session_mail.send(
             mailer,
             mail,

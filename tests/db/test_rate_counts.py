@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, delete, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models as m
@@ -138,3 +138,51 @@ def test_requests_that_hold_their_connection_still_count():
             db.execute(delete(m.RateCount).where(m.RateCount.name == tag))
         requests.dispose()
         counting.kw["bind"].dispose()
+
+
+def test_counting_in_the_database_does_not_hold_the_limits_in_memory(budgets):
+    """Third review of PR #35 by CS 2: try_hit_all held the locks of the limits in memory while it
+    waited for the database (up to 5 s for the pool of the budgets), so every request with the
+    same limiter waited too. Now they are released first; a refusal there takes the hit back."""
+    make, tag = budgets
+    memory = RateLimiter(5, DAY)
+    shared = RateLimiter(1, DAY, shared=tag)
+    with make() as db:
+        db.execute(select(func.pg_advisory_lock(rate_limit._LOCK)))  # counting waits for it
+        waiting = threading.Thread(target=lambda: try_hit_all((memory, "ben"), (shared, "all")))
+        waiting.start()
+        time.sleep(0.3)
+        quick = threading.Thread(target=memory.try_hit, args=("carla",))
+        quick.start()
+        quick.join(timeout=1)
+        held_up = quick.is_alive()  # before: until the one waiting had counted
+        db.execute(select(func.pg_advisory_unlock(rate_limit._LOCK)))
+        db.commit()
+    waiting.join()
+    quick.join()
+    assert not held_up
+    assert shared.left("all") == 0
+    assert not try_hit_all((memory, "ben"), (shared, "all"))  # refused in the database
+    assert memory.left("ben") == 4  # the first hit only, the refused one taken back
+
+
+def test_a_mail_paid_ahead_counts_until_a_day_after_its_hour(budgets):
+    """Third review of PR #35 by CS 2: the cancellations of FR-12 were paid in the hour of the
+    reminder and went a day later, on top of that day's budget. Now they count for the hour of
+    the deadline: from now on, and still on the day they go. Given back for that hour; an undo
+    without an hour takes from hours up to now, not from one paid ahead."""
+    make, tag = budgets
+    limiter = RateLimiter(10, DAY, shared=tag)
+    deadline = datetime.now(UTC) + timedelta(hours=20)
+    assert try_hit_all((limiter, "all", 2, deadline))
+    assert limiter.try_hit("all")
+    assert limiter.left("all") == 7
+    with make() as db:
+        hours = select(m.RateCount.hour, m.RateCount.n).where(m.RateCount.name == tag)
+        rows = dict(db.execute(hours).all())
+    assert rows[rate_limit._hour(deadline)] == 2
+    limiter.undo("all")  # the mail of this hour
+    limiter.undo("all")  # nothing left up to now: the one paid ahead stays
+    assert limiter.left("all") == 8
+    limiter.undo("all", 2, deadline)
+    assert limiter.left("all") == 10
