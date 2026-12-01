@@ -17,7 +17,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 from app.models._columns import Json, str_enum, tz_datetime
-from domain.types import Reason
+from domain.types import Reason, Track
+
+TRACK_VALUES = ", ".join(f"'{t.value}'" for t in Track)
 
 SCORES = ("punctuality", "engagement", "preparation", "performance")
 
@@ -32,6 +34,8 @@ class Rating(Base):
             CheckConstraint(f"{s} IS NULL OR {s} BETWEEN 1 AND 5", name=f"{s}_range")
             for s in SCORES
         ),
+        # FR-13: only a track of the profile (security review of FR-13, like the scores above)
+        CheckConstraint(f"track IS NULL OR track IN ({TRACK_VALUES})", name="track_known"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

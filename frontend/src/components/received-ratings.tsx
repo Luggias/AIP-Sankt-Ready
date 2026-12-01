@@ -85,7 +85,7 @@ export function RatingDetails({ rating }: { rating: ReceivedRating }) {
               </div>
             ))}
           </dl>
-          {rating.track && Object.keys(rating.sub_feedback).length > 0 && (
+          {rating.track && SUB_FEEDBACK[rating.track] && Object.keys(rating.sub_feedback ?? {}).length > 0 && (
             <div className="grid gap-1 text-sm">
               <p className="text-muted-foreground">Point by point, for {label(rating.track)}:</p>
               <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">

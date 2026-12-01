@@ -10,6 +10,7 @@ suspended_students has no stand-in any more: it runs BWL 3's status() (merged wi
 stored points; tests in tests/api/test_suspension.py.
 """
 
+from contextlib import suppress
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -248,26 +249,27 @@ SUB_FEEDBACK: dict[Track, tuple[str, ...]] = {
 def sub_feedback_errors(
     no_show: bool, track: Track | None, points: dict[str, str], rated_tracks: list[str]
 ) -> list[str]:
-    """FR-13 (BWL 3, stand-in): messages for the student, [] if valid. Whether the track is one of
-    the rated student's is the app's check: domain/ does not know the profiles."""
-    validate = getattr(ratings_blacklist, "validate_sub_feedback", None)
+    """FR-13 (BWL 3, stand-in): messages for the student, [] if valid. The allow-list of points
+    and levels always applies here, also once BWL 3 has its own check, which is added on top
+    (security review of FR-13). Whether the track is one of the rated student's is the app's
+    check: domain/ does not know the profiles. Issue #36 proposes the check inside
+    validate_rating; until it is agreed there, this hook looks for validate_sub_feedback, and
+    switching to BWL 3's version may need a change here."""
     errors: list[str] = []
+    if no_show and (track is not None or points):
+        errors.append("A no-show rating has no feedback per track.")
+    elif track is None and points:
+        errors.append("Choose the track the feedback is for.")
+    elif track is not None:
+        allowed = SUB_FEEDBACK[track]
+        if any(key not in allowed for key in points):
+            errors.append("This feedback point does not belong to the chosen track.")
+        if any(level not in SUB_LEVELS for level in points.values()):
+            errors.append("Each feedback point is strong, ok or work on it.")
+    validate = getattr(ratings_blacklist, "validate_sub_feedback", None)
     if validate is not None:
-        try:
-            errors = list(validate(no_show, track, points))
-        except NotImplementedError:
-            validate = None
-    if validate is None:
-        if no_show and (track is not None or points):
-            errors.append("A no-show rating has no feedback per track.")
-        elif track is None and points:
-            errors.append("Choose the track the feedback is for.")
-        elif track is not None:
-            allowed = SUB_FEEDBACK[track]
-            if any(key not in allowed for key in points):
-                errors.append("This feedback point does not belong to the chosen track.")
-            if any(level not in SUB_LEVELS for level in points.values()):
-                errors.append("Each feedback point is strong, ok or work on it.")
+        with suppress(NotImplementedError):
+            errors += [e for e in validate(no_show, track, points) if e not in errors]
     if track is not None and track.value not in rated_tracks:
         errors.append("Choose one of the tracks your partner prepares for.")
     return errors

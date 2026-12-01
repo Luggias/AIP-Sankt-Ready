@@ -29,8 +29,13 @@ def upgrade() -> None:
         "ratings",
         sa.Column("sub_feedback", JSON, nullable=False, server_default=sa.text("'{}'")),
     )
+    tracks = "'consulting', 'law', 'investment_banking', 'private_equity', 'other'"
+    op.create_check_constraint(
+        op.f("ck_ratings_track_known"), "ratings", f"track IS NULL OR track IN ({tracks})"
+    )
 
 
 def downgrade() -> None:
+    op.drop_constraint(op.f("ck_ratings_track_known"), "ratings", type_="check")
     op.drop_column("ratings", "sub_feedback")
     op.drop_column("ratings", "track")

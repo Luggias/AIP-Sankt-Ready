@@ -5,7 +5,7 @@ import { AppShell, SessionTime } from "@/components/app-shell"
 import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { errorMessage } from "@/lib/auth"
+import { errorMessage, type Track } from "@/lib/auth"
 import {
   MAX_FEEDBACK,
   type RatingInput,
@@ -16,9 +16,7 @@ import {
   type SubLevel,
   useRate,
 } from "@/lib/ratings"
-import type { Track } from "@/lib/auth"
-import { label } from "@/lib/slots"
-import { useOverview } from "@/lib/slots"
+import { label, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
@@ -61,7 +59,7 @@ export function RatePage() {
           <RatingForm
             bookingId={session.id}
             partner={session.partner.name.split(" ")[0]}
-            partnerTracks={session.partner.tracks.filter((t): t is Track => t in SUB_FEEDBACK)}
+            partnerTracks={session.partner.tracks.filter((t): t is Track => Object.hasOwn(SUB_FEEDBACK, t))}
             noShowFrom={session.no_show_from}
           />
         </>
@@ -125,7 +123,8 @@ function RatingForm({
         no_show: false,
         ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
         feedback,
-        ...(track ? { track, sub_feedback: sub } : {}),
+        // only with at least one point: a preselected track alone says nothing (code review of FR-13)
+        ...(track && Object.keys(sub).length > 0 ? { track, sub_feedback: sub } : {}),
       }
     }
     rate.mutate(body, { onSuccess: () => navigate("/overview?rated", { replace: true }) })
@@ -267,6 +266,7 @@ function SubFeedback({
   value: Record<string, SubLevel>
   onChange: (value: Record<string, SubLevel>) => void
 }) {
+  const id = useId()
   return (
     <fieldset className="grid gap-4 rounded-2xl border px-5 py-4">
       <legend className="px-1 text-sm font-medium">How did {partner} do, point by point? (optional)</legend>
@@ -284,10 +284,10 @@ function SubFeedback({
         <ul className="grid gap-3">
           {SUB_FEEDBACK[track].map((point) => (
             <li key={point.key} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm" id={`sub-${point.key}`}>
+              <span className="text-sm" id={`${id}-${point.key}`}>
                 {point.label}
               </span>
-              <span role="group" aria-labelledby={`sub-${point.key}`} className="flex gap-1">
+              <span role="group" aria-labelledby={`${id}-${point.key}`} className="flex gap-1">
                 {SUB_LEVELS.map((level) => {
                   const on = value[point.key] === level.value
                   return (

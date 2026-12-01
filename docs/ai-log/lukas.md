@@ -538,3 +538,8 @@ abwählen, für freiwillige Punkte sind es deshalb Knöpfe mit `aria-pressed`.
 
 **Gelernt:** Bei einem Modul eines anderen Teams lieber daneben speichern als dessen Typen ändern; der Vorschlag im
 Issue sagt, wie es später zusammenkommt.
+Die unabhängigen Reviews (Code und Security) fanden nichts Wichtiges. Umgesetzt: Die eigene Prüfung von Punkten und
+Stufen gilt immer, auch wenn BWL 3 eine liefert (sonst könnte eine lockere Version freien Text durchlassen); Länge
+von Schlüssel und Wert begrenzt, höchstens 4 Punkte; eine Prüfung in der Datenbank, dass nur bekannte Tracks
+stehen; der vorgewählte Track geht nur mit mindestens einem Punkt mit (sonst scheitert die ganze Bewertung, wenn
+die andere Person ihre Tracks inzwischen geändert hat); `Object.hasOwn` statt `in`; eindeutige IDs mit `useId`.

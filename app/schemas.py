@@ -402,7 +402,13 @@ class RatingIn(BaseModel):
     # FR-13: the partner's target track the feedback is for, and per point of it "strong", "ok"
     # or "work_on" (rules.SUB_FEEDBACK); every point optional, checked by rules.sub_feedback_errors.
     track: Track | None = None
-    sub_feedback: Annotated[dict[str, str], Field(max_length=8)] = {}
+    sub_feedback: Annotated[
+        dict[
+            Annotated[str, StringConstraints(max_length=30)],
+            Annotated[str, StringConstraints(max_length=10)],
+        ],
+        Field(max_length=4),
+    ] = {}
 
 
 class RatingOut(BaseModel):
