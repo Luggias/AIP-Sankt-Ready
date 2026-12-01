@@ -340,15 +340,20 @@ def test_fr16_a_no_show_is_listed_without_scores(pair, db: Session):
 # FR-15 and NFR-2: others see the averages of three scores, never performance or feedback.
 
 SECRET = "Private feedback for Anna only"
+SHEET_SECRET = "Private comment on the sheet"  # FR-13: as private as the feedback
 SEARCH = {"track": "consulting", "format": "technical", "languages": ["de"]}
 
 
 def anna_rated_three_times(db: Session, anna: TestClient, ben: TestClient) -> None:
-    """Ben rates three sessions with Anna: punctuality 5, 4, 3; performance 1; secret feedback.
-    Anna rates Ben back, so Ben's ratings are revealed."""
+    """Ben rates three sessions with Anna: punctuality 5, 4, 3; performance 1; secret feedback
+    and a secret comment on the feedback sheet (FR-13, review of #39 by CS 1). Anna rates Ben
+    back, so Ben's ratings are revealed. The sessions are technical; Anna prepares for
+    consulting."""
+    sheet = {"mental_math": {"score": 2, "comment": SHEET_SECRET}}
     for punctuality in (5, 4, 3):
         booking = session(db, anna, ben, timedelta(hours=2))
         body = {**GOOD, "punctuality": punctuality, "performance": 1, "feedback": SECRET}
+        body |= {"track": "consulting", "sub_feedback": sheet}
         assert rate(ben, booking, **body).status_code == 201
         assert rate(anna, booking, **GOOD).status_code == 201
 
@@ -397,9 +402,11 @@ def test_nfr2_a_third_student_sees_no_performance_or_feedback_anywhere(
             response = carla.get(path, params=SEARCH if path == "/api/search" else None)
             called.append(path)
             assert SECRET not in response.text, path
+            assert SHEET_SECRET not in response.text, path
             assert '"performance"' not in response.text or path == "/api/ratings/received", path
     assert {"/api/search", "/api/overview", "/api/ratings/received", "/api/me"} <= set(called)
     assert carla.get("/api/ratings/received").json()["ratings"] == []
+    assert SHEET_SECRET in anna.get("/api/ratings/received").text  # it was stored and is Anna's
 
 
 def test_fr16_a_rating_is_revealed_after_the_answer_or_after_7_days(pair, db: Session):

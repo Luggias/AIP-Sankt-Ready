@@ -1,7 +1,10 @@
 """FR-13: feedback per point of a target track (issue #36)
 
-Written by hand. Two columns in ratings: the track the rater chose, and per point of it one of
-"strong", "ok", "work_on" (rules.SUB_FEEDBACK). Existing ratings have none.
+Written by hand. Two columns in ratings: the track the rater chose (none for personal fit), and
+the feedback sheet, per criterion {"score": 1-5, "comment": text}, each part optional, after
+SUB_FEEDBACK per format and track in domain/ratings_blacklist.py (BWL 3, PR #42). The first draft
+of this PR stored "strong", "ok" or "work_on" per point; the columns are the same. Existing
+ratings have none.
 
 Revision ID: a2b8736c8032
 Revises: 6ce774e61946

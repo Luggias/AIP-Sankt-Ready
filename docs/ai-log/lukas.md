@@ -737,3 +737,7 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
   CR). Jetzt `re.sub(r"\r+\n", "\n", …)`: Ein zweiter Durchgang ändert nichts, gespeichert ist, was geprüft wurde.
   Test dazu, Gegenprobe mit dem alten `replace` rot. **Gelernt:** Wird dieselbe Normalisierung an zwei Stellen
   angewendet, muss sie idempotent sein, sonst prüft die zweite Stelle einen anderen Text, als gespeichert wird.
+- **Review von CS 1 auf `33cdad1`** (kam vor meinem letzten Push, erst danach gelesen): CRLF war schon erledigt.
+  Neu: Der NFR-2-Test (eine dritte Person ruft jede GET-Route auf) legt das Geheimnis jetzt auch in einen
+  Kommentar des Bogens und prüft, dass es gespeichert wurde und nur Anna es sieht; der Docstring der Migration
+  beschreibt den Bogen statt der drei Stufen. Die Migration hänge ich um, sobald #35 oder #39 zuerst gemerged ist.
