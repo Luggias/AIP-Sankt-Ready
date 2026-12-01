@@ -36,6 +36,7 @@ from app.repositories import (
     booking_limit,
     is_booked,
     received_with_sessions,
+    sub_feedback_received,
     to_domain_slot,
 )
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
@@ -275,6 +276,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     public = rules.public_scores(db, partners, now)  # FR-15
     # FR-17: the partners' revealed ratings of me, by booking
     received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
+    sub = sub_feedback_received(db, user.id, received)  # FR-13, with the rating (FR-17)
 
     joinable = can_join_calls(db, user.id, now)  # ADR-0006: "Join" only if the token is given
     upcoming, past = [], []
@@ -308,7 +310,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
                 )
                 else None
             ),
-            received=received_out(*received[booking.id]) if booking.id in received else None,
+            received=received_out(*received[booking.id], *sub.get(booking.id, (None, {})))
+            if booking.id in received
+            else None,
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)

@@ -19,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Point, Profile, Reason, Slot
+from domain.types import Booking, Format, Gpa, Point, Profile, Reason, Slot, Track
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -220,3 +220,26 @@ def free_cancel_until(start: datetime) -> datetime:
     """FR-10 for the pages: until when cancelling gives no point. The same rule as
     cancellation_points above; if BWL 2 changes it there, change it here too."""
     return start - LATE_CANCEL
+
+
+# FR-13: "detailed sub-feedback points per target track" (issue #36). The criteria, the 1-5
+# scale with its anchors and the check are BWL 3's (domain/ratings_blacklist.py, SUB_FEEDBACK
+# per format and track, validate_sub_feedback); the app adds what domain/ cannot know.
+
+
+def sub_feedback_errors(
+    no_show: bool,
+    track: Track | None,
+    points: dict[str, dict],
+    rated_tracks: list[str],
+    slot_format: Format,
+) -> list[str]:
+    """FR-13: messages for the student, [] if valid. BWL 3's check of the criteria, scores and
+    comments for the session's format and the chosen track, then the app's own: the track must
+    be one the rated student prepares for (domain/ does not know the profiles)."""
+    errors = ratings_blacklist.validate_sub_feedback(
+        no_show, track, points, slot_format=slot_format
+    )
+    if track is not None and track.value not in rated_tracks:
+        errors.append("Choose one of the tracks your partner prepares for.")
+    return errors

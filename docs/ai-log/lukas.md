@@ -604,6 +604,79 @@ Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-
 Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
 `sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
 
+## 2026-12-01: FR-13, Teilfeedback pro Ziel-Track
+
+**Prompt (gekürzt):** > Ja, starte mit FR-13 und räume auf.
+
+**Was zurückkam:** Zuerst ein Vorschlag und drei Fragen an mich (Skala, Pflicht, wer schreibt an Aurel). Mein
+Entscheid: drei Stufen «Strong / OK / Work on it», jeder Punkt freiwillig, Issue an Aurel von mir (#36). Dann die
+App: zwei Spalten in `ratings` (Migration `a2b8736c8032`), die Regel als Platzhalter in `rules.py` (wie bei den
+anderen Regeln von BWL), die Prüfung, dass der Track einer der anderen Person ist, das Formular auf der
+Bewertungsseite und die Anzeige bei den erhaltenen Bewertungen und in der Übersicht.
+
+**Was ich geprüft oder korrigiert habe:** `domain/` (BWL 3) bleibt unverändert; die neuen Felder gehen nicht in
+BWL 3s `Rating`, sondern daneben in die Datenbank. Mutationen: Prüfung des Tracks, der Stufen, des No-Show und
+das Speichern schlagen je in einem Test fehl. Nicht im Browser angesehen.
+
+**Fehler / Debugging:** Der erste Lauf scheiterte, weil die Route BWL 3s `Rating` aus `body.model_dump()` baut,
+und das enthielt jetzt die neuen Felder; sie sind dort ausgenommen. Eine Radio-Gruppe lässt sich nicht
+abwählen, für freiwillige Punkte sind es deshalb Knöpfe mit `aria-pressed`.
+
+**Gelernt:** Bei einem Modul eines anderen Teams lieber daneben speichern als dessen Typen ändern; der Vorschlag im
+Issue sagt, wie es später zusammenkommt.
+Die unabhängigen Reviews (Code und Security) fanden nichts Wichtiges. Umgesetzt: Die eigene Prüfung von Punkten und
+Stufen gilt immer, auch wenn BWL 3 eine liefert (sonst könnte eine lockere Version freien Text durchlassen); Länge
+von Schlüssel und Wert begrenzt, höchstens 4 Punkte; eine Prüfung in der Datenbank, dass nur bekannte Tracks
+stehen; der vorgewählte Track geht nur mit mindestens einem Punkt mit (sonst scheitert die ganze Bewertung, wenn
+die andere Person ihre Tracks inzwischen geändert hat); `Object.hasOwn` statt `in`; eindeutige IDs mit `useId`.
+
+## 2026-12-01: FR-13, Review von #39 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Drei kleine Punkte von Thierry, alle umgesetzt: Der Server speichert den Track jetzt nur mit
+mindestens einem Punkt, wie die Seite (ein Track allein wird nirgends gezeigt). Ein Test liest die Punkte und
+Stufen aus `frontend/src/lib/ratings.ts` und vergleicht sie mit `rules.SUB_FEEDBACK`, damit die zwei Listen nicht
+auseinanderlaufen. Ein Test prüft, dass Ben die Punkte vor dem Aufdecken weder in `/api/ratings/received` noch
+in der Übersicht sieht und danach in der Übersicht schon.
+
+**Was ich geprüft oder korrigiert habe:** Drei Mutationen, jede lässt einen Test fehlschlagen: Track ohne Punkte
+wieder speichern, einen Schlüssel in `ratings.ts` umbenennen, die Punkte in der Übersicht weglassen.
+
+**Fehler / Debugging:** Nach der ersten Mutation stellte ich die Datei mit `git checkout` zurück und verlor so
+auch meine eigene, noch nicht committete Änderung; der Testlauf danach zeigte es nicht, erst `git diff`. Neu
+eingefügt und den Test noch einmal laufen lassen.
+
+**Gelernt:** Für Mutationen eine Kopie der Datei sichern, nicht `git checkout`, solange eigene Änderungen offen sind.
+Die unabhängige Code-Review dieser Änderung fand, dass ein Track ohne Punkte zwar nicht gespeichert, aber noch
+geprüft wurde: Ein Track, den die andere Person nicht mehr hat, oder einer mit einem No-Show lehnte die ganze
+Bewertung ab. Jetzt fällt der Track vor der Prüfung weg (neuer Test, Mutation schlägt fehl); der Test auf den
+gespeicherten Track filtert auf die bewertende Person, statt auf die Reihenfolge der Zeilen zu vertrauen. Die
+Security-Review fand nichts.
+
+## 2026-12-01: Threat Model A12 nach PR #40
+
+**Prompt (gekürzt):** > Bitte reviewe #35 und fahre danach mit A12 fort.
+
+**Was zurückkam:** A12 nennt jetzt `validate_rating` im Modul von BWL 3 als Hauptprüfung (seit PR #40, Issue
+#29) und die Route als zweite Absicherung, mit den Tests aus Modul und API. Im Plan ist der Vorschlag an BWL 3
+abgehakt.
+
+**Was ich geprüft oder korrigiert habe:** Die genannten Testnamen gibt es auf `main` (`grep`). Am Verhalten ändert
+sich nichts, nur die Beschreibung.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Wenn eine Regel von der App ins Modul eines anderen Teams wandert, auch das Threat Model nachführen;
+sonst steht dort weiter «Vorschlag», obwohl es längst gilt.
+Die unabhängigen Reviews: Security ohne Befunde. Die Code-Review fand zwei Kleinigkeiten, beide korrigiert: A12
+sagte «die Route prüft dieselbe Regel», dabei prüft nur die Route den Videocall (jetzt ausdrücklich, damit
+niemand die Prüfung in der Route für überflüssig hält); im Plan hing ein Satz zu FR-15 am Punkt zum No-Show, jetzt
+ein eigener Punkt. Dazu der Test der zweiten Absicherung im Testplan.
+Review von CS 1 (PR #44): Ich hatte «nur in der Route» geschrieben; die Prüfung steckt in `ratings.no_show_allowed`,
+das auch die Übersicht (`no_show_from`) und die Blacklist (`provisional_until`) nutzen. Korrigiert. Dazu im Testplan
+die Zeile von BWL 3 nachgeführt (126 Testfunktionen, 181 Fälle mit `parametrize`, gezählt nach dem Merge von #42).
+
 ## 2026-12-01: FR-13 Teilfeedback wie ein Feedbackbogen, Commit auf #42 (BWL 3)
 
 **Prompt (gekürzt):** > #42 möchte ich doch noch nicht mergen. Feedbacks an diesem Vorbild strukturieren
@@ -636,3 +709,58 @@ Fit musste man einen Track wählen, der nichts ändert; einige Anker wiederholte
 «Explaining» doppelte «Communication». Alles behoben, 6 weitere Mutationen, jede gefunden. Was #39 für die
 Kommentare braucht (Schema mit 8 Einträgen, Strip, Ausgabe nur an die bewertete Person, nie in Mails oder Logs),
 steht für die Umstellung von #39 an.
+
+## 2026-12-01: FR-13, die App auf den Feedbackbogen von #42 umgestellt (Branch `cs2/sub-feedback`)
+
+**Prompt (gekürzt):** > yes, start with #43 then #41 then #39 (Reviews von #43 und #41, danach #39 auf das Modul
+aus #42 umstellen).
+
+**Was zurückkam:**
+- `main` und `bwl3/sub-feedback` in den Branch gemerged; der Merge von #42 und die Umstellung in einem Commit, weil
+  `validate_sub_feedback` jetzt `slot_format` verlangt und der alte Aufruf in `rules.py` sonst gebrochen wäre.
+- Backend: `rules.py` ohne eigene Listen, prüft nur noch die Tracks der Person; Schema `SubPoint` (Score als
+  StrictInt, Kommentar gekürzt, höchstens 500 Zeichen, leer wird `None`), höchstens 8 Kriterien; die Route gibt
+  das Format des Slots mit und speichert bei Personal Fit keinen Track; `GET /api/ratings/criteria` liefert
+  Kriterien, Anker und Skala aus dem Modul.
+- Frontend: Bewertungsseite mit Bogen (Skala einmal oben, pro Kriterium 1 bis 5 mit Ankern, Kommentar hinter «Add a
+  comment», General impression zuletzt, das Feedback heisst jetzt «Summary»); beim Wechsel des Tracks bleiben
+  gemeinsame Kriterien stehen. Die erhaltene Bewertung zeigt Scores und Kommentare als reinen Text.
+- `tests/api/test_sub_feedback.py` neu geschrieben (14 Tests), der Test auf gleiche Schlüssel im Frontend ist weg,
+  weil es keine Kopie mehr gibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Erster Testlauf: 6 rot. Ein Kriterium aus Technical ging bei einem vermeintlichen Case durch; die gemeinsame
+  Fixture veröffentlicht Technical-Slots. Jeder Test der Datei setzt das Format jetzt selbst.
+- `StringConstraints` auf `str | None` nicht verlässlich, deshalb auf `str` und ein Validator für leere Kommentare;
+  geprüft, dass 500 Zeichen mit Leerzeichen davor und danach durchgehen.
+- Im Browser (headless Chrome, Testdaten in der Scratch-DB): Bogen ausfüllen und senden, gesendeter Body
+  mitgeschnitten (leerer Kommentar fehlt, Track dabei), Fit ohne Trackwahl, Ansicht bei Ben mit `<b>` als Text,
+  keine Fehler in der Konsole, keine horizontale Scrollbar. Auf 390 px brach die Legende der Skala um; korrigiert.
+- Suite 864 grün, oxlint und tsc sauber.
+
+**Gelernt:** Eine geteilte Test-Fixture legt Annahmen fest, die man nicht sieht (hier das Format). Ein Test, der
+etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture statt der Regel.
+- **Unabhängige Reviews (Code und Security):** keine wichtigen Befunde. Umgesetzt: Ausgabe mit eigenem,
+  nachsichtigem Modell (`SubPointOut`), damit spätere Grenzen des Moduls alte Bewertungen nicht unlesbar machen;
+  gespeicherte Einträge nur mit `score` und `comment` (Test mit einer Zeile des ersten Entwurfs, Gegenprobe: ohne
+  Filter rot); Hinweis, wenn der Bogen lädt oder nicht geladen werden kann; im Bogen steht, dass seine Scores das
+  Niveau für ein Angebot messen (oben auf der Seite gilt «1 = poor, 5 = excellent»); die erhaltene Bewertung nennt,
+  was 3 und 5 heissen; kein leeres `<dd>`; «Tap a chosen score again» nach oben; Hinweis bei mehreren Tracks; auf
+  dem Handy Name über den Knöpfen. Nicht umgesetzt: Zeichenzähler; beim Tippen hält `maxLength` bei 500 an, ein
+  längerer eingefügter Text wird aber still gekürzt (offen, im PR erwähnt).
+- **Fehler von mir:** `npx prettier --write` ohne Konfiguration hatte die drei Dateien auf Semikolons und 80
+  Spalten umformatiert, das halbe Diff war Formatierung. Mit `--no-semi --print-width 120` ändert Prettier die
+  alten Fassungen dieser Dateien nicht; damit neu formatiert.
+- **Nach dem Merge von #42:** Aurel hatte vor dem Merge ergänzt, dass `\r\n` als ein Zeilenumbruch zählt und die
+  App ihn vor der Prüfung in `\n` umwandelt und so speichert. `main` in #39 gemerged (ohne Konflikt) und die
+  Umwandlung in `SubPoint` als Validator vor der Längenprüfung eingebaut, damit 500 Zeichen mit `\r\n` gleich
+  gezählt werden wie im Modul. Test dazu (auch: einzelnes `\r` bleibt abgelehnt), Gegenprobe ohne Validator rot.
+- **Unabhängige Security-Review dieser Änderung:** Mit `replace` im Schema und nochmals im Modul wurde
+  `"a\r\r\nb"` als `"a\nb"` geprüft, aber als `"a\r\nb"` gespeichert (gering: nur ein CRLF-Paar, nie ein einzelnes
+  CR). Jetzt `re.sub(r"\r+\n", "\n", …)`: Ein zweiter Durchgang ändert nichts, gespeichert ist, was geprüft wurde.
+  Test dazu, Gegenprobe mit dem alten `replace` rot. **Gelernt:** Wird dieselbe Normalisierung an zwei Stellen
+  angewendet, muss sie idempotent sein, sonst prüft die zweite Stelle einen anderen Text, als gespeichert wird.
+- **Review von CS 1 auf `33cdad1`** (kam vor meinem letzten Push, erst danach gelesen): CRLF war schon erledigt.
+  Neu: Der NFR-2-Test (eine dritte Person ruft jede GET-Route auf) legt das Geheimnis jetzt auch in einen
+  Kommentar des Bogens und prüft, dass es gespeichert wurde und nur Anna es sieht; der Docstring der Migration
+  beschreibt den Bogen statt der drei Stufen. Die Migration hänge ich um, sobald #35 oder #39 zuerst gemerged ist.

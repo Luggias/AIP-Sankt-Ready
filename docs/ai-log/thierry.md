@@ -1734,3 +1734,18 @@ schlägt fehl.
   Rollback und ohne das neue Limit scheitert je ein Test.
 - Abgewogen mit CS 2s Punkt der dritten Runde (Slots ohne Setup bis zum Beginn belegt): Mit 5 bleibt das für
   ehrliche Personen aus; offen in Threat Model und Antwort genannt, damit CS 2 widersprechen kann.
+
+## 2026-12-01: `main` in #35 nach dem Merge von #39, Migration umgehängt (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** #39 ist gemerged.
+
+**Was zurückkam:**
+- `main` gemergt. Konflikte nur in den Imports von `app/api/bookings.py` und `app/api/ratings.py`; beide
+  Seiten behalten (die Grenzen aus #35, `sub_feedback_received` und der Feedbackbogen aus #39,
+  `ReleasingRoute` aus #35).
+- Wie mit CS 2 abgemacht, hängt der Zweite um: `7a1c4e9b2f30` hängt jetzt an `a2b8736c8032` statt an
+  `6ce774e61946`. Die beiden ändern verschiedene Tabellen, die Reihenfolge spielt keine Rolle.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegen ein frisches Postgres 16: ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, die Kette rauf, zurück bis
+  `6ce774e61946` und wieder rauf; ganze Suite 991 grün.
