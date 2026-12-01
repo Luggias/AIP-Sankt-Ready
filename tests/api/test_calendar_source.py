@@ -748,3 +748,66 @@ def test_35_the_tick_runs_on_when_the_suspensions_cannot_be_read(client: TestCli
     for job in ("suspension_cancellations", "suspension_lifted", "session_reminders"):
         assert counts[f"{job}_failed"] == 1
     assert "setup_reminders" in counts and "calendars_synced" in counts
+
+
+# --- Review of PR #41 by CS 2 ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("read", ["busy times", "error"])
+def test_connecting_the_same_link_again_while_the_tick_reads_it_wins(
+    anna, server, db: Session, monkeypatch, read
+):
+    """The tick compared only the link. Disconnecting and connecting the same link again while it
+    read let it write its older result over what the connect had just read, or its error right
+    after the student connected. It compares when the link was connected too (busy.sync)."""
+    soon = quarter_hour(timedelta(days=2))
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+
+    def fetch_while_the_student_connects_again(url, user="page"):
+        monkeypatch.setattr(busy, "fetch", lambda url, user="page": ics_with())  # read now
+        assert anna.delete("/api/calendar/source").status_code == 204
+        assert connect(anna).status_code == 200
+        if read == "error":
+            raise busy.SourceError("The calendar server answered 404. Is it still published?")
+        return ics_with((soon, soon + timedelta(hours=1)))  # what the link said before
+
+    monkeypatch.setattr(busy, "fetch", fetch_while_the_student_connects_again)
+    jobs.sync_calendars(db, later)
+    db.expire_all()
+    assert busy_rows(db) == []  # what the connect read
+    state = anna.get("/api/calendar").json()
+    assert state["connected"] is True
+    assert state["error"] is None
+
+
+def test_a_link_removed_after_the_tick_began_is_not_read(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """The tick loads the due calendars at its start. Ben disconnects while it reads Anna's: his
+    link was still read once (and the result thrown away). It checks the link before reading."""
+    sign_up(client, outbox)
+    ben = TestClient(client.app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    connect(client)
+    connect(ben)
+    rows = list(db.scalars(select(m.CalendarSettings)))
+    anna_row = next(r for r in rows if r.student_id != ben_id(db))
+    anna_row.source_synced_at -= timedelta(minutes=1)  # Anna's is read first
+    db.commit()
+    later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
+    read: list[str] = []
+
+    def fetch(url, user="page"):
+        read.append(user)
+        if len(read) == 1:  # while the tick reads Anna's calendar
+            assert ben.delete("/api/calendar/source").status_code == 204
+        return ics_with()
+
+    monkeypatch.setattr(busy, "fetch", fetch)
+    jobs.sync_calendars(db, later)
+    assert read == ["tick"]  # Anna's only
+    db.expire_all()
+    assert db.get(m.CalendarSettings, ben_id(db)).source_url is None
+    assert db.get(m.CalendarSettings, anna_row.student_id).source_synced_at == later

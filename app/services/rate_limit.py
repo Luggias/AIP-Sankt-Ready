@@ -503,8 +503,9 @@ calendar_connects_by_student = RateLimiter(10, HOUR)
 
 # The token of the video call (ADR-0006): only the two students of a session get one, and only
 # around it, so there is little to gain. A limit per student anyway, like the routes of auth.py
-# (second review of #34 by CS 2). Each load of the call page takes one, "Join" after 20 minutes
-# another: 60 leave room for reloading on a bad connection. Every request counts.
+# (second review of #34 by CS 2). Each load of the call page takes one and "Join" another (review of
+# #37 by CS 2): 60 leave room for 30 tries, enough for reloading on a bad connection. Every request
+# counts.
 call_tokens_by_student = RateLimiter(60, HOUR)
 
 ALL = [

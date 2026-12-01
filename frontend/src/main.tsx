@@ -5,6 +5,7 @@ import { createBrowserRouter } from "react-router"
 import { RouterProvider } from "react-router/dom"
 
 import "./index.css"
+import "@/lib/reload-from-cache"
 import { RequireAuth } from "@/components/require-auth"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
 import { BlacklistPage } from "@/pages/blacklist"

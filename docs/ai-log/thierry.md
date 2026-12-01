@@ -1429,6 +1429,130 @@ das Menü des roten Knopfs ist im Vollbild sichtbar.
   gelegt): Kamera in der Vorschau ausgesteckt, gedrosselte Verbindung, Mikrofon in den ersten Sekunden,
   Kamera aus, Gerätenamen nach Abmelden und abgelaufener Sitzung. Alle fünf Fälle wie erwartet.
 
+## 2026-12-01: Sicherheitsreview CS 2 zu #37, zwei Punkte zur Call-Seite (Branch `cs1/call-review-37`)
+
+**Prompt (gekürzt):** Die zwei Punkte zur Call-Seite aus der Antwort von CS 2 auf PR #37 in einem eigenen
+kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vorschau nehmen, und
+`forgetCallDevices` soll auch die Daten des Zoom-SDK im `sessionStorage` löschen.
+
+**Was zurückkam:**
+- «Join» holt immer ein neues Token; `TOKEN_FRESH_FOR` und die Wiederverwendung sind weg. Ein 401 dabei
+  (abgemeldet in einem anderen Tab) führt wie beim Laden der Seite zum Login.
+- Im Bundle des SDK 2.6.10 den Schlüssel gefunden: `zoom-storage-` und Zooms Meeting-ID, base64 URL-sicher
+  ohne `=`. `forgetCallDevices` löscht jeden solchen Schlüssel im `sessionStorage`.
+- Kommentar zum Limit angepasst: zwei Tokens pro Versuch, 60 pro Stunde lassen 30 Versuche.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Dekodierung mit Schlüsseln geprüft, wie das SDK sie bildet (in Node nachgebaut), auch mit `-` und `_`
+  im Schlüssel; andere Schlüssel bleiben.
+- Im Bundle nachgesehen, dass Zoom den Eintrag beim Verlassen selbst löscht; er bleibt nur, wenn die Seite
+  während des Calls verlassen wird.
+- 757 Tests grün (10 ohne Postgres übersprungen); ruff, oxlint und TypeScript sauber.
+- Danach selbst in Chrome mit echtem Call getestet: funktioniert.
+
+## 2026-12-01: Review CS 2 zu #43, die Kleinigkeiten (Branch `cs1/call-review-37`)
+
+**Prompt (gekürzt):** Die Kleinigkeiten aus der Freigabe von CS 2 zu #43 noch im PR umsetzen.
+
+**Was zurückkam:**
+- **Version:** Der Agent sah im Toolkit nach: Sein Bundle importiert `@zoom/videosdk` nicht, es bringt eine
+  eigene Kopie des SDK 2.6.0 mit. Kommentare in `lib/call.ts` und die ADR zeigen jetzt aufs Toolkit 2.6.0-1;
+  im letzten Eintrag oben stand noch «SDK 2.6.10». Die alte Regel mit 20 Minuten ist in der ADR als überholt
+  markiert.
+- **Daten im `localStorage`:** Der Agent ging alle Schlüssel durch, die die Kopie im Toolkit schreibt.
+  `forgetCallDevices` löscht jetzt auch `laplace-device-id` und `laplace-uuid` (Hinweis von CS 2, als
+  Schlüssel base64 mit `=`), dazu `probing_rid` (Zooms Tracking-ID des letzten Verbindungstests) und
+  `epr_suggested` (die zuletzt im Chat benutzten Emojis). Name und Avatar schreibt das Toolkit nur aus
+  seiner eigenen Vorschau, die bei uns aus ist.
+- **«Try again»:** Kommt das Token für «Join» wegen fehlender Verbindung (auch 502 und 504) oder 429 nicht,
+  bleibt die Vorschau mit Meldung und «Try again»; alles andere wie bisher.
+- **Token im Browser:** ein Satz in der ADR, dass ein absichtlich kopiertes Token weiter 30 Minuten gilt,
+  dieselbe Lücke wie beim Storno.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die base64-Schlüssel in Node nachgerechnet, wie das SDK sie bildet (CryptoJS, Standard-base64).
+- Im eingebauten Browser gegen ein nachgebautes Backend getestet (ohne Zoom): ohne Verbindung, 429 und 502
+  bleibt die Vorschau mit «Try again», 409 führt zur Fehlerseite, 401 zum Login, und alle Schlüssel sind
+  danach weg, fremde bleiben. Nicht mit echtem Call geprüft.
+- oxlint und TypeScript sauber.
+
+**Fehler / Debugging:** Der neue Prop hiess zuerst `problem` und überdeckte in der Vorschau eine Funktion
+gleichen Namens; TypeScript meldete es, jetzt `joinError`.
+
+**Gelernt:** Ein Paket in `node_modules` ist nicht unbedingt der Code, der läuft. Vor einer Versionsangabe
+im Bundle nachsehen, was tatsächlich importiert wird.
+
+## 2026-12-01: Zeilensperren des Kalender-Ticks gegen Postgres (Branch `cs1/calendar-sync-locks`, offen aus #14)
+
+**Prompt (gekürzt):** Den Postgres-Test für die Zeilensperren von `busy.sync` schreiben, den CS 2 in der Review
+von #14 verlangt hat (SQLite setzt Sperren nicht durch). Ich hatte ihn als Issue nach dem Merge vorgeschlagen,
+angelegt wurde aber weder das Issue noch der Test. Eigener Branch, zuerst ohne PR; danach als #41 geöffnet.
+
+**Was zurückkam:**
+- 7 Testfälle in `tests/db/test_nfr3_concurrency.py`, im Stil der anderen Postgres-Tests (Threads, `engine`, nur
+  mit `TEST_DATABASE_URL`). Abruf und Parser sind ersetzt. Die Reihenfolge setzen Events, eine Barriere und
+  Postgres selbst (`pg_blocking_pids`: Wartet die andere Verbindung auf meine Sperre?), nicht `sleep`.
+- Trennen oder neuer Link, während der Tick liest (4 Fälle, mit gelesenen Zeiten oder mit Fehler): Die Änderung
+  gewinnt; weder die Belegt-Zeiten noch der Fehler des alten Links kommen zurück. Die Sessions sind wie in der App
+  (`expire_on_commit=False`), sonst würde der Test `populate_existing` gar nicht prüfen.
+- Dasselbe, während der Tick speichert (2 Fälle): Die Änderung wartet auf die Sperre und ersetzt danach, was der
+  Tick gespeichert hat.
+- Zwei Ticks gleichzeitig für denselben Kalender (zwei Repliken beim Wechsel der Revision; `_SYNCING` gilt nur im
+  Prozess): eine Liste von Belegt-Zeiten, `source_synced_at` vom selben Tick. `calendar_sequence` aus dem Auftrag
+  gehört zu den Buchungen (FR-37) und wird von `sync` nicht angefasst, darum nicht geprüft.
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): Ohne die Prüfung «Link unverändert» und ohne
+  `populate_existing` scheitern die vier Fälle beim Lesen, ohne `with_for_update` die zwei beim Speichern und die
+  zwei Ticks (beide Listen gespeichert). Jeder Fall scheitert an mindestens einer der Änderungen.
+- 15 Läufe hintereinander grün, ohne `TEST_DATABASE_URL` übersprungen. Postgres 16 in einem Wegwerf-Container mit
+  Zufallspasswort, `alembic upgrade head`, danach `tests/db` und die ganze Suite dagegen: 774 Tests grün; ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Ohne Sperre kommen beim Trennen während des Speicherns nicht die alten
+Zeiten zurück, wie im ersten Docstring vermutet, sondern Postgres meldet einen Deadlock: Die Änderung hält die
+Zeile der Einstellungen und wartet auf die Belegt-Zeiten, die der Tick schon gelöscht hat; der Tick wartet auf die
+Zeile. Der Docstring sagt das jetzt so.
+
+**Gelernt:** Mit der Sperre hängt das Trennen auch an der Reihenfolge in `disconnect`: zuerst das UPDATE der
+Einstellungen (Autoflush), dann das DELETE der Belegt-Zeiten. Umgekehrt wartet das DELETE auf die vom Tick
+gelöschten Zeilen, sieht danach dessen neue nicht (READ COMMITTED) und lässt sie stehen. Gegenprobe gemacht: Der
+Fall «Trennen beim Speichern» scheitert dann; er hält die Reihenfolge also fest.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben und den PR (#41) eröffnen lassen. Geprüft hat ihn
+CS 2 in seiner Review: alles mit eigenem Postgres nachgestellt, dieselben Gegenproben, freigegeben. Seine
+Kleinigkeiten stehen im nächsten Eintrag.
+
+## 2026-12-01: Review CS 2 zu #41, die Kleinigkeiten und «schon vorher da» (Branch `cs1/calendar-sync-locks`)
+
+**Prompt (gekürzt):** Die Kleinigkeiten aus der Freigabe von CS 2 zu #41 im Branch umsetzen, auch den Punkt
+«schon vorher da», dann pushen.
+
+**Was zurückkam:**
+- **Test:** Im Test der zwei Ticks hängt `saved.append` vor dem `commit()`; danach konnte der andere Tick
+  dazwischen anhängen. Die Threads der neuen Fälle sind Daemons, und jede Verbindung des Tests gibt nach 30 s
+  Warten auf eine Sperre auf (`lock_timeout`), statt die CI hängen zu lassen. Der Docstring der Datei nennt
+  jetzt auch die Kalender-Fälle.
+- **«Schon vorher da» (`busy.sync`):** Der Tick verglich nur den Link. Wer trennte und denselben Link neu
+  verband, während der Tick las, bekam dessen älteres Ergebnis zurück, oder gleich nach dem Verbinden einen
+  Fehler. Jetzt vergleicht er auch, wann der Link verbunden wurde (`source_connected_at`). Und vor dem Lesen
+  prüft er, ob der Link noch derselbe ist: Der Tick lädt die fälligen Kalender am Anfang und las einen eben
+  entfernten Link noch einmal.
+- **Tests:** zwei neue auf SQLite (derselbe Link neu, mit gelesenen Zeiten und mit Fehler; ein entfernter Link
+  wird nicht mehr gelesen) und im Postgres-Test der Fall «same link again» beim Lesen (2 Fälle).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegen ein frisches Postgres 16 (Wegwerf-Container, Zufallspasswort): `alembic upgrade head` und `check`
+  sauber, `tests/db/test_nfr3_concurrency.py` 14 grün.
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): Vergleicht die Prüfung unter der Sperre nur den Link,
+  scheitern die zwei neuen SQLite-Fälle und die zwei neuen auf Postgres; ohne die Prüfung vor dem Lesen, oder
+  ohne die für einen fehlenden Link, scheitert der Test mit dem entfernten Link.
+
+**Fehler / Debugging (vom Agent gefunden):** Die Prüfung vor dem Lesen verglich zuerst nur mit der Datenbank.
+Ist die Kopie des Ticks nach einem Commit neu geladen, zeigt sie für einen entfernten Link ebenfalls `None`, der
+Vergleich stimmte, und der Tick las `None`. Der neue Test fand das; ein fehlender Link wird jetzt ausdrücklich
+übersprungen.
+
+**Gelernt:** «Derselbe Link» heisst nicht «nichts geändert»: Für den Vergleich zählt auch, wann er verbunden
+wurde.
+
 ## 2026-11-30: Issue #32, Mail-Budget hart, FR-29 als Sammelmail, Fairness im Tick (Branch `cs1/mail-budget`)
 
 **Prompt (gekürzt):** «Fang an mit Issue 32». Entscheide dazu: höchstens 15 kommende Buchungen einbauen (mit

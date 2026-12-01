@@ -632,3 +632,544 @@ Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+---
+
+# Issue #29: `scores()` soll die Anzahl der Bewertungen mitliefern (FR-15, FR-26)
+
+Ab hier arbeite ich an Issue #29 (von CS 2, 30.11.2026), Branch `bwl3/scores-count`. PR #12 mit dem
+Modul ist am 29.11. in `main` gemergt.
+
+## 2026-12-01: Start von Issue #29, das Problem
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> führe mich durch Issue #29 durch … Gehe so vor, wie du vorgeschlagen hast … Mache im AI-Log klar,
+> dass ab jetzt an diesem Issue gearbeitet wird, und beschreibe das Problem, das wir hier lösen.
+> Zu deinen Fragen: 1. setze die Empfehlung mit einer neuen Funktion um; 2. Ja
+
+**Problem 1, die Anzahl hinter den Scores:** Die App zeigt in der Suche und auf der Buchungsseite neben
+den Durchschnitten «from N ratings». Dafür braucht sie die Anzahl der Bewertungen, die `scores()`
+mitzählt: kein No-Show, alle drei öffentlichen Scores ganze Zahlen von 1 bis 5. `scores()` gibt diese
+Zahl nicht heraus. CS 2 zählt sie darum mit einem Umweg (`rules._with_scores`): `scores()` wird für jede
+Bewertung einzeln aufgerufen (dreifach kopiert) und gezählt, wie oft ein Ergebnis kommt. Das stimmt,
+hängt aber davon ab, wie sich `scores()` bei kopierten Bewertungen verhält. CS 1 merkte in der Review von
+PR #28 an: Ändert sich die Regel, passt «from N» womöglich nicht mehr zu den Durchschnitten.
+→ **Lösung:** eine neue Funktion `ratings_with_scores(received) -> int`. `scores()` bleibt unverändert,
+damit nichts bricht (auch nicht die Suche von BWL 1). Beide nutzen dieselbe interne Regel, darum können
+Anzahl und Durchschnitte nie auseinanderlaufen.
+
+**Problem 2, No-Show ohne vereinbartes Setup:** Die Regel «Ein No-Show ist nur möglich, wenn beide dem
+Setup zugestimmt haben» steht heute nur in der App (`no_show_allowed` in `app/api/ratings.py`). Ohne
+sie könnte man jemanden sperren lassen: einen Slot kurz vor Beginn buchen, kein Setup vereinbaren, den
+anderen als No-Show melden, zweimal (A12 im Threat Model). Fachlich gehört sie in `validate_rating`.
+→ **Lösung:** `validate_rating` lehnt einen No-Show ab, wenn nicht beide in `Booking.agreed` stehen. Der
+Teil zum Videocall («ohne Zoom-Schlüssel kein No-Show») bleibt in der App, weil er von App-Einstellungen
+abhängt und das Modul nur `types.py` und die Standardbibliothek nutzen darf.
+
+**Vorbereitung:**
+- `main` aktualisiert und den neuen Branch nach dem Muster der Gruppe benannt (`<rolle>/<thema>`, z. B.
+  `cs1/call-ui`, `bwl2/booking-rules`).
+- Beim `git pull` hat iCloud 155 Kopien mit «2» im Namen angelegt (ältere Stände der Dateien) und eine
+  Kopie von `.git/index`. Geprüft: Zu jeder Kopie gibt es die echte, versionierte Datei, und
+  `git fsck` ist sauber. Die Kopien nach `~/sankt-ready-icloud-duplikate-2026-12-01` verschoben, nicht
+  gelöscht. Danach 753 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: neue Funktion statt geänderter Signatur von `scores()`; die No-Show-Regel gleich mit in
+  diesen PR.
+- Verlangt, dass der Branch-Name zu den Namen der Gruppe passt und meine Rolle enthält.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** iCloud und Git vertragen sich schlecht. Das Repo liegt in iCloud Drive, und bei
+vielen gleichzeitigen Dateiänderungen (Pull) entstehen Konfliktkopien. Abhilfe auf Dauer: das Repo
+ausserhalb von iCloud klonen.
+
+**Gelernt:** Ein Git-Repository gehört nicht in einen synchronisierten Ordner wie iCloud Drive. iCloud
+und Git schreiben gleichzeitig in dieselben Dateien, und iCloud legt dann eigene Kopien an («Dateiname 2»,
+auch im versteckten `.git`-Ordner) oder eigene Hilfsdateien. Das ist mir mehrmals passiert: `.coverage 2`
+nach einem Testlauf (28.11.) und 155 Kopien nach dem Pull von `main` (01.12.). Solche Kopien können
+unbemerkt in einen Commit geraten (`git add -A`) oder Tests und Werkzeuge stören. Die Versionierung und
+das Backup übernimmt ohnehin GitHub. Beim nächsten Projekt klone ich das Repository darum von Anfang an in
+einen lokalen, nicht synchronisierten Ordner (z. B. `~/dev/`).
+
+---
+
+## 2026-12-01: `ratings_with_scores` (FR-15, Issue #29, Teil 1)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 1. setze die Empfehlung mit einer neuen Funktion um
+
+**Was zurückkam:**
+- Neue Funktion `ratings_with_scores(received) -> int`: Sie zählt die Bewertungen, die `scores()`
+  mittelt.
+- Die Regel «Bewertung mit Scores» (kein No-Show, alle drei öffentlichen Scores ganze Zahlen 1–5) steht
+  jetzt in einer einzigen internen Funktion `_has_scores`, die `scores()` und `ratings_with_scores()`
+  beide nutzen. `scores()` selbst verhält sich unverändert.
+- Tests zuerst (5 neue, davon einer mit 5 Fällen), zuerst rot, weil die Funktion fehlte:
+  - zählt nur gültige Bewertungen
+  - leere Liste → 0
+  - Performance zählt nicht mit
+  - `scores()` liefert genau dann `None`, wenn die Anzahl unter 3 liegt
+  - Der Durchschnitt stammt genau aus den gezählten Bewertungen.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden: Anzahl mit eigener Regel, Anzahl zählt alles,
+  `scores()` mit eigener Regel.
+- Ergebnis: 95 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: No-Show nur mit vereinbartem Setup (FR-26, Issue #29, Teil 2)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 2. Ja … Nimm Option A wie du empfohlen hast.
+
+**Was zurückkam:**
+- `validate_rating` lehnt einen No-Show ab, wenn nicht beide Beteiligten in `Booking.agreed` stehen.
+  Sonst könnte man jemanden sperren lassen: kurz vor Beginn buchen, kein Setup vereinbaren, No-Show
+  melden, zweimal (A12 im Threat Model).
+- Tests zuerst (3 neue, zusammen 5 Fälle):
+  - No-Show mit nur einer oder keiner Zustimmung → genau eine Fehlermeldung
+  - No-Show mit beiden Zustimmungen → gültig
+  - Eine normale Bewertung ohne vereinbartes Setup bleibt gültig.
+- **Konflikt mit der App:** Die Route (`app/api/ratings.py`, CS 2) prüfte dieselbe Regel selbst und hängte
+  ihre Meldung an. Bei einem No-Show ohne Setup kamen dadurch zwei Meldungen mit derselben Aussage, und
+  zwei API-Tests von CS 2 (sie prüfen den Anfang der Meldung) wurden rot. Nichts committet, drei Optionen
+  vorgelegt.
+- **Option A umgesetzt:**
+  - Das Modul verwendet den Wortlaut der App («A no-show can only be reported when you both agreed on
+    the setup. You can still rate the session.»).
+  - Die Route prüft nur noch den Videocall-Teil, der App-Einstellungen braucht. Die Konstante
+    `NO_AGREED_SETUP` fällt weg.
+  - Ergebnis: eine Meldung statt zwei; die Tests von CS 2 bleiben unverändert grün.
+  - *Später geändert (siehe die zwei nächsten Einträge):* Die Route prüft wieder die ganze Regel als
+    zweite Absicherung, und der Text steht nur noch einmal, als Konstante im Modul.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden, teils auch von den API-Tests: Regel fehlt im
+  Modul; eine Zustimmung reicht; Regel gilt auch für normale Bewertungen.
+- Ergebnis: 100 Tests im Modul, Modul und Route 100 %; gesamt 767 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Option A. Das ist die kleinste vollständige Lösung, auch wenn sie eine Datei von CS 2
+  ändert (wird im PR klar genannt, CS 2 ist Reviewer).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Die erste Fassung brach zwei API-Tests von CS 2. Ursache: Dieselbe Regel stand an
+zwei Stellen, und beide meldeten. Gefunden, weil vor dem Commit die ganze Testsuite lief, nicht nur die
+Tests des Moduls.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, zweite Absicherung (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> Vor du den Code pushst, lass Code-Review nochmals den Code prüfen.
+
+**Was zurückkam:** 5 Kleinigkeiten, 2 davon übernommen:
+- **Zweite Absicherung in der Route:** Mit Option A hing der Schutz gegen A12 allein am Modul. Würde die
+  Regel dort später gelockert, fiele er unbemerkt weg. Jetzt prüft die Route wieder die ganze Regel
+  (`no_show_allowed`), meldet sich aber nur, wenn `validate_rating` nichts gemeldet hat. So bleibt es bei
+  einer Meldung, und die Regel steht doppelt. Gegenprobe: Fehlt die Regel im Modul, werden die
+  Modul-Tests rot, die API-Tests von CS 2 bleiben grün (die Route schützt allein).
+- **Neuer Testfall:** Zustimmung einer unbeteiligten Person plus nur einer beteiligten → Fehler. Sonst
+  bliebe eine Abkürzung wie «zwei Zustimmungen reichen» unbemerkt. Mit Mutation geprüft.
+- Nicht geändert, im PR genannt:
+  - Die App ruft `ratings_with_scores` noch nicht auf (CS 2 stellt das laut Issue selbst um).
+  - Erweiterte Schnittstelle und geänderter Docstring (so von CS 2 im Issue gewünscht).
+  - Die API-Tests von CS 2 prüfen den Anfang des Meldungstexts (Hinweis an CS 2).
+- Ergebnis: 101 Tests im Modul, Modul und Route 100 %; gesamt 768 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):** – (gleicher Auftrag: vor dem Push das Code-Review laufen lassen)
+
+**Was zurückkam:** wieder nur Kleinigkeiten, 3 übernommen:
+- **Rückschritt durch die zweite Absicherung behoben:** Mit «nur melden, wenn das Modul nichts gemeldet
+  hat» fehlte bei einem No-Show mit zusätzlichem Fehler (z. B. Freitext) die Videocall-Meldung. Die
+  Person hätte zweimal korrigieren müssen. Jetzt kommt die Videocall-Meldung immer; nur «beide müssen
+  zustimmen» wird unterdrückt, wenn das Modul schon etwas gemeldet hat.
+- **Ein Text statt zwei:** Die Meldung steht als Konstante `NO_SHOW_NEEDS_AGREED_SETUP` im Modul; die
+  Route übernimmt sie, statt eine eigene Kopie zu führen.
+- **KI-Log:** Beim Eintrag «Option A» steht jetzt, dass er durch die späteren Einträge überholt ist.
+- **Neuer API-Test** für die zweite Absicherung: Meldet das Modul nichts, lehnt die Route den No-Show ohne
+  Setup trotzdem ab, ohne Punkt. Mit Mutation geprüft (ohne die Zeile in der Route wird er rot).
+- Nicht geändert: Die App ruft `ratings_with_scores` noch nicht auf, das übernimmt CS 2. Darum im PR
+  «Refs #29» statt «Closes #29». Erweiterte Schnittstelle und Docstring wurden im Issue gewünscht.
+- Ergebnis: Modul und Route 100 %; gesamt 769 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Meine eigene Korrektur aus der ersten Runde (`and not errors`) hatte einen
+Nebeneffekt, den erst die zweite Runde gefunden hat: Sie unterdrückte auch die Videocall-Meldung.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Letzte Code-Review-Runde vor dem Push (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** nur Kleinigkeiten, 3 übernommen:
+- Route: Die Meldung «beide müssen zustimmen» kommt, sobald sie in den Fehlern noch fehlt (Vergleich mit
+  der gemeinsamen Konstante, nicht mit einem Wortlaut), statt nur bei sonst leerer Fehlerliste. So erfährt
+  die Person alle Gründe auf einmal.
+- Kommentar in der Route an das Verhalten angepasst.
+- Die Modul-Tests zur Zustimmung prüfen die genaue Meldung statt nur «eine Meldung».
+- Nicht geändert, im PR genannt: App nutzt `ratings_with_scores` noch nicht (CS 2); erweiterte
+  Schnittstelle (im Issue gewünscht).
+- Ergebnis: 769 passed, Modul und Route 100 %, ruff grün. Danach gepusht und PR angelegt.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Reviews von CS 1 und CS 2 zu PR #40 eingebaut (FR-15, FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> führe mich durch beide Kommentare durch … fahre so fort wie du vorgeschlagen hast, also C hier
+> erledigen und D Lukas überlassen
+
+**Ausgangslage:** CS 2 hat freigegeben (mit zwei kleinen Bitten), CS 1 gibt frei, sobald vier kleine
+Punkte drin sind. Beide sehen A und B gleich, bei C und D widersprechen sie sich.
+
+**Was zurückkam:**
+- **A, Kommentar zur Videocall-Meldung (beide):** Der Kommentar in der Route sagte «immer». Tatsächlich
+  kommt die Meldung nur, wenn beide zugestimmt haben. Kommentare an das Verhalten angepasst (das Verhalten
+  bleibt, weil sich das Setup nach Beginn nicht mehr ändern lässt).
+- **B, Test für die doppelte Meldung (beide):** Zuerst nachgeprüft: Mit `else:` statt
+  `elif NO_AGREED_SETUP not in errors:` kam die Meldung doppelt, und alle 59 Tests blieben grün, weil die
+  zwei API-Tests nur den Anfang des Textes prüften. Die Tests prüfen jetzt auf Gleichheit mit
+  `ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP`; mit `else:` werden sie rot.
+- **C, `ratings_with_scores` in der App (CS 1):** `rules.public_scores` nutzt jetzt
+  `ratings_blacklist.ratings_with_scores`, der Umweg `_with_scores` ist gelöscht. Damit ist Issue #29 mit
+  diesem PR erledigt («Closes #29»); CS 2 muss dafür nichts mehr tun.
+- **D, Threat Model A12 (CS 1):** Nicht geändert. CS 2 hat angekündigt, A12 selbst nachzuführen, und das
+  Threat Model ist seine Datei.
+- Ergebnis: 769 passed; Modul und Route 100 %, die geänderte Zeile in `rules.py` abgedeckt; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: C in diesem PR erledigen (eine Zeile, Bedingung von CS 1 für die Freigabe), D CS 2
+  überlassen (seine Datei, von ihm angekündigt).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Mein eigener Kommentar aus der letzten Runde («every reason at once») beschrieb
+das Verhalten falsch. Beide Reviewer haben es bemerkt. Der Test, der eine doppelte Meldung finden
+sollte, fehlte; erst die Mutation `else:` zeigte die Lücke.
+
+**Gelernt:** Widersprechen sich die Kommentare verschiedener Reviewer, hier CS 1 und CS 2 bei C und
+D, entscheide ich mich klar und schreibe die Entscheidung ausdrücklich in den PR: wer was erledigt und
+warum. Ohne diese Klarheit warten womöglich beide aufeinander, oder zwei Personen ändern dieselbe
+Stelle. Hier stand im PR deshalb ausdrücklich, dass C in diesem PR erledigt ist und CS 2 dafür nichts
+mehr tun muss, und dass CS 2 das Threat Model (D) wie angekündigt selbst nachführt.
+
+---
+---
+
+# Issue #36: Teilfeedback pro Ziel-Track (FR-13)
+
+Ab hier arbeite ich an Issue #36 (von CS 2, 30.11.2026), Branch `bwl3/sub-feedback`.
+
+## 2026-12-01: Start von Issue #36, das Problem und die Kriterien
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Ich will zuerst verstehen, wie die aktuelle Software aufgebaut ist bezüglich Arten von Interviews –
+> kann man sich spezifisch für Technische und Personal-Fit-Interviews anmelden? Je nachdem müsste es ja
+> dann auch andere Kriterien geben. … Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen.
+
+**Problem:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback points per target
+track». `Rating` hat dafür kein Feld. CS 2 hat die App-Seite in PR #39 gebaut (Formular, Speicherung,
+Anzeige nur für die bewertete Person, FR-16). Die Prüfregel steht dort vorläufig in
+`rules.sub_feedback_errors`, mit einem Anschluss für eine Funktion `validate_sub_feedback` in meinem
+Modul. Sein Entwurf ordnete die Kriterien nur nach dem **Track**.
+
+**Was die Analyse der Software ergab:**
+- Jede Session hat genau **ein Format**: Case Study, Technical oder Personal Fit (Entscheid Session 2,
+  Punkt 4). Das Format ist ein Pflichtfilter der Suche, beide üben dasselbe Format abwechselnd.
+- Der **Track** gehört zur Person, nicht zur Session. Für das Teilfeedback wählt die bewertende Person
+  einen Track der anderen.
+- Folge: Kriterien nur nach Track vermischen die Formate. «Rechnen» lässt sich in einer Personal-Fit-Session
+  nicht bewerten; IB mischte technisches Wissen und die Story «Why IB».
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob man sich für einzelne Interviewarten anmelden kann. Entschieden: Die Kriterien hängen von
+  **Format und Track** ab, damit jedes Kriterium in jeder Session Sinn ergibt.
+- Geprüft, ob Case Studies über die Tracks ähnlich sind. Sie sind es nicht:
+  - Consulting: Geschäftsproblem
+  - IB: Modell aufsetzen und erklären
+  - PE: These aufstellen und begründen
+  - Law: Fallbearbeitung ohne Rechnen
+
+  Darum auch bei Case Study **eigene Kriterien pro Track**. So ist die Struktur einheitlich: jedes Format
+  für jeden Track, je 4 Kriterien. Personal Fit ist für alle Tracks gleich.
+- Kriterien vorerst festgelegt; **die Gruppe muss sie noch absegnen** (vielleicht hat jemand weitere Ideen).
+- **Vorschlag an die Gruppe:** den Track auch auf die Session festlegen. Dann kann man sich gleichzeitig auf
+  IB und Consulting vorbereiten, und die Kriterien sind pro Session eindeutig.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Bei Details der Geschäftslogik, hier den Kriterien für das Teilfeedback, muss ich das
+Fachliche selbst genau verstehen. Die KI füllt Lücken mit Vorschlägen, die plausibel klingen, aber
+unscharf oder falsch sind. Der erste Entwurf ordnete die Kriterien nur nach Track und vermischte damit
+die Formate. Der nächste Vorschlag nannte Case Studies über die Tracks «weitgehend gleich» und fasste IB
+und PE zusammen. Erst durch meine Rückfragen und Hinweise auf Fehler in der Logik wurde das Ergebnis gut:
+Kann man sich für einzelne Formate anmelden? Sind Cases wirklich ähnlich? Bei IB baut man Modelle, bei
+PE stellt man Thesen auf. Darauf hat die KI gut reagiert, die Analyse vertieft und die Vorschläge sauber
+angepasst. Für mich heisst das: Fachliche Entscheidungen treffe ich selbst und prüfe jede Annahme der KI
+gegen mein eigenes Verständnis, statt den ersten Vorschlag zu übernehmen.
+
+---
+
+## 2026-12-01: Kriterien und `validate_sub_feedback` (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen. Klarer Hinweis im PR reicht, begründe es
+> auch.
+
+**Was zurückkam:**
+- `SUB_LEVELS` («strong», «ok», «work_on») und `SUB_FEEDBACK[format][track]`: je 4 Kriterien pro Format
+  und Track, mit englischen Schlüsseln. Case Study und Technical haben pro Track eigene Kriterien,
+  Personal Fit ist für alle gleich.
+- `validate_sub_feedback(no_show, format, track, points) -> list[str]`:
+  - Ein No-Show hat kein Teilfeedback.
+  - Punkte brauchen einen Track.
+  - Jedes Kriterium gehört zum Format der Session und zum gewählten Track.
+  - Jede Stufe ist eine der drei.
+
+  Ob der Track einer der bewerteten Person ist, prüft die App.
+- Die Funktion verlangt das **Format** als Pflichtargument. Der vorbereitete Anschluss von CS 2 (PR #39)
+  übergibt es noch nicht; Hinweis und Begründung im PR.
+- Tests zuerst (14 Testfunktionen, mit allen Kombinationen 40 Fälle), zuerst rot, weil die Funktion fehlte:
+  - Struktur der Tabelle (jedes Format, jeder Track, je 4); Case und Technical pro Track verschieden, Fit gleich
+  - jedes Kriterium in seinem Format und Track gültig
+  - Kriterium eines anderen Tracks / eines anderen Formats ungültig
+  - unbekannte Stufen; Punkte ohne Track; No-Show mit Teilfeedback
+- Gegenprobe mit 6 eingebauten Fehlern, jeder gefunden: Format ignoriert, Track ignoriert, Kriterien nicht
+  geprüft, Stufen nicht geprüft, No-Show nicht geprüft, Punkte ohne Track erlaubt.
+- Ergebnis: 120 Tests im Modul, 100 % (Zeilen und Zweige); ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Bei der Gegenprobe meldete «Track ignoriert» zuerst den falschen Test. Ursache: Die
+eingebauten Fehler «Format ignoriert» und «Track ignoriert» waren genau gleich lang, und die Datei wurde
+in derselben Sekunde neu geschrieben. Python erkannte die Änderung nicht und verwendete die
+zwischengespeicherte kompilierte Fassung (`__pycache__`) des vorherigen Fehlers. Mit gelöschtem Cache und
+`PYTHONDONTWRITEBYTECODE=1` wiederholt: Beide Fehler werden von ihrem eigenen Test gefunden.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, Zusammenspiel mit PR #39 (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** zwei wichtige Befunde, beide zum Zusammenspiel mit dem noch offenen PR #39 von CS 2:
+1. **Absturz nach dem Merge beider PRs:** Der Anschluss der App ruft `validate_sub_feedback(no_show,
+   track, points)` mit drei Argumenten auf, die Funktion erwartete vier (mit Format). Jede Bewertung hätte
+   einen Fehler 500 ergeben.
+   → Behoben: `format` ist jetzt ein optionales Argument mit Namen (`format=`). Ohne Format prüft die
+   Funktion vorerst nur, ob das Kriterium zum Track gehört; mit Format vollständig.
+2. **Die neuen Kriterien lassen sich erst speichern, wenn CS 2 umstellt:** Seine vorläufige Liste in der
+   App (`rules.SUB_FEEDBACK`, nur nach Track, alte Schlüssel) prüft immer zusätzlich, das Frontend hat
+   dieselben Listen. → Im Modul nicht lösbar. CS 2 soll in PR #39 `SUB_FEEDBACK` aus dem Modul als
+   einzige Quelle nehmen und `format=` mitgeben. Klar begründet im PR.
+
+Dazu übernommen:
+- gleicher Wortlaut wie der Platzhalter der App (sonst zwei fast gleiche Meldungen)
+- robust gegen kaputte Eingaben (unbekanntes Format oder unbekannter Track als Text → Fehlermeldung
+  statt Absturz; `points = None` → kein Teilfeedback)
+
+Nicht geändert, im PR genannt: neue Funktion und Konstanten in der Schnittstelle (der Anschluss von CS 2
+sucht genau diese Funktion).
+- Tests zuerst (4 neue; die bestehenden Aufrufe auf `format=` umgestellt). Gegenprobe mit 8 eingebauten
+  Fehlern, jeder gefunden. Ergebnis: 125 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Beim Umstellen der Testaufrufe hat ein Suchen-und-Ersetzen das Format entfernt
+statt es ans Ende zu schieben. Die Datei wurde aus dem letzten Commit wiederhergestellt und die Ersetzung
+mit einem Skript wiederholt, das die Argumente einzeln zerlegt.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde, und PR (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), GitHub CLI
+
+**Was zurückkam:**
+- Die zwei wichtigen Befunde betreffen wieder die Abstimmung mit PR #39 und lassen sich nur dort lösen:
+  - Die App-Liste hat andere Schlüssel; CS 2 muss `SUB_FEEDBACK` aus dem Modul übernehmen.
+  - Ohne Format ist die Prüfung nur eine Übergangslösung; die App muss das Format mitgeben, danach soll
+    das Argument Pflicht werden.
+
+  Beides klar und begründet im PR.
+- Übernommen:
+  - Das Argument heisst `slot_format` statt `format` (`format` ist eine eingebaute Python-Funktion).
+  - Format und Track als Text werden umgewandelt, unbekannte Werte ergeben eine Fehlermeldung.
+  - Teilfeedback, das kein Dict ist, ergibt eine Fehlermeldung statt eines Absturzes.
+
+  Mit 3 neuen Tests; Gegenprobe mit 4 eingebauten Fehlern, jeder gefunden.
+- Ergebnis: 128 Tests im Modul, 100 %; ruff grün. Danach gepusht und PR angelegt, mit Punkten für die
+  Gruppe (Kriterien absegnen, Vorschlag Track pro Session) und dem Hinweis an CS 2.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Review von CS 2 zu PR #42 eingebaut (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> vor du es umsetzt, braucht es dann überhaupt die Kriterien zum Track «Other»? … ok verstanden, ja gehe
+> so vor, wie von dir vorgeschlagen, und ändere bei Other nichts
+
+**Ausgangslage:** CS 2 findet die Kriterien pro Format und Track besser als seinen Platzhalter und
+übernimmt sie in PR #39 als einzige Quelle; er bittet, #42 vor #39 zu mergen. Zwei kleine Punkte, danach
+gibt er frei. Den Track pro Session will er nach den offenen PRs in der Gruppe besprechen.
+
+**Was zurückkam:**
+- **`slot_format` ist Pflicht** (Argument mit Namen, ohne Default). Auf `main` ruft noch niemand die
+  Funktion auf, und CS 2 gibt das Format in #39 ohnehin mit. Die Übergangslösung ohne Format, mit der sich
+  Kriterien aller Formate mischen liessen, ist weg.
+- **Eigene Meldung bei unbekanntem Format oder Track** («The track or the format of this session is
+  unknown.») statt der Meldung zum falschen Kriterium. **Ohne Punkte immer `[]`**, bevor Track und Format
+  gelesen werden.
+- Tests angepasst bzw. neu (Pflicht-Argument, eigene Meldung, ohne Punkte gültig). Gegenprobe mit 4
+  eingebauten Fehlern, jeder gefunden. Ergebnis: 130 Tests im Modul, 100 %; ruff grün.
+- **Code-Review vor dem Push**, 3 Kleinigkeiten übernommen (Tests zuerst, zuerst rot):
+  - Nur `None` heisst «kein Teilfeedback»; ein leeres, aber falsches Format (`[]`, `""`) gibt eine
+    Fehlermeldung, statt still durchzugehen.
+  - Ein leerer Track `""` (Formular ohne Auswahl) zählt wie «kein Track» und blockiert keinen No-Show
+    mehr.
+  - Hinweis für den Einbau: `slot_format` vom gebuchten Slot, nie aus der Anfrage; die App prüft, ob der
+    Track zur bewerteten Person gehört; das Teilfeedback ist privat (FR-16).
+
+  Nicht übernommen: die Kriterientabelle schreibgeschützt machen (für dieses Projekt übertrieben). Danach
+  135 Tests im Modul, 100 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob es die Kriterien für «Other» überhaupt braucht. Entschieden: behalten. «Other» ist laut FR-3
+  ein wählbarer Track (z. B. Corporate Finance, Tech, Marketing); ohne Kriterien bekämen Studierende mit
+  nur diesem Track kein Teilfeedback, weil die Bewertungsseite nur Tracks mit Kriterien anbietet. Die
+  Kriterien sind dort bewusst allgemein gehalten.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+## 2026-12-01: Merge-Konflikt nach dem Merge von PR #40 gelöst (FR-13, FR-15, FR-26)
+
+**Werkzeug:** Claude Code (Opus 5.5), git, uv, ruff
+**Prompt (gekürzt):**
+> wenn du den Konflikt löst, dann mergst du nicht was in den main, sondern main in den Branch, oder? –
+> bleiben dann alle Teile des AI-Logs erhalten? Das ist äusserst wichtig, und auch andere Files dürfen nicht
+> beschädigt werden … ja, so vorgehen, aber vor dem Push kurz zeigen
+
+**Ausgangslage:** PR #40 (Issue #29) und PR #42 (Issue #36) liefen gleichzeitig und fügten beide etwas ans
+Ende derselben drei Dateien an: `domain/ratings_blacklist.py`, die Testdatei und dieses KI-Log. Nach dem
+Merge von #40 meldete GitHub für #42 «CONFLICTING».
+
+**Was zurückkam:**
+- Richtung: `main` in den Branch `bwl3/sub-feedback` gemergt, `main` selbst bleibt unberührt.
+- Vorher eine Vorschau ohne Änderung (`git merge-tree`): Konflikte nur in den drei Dateien, die übrigen 23
+  auf `main` geänderten Dateien ohne Konflikt. Dann Sicherung (Tag und Kopien der drei Dateien in allen
+  drei Ständen).
+- Git hatte die Einträge beider Seiten im KI-Log ineinander verschachtelt. Da beide Seiten nur angefügt
+  hatten, wurde es zusammengesetzt als gemeinsamer Teil, dann Issue #29, dann Issue #36. Im Modul und in
+  den Tests an jeder Konfliktstelle beide Seiten übernommen.
+- Geprüft per Skript: keine Zeile aus beiden Ständen fehlt im KI-Log und in den Tests; im Modul fehlen nur
+  die 8 Zeilen der alten Zählweise, die #40 durch `_has_scores` ersetzt hat. Alle anderen Dateien gleich
+  wie auf `main` oder im Branch. 823 Tests grün, Modul 151 Tests, 100 %; ruff und Hook grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nachgefragt, in welche Richtung gemergt wird und ob das KI-Log vollständig bleibt; vor dem Push das
+  Ergebnis zeigen lassen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Der Konflikt entstand, weil zwei meiner PRs gleichzeitig ans Ende derselben Dateien
+anfügten; nach dem ersten Merge war er beim zweiten unvermeidlich. Ihn mit KI zu lösen, ging sehr gut: Sie
+hat vorher ohne Risiko gezeigt, welche Dateien betroffen sind, eine Sicherung angelegt, beide Seiten
+übernommen und danach per Skript nachgewiesen, dass keine Zeile verloren ging und keine andere Datei
+verändert wurde. Von Hand wäre das bei über 1000 Zeilen KI-Log mühsam und fehleranfällig gewesen; gerade
+bei Merge-Konflikten ist die KI darum sehr hilfreich.
+
+## 2026-12-01: Feedbackbogen von CS 2 geprüft, `\r` erlaubt (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> die Kriterien sind gut; bei Synthesis und Case leadership bei Law Case Studies bin ich mir unsicher, aber
+> ich lasse es drin; … in einer/mehreren Tabellen kompakt zusammenfassen, welche Kriterien es aktuell gibt …
+> formuliere die Antwort an Lukas und behebe \r
+
+**Ausgangslage:** CS 2 hat zwei Commits direkt auf den Branch von PR #42 gepusht (`58e79cd`, `a2d8e4e`) und das
+Teilfeedback wie einen Feedbackbogen eines Mock-Interviews aufgebaut: pro Kriterium Score 1–5 und/oder Kommentar
+(max. 500 Zeichen) statt «strong / ok / work_on»; Case 6 Kriterien pro Track, Technical und Personal Fit je 4, am
+Ende jeder Liste Presence und Communication; Namen und Anker für 1, 3 und 5 in `SUB_CRITERIA`, die Skala in
+`SUB_SCALE`; Personal Fit ohne Wahl des Tracks. Er fragt, ob das für mich als Modulverantwortlichen passt.
+
+**Was zurückkam:**
+- Die Änderung lokal geprüft: Tests grün, Modul 100 %, ruff sauber, `SUB_LEVELS` wird nirgends mehr verwendet.
+- Alle Kriterien mit ihren Ankern als Tabellen aufbereitet, mit Vergleich zu meinem Vorschlag (weggefallen:
+  IB `presentation` und Law `clarity`, jetzt Communication; PE `decision`, jetzt Synthesis; Fit `presence`, jetzt
+  allgemeiner Eindruck).
+- Gefunden: Ein Kommentar mit Windows-Zeilenumbruch (`\r\n`) wurde als Steuerzeichen abgelehnt. Test zuerst (rot),
+  dann `\r` erlaubt.
+- `/code-review` vor dem Push fand zwei Folgefehler dieser Korrektur: Ein einzelnes `\r` ging jetzt auch durch (es
+  springt in Logs und Text-Mails an den Zeilenanfang und kann Text überschreiben), und `\r\n` zählte bei der Länge
+  als zwei Zeichen. Korrigiert, Tests zuerst (rot): `\r\n` wird vor der Prüfung zu `\n`, zählt also als ein
+  Zeichen; ein einzelnes `\r` bleibt verboten. Gegenprobe mit 2 eingebauten Fehlern, jeder gefunden. Die zweite
+  Runde fand nur noch Doku: Im Hinweis für den Einbau steht jetzt, dass die App `\r\n` vor dem Speichern genauso
+  umwandelt, sonst würde längerer Text gespeichert als geprüft.
+- Antwort an CS 2 mit den Kriterien als kompakte Tabellen, damit die Gruppe sie schnell absegnen kann; PR-Beschreibung
+  auf den Feedbackbogen nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Kriterien und Anker durchgesehen und übernommen. Unsicher bin ich, ob *Synthesis* und *Case leadership* zu
+  einem juristischen Case passen; vorerst drin gelassen und als Frage an die Gruppe gestellt.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Gerade bei fachlichen Inhalten wie den Kriterien lohnt es sich, dass Reviewer nochmals
+drüberschauen. Mein Vorschlag mit drei Stufen pro Kriterium war ein guter Anfang. CS 2 hat daraus einen
+Feedbackbogen mit Score, Ankern und Kommentar gemacht, der für die bewertete Person deutlich hilfreicher ist.
+Umgekehrt habe ich in seiner Änderung beim Durchsehen einen Fehler gefunden (Windows-Zeilenumbrüche wurden
+abgelehnt). So verbessert man eine Idee gemeinsam Schritt für Schritt, statt dass jede Person allein eine fertige
+Lösung liefert. Die offene Frage zu Law gebe ich deshalb bewusst an die Gruppe weiter.

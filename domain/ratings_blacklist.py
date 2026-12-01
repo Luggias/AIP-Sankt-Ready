@@ -11,6 +11,9 @@ Notes for the integration (CS 2):
   FR-29). Booking has no status, so validate_rating cannot see a cancellation; without
   this check a no-show could give 2 points for a session that never took place. Load
   active bookings only (review of PR #12, CS 1).
+- validate_rating: `booking.agreed` holds only the agreements to the CURRENT setup (cleared
+  when the setup changes, as app/api/setup.py does); a stale agreement would let a no-show
+  through (issue #29).
 - validate_rating: `existing` holds only the ratings stored so far, not the one being
   checked, otherwise it is reported as a duplicate.
 - scores: pass only the ratings the student RECEIVED (rated_id = the student), each
@@ -29,14 +32,25 @@ Notes for the integration (CS 2):
   again, a different mutual no-show becomes the free one, or a suspension starts earlier
   (and ends earlier). Intended (CS 1, BWL 3): the misconduct happened in that period.
   Show the status as provisional until 7 days after the student's last session.
+- validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
+  otherwise criteria of another format could be sent; check in the app that the track is
+  one of the rated student's tracks; before the check, turn Windows line breaks (CRLF) into LF in
+  the comments and strip blanks, and store them like that (the check counts CRLF as one
+  character); the
+  sub-feedback is shown only to the rated student (FR-16), like performance. Serve labels,
+  anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE to the rating page
+  (an API endpoint; the page cannot import Python), so the page and the check cannot drift
+  apart. Show SUB_SCALE once as a legend and the anchors of each criterion next to its
+  scores. A session in personal fit needs no track: its criteria are the same for all.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from domain.types import POINTS, Booking, Point, Rating, Reason
+from domain.types import POINTS, Booking, Format, Point, Rating, Reason, Track
 
 RATING_WINDOW = timedelta(days=7)  # FR-14: until 7 days after the scheduled end
 NO_SHOW_DELAY = timedelta(minutes=15)  # no-show only from 15 min after the start (PR #12)
@@ -45,8 +59,379 @@ PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
 MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
+# Issue #29: the app shows this text as it is (also used by app/api/ratings.py)
+NO_SHOW_NEEDS_AGREED_SETUP = (
+    "A no-show can only be reported when you both agreed on the setup. "
+    "You can still rate the session."
+)
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
+
+
+# FR-13, issue #36: sub-feedback on the interview performance, laid out like a feedback sheet
+# of a mock interview (Lukas, CS 2, 01.12.2026; still to be approved by the group): per
+# criterion a score from 1 to 5 and a comment, both optional, then the written feedback of the
+# rating (Rating.feedback) as the summary. The criteria depend on the FORMAT of the session and
+# the TRACK the rater chose: a session has exactly one format (Session 2, point 4), and cases
+# differ per track (consulting: business problem, IB: build and explain a model, PE: thesis,
+# law: legal case without maths). Every list ends with the general impression, the same for
+# all. The labels and anchors are written for this app; the app shows them as they are.
+SUB_SCORES = range(1, 6)
+SUB_SCALE = {  # what 1, 3 and 5 mean for every criterion
+    1: "below the level needed for an offer",
+    3: "meets the level needed for an offer",
+    5: "clearly above the level needed for an offer (top 10 %)",
+}
+SUB_COMMENT_MAX = 500  # characters per comment; the summary has its own limit in the app
+SUB_GENERAL = ("presence", "communication")  # the general impression, last in every list
+
+
+@dataclass(frozen=True)
+class Criterion:
+    label: str
+    low: str  # what a 1 looks like
+    mid: str  # a 3
+    high: str  # a 5
+
+
+SUB_CRITERIA: dict[str, Criterion] = {
+    # case study, consulting (and parts of the other tracks)
+    "structuring": Criterion(
+        "Structuring",
+        "No recognisable structure",
+        "Complete structure without overlaps, fitting the question",
+        "Prioritised the structure; showed early where to look first",
+    ),
+    "math": Criterion(
+        "Math",
+        "Mistakes, needed help",
+        "Correct and calm; checked the result for plausibility",
+        "Smart shortcut, fast and without mistakes",
+    ),
+    "judgement": Criterion(
+        "Judgement and insights",
+        "Overlooked what mattered",
+        "Drew sound conclusions from the findings",
+        "Saw the key point fast and went beyond it",
+    ),
+    "creativity": Criterion(
+        "Creativity",
+        "Few or unrealistic ideas",
+        "Several sensible, varied ideas",
+        "Original ideas, still well organised",
+    ),
+    "synthesis": Criterion(
+        "Synthesis",
+        "No clear answer at the end",
+        "Clear recommendation with reasons and next steps",
+        "Convincing and to the point, ready for a client",
+    ),
+    "case_leadership": Criterion(
+        "Case leadership",
+        "Waited to be guided",
+        "Drove the case forward; asked for missing information",
+        "Led the case confidently; adapted to new information",
+    ),
+    # case study, investment banking
+    "model_setup": Criterion(
+        "Model setup",
+        "Model unclear or incomplete",
+        "Sound model with the right drivers",
+        "Clean, flexible model, explained step by step",
+    ),
+    "accuracy": Criterion(
+        "Accuracy",
+        "Several calculation errors",
+        "Calculations correct",
+        "Correct, fast and checked for plausibility",
+    ),
+    "interpretation": Criterion(
+        "Interpretation",
+        "Could not explain the results",
+        "Explained what the results mean",
+        "Linked the results to the deal and its risks",
+    ),
+    "commercial_judgement": Criterion(
+        "Commercial judgement",
+        "No view on the business",
+        "Sensible view on the business and its market",
+        "Sharp view; saw what drives value",
+    ),
+    # case study, private equity
+    "investment_thesis": Criterion(
+        "Investment thesis",
+        "No clear thesis",
+        "Clear thesis with reasons",
+        "Compelling thesis, tested against the data",
+    ),
+    "value_drivers": Criterion(
+        "Value drivers",
+        "Missed the main drivers",
+        "Named the main value drivers",
+        "Ranked the drivers and sized their effect",
+    ),
+    "risks": Criterion(
+        "Risks",
+        "Overlooked the risks",
+        "Named the main risks",
+        "Weighed the risks and how to reduce them",
+    ),
+    "returns_math": Criterion(
+        "Returns math",
+        "Returns missing or wrong",
+        "Returns calculated correctly",
+        "Fast and correct, with sensitivities",
+    ),
+    # case study, law
+    "issue_spotting": Criterion(
+        "Issue spotting",
+        "Missed the main legal issues",
+        "Found the main issues",
+        "Found all issues and ranked them",
+    ),
+    "legal_method": Criterion(
+        "Legal method",
+        "No method recognisable",
+        "Applied the method correctly",
+        "Applied the method precisely and efficiently",
+    ),
+    "legal_assessment": Criterion(
+        "Legal assessment",
+        "Wrong or unsupported conclusions",
+        "Sound reasoning to a tenable result",
+        "Convincing reasoning; dealt with counterarguments",
+    ),
+    "client_advice": Criterion(
+        "Client advice",
+        "No practical advice",
+        "Practical advice for the client",
+        "Clear advice with options and their risks",
+    ),
+    # case study, other
+    "problem_definition": Criterion(
+        "Problem definition",
+        "Question left unclear",
+        "Clarified the question and the goal",
+        "Sharpened the question and what success means",
+    ),
+    "analysis": Criterion(
+        "Analysis",
+        "Superficial",
+        "Sound analysis of the main points",
+        "Thorough, and focused on what matters",
+    ),
+    # technical
+    "mental_math": Criterion(
+        "Mental math",
+        "Slow, with mistakes",
+        "Correct at a good pace",
+        "Fast and correct, with shortcuts",
+    ),
+    "market_sizing": Criterion(
+        "Market sizing",
+        "No logical approach",
+        "Logical approach with sensible assumptions",
+        "Elegant approach; checked the assumptions",
+    ),
+    "chart_reading": Criterion(
+        "Reading charts",
+        "Misread the charts",
+        "Read the charts correctly",
+        "Found the key message at once",
+    ),
+    "business_knowledge": Criterion(
+        "Business knowledge",
+        "Little business knowledge",
+        "Solid grasp of business concepts",
+        "Deep knowledge, applied to the case at hand",
+    ),
+    "accounting": Criterion(
+        "Accounting",
+        "Mixed up the statements",
+        "Statements and their links correct",
+        "Explained complex effects with ease",
+    ),
+    "valuation": Criterion(
+        "Valuation",
+        "Methods unclear",
+        "Applied the usual methods correctly",
+        "Knew the limits and pitfalls of each method",
+    ),
+    "ma_lbo": Criterion(
+        "M&A and LBO",
+        "Could not explain how a deal works",
+        "Explained deals and LBOs correctly",
+        "Explained the effects on every side of a deal",
+    ),
+    "market_knowledge": Criterion(
+        "Market knowledge",
+        "No idea of current markets",
+        "Knew current deals and trends",
+        "Own, well-founded views on the market",
+    ),
+    "lbo_mechanics": Criterion(
+        "LBO mechanics",
+        "Could not explain how an LBO works",
+        "Explained debt, cash flow and returns correctly",
+        "Explained every lever of the returns with ease",
+    ),
+    "returns_valuation": Criterion(
+        "Returns and valuation",
+        "IRR and multiples unclear",
+        "Calculated IRR and multiples correctly",
+        "Quick estimates; explained the drivers",
+    ),
+    "deal_process": Criterion(
+        "Deal process",
+        "Process unclear",
+        "Knew the steps from sourcing to exit",
+        "Knew the details, including the fund structure",
+    ),
+    "industry_knowledge": Criterion(
+        "Industry knowledge",
+        "Little knowledge of the industry",
+        "Solid knowledge of the industry",
+        "Deep insight and own views",
+    ),
+    "legal_knowledge": Criterion(
+        "Legal knowledge",
+        "Gaps in the basics of the relevant law",
+        "Solid knowledge of the relevant law",
+        "Deep knowledge, including recent cases",
+    ),
+    "legal_language": Criterion(
+        "Legal language",
+        "Imprecise",
+        "Precise legal language",
+        "Precise and still easy to understand",
+    ),
+    "commercial_awareness": Criterion(
+        "Commercial awareness",
+        "No sense of the business side",
+        "Understood the client's business",
+        "Linked law and business with ease",
+    ),
+    "domain_knowledge": Criterion(
+        "Knowledge of the field",
+        "Gaps in the basics of the field",
+        "Solid knowledge of the field",
+        "Deep knowledge, also beyond the basics",
+    ),
+    "problem_solving": Criterion(
+        "Problem solving",
+        "Got stuck",
+        "Solved the problems step by step",
+        "Solved them fast and elegantly",
+    ),
+    "analytical_thinking": Criterion(
+        "Analytical thinking",
+        "Jumped to conclusions",
+        "Reasoned logically",
+        "Reasoned logically and saw the consequences",
+    ),
+    "application": Criterion(
+        "Applying knowledge",
+        "Could not apply it to the question",
+        "Applied the knowledge to the question",
+        "Transferred it to new, unfamiliar questions",
+    ),
+    # personal fit
+    "motivation": Criterion(
+        "Motivation",
+        "Unclear why this field and firm",
+        "Convincing reasons for the field and the firm",
+        "Personal, specific and memorable",
+    ),
+    "story": Criterion(
+        "Own story",
+        "Unclear or too long",
+        "Clear story of the right length",
+        "Compelling story that sticks",
+    ),
+    "behavioural": Criterion(
+        "Behavioural examples",
+        "Vague examples",
+        "Concrete examples with own role and result",
+        "Strong examples, with what was learned",
+    ),
+    "firm_knowledge": Criterion(
+        "Knowledge of the firm",
+        "Little knowledge of the firm",
+        "Knew the firm and its work",
+        "Specific insights and good questions",
+    ),
+    # general impression, every format and track
+    "presence": Criterion(
+        "Presence",
+        "Unprofessional or very nervous",
+        "Professional, engaged and confident",
+        "Built rapport; came across like a colleague",
+    ),
+    "communication": Criterion(
+        "Communication",
+        "Hard to follow",
+        "Clear and concise; listened well",
+        "Answer first, then details; very easy to follow",
+    ),
+}
+
+SUB_FEEDBACK: dict[Format, dict[Track, tuple[str, ...]]] = {
+    Format.CASE: {
+        Track.CONSULTING: (
+            "structuring",
+            "math",
+            "judgement",
+            "creativity",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.IB: (
+            "model_setup",
+            "accuracy",
+            "interpretation",
+            "commercial_judgement",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.PE: (
+            "investment_thesis",
+            "value_drivers",
+            "risks",
+            "returns_math",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.LAW: (
+            "issue_spotting",
+            "legal_method",
+            "legal_assessment",
+            "client_advice",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.OTHER: (
+            "problem_definition",
+            "structuring",
+            "analysis",
+            "creativity",
+            "synthesis",
+            "case_leadership",
+        ),
+    },
+    Format.TECHNICAL: {
+        Track.CONSULTING: ("mental_math", "market_sizing", "chart_reading", "business_knowledge"),
+        Track.IB: ("accounting", "valuation", "ma_lbo", "market_knowledge"),
+        Track.PE: ("lbo_mechanics", "returns_valuation", "deal_process", "industry_knowledge"),
+        Track.LAW: ("legal_knowledge", "legal_method", "legal_language", "commercial_awareness"),
+        Track.OTHER: ("domain_knowledge", "problem_solving", "analytical_thinking", "application"),
+    },
+    Format.FIT: dict.fromkeys(Track, ("motivation", "story", "behavioural", "firm_knowledge")),
+}
+# the general impression closes every list
+SUB_FEEDBACK = {
+    fmt: {track: criteria + SUB_GENERAL for track, criteria in tracks.items()}
+    for fmt, tracks in SUB_FEEDBACK.items()
+}
 
 
 @dataclass(frozen=True)
@@ -59,7 +444,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     """FR-13, FR-14, FR-26: error messages, [] if valid. Only the two
     participants, one rating per rater and booking, from the start of the
     session until 7 days after its scheduled end; no_show -> all scores None
-    and no written feedback, otherwise all four scores 1-5."""
+    and no written feedback, and only if both participants agreed to the
+    setup (issue #29); otherwise all four scores 1-5."""
     errors = []
     owner, booker = booking.slot.owner_id, booking.booker_id
 
@@ -99,6 +485,12 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # feedback may be None when mapped from a NULL column; counts as empty
         if any(v is not None for v in values) or (rating.feedback or "").strip():
             errors.append("A no-show rating must not contain scores or written feedback.")
+        # Issue #29 (A12 in the threat model): without a setup both agreed to,
+        # someone could book shortly before the start, agree to nothing and
+        # report the other as a no-show. The video-call part of this rule needs
+        # the app's settings and stays in the app (ratings.no_show_allowed).
+        if not {owner, booker} <= set(booking.agreed):
+            errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
 
@@ -113,15 +505,7 @@ def _is_score(value) -> bool:
 def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist."""
-    # "Ratings with scores" = not a no-show AND all three public scores are
-    # whole numbers 1-5 (same check as validate_rating); an incomplete or
-    # unchecked rating (e.g. from a migration) is skipped instead of crashing
-    # or distorting the average.
-    with_scores = [
-        r
-        for r in received
-        if not r.no_show and all(_is_score(getattr(r, f)) for f in PUBLIC_SCORES)
-    ]
+    with_scores = [r for r in received if _has_scores(r)]
     if len(with_scores) < MIN_RATINGS_FOR_SCORES:
         return None
     # performance stays private (FR-16) and is not part of the public scores
@@ -129,6 +513,107 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
         field: sum(getattr(r, field) for r in with_scores) / len(with_scores)
         for field in PUBLIC_SCORES
     }
+
+
+def ratings_with_scores(received: list[Rating]) -> int:
+    """FR-15, issue #29: how many of the received ratings scores() averages,
+    for «from N ratings» next to the scores. Same rule as scores(), so the
+    number always matches the averages; scores() shows them from
+    MIN_RATINGS_FOR_SCORES on."""
+    return sum(1 for r in received if _has_scores(r))
+
+
+def _has_scores(rating: Rating) -> bool:
+    # "Rating with scores" = not a no-show AND all three public scores are
+    # whole numbers 1-5 (same check as validate_rating); an incomplete or
+    # unchecked rating (e.g. from a migration) is skipped instead of crashing
+    # or distorting the average. The one rule for scores() and
+    # ratings_with_scores(), so «from N ratings» cannot drift (issue #29).
+    return not rating.no_show and all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
+
+
+def validate_sub_feedback(
+    no_show: bool,
+    track: Track | str | None,
+    points: dict[str, dict] | None,
+    *,
+    slot_format: Format | str,
+) -> list[str]:
+    """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
+    `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
+    text}; each part is optional (missing or None), but a criterion that is sent has a score or
+    a visible comment; a comment has at most SUB_COMMENT_MAX characters (the app strips blanks
+    and turns CRLF into LF first, a CRLF counts as one) and no control characters except line
+    breaks and tabs (a lone CR is refused). Personal fit needs no track,
+    its criteria are the same for all. A no-show
+    has no sub-feedback; points need a track; every criterion must belong to the chosen track
+    and to the format of the session. Whether the track is one of the rated student's is the
+    app's check (domain/ does not know the profiles). Like performance, it is shown only to the
+    rated student (FR-16) and is not part of the public scores.
+
+    `slot_format` (the slot's format) is required: without it criteria of all formats could
+    be mixed (review of PR #42 by CS 2). Format and track may also come as their text values."""
+    if points is None:
+        points = {}
+    if not isinstance(points, dict):
+        return ["The feedback per track could not be read."]
+    if no_show:
+        return ["A no-show rating has no feedback per track."] if track or points else []
+    if not points:  # nothing to check, before track and format are read (review of PR #42)
+        return []
+    if not track and slot_format in (Format.FIT, Format.FIT.value):
+        track = Track.OTHER  # personal fit: the same criteria for every track (review)
+    if not track:  # None, or "" from a form without a choice
+        return ["Choose the track the feedback is for."]
+    try:
+        allowed = SUB_FEEDBACK[Format(slot_format)][Track(track)]
+    except ValueError:  # an unknown track or format: its own message, not a crash
+        return ["The track or the format of this session is unknown."]
+    errors = []
+    if any(key not in allowed for key in points):
+        # same text as the app's stand-in (rules.sub_feedback_errors), so it is shown once
+        errors.append("This feedback point does not belong to the chosen track.")
+    entries = points.values()
+    if not all(isinstance(e, dict) and set(e) <= {"score", "comment"} for e in entries):
+        errors.append("The feedback per point could not be read.")
+        return errors
+    # same 1-5 rule as the four scores; None means "no score", e.g. only a comment
+    if any(not _is_score(e["score"]) for e in entries if e.get("score") is not None):
+        errors.append("Each feedback point has a score from 1 to 5.")
+    # None means "no comment", like a score of None (a form may always send both keys)
+    comments = [e["comment"] for e in entries if e.get("comment") is not None]
+    if any(not isinstance(c, str) for c in comments):
+        errors.append("The feedback per point could not be read.")
+        return errors
+    # a Windows line break (\r\n) is one line break, as in the text field of the page
+    comments = [c.replace("\r\n", "\n") for c in comments]
+    if any(len(c) > SUB_COMMENT_MAX for c in comments):
+        errors.append(f"A comment has at most {SUB_COMMENT_MAX} characters.")
+    if any(_hidden_control(c) for c in comments):
+        errors.append("A comment may not contain control characters.")
+    if any(e.get("score") is None and not _visible(e.get("comment") or "") for e in entries):
+        errors.append("Give a score or a comment for each feedback point you send.")
+    return errors
+
+
+# Security review of #42: NUL breaks Postgres JSON, other control characters and bidi
+# overrides can hide or turn text around; line breaks and tabs are fine in a comment. \r\n
+# (Windows) is turned into \n before; a lone \r stays refused, it can overwrite the line.
+_BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def _hidden_control(text: str) -> bool:
+    return any(
+        (unicodedata.category(ch) == "Cc" and ch not in "\n\t") or ch in _BIDI for ch in text
+    )
+
+
+def _visible(text: str) -> bool:
+    # a comment of only blanks or invisible characters (zero-width space, Hangul filler, ...)
+    # counts as empty; emoji with a zero-width joiner still have visible characters
+    return any(
+        not ch.isspace() and unicodedata.category(ch) != "Cf" and ch != "\u3164" for ch in text
+    )
 
 
 def point_from_rating(rating: Rating, booking: Booking) -> Point | None:

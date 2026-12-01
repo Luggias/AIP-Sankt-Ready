@@ -75,7 +75,10 @@ export function useLogout() {
     onSettled: () => forgetCallDevices(),
     // A full page load to the landing page drops every cached query of the old session.
     // (Clearing the cache first made protected pages redirect to /login before we left.)
-    onSuccess: () => window.location.assign("/"),
+    // replace, not assign: "Back" does not land on /logout again, which would log out a second
+    // time and show an error (review of #18). Earlier pages of the old session stay in the
+    // history; restored from the back/forward cache, they reload (lib/reload-from-cache.ts).
+    onSuccess: () => window.location.replace("/"),
   })
 }
 
