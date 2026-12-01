@@ -72,6 +72,10 @@ export interface Session {
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
   rating: "open" | "done" | null
+  video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
+  call_available: boolean // and this student can join it (Zoom keys, not suspended)
+  call_opens_at: string | null // 10 minutes before the start
+  call_closes_at: string | null // 30 minutes after the planned end
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
@@ -112,6 +116,7 @@ export interface Setup extends SetupFields {
   editable: boolean
   free_cancel_until: string | null // FR-10: cancelling is free until then; null: it gives a point
   video_call_available: boolean // the server has Zoom keys, so the form offers the call
+  call_available: boolean // the video call, and this student can join it (Zoom keys, not suspended)
   call_opens_at: string // 10 minutes before the start
   call_closes_at: string // 30 minutes after the planned end
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
