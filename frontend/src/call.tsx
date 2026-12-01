@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client"
 
 import "./index.css"
 import "./call.css"
+import "@/lib/reload-from-cache"
 import { CallPage } from "@/pages/call"
 
 createRoot(document.getElementById("root")!).render(

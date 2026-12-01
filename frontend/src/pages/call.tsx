@@ -38,14 +38,15 @@ type State =
   | { step: "error"; message: string }
   | { step: "notice"; setup: Setup }
   | { step: "preparing" }
-  | { step: "preview"; setup: Setup; call: CallToken; fetchedAt: number; toolkit: Toolkit; joining: boolean }
+  // joinError: why the last "Join" did not get through, "" if none
+  | { step: "preview"; setup: Setup; call: CallToken; toolkit: Toolkit; joining: boolean; joinError: string }
   | { step: "in-call" }
 
-// The token lives 30 minutes (app/services/video_call.py). One fetched with the preview is used
-// for "Join" only while it has at least 10 minutes left; otherwise "Join" fetches a new one, for
-// whoever waits long in the preview for the partner (review of #34 by CS 2).
-const TOKEN_FRESH_FOR = 20 * 60_000
-
+// Two tokens per attempt: one with the preview, so the server says early who may not join (times,
+// notice, suspension), and a new one on "Join", which is the one used. So the server checks again
+// at the moment of joining: whoever logged out in another tab or was suspended while the preview
+// was open no longer gets in (review of #37 by CS 2). Before, the preview's token was used for up
+// to 20 minutes.
 const fetchToken = (acceptNotice: boolean) =>
   api<CallToken>(`/bookings/${bookingId}/call-token`, {
     method: "POST",
@@ -56,6 +57,25 @@ function message(error: unknown) {
   return error instanceof ApiError || error instanceof Error ? error.message : "Something went wrong."
 }
 
+const loggedOut = (error: unknown) => error instanceof ApiError && error.status === 401
+
+/**
+ * Why the token for "Join" did not come, if trying again may help: no connection (also no answer
+ * through the gateway, 502 and 504) or too many tries (429). The preview then stays, with "Try
+ * again" (review of #43 by CS 2). "" for anything else: suspended, the call has ended, logged out.
+ */
+function retryMessage(error: unknown) {
+  if (error instanceof ApiError && error.status === 429) return error.message
+  const noAnswer = !(error instanceof ApiError) || error.status === 502 || error.status === 504
+  return noAnswer ? "Sankt Ready could not be reached. Check your connection and try again." : ""
+}
+
+/** Not logged in (any more): the login leads back to the session page, which has the join button. */
+function toLogin() {
+  forgetCallDevices() // the session ended: nothing of the last call stays (lib/call.ts)
+  window.location.assign(`/login?next=${encodeURIComponent(sessionPage)}`)
+}
+
 export function CallPage() {
   const [state, setState] = useState<State>(() =>
     bookingId === null ? { step: "error", message: "Session not found." } : { step: "loading" },
@@ -63,6 +83,11 @@ export function CallPage() {
   const container = useRef<HTMLDivElement>(null)
   const [callTitle, setCallTitle] = useState("")
   const fullScreen = useFullScreen()
+
+  // A 401 also on the token, above all on "Join" after a logout in another tab: to the login as on
+  // loading, rather than "Please log in." with a button back to the session.
+  const fail = (error: unknown) =>
+    loggedOut(error) ? toLogin() : setState({ step: "error", message: message(error) })
 
   useEffect(() => {
     if (bookingId === null) return
@@ -75,15 +100,7 @@ export function CallPage() {
         else if (setup.call_notice_accepted) prepare(setup, false) // straight to the preview
         else setState({ step: "notice", setup })
       },
-      (error) => {
-        // Not logged in: the login leads back to the session page, which has the join button.
-        if (error instanceof ApiError && error.status === 401) {
-          forgetCallDevices() // the session ended: nothing of the last call stays (lib/call.ts)
-          window.location.assign(`/login?next=${encodeURIComponent(sessionPage)}`)
-          return
-        }
-        setState({ step: "error", message: message(error) })
-      },
+      fail,
     )
   }, [])
 
@@ -91,21 +108,21 @@ export function CallPage() {
   async function prepare(setup: Setup, acceptNotice: boolean) {
     setState({ step: "preparing" })
     try {
-      // The token now already: the server says here whether the student may join (times, notice,
-      // suspension), before the camera is asked for.
+      // A token now already: the server says here whether the student may join (times, notice,
+      // suspension), before the camera is asked for. "Join" fetches its own (fetchToken above).
       const [call, { default: toolkit }] = await Promise.all([
         fetchToken(acceptNotice),
         // Loaded only here: several MB, which no other page needs. Its styles only on joining:
         // they sit outside our cascade layers and would restyle the preview (call.css).
         import("@zoom/videosdk-ui-toolkit"),
       ])
-      setState({ step: "preview", setup, call, fetchedAt: Date.now(), toolkit, joining: false })
+      setState({ step: "preview", setup, call, toolkit, joining: false, joinError: "" })
     } catch (error) {
-      setState({ step: "error", message: message(error) })
+      fail(error)
     }
   }
 
-  async function join(setup: Setup, ready: CallToken, fetchedAt: number, uitoolkit: Toolkit, choice: MediaChoice) {
+  async function join(setup: Setup, uitoolkit: Toolkit, choice: MediaChoice) {
     // The toolkit shows the Zoom session name (random, see app/services/video_call.py) as its title;
     // call.css puts this one in its place.
     const partner = setup.partner.name.split(" ")[0]
@@ -116,8 +133,17 @@ export function CallPage() {
     // (review of #34 by CS 2). In the toolkit (2.6.0-1, its defaults) but not in its types: set
     // apart, so TypeScript takes the extra field.
     const audio = { enable: true, muteEntry: !choice.mic }
+    let call: CallToken
     try {
-      const call = Date.now() - fetchedAt < TOKEN_FRESH_FOR ? ready : await fetchToken(false)
+      call = await fetchToken(false) // always a new one, checked by the server (fetchToken above)
+    } catch (error) {
+      const joinError = retryMessage(error)
+      if (!joinError) return fail(error)
+      // Back to the preview, which turns camera and microphone on again
+      setState((now) => (now.step === "preview" ? { ...now, joining: false, joinError } : now))
+      return
+    }
+    try {
       await import("@zoom/videosdk-ui-toolkit/dist/videosdk-ui-toolkit.css")
       flushSync(() => setState({ step: "in-call" })) // the toolkit measures its container
       await uitoolkit.joinSession(container.current!, {
@@ -152,7 +178,7 @@ export function CallPage() {
       })
       await applyChoice(uitoolkit, choice, () => closed)
     } catch (error) {
-      setState({ step: "error", message: message(error) })
+      fail(error)
     }
   }
 
@@ -195,9 +221,10 @@ export function CallPage() {
             title={`Mock interview with ${state.setup.partner.name.split(" ")[0]}`}
             name={state.call.name}
             joining={state.joining}
+            joinError={state.joinError}
             onJoin={(choice) => {
-              setState({ ...state, joining: true })
-              join(state.setup, state.call, state.fetchedAt, state.toolkit, choice)
+              setState({ ...state, joining: true, joinError: "" })
+              join(state.setup, state.toolkit, choice)
             }}
           />
         )}

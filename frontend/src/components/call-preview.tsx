@@ -80,11 +80,14 @@ export function CallPreview({
   title,
   name,
   joining,
+  joinError,
   onJoin,
 }: {
   title: string
   name: string
   joining: boolean
+  /** Why the last "Join" did not get through, if trying again may help (pages/call.tsx); "" if none */
+  joinError: string
   onJoin: (choice: MediaChoice) => void
 }) {
   const video = useRef<HTMLVideoElement>(null)
@@ -329,8 +332,13 @@ export function CallPreview({
           </div>
           <p className="text-xs text-muted-foreground">Speak: the bar moves when your microphone works.</p>
         </div>
+        {joinError && !joining && (
+          <p role="alert" className="text-sm text-destructive">
+            {joinError}
+          </p>
+        )}
         <Button size="lg" className="h-12 text-base" disabled={joining} onClick={join}>
-          {joining ? "Joining…" : "Join the call"}
+          {joining ? "Joining…" : joinError ? "Try again" : "Join the call"}
         </Button>
         <p className="text-xs text-muted-foreground">
           Nothing is sent before you join. Audio and video go through Zoom; nothing is recorded.
