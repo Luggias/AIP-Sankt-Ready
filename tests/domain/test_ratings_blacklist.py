@@ -755,52 +755,59 @@ def test_fr13_valid_sub_feedback():
     """Ein Teil der Kriterien des IB-Case mit gültigen Stufen; jedes Kriterium
     ist freiwillig."""
     points = {"model_setup": "strong", "interpretation": "work_on"}
-    assert validate_sub_feedback(False, Track.IB, points, format=Format.CASE) == []
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
 
 
 @pytest.mark.parametrize("fmt", list(Format))
 @pytest.mark.parametrize("track", list(Track))
 def test_fr13_every_criterion_is_accepted_in_its_format_and_track(fmt, track):
     points = dict.fromkeys(SUB_FEEDBACK[fmt][track], "ok")
-    assert validate_sub_feedback(False, track, points, format=fmt) == []
+    assert validate_sub_feedback(False, track, points, slot_format=fmt) == []
 
 
 def test_fr13_track_without_points_is_valid():
-    assert validate_sub_feedback(False, Track.PE, {}, format=Format.TECHNICAL) == []
+    assert validate_sub_feedback(False, Track.PE, {}, slot_format=Format.TECHNICAL) == []
 
 
 def test_fr13_no_sub_feedback_at_all_is_valid():
-    assert validate_sub_feedback(False, None, {}, format=Format.FIT) == []
+    assert validate_sub_feedback(False, None, {}, slot_format=Format.FIT) == []
 
 
 def test_fr13_criterion_of_another_track_is_invalid():
     """Gleiches Format, anderer Track: ein Consulting-Kriterium im IB-Case."""
-    assert len(validate_sub_feedback(False, Track.IB, {"structure": "ok"}, format=Format.CASE)) == 1
+    assert (
+        len(validate_sub_feedback(False, Track.IB, {"structure": "ok"}, slot_format=Format.CASE))
+        == 1
+    )
 
 
 def test_fr13_criterion_of_another_format_is_invalid():
     """Gleicher Track, anderes Format: ein IB-Technical-Kriterium im IB-Case.
     Das Format zählt, darum braucht die Prüfung es (Hinweis an CS 2 im PR)."""
     assert (
-        len(validate_sub_feedback(False, Track.IB, {"accounting": "ok"}, format=Format.CASE)) == 1
+        len(validate_sub_feedback(False, Track.IB, {"accounting": "ok"}, slot_format=Format.CASE))
+        == 1
     )
 
 
 @pytest.mark.parametrize("level", ["great", "", "OK", None, 1])
 def test_fr13_unknown_level_is_invalid(level):
     assert (
-        len(validate_sub_feedback(False, Track.IB, {"model_setup": level}, format=Format.CASE)) == 1
+        len(validate_sub_feedback(False, Track.IB, {"model_setup": level}, slot_format=Format.CASE))
+        == 1
     )
 
 
 def test_fr13_wrong_criterion_and_wrong_level_give_two_errors():
     points = {"structure": "ok", "model_setup": "great"}
-    assert len(validate_sub_feedback(False, Track.IB, points, format=Format.CASE)) == 2
+    assert len(validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE)) == 2
 
 
 def test_fr13_points_without_track_are_invalid():
     """Ohne gewählten Track ist unklar, wofür die Punkte gelten."""
-    assert len(validate_sub_feedback(False, None, {"motivation": "ok"}, format=Format.FIT)) == 1
+    assert (
+        len(validate_sub_feedback(False, None, {"motivation": "ok"}, slot_format=Format.FIT)) == 1
+    )
 
 
 @pytest.mark.parametrize(
@@ -809,11 +816,11 @@ def test_fr13_points_without_track_are_invalid():
 )
 def test_fr26_no_show_has_no_sub_feedback(track, points):
     """Bei einem No-Show gibt es kein Teilfeedback (wie bei den Scores)."""
-    assert len(validate_sub_feedback(True, track, points, format=Format.CASE)) == 1
+    assert len(validate_sub_feedback(True, track, points, slot_format=Format.CASE)) == 1
 
 
 def test_fr26_no_show_without_sub_feedback_is_valid():
-    assert validate_sub_feedback(True, None, {}, format=Format.CASE) == []
+    assert validate_sub_feedback(True, None, {}, slot_format=Format.CASE) == []
 
 
 def test_fr13_call_of_the_app_hook_without_format_still_works():
@@ -830,7 +837,7 @@ def test_fr13_call_of_the_app_hook_without_format_still_works():
 def test_fr13_wrong_criterion_has_the_same_text_as_the_app():
     """Gleicher Wortlaut wie der Platzhalter der App, damit Nutzer nicht zwei
     fast gleiche Meldungen sehen (der Anschluss entfernt gleiche Texte)."""
-    assert validate_sub_feedback(False, Track.IB, {"structure": "ok"}, format=Format.CASE) == [
+    assert validate_sub_feedback(False, Track.IB, {"structure": "ok"}, slot_format=Format.CASE) == [
         "This feedback point does not belong to the chosen track."
     ]
 
@@ -838,12 +845,23 @@ def test_fr13_wrong_criterion_has_the_same_text_as_the_app():
 @pytest.mark.parametrize(
     "fmt, track", [("case_study", Track.IB), (Format.CASE, "investment_banking")]
 )
+def test_fr13_format_and_track_as_text_are_understood(fmt, track):
+    """Kommen Format oder Track als Text (z. B. aus der Datenbank), werden sie
+    umgewandelt, statt jede Eingabe abzulehnen."""
+    assert validate_sub_feedback(False, track, {"model_setup": "ok"}, slot_format=fmt) == []
+
+
+@pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
 def test_fr13_unknown_format_or_track_gives_an_error_not_a_crash(fmt, track):
-    """Kaputte Eingabe (z. B. Text statt Enum aus der Datenbank): Fehlermeldung
-    statt Absturz."""
-    assert len(validate_sub_feedback(False, track, {"model_setup": "ok"}, format=fmt)) == 1
+    assert len(validate_sub_feedback(False, track, {"model_setup": "ok"}, slot_format=fmt)) == 1
+
+
+def test_fr13_points_that_are_not_a_dict_give_an_error_not_a_crash():
+    assert (
+        len(validate_sub_feedback(False, Track.IB, ["model_setup"], slot_format=Format.CASE)) == 1
+    )
 
 
 def test_fr13_points_none_counts_as_no_sub_feedback():
-    assert validate_sub_feedback(False, Track.IB, None, format=Format.CASE) == []
-    assert validate_sub_feedback(True, None, None, format=Format.CASE) == []
+    assert validate_sub_feedback(False, Track.IB, None, slot_format=Format.CASE) == []
+    assert validate_sub_feedback(True, None, None, slot_format=Format.CASE) == []

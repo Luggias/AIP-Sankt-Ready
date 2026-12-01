@@ -160,31 +160,37 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
 
 def validate_sub_feedback(
     no_show: bool,
-    track: Track | None,
+    track: Track | str | None,
     points: dict[str, str] | None,
     *,
-    format: Format | None = None,
+    slot_format: Format | str | None = None,
 ) -> list[str]:
     """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
-    `points` maps criteria of SUB_FEEDBACK[format][track] to one of SUB_LEVELS. A no-show has
-    no sub-feedback; points need a track; every criterion must belong to the chosen track and
-    to the format of the session. Whether the track is one of the rated student's is the app's
-    check (domain/ does not know the profiles). Like performance, it is shown only to the rated
-    student (FR-16) and is not part of the public scores.
+    `points` maps criteria of SUB_FEEDBACK[slot_format][track] to one of SUB_LEVELS. A no-show
+    has no sub-feedback; points need a track; every criterion must belong to the chosen track
+    and to the format of the session. Whether the track is one of the rated student's is the
+    app's check (domain/ does not know the profiles). Like performance, it is shown only to the
+    rated student (FR-16) and is not part of the public scores.
 
-    Pass `format=` (the slot's format). Without it, as in the app's current call (PR #39), a
-    criterion only has to belong to the track in any format, so that call keeps working until
-    the app passes the format (code review of issue #36)."""
+    Pass `slot_format=` (the slot's format). Without it, as in the app's current call
+    (PR #39), a criterion only has to belong to the track in any format, so that call keeps
+    working until the app passes the format; then the argument should become required (code
+    review of issue #36). Format and track may also come as their text values."""
     points = points or {}
+    if not isinstance(points, dict):
+        return ["The feedback per track could not be read."]
     if no_show:
         return (
             ["A no-show rating has no feedback per track."] if track is not None or points else []
         )
     if track is None:
         return ["Choose the track the feedback is for."] if points else []
-    formats = [format] if format is not None else list(Format)
-    # .get: an unknown format or track (e.g. a raw string) gives an error, not a crash
-    allowed = {key for f in formats for key in SUB_FEEDBACK.get(f, {}).get(track, ())}
+    try:
+        track = Track(track)
+        formats = [Format(slot_format)] if slot_format is not None else list(Format)
+    except ValueError:  # an unknown track or format: an error, not a crash
+        return ["This feedback point does not belong to the chosen track."]
+    allowed = {key for f in formats for key in SUB_FEEDBACK[f][track]}
     errors = []
     if any(key not in allowed for key in points):
         # same text as the app's stand-in (rules.sub_feedback_errors), so it is shown once

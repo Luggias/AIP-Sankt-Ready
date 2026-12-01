@@ -757,3 +757,31 @@ statt es ans Ende zu schieben. Die Datei wurde aus dem letzten Commit wiederherg
 mit einem Skript wiederholt, das die Argumente einzeln zerlegt.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde, und PR (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), GitHub CLI
+
+**Was zurückkam:**
+- Die zwei wichtigen Befunde betreffen wieder die Abstimmung mit PR #39 und lassen sich nur dort lösen:
+  - Die App-Liste hat andere Schlüssel; CS 2 muss `SUB_FEEDBACK` aus dem Modul übernehmen.
+  - Ohne Format ist die Prüfung nur eine Übergangslösung; die App muss das Format mitgeben, danach soll
+    das Argument Pflicht werden.
+
+  Beides klar und begründet im PR.
+- Übernommen:
+  - Das Argument heisst `slot_format` statt `format` (`format` ist eine eingebaute Python-Funktion).
+  - Format und Track als Text werden umgewandelt, unbekannte Werte ergeben eine Fehlermeldung.
+  - Teilfeedback, das kein Dict ist, ergibt eine Fehlermeldung statt eines Absturzes.
+
+  Mit 3 neuen Tests; Gegenprobe mit 4 eingebauten Fehlern, jeder gefunden.
+- Ergebnis: 128 Tests im Modul, 100 %; ruff grün. Danach gepusht und PR angelegt, mit Punkten für die
+  Gruppe (Kriterien absegnen, Vorschlag Track pro Session) und dem Hinweis an CS 2.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
