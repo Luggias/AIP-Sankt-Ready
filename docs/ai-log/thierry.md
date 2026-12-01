@@ -1712,3 +1712,25 @@ schlägt fehl.
 - Gegenprobe: Ohne den neuen Vergleich scheitert der Fall «same link again».
 - Ohne Postgres 939 grün (Merge allein). Gegen ein frisches Postgres 16 (Wegwerf-Container, Zufallspasswort):
   ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, ganze Suite 971 grün. TypeScript und oxlint sauber.
+
+## 2026-12-01: Fünfte Review von CS 2 zu PR #35, die Kleinigkeiten (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** Schau dir jetzt noch die Kleinigkeiten von meinem PR 35 an.
+
+**Was zurückkam:** CS 2 gab frei, mit sechs Kleinigkeiten «kein Muss»; alle im PR umgesetzt.
+- **Tageslimit pro IP und die 15 für Resets (1 bis 3):** nur Doku, wie CS 2 vorschlug. Das Limit von 60 pro IP
+  liegt im Speicher und beginnt nach einem Deploy oder Herunterskalieren bei null; ein Gerät sperrt sein Netz
+  (HSG-WLAN) 24 h lang; sind die 65 weg, brauchen zwei erratbare Adressen von zwei IPs auch die 15 auf.
+  Kommentar in `rate_limit.py`, `docs/calendar.md` und Threat Model (Zeile 69, Abschnitt 6).
+- **Erinnerung nur an die Person mit dem Slot (4):** ein eigenes Limit, 5 am Tag pro buchender Person
+  (`owner_reminders_by_booker`). Abgewogen: Darüber wird eine Buchung weder erinnert noch storniert, wie bei
+  vollem Budget; das trifft erst die 11. Session einer Person innerhalb eines Tages. Der Kommentar zu
+  `deadline_mails_by_booker` sprach noch von 40 Mails ohne Erinnerung; jetzt 35, mit der Erinnerung.
+- **`ReleasingRoute` (5, 6):** `main.py` setzt die Klasse auch für Routen direkt auf der App; der Test prüft
+  zusätzlich `app.routes`. Scheitert das Rollback selbst, wird es geloggt, und der Fehler der Route bleibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): ohne die Klasse für die App, ohne das `try` um das
+  Rollback und ohne das neue Limit scheitert je ein Test.
+- Abgewogen mit CS 2s Punkt der dritten Runde (Slots ohne Setup bis zum Beginn belegt): Mit 5 bleibt das für
+  ehrliche Personen aus; offen in Threat Model und Antwort genannt, damit CS 2 widersprechen kann.

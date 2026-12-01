@@ -207,7 +207,8 @@ def _pay_setup_reminder(booker_id: int, start: datetime) -> tuple[list, bool] | 
     counted only when they went, on mails_total alone, they used up the mails for urgent
     cancellations and the tick), for the hour of the deadline, when they go (third round,
     rate_limit._count). Over the booker's own limit, the student with the slot is reminded alone,
-    on the budgets only (fourth round): 1 + 2 instead of 4."""
+    on the budgets (fourth round): 1 + 2 instead of 4, and on owner_reminders_by_booker, 5 a day per
+    booker (fifth round: else a few accounts took the 30 that FR-12 keeps)."""
     paid_ahead = session_mail.deadline_paid_ahead(start)
     booker = str(booker_id)
     both = [
@@ -220,8 +221,12 @@ def _pay_setup_reminder(booker_id: int, start: datetime) -> tuple[list, bool] | 
         return both, False
     if rate_limit.deadline_mails_by_booker.left(booker) >= 4:
         return None  # the budget, not the booker's limit
-    owner = [(rate_limit.mails_total, "all", 1), (rate_limit.session_mails_total, "all", 1)]
-    owner += paid_ahead
+    owner = [
+        (rate_limit.mails_total, "all", 1),
+        (rate_limit.session_mails_total, "all", 1),
+        (rate_limit.owner_reminders_by_booker, booker, 1),
+        *paid_ahead,
+    ]
     if rate_limit.try_hit_all(*owner):
         return owner, True
     return None

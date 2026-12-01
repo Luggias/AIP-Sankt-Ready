@@ -96,7 +96,9 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     still. Jetzt gibt `auth._session_user` sie nach dem Lesen zurück. Und eine Route hielt ihre Verbindung,
     bis FastAPI ihre Antwort in einem weiteren der 40 Threads geprüft hatte; 100 GETs auf einmal legten die
     App so 30 bis 60 Sekunden still, auch vor PR #35. Jetzt beendet jede Route ihre Transaktion, wenn sie
-    zurückkehrt (`db.ReleasingRoute`). Getestet mit 100 Anfragen in einer Event-Loop gegen Postgres.
+    zurückkehrt (`db.ReleasingRoute`), auch eine Route direkt auf der App (fünfte Review). Scheitert dieses
+    Rollback selbst, wird es geloggt, ohne den Fehler der Route zu verdecken. Getestet mit 100 Anfragen in
+    einer Event-Loop gegen Postgres.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
     Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
@@ -136,7 +138,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     zwei Erinnerungen markiert, ihre zwei Absagen sind vorausbezahlt (nicht auf das Limit der Person), und
     die Seiten zeigen beiden die Frist. Die Person mit dem Slot bekommt die Erinnerung trotzdem (vierte
     Review: sonst fiel die Session ohne Vorwarnung weg), auf die 200 und die 120, mit den zwei Absagen also
-    3. Eine Person löst so höchstens 5 × 4 + 10 × 3 = 50 Mails von FR-12 am Tag aus.
+    3, an höchstens 5 Buchungen am Tag pro buchender Person (fünfte Review: ohne eigenes Limit brauchten ein
+    oder zwei Konten mit Buchungen ohne Setup die 30 für FR-12 auf). Eine Person löst so höchstens
+    5 × 4 + 5 × 3 = 35 Mails von FR-12 am Tag aus. Weitere Buchungen derselben Person innerhalb eines Tages
+    werden weder erinnert noch storniert, wie bei vollem Budget; ihr Slot bleibt bis zum Beginn belegt.
   - Der Tick zählt die Erinnerung, ohne die Buchung zu sperren (vierte Review: Zählen kann bis 5 Sekunden
     auf den Pool der Budgets warten, und so lange wartete das Speichern des Setups mit). Danach sperrt er die
     Buchung und entscheidet neu; braucht sie keine Erinnerung mehr, gibt er die Zahlung zurück.
@@ -208,8 +213,11 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     65 und antwortet 202, auch wenn sie aufgebraucht sind; erst nach der Antwort nimmt ein Reset für ein
     Konto eine der 15. So verrät weiter nichts, welche Adressen ein Konto haben. Dazu höchstens 60 solche
     Anfragen pro IP und Tag: genug für einen Hörsaal mit 50 Registrierungen, und eine IP allein leert die
-    65 nicht mehr. Registrierungen mit erfundenen Adressen von zwei IPs können sie noch füllen; eine
-    Prüfung, dass ein Mensch fragt (Turnstile), ist offen (`docs/threat-model.md`, Abschnitt 6).
+    65 nicht mehr, bis zum nächsten Neustart (das Limit liegt im Speicher wie alle pro IP; fünfte Review).
+    Dafür sperrt ein Gerät mit 60 Anfragen sein ganzes Netz (z. B. das HSG-WLAN) für 24 h von Registrierung
+    und Reset aus; vorher reichten 80 Anfragen für alle. Registrierungen mit erfundenen Adressen von zwei IPs
+    können die 65 noch füllen, danach Resets an zwei erratbare Adressen mit Konto die 15; eine Prüfung, dass
+    ein Mensch fragt (Turnstile), ist offen (`docs/threat-model.md`, Abschnitt 6).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die

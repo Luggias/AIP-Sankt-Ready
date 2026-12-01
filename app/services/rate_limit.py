@@ -367,7 +367,11 @@ mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests s
 mails_by_ip = RateLimiter(100, HOUR)
 # And per day (fourth review of PR #35 by CS 2): with the 100 an hour alone, one machine used up the
 # account mails below in about a second. 60 leave a lecture hall on HSG Wi-Fi room for 50 sign-ups
-# and some repeats (tests/api/test_rate_limits.py), so one IP cannot use up the 65 of everyone.
+# and some repeats (tests/api/test_rate_limits.py), so one IP cannot use up the 65 of everyone,
+# until the next restart: like every limit per IP it is in memory and starts from zero after a
+# deploy or a scale-down (minReplicas 0); a ``shared`` name would not help, in the database a budget
+# counts for all keys together (fifth review). And one device locks its network (HSG Wi-Fi) out of
+# sign-up and reset for a day with 60 requests to made-up addresses; before, 80 did that for all.
 mails_by_ip_day = RateLimiter(60, DAY)
 # Every mail but sign-up, confirmation and reset (#32): together with account_mails_total the 280
 # of Brevo's 300. Before, cancellations within 48 h, those with a point and the tick's mails counted
@@ -387,8 +391,9 @@ account_mails_total = RateLimiter(80, DAY, shared="account_mails")
 # with an account takes one of the 15, after the answer (auth._send_reset_link). A limit per IP and
 # day well below 80 would have locked out a lecture hall on HSG Wi-Fi (50 sign-ups from one IP);
 # with mails_by_ip_day (60), sign-ups with made-up addresses from 2 IPs can still use up the 65 for
-# a day: a check that a human is asking (Turnstile) is a service from outside, an open decision
-# (docs/threat-model.md).
+# a day, and then resets to two guessable addresses with an account (10 per inbox and day) from two
+# IPs the 15 (fifth review; it tells nothing about accounts): a check that a human is asking
+# (Turnstile) is a service from outside, an open decision (docs/threat-model.md).
 open_account_mails_total = RateLimiter(65, DAY, shared="open_account_mails")
 # FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
 # within the 200 of mails_total), and take at most this share of it, so booking and setup mails keep
@@ -460,10 +465,11 @@ removal_mails_by_sender = RateLimiter(15, DAY)
 # bookings a day per booker get the reminder. On a limit of its own, not on
 # session_mails_by_sender: when those 30 were used up (8 bookings with invitations, or a setup saved
 # again and again), the reminder fell out of its window and the deadline with it. Further bookings
-# of the booker in the window (up to 15, MAX_UPCOMING_BOOKINGS) are under the deadline without a
-# reminder, with only their cancellations paid ahead (third review: before they were never
-# reminded and so never cancelled, a cheap way to hold slots without a setup); so one booker
-# causes at most 5 * 4 + 10 * 2 = 40 of these mails a day. The cancellations are paid ahead on
+# of the booker in the window (up to 15, MAX_UPCOMING_BOOKINGS) are under the deadline too, with
+# their cancellations paid ahead (third review: before they were never reminded and so never
+# cancelled, a cheap way to hold slots without a setup), and only the student with the slot is
+# reminded (fourth review), at most 5 a day per booker (owner_reminders_by_booker below); so one
+# booker causes at most 5 * 4 + 5 * 3 = 35 of these mails a day. The cancellations are paid ahead on
 # mails_total and session_mails_total as well (second round: counted only on mails_total when they
 # went, 4 accounts that booked and agreed on nothing used up the 25 for urgent mails), for the hour
 # of the deadline, when they go (third round: counted in the hour of the reminder, they went a day
@@ -471,6 +477,13 @@ removal_mails_by_sender = RateLimiter(15, DAY)
 # (session_mail.give_back_deadline), and remove their entries on removal_mails_by_sender of the
 # booker.
 deadline_mails_by_booker = RateLimiter(20, DAY)
+# Over that limit only the student with the slot is reminded (1 mail and the 2 cancellations paid
+# ahead), at most 5 bookings a day per booker (fifth review of PR #35 by CS 2): without a limit of
+# their own, a few confirmed accounts that book each other's slots and agree on nothing took the 30
+# that FR-12 keeps of session_mails_total, 10 such bookings (30 mails) per account. Beyond the 10
+# bookings a day a booker gets reminded, a booking is neither reminded nor cancelled, as when the
+# budget is full (jobs._pay_setup_reminder): its slot stays booked until the start.
+owner_reminders_by_booker = RateLimiter(5, DAY)
 # Every mail a student causes, also to themselves (review of PR #14 by CS 2, fourth round): one
 # account can cause at most a quarter of session_mails_total (a fifth before #32 lowered it to 120).
 # A mail that brings a calendar entry counts twice here (fifth round), since its removal later
@@ -531,6 +544,7 @@ ALL = [
     free_urgent_mails_total,
     urgent_mails_by_sender,
     deadline_mails_by_booker,
+    owner_reminders_by_booker,
     removal_mails_by_sender,
     session_mails_by_sender,
     cancel_mails_by_pair,

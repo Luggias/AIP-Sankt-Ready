@@ -282,6 +282,35 @@ def test_35_over_the_bookers_limit_and_the_budget_it_waits(session, db: Session,
     assert db.get(m.Booking, booking_id).setup_reminded_at is None
 
 
+def test_35_reminders_to_the_owner_alone_have_a_limit_per_booker(
+    session, db: Session, outbox: Outbox
+):
+    """Fifth review of PR #35 by CS 2: the reminders to the student with the slot alone had no
+    limit per booker, so a few accounts that book each other's slots and agree on nothing took the
+    30 that FR-12 keeps (3 mails a booking, 10 bookings per account). At most 5 a day per booker;
+    beyond that the booking waits as when the budget is full, and no budget is touched."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    ben_id = str(db.get(m.Booking, booking_id).booker_id)
+    for _ in range(rate_limit.deadline_mails_by_booker.limit):
+        rate_limit.deadline_mails_by_booker.hit(ben_id)
+    for _ in range(rate_limit.owner_reminders_by_booker.limit):  # 5 such reminders today
+        rate_limit.owner_reminders_by_booker.hit(ben_id)
+    budgets = rate_limit.session_mails_total, rate_limit.mails_total
+    before = [budget.left("all") for budget in budgets]
+    counts = run(db, outbox, start - timedelta(hours=47))
+    assert counts["setup_reminders"] == counts["setup_reminders_to_owner_only"] == 0
+    assert outbox.mails == []
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    assert [budget.left("all") for budget in budgets] == before
+    assert rate_limit.owner_reminders_by_booker.left("another booker") == 5  # per booker
+
+    rate_limit.owner_reminders_by_booker.reset()  # room again, as once the 5 are a day old
+    assert run(db, outbox, start - timedelta(hours=40))["setup_reminders_to_owner_only"] == 1
+    assert rate_limit.owner_reminders_by_booker.left(ben_id) == 4
+
+
 def test_35_a_booking_cancelled_by_a_student_gives_back_the_cancellations_paid_ahead(
     session, db: Session, outbox: Outbox
 ):

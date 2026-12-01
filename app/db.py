@@ -1,6 +1,7 @@
 """Database engine, session and declarative base."""
 
 import inspect
+import logging
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from functools import wraps
@@ -83,6 +84,9 @@ class ReleasingRoute(APIRoute):
         super().__init__(path, _released_after(endpoint), **kwargs)
 
 
+log = logging.getLogger(__name__)
+
+
 def _released_after(endpoint: Callable[..., Any]) -> Callable[..., Any]:
     if inspect.iscoroutinefunction(endpoint):
         return endpoint  # runs in the event loop; no async route takes a session
@@ -94,6 +98,12 @@ def _released_after(endpoint: Callable[..., Any]) -> Callable[..., Any]:
         finally:
             for value in kwargs.values():
                 if isinstance(value, Session):
-                    value.rollback()
+                    # A rollback that fails itself (connection gone) is logged and does not hide
+                    # the route's own error (fifth review of PR #35 by CS 2); the session is
+                    # closed after the answer as before (get_db).
+                    try:
+                        value.rollback()
+                    except Exception:
+                        log.exception("Giving the connection back after the route failed")
 
     return route

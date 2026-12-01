@@ -363,10 +363,38 @@ def test_35_the_connection_is_given_back_before_the_answer_is_checked(
 
 
 def test_35_every_route_gives_its_connection_back_when_it_returns():
-    """A router without route_class=ReleasingRoute would bring the standstill back (above)."""
+    """A router without route_class=ReleasingRoute would bring the standstill back (above), and so
+    would a route on the app itself (fifth review of PR #35 by CS 2: only the routers were
+    looked at; main.py sets the class for the app's own routes too)."""
+    from fastapi.routing import APIRoute
+
     from app.db import ReleasingRoute
-    from app.main import ROUTERS
+    from app.main import ROUTERS, create_app
 
     routes = [route for _, router in ROUTERS for route in router.routes]
+    own = [route for route in create_app().routes if isinstance(route, APIRoute)]
+    assert [r.path for r in own] == ["/api/{path:path}"]  # the app's own, beside the routers
     assert len(routes) > 30
-    assert [r.path for r in routes if not isinstance(r, ReleasingRoute)] == []
+    assert [r.path for r in routes + own if not isinstance(r, ReleasingRoute)] == []
+
+
+def test_35_a_failed_rollback_does_not_hide_the_error_of_the_route(caplog):
+    """Fifth review of PR #35 by CS 2: when the rollback after a route fails itself (connection
+    gone), its error replaced the route's own in the log. It is logged, and the route's error is
+    the one raised; after a route that worked, its answer still goes out."""
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import Session
+
+    from app.db import _released_after
+
+    class Gone(Session):
+        def rollback(self):
+            raise OperationalError("ROLLBACK", None, Exception("connection gone"))
+
+    def failing(db):
+        raise ValueError("the route's own error")
+
+    with pytest.raises(ValueError, match="own error"):
+        _released_after(failing)(db=Gone())
+    assert "Giving the connection back" in caplog.text
+    assert _released_after(lambda db: "answer")(db=Gone()) == "answer"
