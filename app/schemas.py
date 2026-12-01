@@ -413,8 +413,10 @@ class SubPoint(BaseModel):
     @field_validator("comment", mode="before")
     @classmethod
     def _one_line_break(cls, text):
-        # a Windows line break counts and is stored as one, before the length is checked (#42)
-        return text.replace("\r\n", "\n") if isinstance(text, str) else text
+        # a Windows line break counts and is stored as one, before the length is checked (#42).
+        # All CRs before a LF at once: a second pass in the module then changes nothing, so what
+        # is stored is what was checked ("\r\r\n" would otherwise be stored as "\r\n").
+        return re.sub(r"\r+\n", "\n", text) if isinstance(text, str) else text
 
     @field_validator("comment")
     @classmethod

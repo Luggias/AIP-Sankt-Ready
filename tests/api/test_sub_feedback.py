@@ -250,3 +250,16 @@ def test_fr13_windows_line_breaks_are_stored_as_one(pair, db: Session):
         m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
     )
     assert db.scalar(stored) == {"math": {"comment": "x" * 249 + "\n" + "y" * 250}}
+
+
+def test_fr13_what_is_stored_is_what_was_checked(pair, db: Session):
+    """Independent security review of #39: with a replace in the schema and another in the
+    module, "a\r\r\nb" was checked as "a\nb" but stored as "a\r\nb". No CR is stored."""
+    anna, ben, anna_id, _ = pair
+    booking = case(db, anna, ben)
+    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": "a\r\r\nb"}}}
+    assert rate(anna, booking, **body).status_code == 201
+    stored = select(m.Rating.sub_feedback).where(
+        m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
+    )
+    assert db.scalar(stored) == {"math": {"comment": "a\nb"}}

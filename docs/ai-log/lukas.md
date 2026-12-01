@@ -732,3 +732,8 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
   App ihn vor der Prüfung in `\n` umwandelt und so speichert. `main` in #39 gemerged (ohne Konflikt) und die
   Umwandlung in `SubPoint` als Validator vor der Längenprüfung eingebaut, damit 500 Zeichen mit `\r\n` gleich
   gezählt werden wie im Modul. Test dazu (auch: einzelnes `\r` bleibt abgelehnt), Gegenprobe ohne Validator rot.
+- **Unabhängige Security-Review dieser Änderung:** Mit `replace` im Schema und nochmals im Modul wurde
+  `"a\r\r\nb"` als `"a\nb"` geprüft, aber als `"a\r\nb"` gespeichert (gering: nur ein CRLF-Paar, nie ein einzelnes
+  CR). Jetzt `re.sub(r"\r+\n", "\n", …)`: Ein zweiter Durchgang ändert nichts, gespeichert ist, was geprüft wurde.
+  Test dazu, Gegenprobe mit dem alten `replace` rot. **Gelernt:** Wird dieselbe Normalisierung an zwei Stellen
+  angewendet, muss sie idempotent sein, sonst prüft die zweite Stelle einen anderen Text, als gespeichert wird.
