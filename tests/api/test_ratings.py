@@ -385,7 +385,7 @@ def test_nfr2_a_third_student_sees_no_performance_or_feedback_anywhere(
     pair, outbox: Outbox, db: Session
 ):
     """Carla calls every GET route of the API that takes no id; none returns Anna's
-    performance or feedback. A route added later is checked as well."""
+    performance, feedback or feedback sheet. A route added later is checked as well."""
     anna, ben, *_ = pair
     anna_rated_three_times(db, anna, ben)
     publish(anna, 30)
