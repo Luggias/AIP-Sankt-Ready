@@ -63,6 +63,7 @@ def _link(path: str, **params: str) -> str:
 
 
 TOO_MANY_MAILS = "Too many e-mails. Try again in an hour."
+TOO_MANY_MAILS_TODAY = "Too many e-mails from this network today. Try again tomorrow."
 MAIL_FAILED = "We could not send the e-mail. Try again in a few minutes."
 # A sign-up or reset counts on both: the 80 of all account mails, and the 65 of them any request
 # can use; the last 15 are kept for resets (rate_limit.open_account_mails_total)
@@ -78,8 +79,10 @@ def _check_mail_limits(request: Request, email: str, *, reset: bool = False) -> 
 
     Every request that gets past the 429 counts on the limit of its IP, also one refused with 503
     or skipped (second review of PR #35 by CS 2): before, only a mail that went counted, so a
-    machine could send requests into a full budget without end. The 503 for a full budget is
-    for sign-ups only: a reset answers 202 all the same (``reset``, request_password_reset).
+    machine could send requests into a full budget without end. So does the limit of the IP per
+    day (fourth review): one machine cannot use up the 65 of everyone alone. The 503 for a full
+    budget is for sign-ups only: a reset answers 202 all the same (``reset``,
+    request_password_reset).
 
     The request holds no connection here: require_login gave it back (auth._session_user), and
     blocked() can wait up to 5 s for the pool of the budgets (fourth review of PR #35 by CS 2)."""
@@ -87,7 +90,10 @@ def _check_mail_limits(request: Request, email: str, *, reset: bool = False) -> 
     own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
     if own or rate_limit.mails_by_ip.blocked(ip):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS)
+    if rate_limit.mails_by_ip_day.blocked(ip):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_MAILS_TODAY)
     rate_limit.mails_by_ip.hit(ip)
+    rate_limit.mails_by_ip_day.hit(ip)
     if not reset and rate_limit.open_account_mails_total.blocked("all"):
         log.error("Daily mail budget used up or not readable; no mail sent")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, MAIL_FAILED)

@@ -1550,6 +1550,7 @@ die älter sind als der PR, sechs kleinere). Alles in diesem PR.
   Absagen ohne Punkt.
 - Mails, die Studis auslösen, nehmen höchstens 90 der 120; FR-12 bleiben 30.
 - Von den 80 Mails für Registrierung und Reset bleiben 15 für Resets von Konten; ein Reset antwortet immer 202.
+  Dazu höchstens 60 solche Anfragen pro IP und Tag.
 - Kleinere Punkte: Über dem Limit der buchenden Person bekommt die Person mit dem Slot die Erinnerung; der Tick
   zählt, ohne die Buchung zu sperren, und gibt die Zahlung zurück, wenn sie nicht mehr nötig ist; Schutz um
   `_note_seconds` und das Lesen der Sperren; Ort: Kürzel wie «z.B.» gehen, kombinierende Zeichen verstecken
@@ -1560,9 +1561,11 @@ die älter sind als der PR, sechs kleinere). Alles in diesem PR.
 **Was ich geprüft oder korrigiert habe:** Der erste Versuch gegen den Stillstand ohne Mail war
 `Depends(get_db, scope="function")`; der neue Test zeigte, dass FastAPI 0.165 auch damit erst nach der Prüfung
 der Antwort schliesst. Ersetzt durch eine eigene Routenklasse. Ein Tageslimit von 40 pro IP brach den Test,
-nach dem 50 Registrierungen von einer IP gehen müssen (Hörsaal); darum die Reserve für Resets. Der alte Test
+nach dem 50 Registrierungen von einer IP gehen müssen (Hörsaal); darum die Reserve für Resets. Beim Schreiben
+der Antwort an CS 2 fiel mir auf, dass eine IP mit 100 pro Stunde die 65 allein leeren konnte; darum dazu 60
+pro IP und Tag, genug für den Hörsaal. Der alte Test
 mit 100 Resets schickte jede Anfrage über einen eigenen TestClient, also mit eigener Event-Loop und eigenen 40
 Threads, und konnte den Stillstand mit Cookie so nicht finden. Die neuen Tests laufen in einer Event-Loop wie
 unter uvicorn und schlagen mit der alten Version fehl. Gegen ein frisches Postgres: alle 861 Tests grün
-(Abdeckung 92,7 %), `alembic check` ohne Änderungen. 22 Gegenproben (17 auf SQLite, 5 auf Postgres), jede
+(Abdeckung 92,7 %), `alembic check` ohne Änderungen. 23 Gegenproben (18 auf SQLite, 5 auf Postgres), jede
 schlägt fehl.

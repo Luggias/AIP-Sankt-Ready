@@ -52,6 +52,30 @@ def test_a_lecture_hall_behind_one_ip_can_register(client: TestClient, behind_pr
         assert response.status_code == 202, (i, response.text)
 
 
+def test_35_one_ip_cannot_use_up_the_account_mails_of_everyone(client: TestClient, behind_proxy):
+    """Fourth review of PR #35 by CS 2: with 100 an hour per IP, one machine used up the 80 in
+    about a second with resets to made-up addresses. 60 a day per IP leave a lecture hall its 50
+    (above), and the 65 that any request can use need 2 IPs."""
+    from app.services import rate_limit
+
+    answers = [
+        client.post(
+            "/api/auth/password-reset",
+            json={"email": f"nobody{i}@student.unisg.ch"},
+            headers=from_ip("203.0.113.7"),
+        ).status_code
+        for i in range(61)
+    ]
+    assert answers == [202] * 60 + [429]
+    assert rate_limit.open_account_mails_total.left("all") == 5
+    other = client.post(
+        "/api/auth/password-reset",
+        json={"email": "nobody@student.unisg.ch"},
+        headers=from_ip("198.51.100.1"),
+    )
+    assert other.status_code == 202
+
+
 def test_a_flooded_inbox_gets_no_more_mails_but_the_same_answer(
     client: TestClient, outbox: Outbox, behind_proxy
 ):

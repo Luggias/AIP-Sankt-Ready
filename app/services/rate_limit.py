@@ -365,6 +365,10 @@ confirm_by_link = RateLimiter(5, DAY)
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
 mails_by_ip = RateLimiter(100, HOUR)
+# And per day (fourth review of PR #35 by CS 2): with the 100 an hour alone, one machine used up the
+# account mails below in about a second. 60 leave a lecture hall on HSG Wi-Fi room for 50 sign-ups
+# and some repeats (tests/api/test_rate_limits.py), so one IP cannot use up the 65 of everyone.
+mails_by_ip_day = RateLimiter(60, DAY)
 # Every mail but sign-up, confirmation and reset (#32): together with account_mails_total the 280
 # of Brevo's 300. Before, cancellations within 48 h, those with a point and the tick's mails counted
 # on 280 for all mails, and sign-up and reset only on their own 80: 360 in one day. Both in the
@@ -381,10 +385,10 @@ account_mails_total = RateLimiter(80, DAY, shared="account_mails")
 # A reset counts on the 65 for every address, so nobody can tell from the answers which ones have
 # an account; when they are used up, it answers 202 all the same, and only a reset for an address
 # with an account takes one of the 15, after the answer (auth._send_reset_link). A limit per IP and
-# day well below 80 would also have stopped one machine, but a lecture hall on HSG Wi-Fi must be
-# able to sign up (tests/api/test_rate_limits.py, 50 from one IP). Sign-ups with made-up addresses
-# can still use up the 65 for a day: a check that a human is asking (Turnstile) is a service from
-# outside, an open decision (docs/threat-model.md).
+# day well below 80 would have locked out a lecture hall on HSG Wi-Fi (50 sign-ups from one IP);
+# with mails_by_ip_day (60), sign-ups with made-up addresses from 2 IPs can still use up the 65 for
+# a day: a check that a human is asking (Turnstile) is a service from outside, an open decision
+# (docs/threat-model.md).
 open_account_mails_total = RateLimiter(65, DAY, shared="open_account_mails")
 # FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
 # within the 200 of mails_total), and take at most this share of it, so booking and setup mails keep
@@ -515,6 +519,7 @@ ALL = [
     mails_by_account_and_ip,
     mails_by_account,
     mails_by_ip,
+    mails_by_ip_day,
     mails_total,
     account_mails_total,
     open_account_mails_total,

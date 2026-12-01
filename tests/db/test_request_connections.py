@@ -52,6 +52,7 @@ def requests_app(monkeypatch):
     for limiter in (rate_limit.account_mails_total, rate_limit.open_account_mails_total):
         monkeypatch.setattr(limiter, "shared", f"{tag}-{limiter.shared}")
         monkeypatch.setattr(limiter, "limit", 2 * REQUESTS)
+    monkeypatch.setattr(rate_limit.mails_by_ip_day, "limit", 2 * REQUESTS)  # all from one IP
     rate_limit.count_in_database(counting)
     app = create_app()
     make_session = sessionmaker(bind=requests, expire_on_commit=False)

@@ -206,9 +206,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     (vierte Review PR #35, CS 2): Eine IP leerte die 80 in etwa 1 Sekunde mit Resets an erfundene Adressen,
     danach antworteten Registrierung und Reset 24 Stunden lang 503. Ein Reset zählt für jede Adresse auf die
     65 und antwortet 202, auch wenn sie aufgebraucht sind; erst nach der Antwort nimmt ein Reset für ein
-    Konto eine der 15. So verrät weiter nichts, welche Adressen ein Konto haben. Registrierungen mit
-    erfundenen Adressen können die 65 noch füllen; eine Prüfung, dass ein Mensch fragt (Turnstile), ist
-    offen (`docs/threat-model.md`, Abschnitt 6).
+    Konto eine der 15. So verrät weiter nichts, welche Adressen ein Konto haben. Dazu höchstens 60 solche
+    Anfragen pro IP und Tag: genug für einen Hörsaal mit 50 Registrierungen, und eine IP allein leert die
+    65 nicht mehr. Registrierungen mit erfundenen Adressen von zwei IPs können sie noch füllen; eine
+    Prüfung, dass ein Mensch fragt (Turnstile), ist offen (`docs/threat-model.md`, Abschnitt 6).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
