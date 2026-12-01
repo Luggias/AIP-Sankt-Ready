@@ -582,6 +582,8 @@ def validate_sub_feedback(
     if any(not isinstance(c, str) for c in comments):
         errors.append("The feedback per point could not be read.")
         return errors
+    # a Windows line break (\r\n) is one line break, as in the text field of the page
+    comments = [c.replace("\r\n", "\n") for c in comments]
     if any(len(c) > SUB_COMMENT_MAX for c in comments):
         errors.append(f"A comment has at most {SUB_COMMENT_MAX} characters.")
     if any(_hidden_control(c) for c in comments):
@@ -592,14 +594,14 @@ def validate_sub_feedback(
 
 
 # Security review of #42: NUL breaks Postgres JSON, other control characters and bidi
-# overrides can hide or turn text around; line breaks (also \r\n from Windows) and tabs
-# are fine in a comment.
+# overrides can hide or turn text around; line breaks and tabs are fine in a comment. \r\n
+# (Windows) is turned into \n before; a lone \r stays refused, it can overwrite the line.
 _BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
 def _hidden_control(text: str) -> bool:
     return any(
-        (unicodedata.category(ch) == "Cc" and ch not in "\n\r\t") or ch in _BIDI for ch in text
+        (unicodedata.category(ch) == "Cc" and ch not in "\n\t") or ch in _BIDI for ch in text
     )
 
 

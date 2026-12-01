@@ -1150,7 +1150,11 @@ Ende jeder Liste Presence und Communication; Namen und Anker für 1, 3 und 5 in 
   IB `presentation` und Law `clarity`, jetzt Communication; PE `decision`, jetzt Synthesis; Fit `presence`, jetzt
   allgemeiner Eindruck).
 - Gefunden: Ein Kommentar mit Windows-Zeilenumbruch (`\r\n`) wurde als Steuerzeichen abgelehnt. Test zuerst (rot),
-  dann `\r` wie `\n` und Tab erlaubt. NUL, andere Steuerzeichen und Richtungszeichen bleiben verboten.
+  dann `\r` erlaubt.
+- `/code-review` vor dem Push fand zwei Folgefehler dieser Korrektur: Ein einzelnes `\r` ging jetzt auch durch (es
+  springt in Logs und Text-Mails an den Zeilenanfang und kann Text überschreiben), und `\r\n` zählte bei der Länge
+  als zwei Zeichen. Korrigiert, Tests zuerst (rot): `\r\n` wird vor der Prüfung zu `\n`, zählt also als ein
+  Zeichen; ein einzelnes `\r` bleibt verboten. Gegenprobe mit 2 eingebauten Fehlern, jeder gefunden.
 - Antwort an CS 2 mit den Kriterien als kompakte Tabellen, damit die Gruppe sie schnell absegnen kann; PR-Beschreibung
   auf den Feedbackbogen nachgeführt.
 

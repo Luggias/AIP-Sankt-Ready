@@ -1000,7 +1000,9 @@ def test_fr13_comment_none_counts_as_no_comment():
     ]
 
 
-@pytest.mark.parametrize("text", ["a\x00b", "ok\u202etxt", "bell\x07", "x\u2066y"])
+@pytest.mark.parametrize(
+    "text", ["a\x00b", "ok\u202etxt", "bell\x07", "x\u2066y", "Great, hire!\rTerrible"]
+)
 def test_fr13_comment_with_control_characters_is_invalid(text):
     """Security-Review (#42): NUL bricht JSON in Postgres, Steuer- und
     Richtungszeichen können Text verstecken oder umdrehen."""
@@ -1015,13 +1017,25 @@ def test_fr13_line_breaks_tabs_and_emoji_are_fine_in_a_comment():
     assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
 
 
-@pytest.mark.parametrize("text", ["Good model.\r\nCheck the math.", "Old Mac\rline break"])
+@pytest.mark.parametrize("text", ["Good model.\r\nCheck the math.", "a\r\nb\r\n"])
 def test_fr13_windows_line_breaks_are_fine_in_a_comment(text):
     """Code-Review (BWL 3): Ein Formular oder ein Text aus Windows schickt
     Zeilenumbrüche als \\r\\n. Das ist ein normaler Zeilenumbruch, kein
     verstecktes Steuerzeichen."""
     points = {"model_setup": {"score": 4, "comment": text}}
     assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
+def test_fr13_windows_line_break_counts_as_one_character():
+    """Code-Review (BWL 3): \\r\\n ist ein Zeilenumbruch und zählt wie im Textfeld
+    als ein Zeichen. 500 Zeichen mit Windows-Umbrüchen sind gültig, 501 nicht."""
+    at_limit = "x" * 490 + "\r\n" * 10  # 500 characters as the user sees them
+    points = {"model_setup": {"comment": at_limit}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+    points = {"model_setup": {"comment": at_limit + "x"}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == [
+        f"A comment has at most {SUB_COMMENT_MAX} characters."
+    ]
 
 
 @pytest.mark.parametrize(
