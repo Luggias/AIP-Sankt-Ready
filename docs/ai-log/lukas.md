@@ -518,6 +518,48 @@ Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Tes
 auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
 ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
 
+## 2026-11-30: Review-Protokolle für den Bericht
+
+**Prompt (gekürzt):** > Starte mit FR-13 und den Review-Protokollen.
+
+**Was zurückkam:** Claude Code liess die Protokolle von einer eigenen Instanz entwerfen, im Format der Protokolle von
+CS 1 und nur aus den Reviews, Kommentaren und Commits auf GitHub und den KI-Logs: elf Protokolle (#7, #14, #18, #19,
+#24, #27, #28, #30, #31, #33, #34) und ein Index. Die Instanz meldete auch Widersprüche zwischen den Quellen, etwa
+dass unabhängige Instanzen bei #14 schon ab Runde 4 liefen, nicht erst ab Runde 5, und drei kleine Punkte aus
+Reviews, die nie umgesetzt wurden (#18 `location.replace`, #19 Beschreibung, #30 `alt` statt `opt`).
+
+**Was ich geprüft oder korrigiert habe:** Stichproben gegen GitHub: Bei #31 stand der PR als auf `74ee7e7`
+geöffnet; laut GitHub wurde er um 14:45 auf `be22dfa` geöffnet, die beiden automatischen Security-Reviews kamen
+danach. Korrigiert. Pronomen für Personen neutral formuliert.
+
+**Gelernt:** Ein Protokoll aus vielen Quellen deckt auf, was im Alltag untergeht: drei kleine Review-Punkte waren
+nie erledigt.
+Danach je eine unabhängige Prüfung auf Richtigkeit (gegen GitHub) und auf Sicherheit. Gefunden und korrigiert: #34
+war schon veraltet (CS 1 hatte neun Minuten nach meinem Commit geantwortet); bei #14 Runde 7 standen Zahlen der
+Instanzen als meine eigenen; «jede Runde vollständig umgesetzt» war zu stark; bei noch offenen Punkten (#32) standen
+Zahlen, die fast wie eine Anleitung lesen, jetzt nur die Art des Problems; «echte Grenze ist das Spend Limit» und
+«Tagesdeckel 200» klangen fester, als sie sind; drei Formulierungen nicht neutral.
+
+## 2026-12-01: Review-Protokolle, Review von #38 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Das Protokoll zu #34 ist nachgeführt (zweite Runde, sechs kleine Punkte, Umsetzung, Merge am
+1.12. um 09:01 UTC), im Index steht #34 als gemergt und #35 als offen, dazu der Stand, bis zu dem die Protokolle
+reichen.
+
+**Was ich geprüft oder korrigiert habe:** Daten, Commits und die sechs Punkte direkt aus den Reviews und Commits
+von #34 auf GitHub gelesen, nicht aus dem Gedächtnis. Die Angabe «alle fünf Fälle wie erwartet» stammt aus der
+Review von CS 1, ich habe den Gerätetest nicht selbst gemacht.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Ein Protokoll mit «offen» veraltet schnell; im Index den Stand mit Datum nennen.
+Die unabhängige Code-Review der Änderung fand fünf Ungenauigkeiten, alle korrigiert: Der Satz «Protokolle reichen
+bis 09:30» klang vollständig, obwohl #37 und #39 fehlten (jetzt als offen in der Tabelle, und der Satz sagt, dass
+nicht jeder PR ein Protokoll hat); die Status-Symbole stammten aus der Antwort von CS 1, nicht aus meiner zweiten
+Runde; die Zahl der Tests der zweiten Runde (715); «merged» statt «gemergt».
+
 ## 2026-12-01: Aufräumen, was in Reviews liegen blieb
 
 **Prompt (gekürzt):** > Ja (zum kleinen PR für die drei vergessenen Review-Punkte).
