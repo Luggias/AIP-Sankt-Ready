@@ -34,8 +34,10 @@ Notes for the integration (CS 2):
   Show the status as provisional until 7 days after the student's last session.
 - validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
   otherwise criteria of another format could be sent; check in the app that the track is
-  one of the rated student's tracks; the sub-feedback is shown only to the rated student
-  (FR-16), like performance.
+  one of the rated student's tracks; strip blanks from the comments before the check; the
+  sub-feedback is shown only to the rated student (FR-16), like performance. Take labels,
+  anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE, so the rating page
+  and the check cannot drift apart.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -61,31 +63,368 @@ MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show pe
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
 
 
-# FR-13, issue #36: sub-feedback on the interview performance, one of three levels per
-# criterion; every criterion is optional. The criteria depend on the FORMAT of the session and
-# the TRACK the rater chose (decided by BWL 3, 01.12.2026; still to be approved by the group):
-# a session has exactly one format (Session 2, point 4), and case studies differ per track too
-# (consulting: business problem, IB: build and explain a model, PE: thesis and reasoning,
-# law: legal case without maths). Personal fit is the same for every track.
-SUB_LEVELS = ("strong", "ok", "work_on")
-_FIT = ("motivation", "story", "behavioural", "presence")
+# FR-13, issue #36: sub-feedback on the interview performance, laid out like a feedback sheet
+# of a mock interview (Lukas, CS 2, 01.12.2026; still to be approved by the group): per
+# criterion a score from 1 to 5 and a comment, both optional, then the written feedback of the
+# rating (Rating.feedback) as the summary. The criteria depend on the FORMAT of the session and
+# the TRACK the rater chose: a session has exactly one format (Session 2, point 4), and cases
+# differ per track (consulting: business problem, IB: build and explain a model, PE: thesis,
+# law: legal case without maths). Every list ends with the general impression, the same for
+# all. The labels and anchors are written for this app; the app shows them as they are.
+SUB_SCORES = range(1, 6)
+SUB_SCALE = {  # what 1, 3 and 5 mean for every criterion
+    1: "below the level needed for an offer",
+    3: "meets the level needed for an offer",
+    5: "stands out (top 10 %); only if 3 is clearly met",
+}
+SUB_COMMENT_MAX = 500  # characters per comment; the summary has its own limit in the app
+SUB_GENERAL = ("presence", "communication")  # the general impression, last in every list
+
+
+@dataclass(frozen=True)
+class Criterion:
+    label: str
+    low: str  # what a 1 looks like
+    mid: str  # a 3
+    high: str  # a 5
+
+
+SUB_CRITERIA: dict[str, Criterion] = {
+    # case study, consulting (and parts of the other tracks)
+    "structuring": Criterion(
+        "Structuring",
+        "No recognisable structure",
+        "Clarified the question; complete structure without overlaps",
+        "Prioritised the structure; showed early where to look first",
+    ),
+    "math": Criterion(
+        "Math",
+        "Mistakes, needed help",
+        "Correct and calm; said what the numbers mean",
+        "Smart shortcut, fast and without mistakes",
+    ),
+    "judgement": Criterion(
+        "Judgement and insights",
+        "Overlooked what mattered",
+        "Drew sound conclusions from the findings",
+        "Saw the key point fast and went beyond it",
+    ),
+    "creativity": Criterion(
+        "Creativity",
+        "Few or unrealistic ideas",
+        "Several sensible, varied ideas",
+        "Original ideas, still well organised",
+    ),
+    "synthesis": Criterion(
+        "Synthesis",
+        "No clear answer at the end",
+        "Clear recommendation with reasons and next steps",
+        "Convincing and to the point, ready for a client",
+    ),
+    "case_leadership": Criterion(
+        "Case leadership",
+        "Waited to be guided",
+        "Drove the case forward; asked for missing information",
+        "Led the case confidently; adapted to new information",
+    ),
+    # case study, investment banking
+    "model_setup": Criterion(
+        "Model setup",
+        "Model unclear or incomplete",
+        "Sound model with the right drivers",
+        "Clean, flexible model, explained step by step",
+    ),
+    "accuracy": Criterion(
+        "Accuracy",
+        "Several calculation errors",
+        "Calculations correct",
+        "Correct, fast and checked for plausibility",
+    ),
+    "interpretation": Criterion(
+        "Interpretation",
+        "Could not explain the results",
+        "Explained what the results mean",
+        "Linked the results to the deal and its risks",
+    ),
+    "commercial_judgement": Criterion(
+        "Commercial judgement",
+        "No view on the business",
+        "Sensible view on the business and its market",
+        "Sharp view; saw what drives value",
+    ),
+    # case study, private equity
+    "investment_thesis": Criterion(
+        "Investment thesis",
+        "No clear thesis",
+        "Clear thesis with reasons",
+        "Compelling thesis, tested against the data",
+    ),
+    "value_drivers": Criterion(
+        "Value drivers",
+        "Missed the main drivers",
+        "Named the main value drivers",
+        "Ranked the drivers and sized their effect",
+    ),
+    "risks": Criterion(
+        "Risks",
+        "Overlooked the risks",
+        "Named the main risks",
+        "Weighed the risks and how to reduce them",
+    ),
+    "returns_math": Criterion(
+        "Returns math",
+        "Returns missing or wrong",
+        "Returns calculated correctly",
+        "Fast and correct, with sensitivities",
+    ),
+    # case study, law
+    "issue_spotting": Criterion(
+        "Issue spotting",
+        "Missed the main legal issues",
+        "Found the main issues",
+        "Found all issues and ranked them",
+    ),
+    "legal_method": Criterion(
+        "Legal method",
+        "No method recognisable",
+        "Applied the method correctly",
+        "Applied the method precisely and efficiently",
+    ),
+    "legal_assessment": Criterion(
+        "Legal assessment",
+        "Wrong or unsupported conclusions",
+        "Sound reasoning to a tenable result",
+        "Convincing reasoning; dealt with counterarguments",
+    ),
+    "client_advice": Criterion(
+        "Client advice",
+        "No practical advice",
+        "Practical advice for the client",
+        "Clear advice with options and their risks",
+    ),
+    # case study, other
+    "problem_definition": Criterion(
+        "Problem definition",
+        "Question left unclear",
+        "Clarified the question and the goal",
+        "Sharpened the question and what success means",
+    ),
+    "analysis": Criterion(
+        "Analysis",
+        "Superficial",
+        "Sound analysis of the main points",
+        "Thorough, and focused on what matters",
+    ),
+    # technical
+    "mental_math": Criterion(
+        "Mental math",
+        "Slow, with mistakes",
+        "Correct at a good pace",
+        "Fast and correct, with shortcuts",
+    ),
+    "market_sizing": Criterion(
+        "Market sizing",
+        "No logical approach",
+        "Logical approach with sensible assumptions",
+        "Elegant approach; checked the assumptions",
+    ),
+    "chart_reading": Criterion(
+        "Reading charts",
+        "Misread the charts",
+        "Read the charts correctly",
+        "Found the key message at once",
+    ),
+    "business_knowledge": Criterion(
+        "Business knowledge",
+        "Little business knowledge",
+        "Solid grasp of business concepts",
+        "Deep knowledge, used with ease",
+    ),
+    "accounting": Criterion(
+        "Accounting",
+        "Basics unclear",
+        "Statements and their links correct",
+        "Explained complex effects with ease",
+    ),
+    "valuation": Criterion(
+        "Valuation",
+        "Methods unclear",
+        "Applied the usual methods correctly",
+        "Knew the limits and pitfalls of each method",
+    ),
+    "ma_lbo": Criterion(
+        "M&A and LBO",
+        "Basics unclear",
+        "Explained deals and LBOs correctly",
+        "Explained the effects on every side of a deal",
+    ),
+    "market_knowledge": Criterion(
+        "Market knowledge",
+        "No idea of current markets",
+        "Knew current deals and trends",
+        "Own, well-founded views on the market",
+    ),
+    "lbo_mechanics": Criterion(
+        "LBO mechanics",
+        "Basics unclear",
+        "Explained debt, cash flow and returns correctly",
+        "Explained every lever of the returns with ease",
+    ),
+    "returns_valuation": Criterion(
+        "Returns and valuation",
+        "IRR and multiples unclear",
+        "Calculated IRR and multiples correctly",
+        "Quick estimates; explained the drivers",
+    ),
+    "deal_process": Criterion(
+        "Deal process",
+        "Process unclear",
+        "Knew the steps from sourcing to exit",
+        "Knew the details, including the fund structure",
+    ),
+    "industry_knowledge": Criterion(
+        "Industry knowledge",
+        "Little knowledge of the industry",
+        "Solid knowledge of the industry",
+        "Deep insight and own views",
+    ),
+    "legal_knowledge": Criterion(
+        "Legal knowledge",
+        "Basics unclear",
+        "Solid knowledge of the relevant law",
+        "Deep knowledge, including recent cases",
+    ),
+    "legal_language": Criterion(
+        "Legal language",
+        "Imprecise",
+        "Precise legal language",
+        "Precise and still easy to understand",
+    ),
+    "commercial_awareness": Criterion(
+        "Commercial awareness",
+        "No sense of the business side",
+        "Understood the client's business",
+        "Linked law and business with ease",
+    ),
+    "domain_knowledge": Criterion(
+        "Knowledge of the field",
+        "Basics unclear",
+        "Solid knowledge of the field",
+        "Deep knowledge, used with ease",
+    ),
+    "problem_solving": Criterion(
+        "Problem solving",
+        "Got stuck",
+        "Solved the problems step by step",
+        "Solved them fast and elegantly",
+    ),
+    "analytical_thinking": Criterion(
+        "Analytical thinking",
+        "Jumped to conclusions",
+        "Reasoned logically",
+        "Reasoned logically and saw the consequences",
+    ),
+    "explaining": Criterion(
+        "Explaining",
+        "Hard to follow",
+        "Explained clearly",
+        "Made complex things simple",
+    ),
+    # personal fit
+    "motivation": Criterion(
+        "Motivation",
+        "Unclear why this field and firm",
+        "Convincing reasons for the field and the firm",
+        "Personal, specific and memorable",
+    ),
+    "story": Criterion(
+        "Own story",
+        "Unclear or too long",
+        "Clear story of the right length",
+        "Compelling story that sticks",
+    ),
+    "behavioural": Criterion(
+        "Behavioural examples",
+        "Vague examples",
+        "Concrete examples with own role and result",
+        "Strong examples, with what was learned",
+    ),
+    "firm_knowledge": Criterion(
+        "Knowledge of the firm",
+        "Little knowledge of the firm",
+        "Knew the firm and its work",
+        "Specific insights and good questions",
+    ),
+    # general impression, every format and track
+    "presence": Criterion(
+        "Presence",
+        "Unprofessional or very nervous",
+        "Professional, engaged and confident",
+        "Built rapport; came across like a colleague",
+    ),
+    "communication": Criterion(
+        "Communication",
+        "Hard to follow",
+        "Clear and concise; listened well",
+        "Answer first, then details; very easy to follow",
+    ),
+}
+
 SUB_FEEDBACK: dict[Format, dict[Track, tuple[str, ...]]] = {
     Format.CASE: {
-        Track.CONSULTING: ("structure", "case_math", "business_judgement", "synthesis"),
-        Track.IB: ("model_setup", "calculation_accuracy", "interpretation", "presentation"),
-        Track.PE: ("investment_thesis", "value_drivers", "risks", "decision"),
-        Track.LAW: ("issue_spotting", "legal_assessment", "client_advice", "clarity"),
-        Track.OTHER: ("problem_definition", "approach", "analysis", "conclusion"),
+        Track.CONSULTING: (
+            "structuring",
+            "math",
+            "judgement",
+            "creativity",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.IB: (
+            "model_setup",
+            "accuracy",
+            "interpretation",
+            "commercial_judgement",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.PE: (
+            "investment_thesis",
+            "value_drivers",
+            "risks",
+            "returns_math",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.LAW: (
+            "issue_spotting",
+            "legal_method",
+            "legal_assessment",
+            "client_advice",
+            "synthesis",
+            "case_leadership",
+        ),
+        Track.OTHER: (
+            "problem_definition",
+            "structuring",
+            "analysis",
+            "creativity",
+            "synthesis",
+            "case_leadership",
+        ),
     },
     Format.TECHNICAL: {
-        Track.CONSULTING: ("mental_math", "market_sizing", "charts", "business_knowledge"),
+        Track.CONSULTING: ("mental_math", "market_sizing", "chart_reading", "business_knowledge"),
         Track.IB: ("accounting", "valuation", "ma_lbo", "market_knowledge"),
-        Track.PE: ("lbo_mechanics", "returns_valuation", "exits_fund_structure", "industry"),
+        Track.PE: ("lbo_mechanics", "returns_valuation", "deal_process", "industry_knowledge"),
         Track.LAW: ("legal_knowledge", "legal_method", "legal_language", "commercial_awareness"),
         Track.OTHER: ("domain_knowledge", "problem_solving", "analytical_thinking", "explaining"),
     },
-    Format.FIT: dict.fromkeys(Track, _FIT),
+    Format.FIT: dict.fromkeys(Track, ("motivation", "story", "behavioural", "firm_knowledge")),
 }
+for _tracks in SUB_FEEDBACK.values():  # the general impression closes every list
+    for _track, _criteria in _tracks.items():
+        _tracks[_track] = _criteria + SUB_GENERAL
 
 
 @dataclass(frozen=True)
@@ -189,12 +528,14 @@ def _has_scores(rating: Rating) -> bool:
 def validate_sub_feedback(
     no_show: bool,
     track: Track | str | None,
-    points: dict[str, str] | None,
+    points: dict[str, dict] | None,
     *,
     slot_format: Format | str,
 ) -> list[str]:
     """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
-    `points` maps criteria of SUB_FEEDBACK[slot_format][track] to one of SUB_LEVELS. A no-show
+    `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
+    text}; each part is optional, but a criterion that is sent has at least one of them, and a
+    comment has at most SUB_COMMENT_MAX characters (the app strips blanks first). A no-show
     has no sub-feedback; points need a track; every criterion must belong to the chosen track
     and to the format of the session. Whether the track is one of the rated student's is the
     app's check (domain/ does not know the profiles). Like performance, it is shown only to the
@@ -220,8 +561,20 @@ def validate_sub_feedback(
     if any(key not in allowed for key in points):
         # same text as the app's stand-in (rules.sub_feedback_errors), so it is shown once
         errors.append("This feedback point does not belong to the chosen track.")
-    if any(level not in SUB_LEVELS for level in points.values()):
-        errors.append("Each feedback point is strong, ok or work on it.")
+    entries = points.values()
+    if not all(isinstance(e, dict) and set(e) <= {"score", "comment"} for e in entries):
+        errors.append("The feedback per point could not be read.")
+        return errors
+    # same 1-5 rule as the four scores; None means "no score", e.g. only a comment
+    if any(not _is_score(e["score"]) for e in entries if e.get("score") is not None):
+        errors.append("Each feedback point has a score from 1 to 5.")
+    comments = [e["comment"] for e in entries if "comment" in e]
+    if any(not isinstance(c, str) for c in comments):
+        errors.append("The feedback per point could not be read.")
+    elif any(len(c) > SUB_COMMENT_MAX for c in comments):
+        errors.append(f"A comment has at most {SUB_COMMENT_MAX} characters.")
+    if any(e.get("score") is None and not str(e.get("comment") or "").strip() for e in entries):
+        errors.append("Give a score or a comment for each feedback point you send.")
     return errors
 
 
