@@ -11,6 +11,9 @@ Notes for the integration (CS 2):
   FR-29). Booking has no status, so validate_rating cannot see a cancellation; without
   this check a no-show could give 2 points for a session that never took place. Load
   active bookings only (review of PR #12, CS 1).
+- validate_rating: `booking.agreed` holds only the agreements to the CURRENT setup (cleared
+  when the setup changes, as app/api/setup.py does); a stale agreement would let a no-show
+  through (issue #29).
 - validate_rating: `existing` holds only the ratings stored so far, not the one being
   checked, otherwise it is reported as a duplicate.
 - scores: pass only the ratings the student RECEIVED (rated_id = the student), each
@@ -109,7 +112,7 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # someone could book shortly before the start, agree to nothing and
         # report the other as a no-show. The video-call part of this rule needs
         # the app's settings and stays in the app (ratings.no_show_allowed).
-        if not {owner, booker} <= booking.agreed:
+        if not {owner, booker} <= set(booking.agreed):
             errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")

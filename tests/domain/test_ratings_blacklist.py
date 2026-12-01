@@ -798,3 +798,9 @@ def test_fr26_agreement_of_an_outsider_does_not_count():
     OWNER und eine unbeteiligte Person, BOOKER fehlt -> genau eine Fehlermeldung."""
     booking = Booking(100, SLOT, BOOKER, frozenset({OWNER, OUTSIDER}), utc(2026, 12, 1, 9))
     assert validate_rating(rating(no_show=True), booking, []) == [NO_SHOW_NEEDS_AGREED_SETUP]
+
+
+def test_fr26_agreements_as_a_list_are_understood():
+    """Code-Review: Die Zustimmungen dürfen auch als Liste kommen (wie in der App)."""
+    booking = Booking(100, SLOT, BOOKER, [OWNER, BOOKER], utc(2026, 12, 1, 9))
+    assert validate_rating(rating(no_show=True), booking, []) == []
