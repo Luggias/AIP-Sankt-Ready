@@ -30,6 +30,20 @@ def ics(*events: str) -> bytes:
     return f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\n{body}END:VCALENDAR\r\n".encode()
 
 
+def processor_seconds(calendar: bytes, refused: str | None = None) -> float:
+    """Processor time of reading ``calendar`` in this thread; with ``refused``, the message it is
+    refused with. Not the wall time of the process of its own: that one has to start first and
+    runs at a lower priority (nice 10), so with every core busy one second of reading there became
+    4 to 8, and a refusal of a millisecond 3.8 s (three test suites at once, CS 2 on PR #39)."""
+    started = thread_time()
+    if refused is None:
+        ics_parse.parse(calendar, NOW, END, ics_parse.limits())
+    else:
+        with pytest.raises(busy.SourceError, match=refused):
+            ics_parse.parse(calendar, NOW, END, ics_parse.limits())
+    return thread_time() - started
+
+
 def test_fr32_only_start_and_end_of_busy_events():
     found = parse_busy(
         ics("DTSTART:20261202T130000Z\r\nDTEND:20261202T140000Z\r\nSUMMARY:Secret meeting\r\n"),
@@ -381,15 +395,13 @@ def test_events_after_the_four_weeks_do_not_stop_earlier_all_day_events():
 def test_an_hourly_event_since_year_1_is_refused_at_once():
     """The library computes every repetition from DTSTART on, before the first one in the four
     weeks comes out: 17 million for this one event (17 s, measured by CS 2). The estimate from the
-    rule refuses it before anything is expanded."""
-    started = busy.clock.monotonic()
+    rule refuses it before anything is expanded: 0.1 ms of processor time, where counting the
+    repetitions one by one up to MAX_OCCURRENCES would take 0.1 s."""
+    hourly = ics("DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY\r\n")
     with pytest.raises(busy.SourceError, match="repeat too often"):
-        parse_busy(
-            ics("DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY\r\n"),
-            NOW,
-            END,
-        )
-    assert busy.clock.monotonic() - started < 1
+        parse_busy(hourly, NOW, END)
+    # The smallest of three: the first call or a garbage collection may fall into one
+    assert min(processor_seconds(hourly, refused="repeat too often") for _ in range(3)) < 0.01
 
 
 def test_every_minute_through_by_rules_is_refused():
@@ -462,16 +474,13 @@ def test_a_time_zone_that_repeats_hourly_since_1500_is_refused_at_once():
     """The rules of a time zone are expanded when a time in it is converted, from their DTSTART
     on; they count towards the limit like the rules of events (blocker of the third round)."""
     evil = zone("Evil", "+0100", "FREQ=HOURLY").replace("16010101", "15000101")
-    started = busy.clock.monotonic()
+    calendar = ics_in_zone(
+        evil, "DTSTART;TZID=Evil:20261202T140000\r\nDTEND;TZID=Evil:20261202T150000\r\n"
+    )
     with pytest.raises(busy.SourceError, match="repeat too often"):
-        parse_busy(
-            ics_in_zone(
-                evil, "DTSTART;TZID=Evil:20261202T140000\r\nDTEND;TZID=Evil:20261202T150000\r\n"
-            ),
-            NOW,
-            END,
-        )
-    assert busy.clock.monotonic() - started < 1
+        parse_busy(calendar, NOW, END)
+    # As at once as the event since year 1 above
+    assert min(processor_seconds(calendar, refused="repeat too often") for _ in range(3)) < 0.01
 
 
 def test_a_time_zone_that_repeats_every_minute_is_refused():
@@ -564,8 +573,10 @@ def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
     )
     started = busy.clock.monotonic()
     with pytest.raises(busy.SourceError, match="too long"):
-        parse_busy(ics(*[never] * 5), NOW, END)
-    assert busy.clock.monotonic() - started < 3
+        parse_busy(ics(*[never] * 10), NOW, END)  # about 1.5 s each until the year 9999
+    # Ending it is wall time: 1.5 s (HARD_SECONDS and half a second to end it), plus the start of
+    # the process, which took up to 4 s with every core busy. Waited for, it takes 11 to 15 s.
+    assert busy.clock.monotonic() - started < 6
 
 
 def weekly_series(count: int, since: int, tzid: str) -> list[str]:
@@ -588,15 +599,6 @@ def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time"
         "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
     )
     return ics_in_zone(zone_text, *weekly_series(count, since, tzid))
-
-
-def processor_seconds(calendar: bytes) -> float:
-    """Processor time of reading ``calendar`` in this thread. Not the wall time of the process of
-    its own: it runs at a lower priority (nice 10), so with every core busy one second there
-    became 4 to 8 (three test suites at once, CS 2 on PR #39)."""
-    started = thread_time()
-    ics_parse.parse(calendar, NOW, END, ics_parse.limits())
-    return thread_time() - started
 
 
 @pytest.mark.parametrize(

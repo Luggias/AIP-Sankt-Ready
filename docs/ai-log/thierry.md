@@ -1598,3 +1598,46 @@ Priorität. Rechenzeit im Vergleich mit einem bekannten Fall misst nur die eigen
 
 **Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Messungen, Gegenproben und Läufe unter Last hat der
 Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
+
+## 2026-12-01: Die übrigen Zeitmessungen in `tests/test_busy.py` unter Last (Branch `claude/quirky-napier-8ab95d`)
+
+**Prompt (gekürzt):** Die übrigen Prüfungen mit Wanduhr in `tests/test_busy.py` unter Last robust machen, ohne zu
+verlieren, was sie schützen (offen aus dem Eintrag davor: einmal scheiterte
+`test_an_hourly_event_since_year_1_is_refused_at_once` mit 3,8 s statt unter 1 s). Je mit Gegenprobe.
+
+**Was zurückkam:**
+- **Gemessen** (je 6 bis 10 Läufe, mit 16 Rechenschleifen auf 14 Kernen und mit drei Suiten und 8 Rechenschleifen
+  gleichzeitig): Alle sechs blieben weit unter ihrer Grenze. Die drei, die nur auf eigene Fristen warten (Platz für
+  die Seiten 1,0 s, tröpfelnde Header 1,0 s, Watchdog 0,5 s), lagen immer auf 0,01 s an ihrer Frist; sie starten
+  keinen Prozess und bleiben, wie sie sind. Die 3,8 s kamen also vom Start des eigenen Prozesses, als der ganze
+  Rechner überlastet war (Last 52).
+- **«Sofort abgelehnt»** (Stunde seit dem Jahr 1, Zeitzone stündlich seit 1500): Die Ablehnung braucht 0,1 ms
+  Rechenzeit. Der Test liest den Kalender weiter im eigenen Prozess (Meldung «repeat too often») und misst dazu im
+  Testprozess die Rechenzeit, das Kleinste von drei: unter 10 ms. `processor_seconds` aus dem Outlook-Test misst
+  dafür auch eine Ablehnung und steht jetzt oben in der Datei.
+- **Harte Grenze** (30. Februar): bleibt bei der Wanduhr, weil das Beenden nach `HARD_SECONDS` wirklich Zeit ist.
+  Grenze 6 s statt 3 s: 1,5 s Warten und Beenden, dazu bis 4 s für den Start des Prozesses unter Last. Damit eine
+  Regression trotzdem klar darüber liegt, sind es 10 solche Termine statt 5: Wird der Prozess abgewartet, dauert
+  es 11 bis 15 s.
+- **Gegenproben** (Code kurz geändert, danach zurückgesetzt):
+  - Die Schätzung zählt die Wiederholungen einzeln bis zum Limit (gleiche Meldung, nur nicht sofort): beide rot,
+    89 ms statt unter 10 ms.
+  - Ohne Schätzung (Stand vor der zweiten Runde): beide rot, die Stunde seit dem Jahr 1 mit «takes too long» nach
+    11,7 s, die Zeitzone gar nicht abgelehnt.
+  - Prozess abwarten statt beenden (`join()` statt `join(0.5)`): rot mit 14,7 s. `HARD_SECONDS` nicht verwendet
+    (fest 11 s): rot mit 11,6 s.
+- **Unter Last:** `tests/test_busy.py` 6-mal mit 16 Rechenschleifen auf 14 Kernen grün. Die ganze Suite dreimal
+  gleichzeitig, drei Runden, zwei davon mit 8 Rechenschleifen dazu: alle 9 Läufe grün. `uv run pytest -q` 856
+  grün, ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Die erste Grenze für «sofort» (0,1 s Rechenzeit) war zu grosszügig:
+Einzeln bis 100 000 zählen braucht mit dateutil nur 0,1 s, die Gegenprobe lag genau auf der Kante (0,1008 s).
+Darum 10 ms. Und die Regel mit dem 30. Februar läuft nicht ewig: Die Bibliothek sucht bis ins Jahr 9999 und gibt
+dann auf, etwa 1,5 s pro Termin. Mit 5 Terminen war «abwarten» nur 7,3 s, knapp über 6, und mit 11 s Warten war
+der Prozess nach 8 s von selbst fertig (rot nur, weil kein Fehler kam). Mit 10 Terminen liegen beide klar darüber.
+
+**Gelernt:** Eine Wanduhr ist richtig, wo die Frist selbst Wanduhr ist (Warten, Beenden, Watchdog), und falsch, wo
+sie Arbeit misst. Und eine Gegenprobe muss deutlich über der Grenze landen, sonst misst sie nur den Rechner.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben, hier statt in einer eigenen Session. Messungen,
+Gegenproben und Läufe unter Last hat der Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
