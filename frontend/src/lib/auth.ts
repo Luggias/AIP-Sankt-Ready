@@ -68,7 +68,9 @@ export function useLogout() {
     mutationFn: () => api<void>("/auth/logout", { method: "POST" }),
     // A full page load to the landing page drops every cached query of the old session.
     // (Clearing the cache first made protected pages redirect to /login before we left.)
-    // replace, not assign: "Back" does not return to the page of the old session (review of #18).
+    // replace, not assign: "Back" does not land on /logout again, which would log out a second
+    // time and show an error (review of #18). Earlier pages of the old session stay in the
+    // history; restored from the back/forward cache, they reload (main.tsx, pageshow).
     onSuccess: () => window.location.replace("/"),
   })
 }
