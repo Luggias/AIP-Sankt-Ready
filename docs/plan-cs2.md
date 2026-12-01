@@ -144,6 +144,10 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Person (bei einem vorgewählt) und gibt pro Punkt «Strong», «OK» oder «Work on it», alles freiwillig, nur für die
   bewertete Person sichtbar [Entscheid Lukas, 1.12.2026]. Spalten `ratings.track` und `ratings.sub_feedback`,
   Regel als Platzhalter in `rules.sub_feedback_errors`, bis BWL 3 sie in `validate_rating` übernimmt
+- [x] **FR-13 als Feedbackbogen** (nach #42 von BWL 3): Kriterien pro Format und Track mit Score 1 bis 5 (Anker bei
+  1, 3, 5) und Kommentar, General impression zuletzt, das Feedback als Zusammenfassung; Personal Fit ohne Track.
+  Die App nimmt Kriterien, Skala und Prüfung aus dem Modul (`GET /api/ratings/criteria`, keine Kopie im Frontend),
+  `rules.sub_feedback_errors` prüft nur noch die Tracks der Person. Merge nach #42
 - [ ] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen
 - [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird

@@ -389,7 +389,7 @@ function FeedbackSheet({
           Score what you saw, from 1 to 5, and add a comment where it helps.
           Only {partner} sees this.
         </p>
-        <dl className="grid gap-x-3 gap-y-0.5 sm:grid-cols-[auto_1fr]">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           {Object.entries(sheet.scale).map(([score, meaning]) => (
             <div key={score} className="contents">
               <dt className="font-medium text-foreground tabular-nums">

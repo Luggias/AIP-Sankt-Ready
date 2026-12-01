@@ -686,3 +686,34 @@ Fit musste man einen Track wählen, der nichts ändert; einige Anker wiederholte
 «Explaining» doppelte «Communication». Alles behoben, 6 weitere Mutationen, jede gefunden. Was #39 für die
 Kommentare braucht (Schema mit 8 Einträgen, Strip, Ausgabe nur an die bewertete Person, nie in Mails oder Logs),
 steht für die Umstellung von #39 an.
+
+## 2026-12-01: FR-13, die App auf den Feedbackbogen von #42 umgestellt (Branch `cs2/sub-feedback`)
+
+**Prompt (gekürzt):** > yes, start with #43 then #41 then #39 (Reviews von #43 und #41, danach #39 auf das Modul
+aus #42 umstellen).
+
+**Was zurückkam:**
+- `main` und `bwl3/sub-feedback` in den Branch gemerged; der Merge von #42 und die Umstellung in einem Commit, weil
+  `validate_sub_feedback` jetzt `slot_format` verlangt und der alte Aufruf in `rules.py` sonst gebrochen wäre.
+- Backend: `rules.py` ohne eigene Listen, prüft nur noch die Tracks der Person; Schema `SubPoint` (Score als
+  StrictInt, Kommentar gekürzt, höchstens 500 Zeichen, leer wird `None`), höchstens 8 Kriterien; die Route gibt
+  das Format des Slots mit und speichert bei Personal Fit keinen Track; `GET /api/ratings/criteria` liefert
+  Kriterien, Anker und Skala aus dem Modul.
+- Frontend: Bewertungsseite mit Bogen (Skala einmal oben, pro Kriterium 1 bis 5 mit Ankern, Kommentar hinter «Add a
+  comment», General impression zuletzt, das Feedback heisst jetzt «Summary»); beim Wechsel des Tracks bleiben
+  gemeinsame Kriterien stehen. Die erhaltene Bewertung zeigt Scores und Kommentare als reinen Text.
+- `tests/api/test_sub_feedback.py` neu geschrieben (14 Tests), der Test auf gleiche Schlüssel im Frontend ist weg,
+  weil es keine Kopie mehr gibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Erster Testlauf: 6 rot. Ein Kriterium aus Technical ging bei einem vermeintlichen Case durch; die gemeinsame
+  Fixture veröffentlicht Technical-Slots. Jeder Test der Datei setzt das Format jetzt selbst.
+- `StringConstraints` auf `str | None` nicht verlässlich, deshalb auf `str` und ein Validator für leere Kommentare;
+  geprüft, dass 500 Zeichen mit Leerzeichen davor und danach durchgehen.
+- Im Browser (headless Chrome, Testdaten in der Scratch-DB): Bogen ausfüllen und senden, gesendeter Body
+  mitgeschnitten (leerer Kommentar fehlt, Track dabei), Fit ohne Trackwahl, Ansicht bei Ben mit `<b>` als Text,
+  keine Fehler in der Konsole, keine horizontale Scrollbar. Auf 390 px brach die Legende der Skala um; korrigiert.
+- Suite 864 grün, oxlint und tsc sauber.
+
+**Gelernt:** Eine geteilte Test-Fixture legt Annahmen fest, die man nicht sieht (hier das Format). Ein Test, der
+etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture statt der Regel.
