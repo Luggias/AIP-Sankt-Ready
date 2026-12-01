@@ -1161,4 +1161,9 @@ Ende jeder Liste Presence und Communication; Namen und Anker für 1, 3 und 5 in 
 
 **Fehler / Debugging:** –
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** Gerade bei fachlichen Inhalten wie den Kriterien lohnt es sich, dass Reviewer nochmals
+drüberschauen. Mein Vorschlag mit drei Stufen pro Kriterium war ein guter Anfang. CS 2 hat daraus einen
+Feedbackbogen mit Score, Ankern und Kommentar gemacht, der für die bewertete Person deutlich hilfreicher ist.
+Umgekehrt habe ich in seiner Änderung beim Durchsehen einen Fehler gefunden (Windows-Zeilenumbrüche wurden
+abgelehnt). So verbessert man eine Idee gemeinsam Schritt für Schritt, statt dass jede Person allein eine fertige
+Lösung liefert. Die offene Frage zu Law gebe ich deshalb bewusst an die Gruppe weiter.
