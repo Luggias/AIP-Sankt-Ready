@@ -18,7 +18,7 @@ from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
     Booking,
     BookingSetup,
@@ -30,7 +30,15 @@ from app.models import (
     SetupAgreement,
     Slot,
 )
-from app.repositories import is_booked, received_with_sessions, to_domain_slot
+from app.repositories import (
+    MAX_SESSIONS_PER_PAIR,
+    MAX_UPCOMING_BOOKINGS,
+    booking_limit,
+    is_booked,
+    received_with_sessions,
+    sub_feedback_received,
+    to_domain_slot,
+)
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
 from app.services import calendar, rules, session_mail, video_call
 from app.services.email import (
@@ -43,19 +51,33 @@ from app.services.email import (
 from domain.ratings_blacklist import NO_SHOW_DELAY, RATING_WINDOW
 from domain.types import Reason
 
-router = APIRouter(tags=["bookings"])
+router = APIRouter(tags=["bookings"], route_class=ReleasingRoute)
 # Cancellations this close to the start are real: the mail always goes out (review of PR #13).
 CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
+NOT_AVAILABLE = "This slot is no longer available."
+FULL = (
+    f"You can have at most {MAX_UPCOMING_BOOKINGS} upcoming bookings. Cancel one or wait until "
+    "one has taken place."
+)
+PAIR_FULL = (
+    f"You can have at most {MAX_SESSIONS_PER_PAIR} upcoming sessions with the same student. "
+    "Book someone else or wait until one has taken place."
+)
 
 
 @router.post("/bookings", status_code=status.HTTP_201_CREATED)
 def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> BookingOut:
     """FR-7: book a free slot of another student. FR-36: both get the calendar invitation."""
     now = utcnow()
-    lock_student(db, user.id)  # a double click books once, and the clash check sees it
+    # Both students are locked, in the order of their ids (no deadlock when two book each other's
+    # slots): a double click books once, the clash check sees it, and the sessions of both are
+    # counted (#32) while nobody else books with them. The owner of a slot never changes.
+    owner_id = db.scalar(select(Slot.owner_id).where(Slot.id == body.slot_id))
+    for student_id in sorted({user.id, owner_id or user.id}):
+        lock_student(db, student_id)
     # Lock the slot: it cannot be deleted while this booking is made (review of PR #5).
     slot = db.scalar(
         select(Slot).where(Slot.id == body.slot_id, Slot.deleted_at.is_(None)).with_for_update()
@@ -76,10 +98,16 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot book.")
         raise HTTPException(status.HTTP_409_CONFLICT, "This slot has already started or passed.")
     if slot.owner_id in suspended:  # FR-29: a suspended student's slots cannot be booked
-        raise HTTPException(status.HTTP_409_CONFLICT, "This slot is no longer available.")
+        raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE)
     problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
     if problem:  # review of PR #5: nobody has two sessions at the same time
         raise HTTPException(status.HTTP_409_CONFLICT, problem)
+    # #32: the bookings of the booker, the sessions of the two and the booked slots of the owner
+    # (repositories.py); the search hides the slots that would hit the last two
+    limit = booking_limit(db, user.id, slot.owner_id, now)
+    if limit is not None:
+        message = {"bookings": FULL, "pair": PAIR_FULL}.get(limit, NOT_AVAILABLE)
+        raise HTTPException(status.HTTP_409_CONFLICT, message)
 
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)
@@ -112,6 +140,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
             free_until=rules.free_cancel_until(slot.start),
             now=now,
         )
+        release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,
@@ -174,6 +203,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
         slot.deleted_at = now
     booking.calendar_sequence += 1  # FR-37: the cancellation replaces the invitation
     db.commit()
+    session_mail.give_back_deadline(booking, slot.start)  # FR-12 will not cancel it now
 
     partner_id = booking.booker_id if by_owner else slot.owner_id
     soon = slot.start - now < CANCEL_MAIL_ALWAYS  # a real cancellation: the partner must know
@@ -193,6 +223,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
             mail = you_cancelled_mail(to, item.partner, slot.start, removal)
         else:  # the feed drops the session by itself; nothing to tell the one who cancelled
             continue
+        release(db)  # nothing held while it is counted and sent (db.release)
         session_mail.send(
             mailer,
             mail,
@@ -245,6 +276,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     public = rules.public_scores(db, partners, now)  # FR-15
     # FR-17: the partners' revealed ratings of me, by booking
     received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
+    sub = sub_feedback_received(db, user.id, received)  # FR-13, with the rating (FR-17)
 
     joinable = can_join_calls(db, user.id, now)  # ADR-0006: "Join" only if the token is given
     upcoming, past = [], []
@@ -278,7 +310,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
                 )
                 else None
             ),
-            received=received_out(*received[booking.id]) if booking.id in received else None,
+            received=received_out(*received[booking.id], *sub.get(booking.id, (None, {})))
+            if booking.id in received
+            else None,
         )
         ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
         (past if ended else upcoming).append(entry)

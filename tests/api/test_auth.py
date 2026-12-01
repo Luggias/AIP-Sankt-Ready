@@ -271,3 +271,110 @@ def test_link_is_used_up_after_5_wrong_passwords(client: TestClient, outbox: Out
     right = {"token": token, "password": PASSWORD}
     assert client.post("/api/auth/confirm", json=right).status_code == 400
     assert db.scalar(select(m.PendingRegistration)) is None
+
+
+def test_35_a_reset_counts_the_same_with_or_without_an_account(client: TestClient, outbox: Outbox):
+    """Review of PR #35 by CS 2: a reset counted on the 80 only if the account existed, so at 79
+    the answers told which addresses have one; so did the 3 per hour of one address. Now both
+    count either way, and an unknown address still gets no mail."""
+    from app.services import rate_limit
+
+    sign_up(client, outbox)
+    outbox.mails.clear()
+    rate_limit.mails_by_account_and_ip.reset()  # the confirmation mail of the sign-up
+    left = rate_limit.account_mails_total.left("all")
+    for address in ("anna.muster@student.unisg.ch", "nobody@student.unisg.ch"):
+        answers = [
+            client.post("/api/auth/password-reset", json={"email": address}).status_code
+            for _ in range(4)
+        ]
+        assert answers == [202, 202, 202, 429]
+    assert rate_limit.account_mails_total.left("all") == left - 6
+    assert [mail.to for mail in outbox.mails] == ["anna.muster@student.unisg.ch"] * 3
+
+    # Fourth review: when the 65 any request can use are gone, the answer is 202 all the same, and
+    # only a reset for an address with an account takes one of the 15 kept for resets
+    rate_limit.mails_by_account_and_ip.reset()
+    outbox.mails.clear()
+    for _ in range(rate_limit.open_account_mails_total.left("all")):
+        rate_limit.open_account_mails_total.hit("all")
+    kept = rate_limit.account_mails_total.left("all")
+    for address in ("anna.muster@student.unisg.ch", "nobody@student.unisg.ch"):
+        response = client.post("/api/auth/password-reset", json={"email": address})
+        assert response.status_code == 202
+    assert [mail.to for mail in outbox.mails] == ["anna.muster@student.unisg.ch"]
+    assert rate_limit.account_mails_total.left("all") == kept - 1
+    assert register(client, "new.student@student.unisg.ch").status_code == 503  # sign-ups: 503
+
+    for _ in range(rate_limit.account_mails_total.left("all")):  # the 15 are gone as well
+        rate_limit.account_mails_total.hit("all")
+    response = client.post(
+        "/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"}
+    )
+    assert response.status_code == 202
+    assert len(outbox.mails) == 1  # no mail, and nothing tells
+
+
+# --- Second review of PR #35 by CS 2 ---------------------------------------------------------
+
+
+def test_35_the_reset_mail_goes_after_the_answer(
+    client: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """The call to Brevo took long only for an address with an account, so the time of the answer
+    told which ones have one; so did a 503 when Brevo failed. Now the mail goes after the answer
+    (a background task): the answer is the same, and a failure is logged and not counted."""
+    from app.api import auth
+    from app.services import rate_limit
+
+    sign_up(client, outbox)
+    outbox.mails.clear()
+    order: list[str] = []
+    original = auth.Accepted
+
+    def answered():
+        order.append("answer")
+        return original()
+
+    monkeypatch.setattr(auth, "Accepted", answered)
+    monkeypatch.setattr(outbox, "send", lambda mail: order.append("mail"))
+    reset = {"email": "anna.muster@student.unisg.ch"}
+    assert client.post("/api/auth/password-reset", json=reset).status_code == 202
+    assert order == ["answer", "mail"]
+
+    def broken(mail):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(outbox, "send", broken)
+    left = rate_limit.account_mails_total.left("all")
+    assert client.post("/api/auth/password-reset", json=reset).status_code == 202
+    assert rate_limit.account_mails_total.left("all") == left  # counted and given back
+
+
+def test_35_a_registration_takes_as_long_with_or_without_an_account(
+    client: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """The same for a registration: argon2 ran only for a new address."""
+    from app.api import auth
+
+    sign_up(client, outbox)
+    hashed: list[str] = []
+    monkeypatch.setattr(auth, "hash_password", lambda password: hashed.append(password) or "x")
+    assert register(client).status_code == 202  # the address has an account
+    assert register(client, "nobody@student.unisg.ch").status_code == 202
+    assert hashed == [PASSWORD, PASSWORD]
+
+
+def test_35_requests_refused_for_the_budget_count_on_the_ip(client: TestClient, outbox: Outbox):
+    """A request refused with 503 (the budget used up, or not countable) threw before mails_by_ip
+    was counted, so one machine could send them without end. Now every request that gets past
+    the 429 counts on its IP. Since the fourth review only sign-ups get the 503."""
+    from app.services import rate_limit
+
+    for _ in range(rate_limit.open_account_mails_total.limit):
+        rate_limit.open_account_mails_total.hit("all")
+    ip = "testclient"
+    for i in range(3):
+        response = register(client, f"nobody{i}@student.unisg.ch")
+        assert response.status_code == 503
+    assert rate_limit.mails_by_ip.left(ip) == rate_limit.mails_by_ip.limit - 3

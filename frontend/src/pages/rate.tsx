@@ -5,9 +5,19 @@ import { AppShell, SessionTime } from "@/components/app-shell"
 import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { errorMessage } from "@/lib/auth"
-import { MAX_FEEDBACK, type RatingInput, SCORE_FIELDS, type ScoreKey, useRate } from "@/lib/ratings"
-import { useOverview } from "@/lib/slots"
+import { errorMessage, type Format, type Track } from "@/lib/auth"
+import {
+  MAX_FEEDBACK,
+  type RatingInput,
+  SCORE_FIELDS,
+  type ScoreKey,
+  type SubPoint,
+  type SubSheet,
+  sheetFor,
+  useRate,
+  useSubSheet,
+} from "@/lib/ratings"
+import { label, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
@@ -50,6 +60,8 @@ export function RatePage() {
           <RatingForm
             bookingId={session.id}
             partner={session.partner.name.split(" ")[0]}
+            format={session.format}
+            partnerTracks={session.partner.tracks as Track[]}
             noShowFrom={session.no_show_from}
           />
         </>
@@ -66,12 +78,26 @@ export function RatePage() {
 function RatingForm({
   bookingId,
   partner,
+  format,
+  partnerTracks,
   noShowFrom,
 }: {
   bookingId: number
   partner: string
+  format: Format
+  partnerTracks: Track[]
   noShowFrom: string | null
 }) {
+  // FR-13: the feedback sheet, for one of the partner's tracks (preselected if there is only one);
+  // personal fit has the same criteria for every track and asks for none. Without the sheet from
+  // the server the rating still works, only without it (and the page says so).
+  const sheetQuery = useSubSheet()
+  const sheet = sheetQuery.data
+  const tracks = sheet ? partnerTracks.filter((t) => Object.hasOwn(sheet.sheets[format] ?? {}, t)) : []
+  const fit = format === "personal_fit"
+  const [chosen, setTrack] = useState<Track | null>(null)
+  const track = fit ? null : (chosen ?? (tracks.length === 1 ? tracks[0] : null))
+  const [sub, setSub] = useState<Record<string, SubPoint>>({})
   const navigate = useNavigate()
   const rate = useRate(bookingId)
   const [noShow, setNoShow] = useState(false)
@@ -108,9 +134,12 @@ function RatingForm({
         no_show: false,
         ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
         feedback,
+        ...sheetBody(sub, track),
       }
     }
-    rate.mutate(body, { onSuccess: () => navigate("/overview?rated", { replace: true }) })
+    rate.mutate(body, {
+      onSuccess: () => navigate("/overview?rated", { replace: true }),
+    })
   }
 
   return (
@@ -162,8 +191,31 @@ function RatingForm({
               error={missing && !scores[field.key] ? "Choose from 1 (poor) to 5 (excellent)." : undefined}
             />
           ))}
+          {sheetQuery.isPending && <p className="text-sm text-muted-foreground">Loading the feedback sheet…</p>}
+          {sheetQuery.isError && (
+            <p className="text-sm text-muted-foreground">
+              The feedback sheet could not be loaded. You can still send the rating and the summary.
+            </p>
+          )}
+          {sheet && (fit || tracks.length > 0) && (
+            <FeedbackSheet
+              sheet={sheet}
+              partner={partner}
+              format={format}
+              tracks={fit ? [] : tracks}
+              track={track}
+              onTrack={(t) => {
+                setTrack(t)
+                // criteria both tracks share (synthesis, the general impression) are kept
+                const keep = new Set(sheetFor(sheet, format, t))
+                setSub((old) => Object.fromEntries(Object.entries(old).filter(([key]) => keep.has(key))))
+              }}
+              value={sub}
+              onChange={setSub}
+            />
+          )}
           <div className="grid gap-2">
-            <Label htmlFor={feedbackId}>Feedback for {partner} (optional)</Label>
+            <Label htmlFor={feedbackId}>Summary for {partner} (optional)</Label>
             <textarea
               id={feedbackId}
               rows={5}
@@ -174,8 +226,8 @@ function RatingForm({
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
             />
             <p id={`${feedbackId}-hint`} className="text-sm text-muted-foreground">
-              Only {partner} reads this, like the performance score. Others see the averages of the first three scores,
-              from 3 ratings on.
+              What went well and what to work on first. Only {partner} reads this, like the performance score and the
+              feedback sheet. Others see the averages of the first three scores, from 3 ratings on.
             </p>
           </div>
         </>
@@ -214,5 +266,179 @@ function RatingForm({
         )}
       </div>
     </form>
+  )
+}
+
+/**
+ * FR-13: what is sent of the sheet. Only criteria with a score or a comment (trimmed, as the server does), and the
+ * track only with at least one of them: a preselected track alone says nothing (code review of FR-13).
+ */
+function sheetBody(sub: Record<string, SubPoint>, track: Track | null): Pick<RatingInput, "track" | "sub_feedback"> {
+  const points = Object.fromEntries(
+    Object.entries(sub)
+      .map(([key, p]) => [key, { score: p.score ?? null, comment: p.comment?.trim() || null }] as const)
+      .filter(([, p]) => p.score !== null || p.comment !== null),
+  )
+  if (Object.keys(points).length === 0) return {}
+  return { sub_feedback: points, ...(track ? { track } : {}) }
+}
+
+const SCORES = [1, 2, 3, 4, 5]
+
+/**
+ * FR-13 (issue #36): the feedback sheet, laid out like the one of a mock interview. Per criterion a score from 1
+ * to 5 with what 1, 3 and 5 look like, and a comment behind "Add a comment"; the general impression last. Every
+ * criterion is optional; clicking the chosen score again clears it. Only the partner sees it.
+ */
+function FeedbackSheet({
+  sheet,
+  partner,
+  format,
+  tracks,
+  track,
+  onTrack,
+  value,
+  onChange,
+}: {
+  sheet: SubSheet
+  partner: string
+  format: Format
+  tracks: Track[]
+  track: Track | null
+  onTrack: (track: Track) => void
+  value: Record<string, SubPoint>
+  onChange: (value: Record<string, SubPoint>) => void
+}) {
+  const keys = sheetFor(sheet, format, track)
+  const general = keys.filter((key) => sheet.general.includes(key))
+  const specific = keys.filter((key) => !sheet.general.includes(key))
+  const set = (key: string, point: SubPoint) => onChange({ ...value, [key]: point })
+  const row = (key: string) => (
+    <Criterion
+      key={key}
+      criterion={sheet.criteria[key]}
+      max={sheet.comment_max}
+      value={value[key] ?? {}}
+      onChange={(point) => set(key, point)}
+    />
+  )
+  return (
+    <fieldset className="grid gap-6 rounded-2xl border px-5 py-4">
+      <legend className="px-1 text-sm font-medium">Feedback sheet for {partner} (optional)</legend>
+      <div className="grid gap-1 text-sm text-muted-foreground">
+        <p>
+          Score what you saw and add a comment where it helps. Only {partner} sees this. The scores here measure the
+          level needed for an offer:
+        </p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+          {Object.entries(sheet.scale).map(([score, meaning]) => (
+            <div key={score} className="contents">
+              <dt className="font-medium text-foreground tabular-nums">{score}</dt>
+              <dd>{meaning}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>Tap a chosen score again to clear it.</p>
+      </div>
+      {tracks.length > 1 && (
+        <Choices
+          legend="For which track"
+          hint={`${partner} prepares for more than one, and the criteria differ. Choose one to see them.`}
+          options={tracks.map((t) => ({ value: t, label: label(t) }))}
+          multiple={false}
+          value={track ? [track] : []}
+          onChange={([t]) => onTrack(t)}
+        />
+      )}
+      {keys.length > 0 && (
+        <>
+          <section className="grid gap-5">
+            <h3 className="text-sm font-medium">{label(format)}</h3>
+            {specific.map(row)}
+          </section>
+          <section className="grid gap-5">
+            <h3 className="text-sm font-medium">General impression</h3>
+            {general.map(row)}
+          </section>
+        </>
+      )}
+    </fieldset>
+  )
+}
+
+function Criterion({
+  criterion,
+  max,
+  value,
+  onChange,
+}: {
+  criterion: { label: string; low: string; mid: string; high: string }
+  max: number
+  value: SubPoint
+  onChange: (value: SubPoint) => void
+}) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const anchors = [
+    [1, criterion.low],
+    [3, criterion.mid],
+    [5, criterion.high],
+  ] as const
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <span className="text-sm font-medium" id={`${id}-label`}>
+          {criterion.label}
+        </span>
+        <span role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-anchors`} className="flex gap-1">
+          {SCORES.map((score) => {
+            const on = value.score === score
+            return (
+              <button
+                key={score}
+                type="button"
+                aria-pressed={on}
+                aria-label={`${criterion.label}: ${score}`}
+                onClick={() => onChange({ ...value, score: on ? null : score })}
+                className={
+                  on
+                    ? "size-9 rounded-full border border-primary bg-primary text-sm text-primary-foreground tabular-nums"
+                    : "size-9 rounded-full border bg-background text-sm tabular-nums hover:bg-muted"
+                }
+              >
+                {score}
+              </button>
+            )
+          })}
+        </span>
+      </div>
+      <dl id={`${id}-anchors`} className="grid gap-x-4 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-3">
+        {anchors.map(([score, text]) => (
+          <div key={score} className="flex gap-1.5">
+            <dt className="font-medium tabular-nums">{score}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {open || value.comment ? (
+        <textarea
+          aria-label={`Comment on ${criterion.label}`}
+          rows={2}
+          maxLength={max}
+          autoFocus={open && !value.comment}
+          value={value.comment ?? ""}
+          onChange={(e) => onChange({ ...value, comment: e.target.value })}
+          className="w-full rounded-xl border border-input bg-background px-3 py-2 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="justify-self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+        >
+          Add a comment
+        </button>
+      )}
+    </div>
   )
 }

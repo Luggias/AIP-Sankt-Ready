@@ -21,14 +21,14 @@ from sqlalchemy import select
 
 from app.api.slots import person
 from app.auth import CurrentUser
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
-from app.repositories import to_domain_profile, to_domain_slot
+from app.repositories import owners_not_bookable, to_domain_profile, to_domain_slot
 from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
 from app.services import busy, rules
 from domain.matching import Criteria
 
-router = APIRouter(tags=["search"])
+router = APIRouter(tags=["search"], route_class=ReleasingRoute)
 
 MAX_RESULTS = 50  # students per search; the earliest free slot decides who comes first
 MAX_CANDIDATE_SLOTS = 3000
@@ -49,6 +49,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
             Slot.start > now,
             Slot.owner_id != user.id,
             Slot.owner_id.not_in(suspended),
+            # #32: slots the searcher could not book for a limit (api/bookings.py)
+            Slot.owner_id.not_in(owners_not_bookable(db, user.id, now)),
             Booking.id.is_(None),
         )
         .order_by(Slot.start, Slot.id)

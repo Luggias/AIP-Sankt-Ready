@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
 from app.services import busy, calendar, ics_parse, rate_limit, session_mail
 from app.services.email import (
@@ -28,7 +28,7 @@ from app.services.email import (
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
-router = APIRouter(tags=["calendar"])
+router = APIRouter(tags=["calendar"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 
@@ -179,6 +179,7 @@ def _follow_setting(db, mailer: EmailSender, student_id: int, wanted_before: boo
         else:
             removal = calendar.cancellation(item, to)
             mail = calendar_entry_removed_mail(to, item.partner, slot.start, removal)
+        release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,
@@ -251,6 +252,9 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     settings = _settings(db, student_id)
     settings.source_url = url
     settings.source_connected_at = now
+    # A new link has not been read by the tick yet: slow until it has (jobs.py, review of PR #35
+    # by CS 2). The read above does not count: whoever connects knows when it comes.
+    settings.source_seconds = None
     busy.store(db, settings, times, now)
     return _out(db, student_id)
 
@@ -273,7 +277,7 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         )
     now = utcnow()
     # No transaction and no connection from the pool stays open while the link is read, up to
-    # 25 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
+    # 45 seconds (review of PR #14 by CS 2, fourth round); the tick does the same (busy.sync).
     db.commit()
     try:
         # The process for the pages taken: no fetch at all, so nothing is loaded for nothing
@@ -288,8 +292,10 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     try:
         # Loaded: wait for the process as long as it can take, not 1 s (eighth round: three
-        # fetches at once, one process, two lost their try)
-        return busy.parse_busy(ics, now, now + busy.HORIZON, wait=ics_parse.HARD_SECONDS + 1)
+        # fetches at once, one process, two lost their try). #32: as long as the other fetches
+        # of the pages can take it in turn, else the third of three lost its try after 12 s.
+        wait = (busy.PAGE_FETCHES - 1) * (ics_parse.HARD_SECONDS + 1)
+        return busy.parse_busy(ics, now, now + busy.HORIZON, wait=wait)
     except busy.Busy:  # loaded, but no process free after all: the try counts (seventh round),
         # otherwise an account could make the server load links without end
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, BUSY) from None
@@ -307,6 +313,7 @@ def disconnect(user: CurrentUser, db: DbSession) -> None:
         settings.source_connected_at = None
         settings.source_synced_at = None
         settings.source_error = None
+        settings.source_seconds = None
     db.execute(delete(BusyTime).where(BusyTime.student_id == user.id))
     db.commit()
 

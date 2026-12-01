@@ -8,12 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
 from app.config import get_settings
-from app.services import busy, jobs, rate_limit
+from app.services import busy, ics_parse, jobs, rate_limit
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_calendar_invitations import booked  # noqa: F401  (fixture)
 from tests.api.test_setup_deadline import quarter_hour
@@ -281,6 +281,8 @@ def test_the_tick_reads_calendars_for_at_most_a_minute(
     first_sync = rows[0].source_synced_at
     rows[0].source_error = "The calendar server answered 404. Is the calendar still published?"
     rows[1].source_synced_at = first_sync - timedelta(minutes=5)  # the oldest
+    for row in rows:
+        row.source_seconds = 0.5  # quick lately (a new link counts as slow, see below)
     db.commit()
 
     clock = [0.0]
@@ -335,7 +337,8 @@ def test_a_calendar_that_cannot_be_read_for_24_hours_is_reported(anna, server, d
 def test_a_tick_does_not_write_back_what_the_student_changed_while_it_read(
     anna, server, db: Session, monkeypatch, change
 ):
-    """Reading takes up to 20 seconds; disconnecting meanwhile brought the busy times back."""
+    """Reading takes up to 21 seconds (10 to load, 11 to parse); disconnecting meanwhile brought
+    the busy times back."""
     soon = quarter_hour(timedelta(days=2))
     connect(anna)
     settings = db.scalar(select(m.CalendarSettings))
@@ -562,22 +565,193 @@ def test_the_tick_takes_calendars_that_were_slow_last(
     db: Session,
     monkeypatch,
 ):
-    """A calendar that took 25 s last time comes after the quick ones (eighth round); and the
-    tick gives a fetch 10 s, not 20."""
-    from app.services import jobs as jobs_module
-
+    """A calendar that took long lately comes after the quick ones (eighth round). #32: the time
+    is in the database (a restart does not make it quick), slow is from 2.5 s (4.9 s went first),
+    and the worst time fades per read, so quick and slow in turn stays slow."""
     anna, ben, *_ = booked
     for client in (anna, ben):
         assert connect(client).status_code == 200
     rows = list(db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)))
     later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
     first, second = (r.student_id for r in rows)
+    rows[0].source_seconds = 4.9
+    rows[1].source_seconds = 1.0
+    db.commit()
     order: list[int] = []
     monkeypatch.setattr(busy, "sync", lambda db, settings, now: order.append(settings.student_id))
-    monkeypatch.setattr(jobs_module, "_LAST_SECONDS", {first: 25.0})  # nothing from other tests
     jobs.sync_calendars(db, later)
     assert order == [second, first]
-    assert busy.TICK_FETCH_SECONDS == 10 < busy.FETCH_SECONDS
+    db.expire_all()
+    # read quickly now (the stand-in above): 4.9 x 0.8, still slow next time (review of PR #35)
+    assert db.get(m.CalendarSettings, first).source_seconds == 3.92
+    assert db.get(m.CalendarSettings, second).source_seconds < jobs.SLOW
+
+
+@pytest.mark.parametrize("link", ["new link", "same link again"])
+def test_35_a_link_connected_during_the_read_keeps_its_start(
+    booked,  # noqa: F811
+    server,
+    db: Session,
+    monkeypatch,
+    link,
+):
+    """Third review of PR #35 by CS 2: the tick wrote the time of its read without looking at the
+    link, so a new link connected meanwhile got the time of the old one instead of None (a new
+    link counts as slow until the tick read it). The same link connected again too: the time it
+    was connected tells them apart, as in busy.sync (review of PR #41 by CS 2)."""
+    anna, *_ = booked
+    assert connect(anna).status_code == 200
+    settings = db.scalar(select(m.CalendarSettings))
+    later = settings.source_synced_at + timedelta(minutes=10)
+    url = "https://calendar.example.com/new.ics" if link == "new link" else settings.source_url
+
+    def read_while_a_link_is_connected(db, settings, now):
+        db.execute(
+            update(m.CalendarSettings).values(
+                source_url=url, source_connected_at=datetime.now(UTC), source_seconds=None
+            )
+        )
+        db.commit()
+
+    monkeypatch.setattr(busy, "sync", read_while_a_link_is_connected)
+    jobs.sync_calendars(db, later)
+    db.expire_all()
+    assert db.scalar(select(m.CalendarSettings)).source_seconds is None
+
+
+def test_32_slow_and_quick_in_turn_stays_slow():
+    """Simulated with 50 honest calendars, slow and quick in turn kept 6 calendars in front for
+    30 minutes. Review of PR #35 by CS 2: halved, 4 quick reads and a slow one were in front every
+    5th time. Fading by 0.8, one slow read of 21 s counts for 9 quick reads after it."""
+    worst = None
+    for seconds in (21.0, *[0.1] * 9):
+        worst = max(seconds, (worst or 0.0) * jobs.SLOW_FADES)
+        assert worst > jobs.SLOW
+    assert worst * jobs.SLOW_FADES < jobs.SLOW  # the 10th quick read is in front again
+
+
+def test_35_a_new_link_counts_as_slow_until_the_tick_read_it(anna, server, db: Session):
+    """Review of PR #35 by CS 2: a calendar never read by the tick (None) counted as quick, so every
+    new account had one read of 21 s in front. Connecting does not count: whoever connects knows
+    when the read comes. A new link starts over."""
+    connect(anna)
+    settings = db.scalar(select(m.CalendarSettings))
+    assert settings.source_seconds is None and jobs._slow(settings)
+    settings.source_seconds = 0.4
+    db.commit()
+    connect(anna)  # a new link
+    db.refresh(settings)
+    assert settings.source_seconds is None
+    assert anna.delete("/api/calendar/source").status_code == 204
+    settings.source_seconds = 0.4
+    db.commit()
+    connect(anna)
+    db.refresh(settings)
+    assert settings.source_seconds is None
+
+
+def test_35_the_slow_calendars_share_20_seconds_of_a_tick(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """Review of PR #35 by CS 2: 10 to 15 accounts with slow calendars delayed the others by 50
+    to 60 min (FR-32: 15). Now the slow ones share SLOW_BUDGET; the quick ones that failed last
+    time, which come after them, still get their turn."""
+    names = ["anna", "ben", "carla", "dora"]
+    for name in names:
+        student = TestClient(client.app)
+        sign_up(student, outbox, f"{name}.test@student.unisg.ch", name=f"{name.title()} Test")
+        connect(student)
+    rows = db.scalars(select(m.CalendarSettings).order_by(m.CalendarSettings.student_id)).all()
+    later = max(r.source_synced_at for r in rows) + timedelta(minutes=10)
+    for row, seconds in zip(rows, (9.0, 9.0, 9.0, 0.5), strict=True):
+        row.source_seconds = seconds
+    rows[3].source_error = "The calendar server answered 404. Is the calendar still published?"
+    db.commit()
+    ids = [r.student_id for r in rows]
+
+    clock = [0.0]
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    order = []
+
+    def sync(db, settings, now):  # each slow one takes 11 seconds
+        order.append(settings.student_id)
+        clock[0] += 11 if jobs._slow(settings) else 1
+
+    monkeypatch.setattr(busy, "sync", sync)
+    counts = jobs.sync_calendars(db, later)
+    assert order == [ids[0], ids[1], ids[3]]  # 22 s on slow ones, then the quick failed one
+    assert counts == {"calendars_synced": 3, "calendars_postponed": 1}
+
+
+def test_32_connecting_has_the_deadline_of_the_tick_and_waits_for_the_other_fetches(
+    client: TestClient, outbox: Outbox, server, monkeypatch
+):
+    """#32: a calendar that loads in 10 to 20 s could be connected (20 s) but failed in every tick
+    (10 s); now 10 s for both. And three fetches done at once share one process: the third waited
+    12 s and lost its try; now it waits as long as the two before it can take."""
+    assert busy.FETCH_SECONDS == 10
+    waits: list[float] = []
+    real = busy.parse_busy
+
+    def parse(ics, start, end, user="page", wait=None):
+        waits.append(wait)
+        return real(ics, start, end, user, wait)
+
+    monkeypatch.setattr(busy, "parse_busy", parse)
+    sign_up(client, outbox)
+    assert connect(client).status_code == 200
+    assert waits == [(busy.PAGE_FETCHES - 1) * (ics_parse.HARD_SECONDS + 1)] == [24]
+
+
+# --- Fourth review of PR #35 by CS 2 ---------------------------------------------------------
+
+
+def test_35_a_failure_noting_the_time_does_not_stop_the_other_calendars(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """_note_seconds ran in the except of _sync_due without a guard of its own: after an error of
+    the database there, the other calendars of the tick were not read."""
+    from sqlalchemy.exc import OperationalError
+
+    for name in ("anna", "ben"):
+        student = TestClient(client.app)
+        sign_up(student, outbox, f"{name}.test@student.unisg.ch", name=f"{name.title()} Test")
+        connect(student)
+    later = db.scalar(select(m.CalendarSettings.source_synced_at)) + timedelta(minutes=10)
+    failed = []
+    real = jobs.update
+
+    def broken_once(*args):
+        if not failed:
+            failed.append(True)
+            raise OperationalError("UPDATE calendar_settings", {}, Exception("connection lost"))
+        return real(*args)
+
+    def unreadable_first(db, settings, now):
+        if not failed:
+            raise ValueError("not a calendar")
+
+    monkeypatch.setattr(jobs, "update", broken_once)
+    monkeypatch.setattr(busy, "sync", unreadable_first)
+    assert jobs.sync_calendars(db, later) == {"calendars_synced": 1, "calendars_postponed": 0}
+
+
+def test_35_the_tick_runs_on_when_the_suspensions_cannot_be_read(client: TestClient, monkeypatch):
+    """rules.suspensions ran outside _guarded: one error stopped every job after it, the calendars
+    too. Now the jobs that need it fail on their own, and the others run."""
+    from app.services import rules
+
+    def broken(db, now):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(rules, "suspensions", broken)
+    secret = get_settings().tick_secret
+    response = client.post("/internal/tick", headers={"X-Tick-Secret": secret})
+    assert response.status_code == 200
+    counts = response.json()
+    for job in ("suspension_cancellations", "suspension_lifted", "session_reminders"):
+        assert counts[f"{job}_failed"] == 1
+    assert "setup_reminders" in counts and "calendars_synced" in counts
 
 
 # --- Review of PR #41 by CS 2 ----------------------------------------------------------------

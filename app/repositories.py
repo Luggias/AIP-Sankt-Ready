@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 import app.models as m
@@ -25,6 +25,73 @@ def is_booked(db: Session, slot_id: int) -> bool:
         )
         is not None
     )
+
+
+# #32 (from the ninth round of the review of PR #14, agreed by CS 1, to confirm with BWL 2): a
+# suspension (FR-29) cancels every upcoming session of a student at once, with a mail to each
+# partner, so their number is bounded: at most MAX_UPCOMING_BOOKINGS that the student booked and
+# MAX_BOOKED_OWN_SLOTS that others booked in their slots, 30 sessions and 31 mails at most (review
+# of PR #35 by CS 2: only the booked ones counted, so 15 bookings and 30 booked own slots made 46).
+# Apart, not one limit for both roles (second round): with 15 for both, one account that booked
+# 15 slots of someone left her unable to book anyone, for free and every week. And at most
+# MAX_SESSIONS_PER_PAIR between the same two students, so one account cannot take all the slots
+# of someone: it takes 5 accounts to fill the 15 of a student's slots.
+MAX_UPCOMING_BOOKINGS = 15
+MAX_BOOKED_OWN_SLOTS = 15
+MAX_SESSIONS_PER_PAIR = 3
+
+
+def _upcoming(now: datetime):
+    return (Booking.status == BookingStatus.ACTIVE) & (Slot.start > now)
+
+
+def _count(db: Session, now: datetime, *where) -> int:
+    return db.scalar(
+        select(func.count())
+        .select_from(Booking)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(_upcoming(now), *where)
+    )
+
+
+def booking_limit(db: Session, booker_id: int, owner_id: int, now: datetime) -> str | None:
+    """Which limit above a booking of a slot of ``owner_id`` by ``booker_id`` would break:
+    "bookings", "pair", "own slots" (of the owner) or None."""
+    if _count(db, now, Booking.booker_id == booker_id) >= MAX_UPCOMING_BOOKINGS:
+        return "bookings"
+    together = or_(
+        (Booking.booker_id == booker_id) & (Slot.owner_id == owner_id),
+        (Booking.booker_id == owner_id) & (Slot.owner_id == booker_id),
+    )
+    if _count(db, now, together) >= MAX_SESSIONS_PER_PAIR:
+        return "pair"
+    if _count(db, now, Slot.owner_id == owner_id) >= MAX_BOOKED_OWN_SLOTS:
+        return "own slots"
+    return None
+
+
+def owners_not_bookable(db: Session, student_id: int, now: datetime) -> set[int]:
+    """Students whose slots ``student_id`` cannot book for a limit above (the search hides them):
+    MAX_BOOKED_OWN_SLOTS of their slots are booked, or the two have MAX_SESSIONS_PER_PAIR."""
+    full = set(
+        db.scalars(
+            select(Slot.owner_id)
+            .join(Booking, Booking.slot_id == Slot.id)
+            .where(_upcoming(now))
+            .group_by(Slot.owner_id)
+            .having(func.count() >= MAX_BOOKED_OWN_SLOTS)
+        )
+    )
+    partner = case((Booking.booker_id == student_id, Slot.owner_id), else_=Booking.booker_id)
+    pairs = db.scalars(
+        select(partner)
+        .select_from(Booking)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(_upcoming(now), or_(Booking.booker_id == student_id, Slot.owner_id == student_id))
+        .group_by(partner)
+        .having(func.count() >= MAX_SESSIONS_PER_PAIR)
+    )
+    return full | set(pairs)
 
 
 def to_domain_slot(slot: Slot, booked: bool) -> d.Slot:
@@ -116,7 +183,11 @@ def to_domain_point(row: m.Point) -> d.Point:
     )
 
 
-def add_rating(db: Session, rating: d.Rating) -> None:
+def add_rating(
+    db: Session, rating: d.Rating, track: str | None = None, sub_feedback: dict | None = None
+) -> None:
+    """``track``, ``sub_feedback``: FR-13, stored next to BWL 3's Rating until its type has them
+    (issue #36)."""
     db.add(
         m.Rating(
             booking_id=rating.booking_id,
@@ -129,8 +200,35 @@ def add_rating(db: Session, rating: d.Rating) -> None:
             preparation=rating.preparation,
             performance=rating.performance,
             feedback=rating.feedback,
+            track=track,
+            sub_feedback=sub_feedback or {},
         )
     )
+
+
+def sub_feedback_received(
+    db: Session, student_id: int, booking_ids: Iterable[int]
+) -> dict[int, tuple[str | None, dict[str, dict]]]:
+    """FR-13, FR-16: per booking, the track and the feedback sheet the student received there (one
+    rating per booking can be about them). Only for the student themselves. Only the score and the
+    comment of each criterion; entries of the first draft (a level as text, only ever in local
+    databases) are left out."""
+    rows = db.execute(
+        select(m.Rating.booking_id, m.Rating.track, m.Rating.sub_feedback).where(
+            m.Rating.rated_id == student_id, m.Rating.booking_id.in_(list(booking_ids))
+        )
+    )
+    return {
+        booking: (
+            track,
+            {
+                key: {part: point.get(part) for part in ("score", "comment")}
+                for key, point in (sub or {}).items()
+                if isinstance(point, dict)
+            },
+        )
+        for booking, track, sub in rows
+    }
 
 
 def add_point(db: Session, point: d.Point) -> None:

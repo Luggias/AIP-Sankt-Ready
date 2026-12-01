@@ -61,7 +61,10 @@ class Booking(Base):
         str_enum(BookingStatus, "booking_status"), default=BookingStatus.ACTIVE
     )
     created_at: Mapped[datetime] = created_at()
-    # FR-12: when both were reminded to agree on the setup (48 h before); sent once.
+    # FR-12: when both were reminded to agree on the setup (48 h before); sent once. Also set
+    # when the booker's own limit held their reminder back: the deadline applies then too, the
+    # student with the slot is reminded, and the pages show it to both (third and fourth review
+    # of PR #35 by CS 2, jobs.setup_deadlines).
     setup_reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     # FR-36, FR-37: version of the calendar entry sent by mail; each change or cancellation
     # sends a higher number, so calendars replace the entry instead of adding a second one.
@@ -118,3 +121,27 @@ class SetupAgreement(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     agreed_at: Mapped[datetime] = created_at()
+
+
+class NoticeKind(enum.Enum):
+    SETUP_CANCELLED = "setup_cancelled"  # FR-12, to both students
+    PARTNER_SUSPENDED = "partner_suspended"  # FR-29, to the other student of the session
+    SUSPENDED = "suspended"  # FR-29, to the suspended student: one mail with all their sessions
+
+
+class PendingNotice(Base):
+    """A mail of the tick about a session it cancelled, not sent yet (review of PR #35 by CS 2).
+    Written in the same commit as the cancellation and deleted when the mail goes out, so a mail
+    that does not fit the daily budget waits for a later tick instead of being lost, as long as
+    the session has not started (jobs._send_notices)."""
+
+    __tablename__ = "pending_notices"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[NoticeKind] = mapped_column(str_enum(NoticeKind, "notice_kind"))
+    created_at: Mapped[datetime] = created_at()

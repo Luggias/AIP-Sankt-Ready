@@ -307,3 +307,30 @@ def test_cross_site_upload_is_blocked(client, use_extractor):
 def _fresh_limits():
     for limiter in rate_limit.ALL:
         limiter.reset()
+
+
+def test_35_the_budget_of_the_cv_is_counted_outside_the_event_loop(
+    client, use_extractor, monkeypatch
+):
+    """Third review of PR #35 by CS 2: cv_total is counted in the database, which can wait up to
+    5 s for a connection; in the event loop of the async route every request waited with it. Now
+    the checks run in a thread, like the call of the model."""
+    import asyncio
+
+    from app.services import rate_limit
+
+    in_loop: list[bool] = []
+
+    def where(*args) -> None:
+        try:
+            asyncio.get_running_loop()
+            in_loop.append(True)
+        except RuntimeError:
+            in_loop.append(False)
+
+    real_blocked, real_try_hit_all = rate_limit.cv_total.blocked, rate_limit.try_hit_all
+    monkeypatch.setattr(rate_limit.cv_total, "blocked", lambda key: where() or real_blocked(key))
+    monkeypatch.setattr(rate_limit, "try_hit_all", lambda *c: where() or real_try_hit_all(*c))
+    use_extractor(FakeExtractor(GOOD))
+    assert upload(client).status_code == 200
+    assert len(in_loop) >= 2 and not any(in_loop)  # the early checks and the binding one

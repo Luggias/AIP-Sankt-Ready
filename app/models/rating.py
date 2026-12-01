@@ -9,14 +9,17 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKey,
     SmallInteger,
+    String,
     Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models._columns import str_enum, tz_datetime
-from domain.types import Reason
+from app.models._columns import Json, str_enum, tz_datetime
+from domain.types import Reason, Track
+
+TRACK_VALUES = ", ".join(f"'{t.value}'" for t in Track)
 
 SCORES = ("punctuality", "engagement", "preparation", "performance")
 
@@ -31,6 +34,8 @@ class Rating(Base):
             CheckConstraint(f"{s} IS NULL OR {s} BETWEEN 1 AND 5", name=f"{s}_range")
             for s in SCORES
         ),
+        # FR-13: only a track of the profile (security review of FR-13, like the scores above)
+        CheckConstraint(f"track IS NULL OR track IN ({TRACK_VALUES})", name="track_known"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -45,6 +50,11 @@ class Rating(Base):
     preparation: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     performance: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # FR-16
     feedback: Mapped[str] = mapped_column(Text, default="")  # FR-16
+    # FR-13: the feedback sheet. The target track the rater chose (none for personal fit) and per
+    # criterion {"score": 1-5, "comment": text}, each part optional (ratings_blacklist.SUB_FEEDBACK,
+    # issue #36); private like performance (FR-16). Empty for a no-show.
+    track: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    sub_feedback: Mapped[dict[str, dict]] = mapped_column(Json, default=dict, server_default="{}")
 
 
 class Point(Base):

@@ -26,7 +26,8 @@ from app.api import (
 )
 from app.auth import public, require_login
 from app.config import get_settings
-from app.services import ics_parse
+from app.db import ReleasingRoute, counting_sessions, engine
+from app.services import ics_parse, rate_limit
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -77,6 +78,11 @@ def _origin(url: str) -> str:
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # The daily budgets of the mails and the CV in the database, so they hold when the container
+    # restarts (review of PR #35 by CS 2), on a pool of their own (db.counting_sessions, second
+    # round). Postgres only: tests run on SQLite and count in memory.
+    if engine.dialect.name == "postgresql":
+        rate_limit.count_in_database(counting_sessions(settings.database_url))
     docs = settings.environment == "development"  # NFR-1: no API docs for visitors in production
     app = FastAPI(
         title="Sankt Ready",
@@ -86,6 +92,10 @@ def create_app() -> FastAPI:
         # NFR-1: every route requires a login unless it is listed in app.auth.PUBLIC_ROUTES.
         dependencies=[Depends(require_login)],
     )
+
+    # Routes on the app itself give their connection back as well, like those of the routers
+    # (db.ReleasingRoute; fifth review of PR #35 by CS 2).
+    app.router.route_class = ReleasingRoute
 
     allowed_origins = {_origin(settings.app_base_url)}
     if settings.environment == "development":
