@@ -11,6 +11,9 @@ Notes for the integration (CS 2):
   FR-29). Booking has no status, so validate_rating cannot see a cancellation; without
   this check a no-show could give 2 points for a session that never took place. Load
   active bookings only (review of PR #12, CS 1).
+- validate_rating: `booking.agreed` holds only the agreements to the CURRENT setup (cleared
+  when the setup changes, as app/api/setup.py does); a stale agreement would let a no-show
+  through (issue #29).
 - validate_rating: `existing` holds only the ratings stored so far, not the one being
   checked, otherwise it is reported as a duplicate.
 - scores: pass only the ratings the student RECEIVED (rated_id = the student), each
@@ -49,6 +52,11 @@ PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
 MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
+# Issue #29: the app shows this text as it is (also used by app/api/ratings.py)
+NO_SHOW_NEEDS_AGREED_SETUP = (
+    "A no-show can only be reported when you both agreed on the setup. "
+    "You can still rate the session."
+)
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
 
@@ -90,7 +98,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     """FR-13, FR-14, FR-26: error messages, [] if valid. Only the two
     participants, one rating per rater and booking, from the start of the
     session until 7 days after its scheduled end; no_show -> all scores None
-    and no written feedback, otherwise all four scores 1-5."""
+    and no written feedback, and only if both participants agreed to the
+    setup (issue #29); otherwise all four scores 1-5."""
     errors = []
     owner, booker = booking.slot.owner_id, booking.booker_id
 
@@ -130,6 +139,12 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # feedback may be None when mapped from a NULL column; counts as empty
         if any(v is not None for v in values) or (rating.feedback or "").strip():
             errors.append("A no-show rating must not contain scores or written feedback.")
+        # Issue #29 (A12 in the threat model): without a setup both agreed to,
+        # someone could book shortly before the start, agree to nothing and
+        # report the other as a no-show. The video-call part of this rule needs
+        # the app's settings and stays in the app (ratings.no_show_allowed).
+        if not {owner, booker} <= set(booking.agreed):
+            errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
 
@@ -144,15 +159,7 @@ def _is_score(value) -> bool:
 def scores(received: list[Rating]) -> dict[str, float] | None:
     """FR-15: averages of punctuality, engagement and preparation;
     None while fewer than 3 ratings with scores exist."""
-    # "Ratings with scores" = not a no-show AND all three public scores are
-    # whole numbers 1-5 (same check as validate_rating); an incomplete or
-    # unchecked rating (e.g. from a migration) is skipped instead of crashing
-    # or distorting the average.
-    with_scores = [
-        r
-        for r in received
-        if not r.no_show and all(_is_score(getattr(r, f)) for f in PUBLIC_SCORES)
-    ]
+    with_scores = [r for r in received if _has_scores(r)]
     if len(with_scores) < MIN_RATINGS_FOR_SCORES:
         return None
     # performance stays private (FR-16) and is not part of the public scores
@@ -160,6 +167,23 @@ def scores(received: list[Rating]) -> dict[str, float] | None:
         field: sum(getattr(r, field) for r in with_scores) / len(with_scores)
         for field in PUBLIC_SCORES
     }
+
+
+def ratings_with_scores(received: list[Rating]) -> int:
+    """FR-15, issue #29: how many of the received ratings scores() averages,
+    for «from N ratings» next to the scores. Same rule as scores(), so the
+    number always matches the averages; scores() shows them from
+    MIN_RATINGS_FOR_SCORES on."""
+    return sum(1 for r in received if _has_scores(r))
+
+
+def _has_scores(rating: Rating) -> bool:
+    # "Rating with scores" = not a no-show AND all three public scores are
+    # whole numbers 1-5 (same check as validate_rating); an incomplete or
+    # unchecked rating (e.g. from a migration) is skipped instead of crashing
+    # or distorting the average. The one rule for scores() and
+    # ratings_with_scores(), so «from N ratings» cannot drift (issue #29).
+    return not rating.no_show and all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
 
 
 def validate_sub_feedback(

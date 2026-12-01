@@ -636,6 +636,260 @@ Behoben, je mit Test und gegen einen eingebauten Fehler geprüft:
 ---
 ---
 
+# Issue #29: `scores()` soll die Anzahl der Bewertungen mitliefern (FR-15, FR-26)
+
+Ab hier arbeite ich an Issue #29 (von CS 2, 30.11.2026), Branch `bwl3/scores-count`. PR #12 mit dem
+Modul ist am 29.11. in `main` gemergt.
+
+## 2026-12-01: Start von Issue #29, das Problem
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> führe mich durch Issue #29 durch … Gehe so vor, wie du vorgeschlagen hast … Mache im AI-Log klar,
+> dass ab jetzt an diesem Issue gearbeitet wird, und beschreibe das Problem, das wir hier lösen.
+> Zu deinen Fragen: 1. setze die Empfehlung mit einer neuen Funktion um; 2. Ja
+
+**Problem 1, die Anzahl hinter den Scores:** Die App zeigt in der Suche und auf der Buchungsseite neben
+den Durchschnitten «from N ratings». Dafür braucht sie die Anzahl der Bewertungen, die `scores()`
+mitzählt: kein No-Show, alle drei öffentlichen Scores ganze Zahlen von 1 bis 5. `scores()` gibt diese
+Zahl nicht heraus. CS 2 zählt sie darum mit einem Umweg (`rules._with_scores`): `scores()` wird für jede
+Bewertung einzeln aufgerufen (dreifach kopiert) und gezählt, wie oft ein Ergebnis kommt. Das stimmt,
+hängt aber davon ab, wie sich `scores()` bei kopierten Bewertungen verhält. CS 1 merkte in der Review von
+PR #28 an: Ändert sich die Regel, passt «from N» womöglich nicht mehr zu den Durchschnitten.
+→ **Lösung:** eine neue Funktion `ratings_with_scores(received) -> int`. `scores()` bleibt unverändert,
+damit nichts bricht (auch nicht die Suche von BWL 1). Beide nutzen dieselbe interne Regel, darum können
+Anzahl und Durchschnitte nie auseinanderlaufen.
+
+**Problem 2, No-Show ohne vereinbartes Setup:** Die Regel «Ein No-Show ist nur möglich, wenn beide dem
+Setup zugestimmt haben» steht heute nur in der App (`no_show_allowed` in `app/api/ratings.py`). Ohne
+sie könnte man jemanden sperren lassen: einen Slot kurz vor Beginn buchen, kein Setup vereinbaren, den
+anderen als No-Show melden, zweimal (A12 im Threat Model). Fachlich gehört sie in `validate_rating`.
+→ **Lösung:** `validate_rating` lehnt einen No-Show ab, wenn nicht beide in `Booking.agreed` stehen. Der
+Teil zum Videocall («ohne Zoom-Schlüssel kein No-Show») bleibt in der App, weil er von App-Einstellungen
+abhängt und das Modul nur `types.py` und die Standardbibliothek nutzen darf.
+
+**Vorbereitung:**
+- `main` aktualisiert und den neuen Branch nach dem Muster der Gruppe benannt (`<rolle>/<thema>`, z. B.
+  `cs1/call-ui`, `bwl2/booking-rules`).
+- Beim `git pull` hat iCloud 155 Kopien mit «2» im Namen angelegt (ältere Stände der Dateien) und eine
+  Kopie von `.git/index`. Geprüft: Zu jeder Kopie gibt es die echte, versionierte Datei, und
+  `git fsck` ist sauber. Die Kopien nach `~/sankt-ready-icloud-duplikate-2026-12-01` verschoben, nicht
+  gelöscht. Danach 753 Tests grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: neue Funktion statt geänderter Signatur von `scores()`; die No-Show-Regel gleich mit in
+  diesen PR.
+- Verlangt, dass der Branch-Name zu den Namen der Gruppe passt und meine Rolle enthält.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** iCloud und Git vertragen sich schlecht. Das Repo liegt in iCloud Drive, und bei
+vielen gleichzeitigen Dateiänderungen (Pull) entstehen Konfliktkopien. Abhilfe auf Dauer: das Repo
+ausserhalb von iCloud klonen.
+
+**Gelernt:** Ein Git-Repository gehört nicht in einen synchronisierten Ordner wie iCloud Drive. iCloud
+und Git schreiben gleichzeitig in dieselben Dateien, und iCloud legt dann eigene Kopien an («Dateiname 2»,
+auch im versteckten `.git`-Ordner) oder eigene Hilfsdateien. Das ist mir mehrmals passiert: `.coverage 2`
+nach einem Testlauf (28.11.) und 155 Kopien nach dem Pull von `main` (01.12.). Solche Kopien können
+unbemerkt in einen Commit geraten (`git add -A`) oder Tests und Werkzeuge stören. Die Versionierung und
+das Backup übernimmt ohnehin GitHub. Beim nächsten Projekt klone ich das Repository darum von Anfang an in
+einen lokalen, nicht synchronisierten Ordner (z. B. `~/dev/`).
+
+---
+
+## 2026-12-01: `ratings_with_scores` (FR-15, Issue #29, Teil 1)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 1. setze die Empfehlung mit einer neuen Funktion um
+
+**Was zurückkam:**
+- Neue Funktion `ratings_with_scores(received) -> int`: Sie zählt die Bewertungen, die `scores()`
+  mittelt.
+- Die Regel «Bewertung mit Scores» (kein No-Show, alle drei öffentlichen Scores ganze Zahlen 1–5) steht
+  jetzt in einer einzigen internen Funktion `_has_scores`, die `scores()` und `ratings_with_scores()`
+  beide nutzen. `scores()` selbst verhält sich unverändert.
+- Tests zuerst (5 neue, davon einer mit 5 Fällen), zuerst rot, weil die Funktion fehlte:
+  - zählt nur gültige Bewertungen
+  - leere Liste → 0
+  - Performance zählt nicht mit
+  - `scores()` liefert genau dann `None`, wenn die Anzahl unter 3 liegt
+  - Der Durchschnitt stammt genau aus den gezählten Bewertungen.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden: Anzahl mit eigener Regel, Anzahl zählt alles,
+  `scores()` mit eigener Regel.
+- Ergebnis: 95 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: No-Show nur mit vereinbartem Setup (FR-26, Issue #29, Teil 2)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 2. Ja … Nimm Option A wie du empfohlen hast.
+
+**Was zurückkam:**
+- `validate_rating` lehnt einen No-Show ab, wenn nicht beide Beteiligten in `Booking.agreed` stehen.
+  Sonst könnte man jemanden sperren lassen: kurz vor Beginn buchen, kein Setup vereinbaren, No-Show
+  melden, zweimal (A12 im Threat Model).
+- Tests zuerst (3 neue, zusammen 5 Fälle):
+  - No-Show mit nur einer oder keiner Zustimmung → genau eine Fehlermeldung
+  - No-Show mit beiden Zustimmungen → gültig
+  - Eine normale Bewertung ohne vereinbartes Setup bleibt gültig.
+- **Konflikt mit der App:** Die Route (`app/api/ratings.py`, CS 2) prüfte dieselbe Regel selbst und hängte
+  ihre Meldung an. Bei einem No-Show ohne Setup kamen dadurch zwei Meldungen mit derselben Aussage, und
+  zwei API-Tests von CS 2 (sie prüfen den Anfang der Meldung) wurden rot. Nichts committet, drei Optionen
+  vorgelegt.
+- **Option A umgesetzt:**
+  - Das Modul verwendet den Wortlaut der App («A no-show can only be reported when you both agreed on
+    the setup. You can still rate the session.»).
+  - Die Route prüft nur noch den Videocall-Teil, der App-Einstellungen braucht. Die Konstante
+    `NO_AGREED_SETUP` fällt weg.
+  - Ergebnis: eine Meldung statt zwei; die Tests von CS 2 bleiben unverändert grün.
+  - *Später geändert (siehe die zwei nächsten Einträge):* Die Route prüft wieder die ganze Regel als
+    zweite Absicherung, und der Text steht nur noch einmal, als Konstante im Modul.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden, teils auch von den API-Tests: Regel fehlt im
+  Modul; eine Zustimmung reicht; Regel gilt auch für normale Bewertungen.
+- Ergebnis: 100 Tests im Modul, Modul und Route 100 %; gesamt 767 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Option A. Das ist die kleinste vollständige Lösung, auch wenn sie eine Datei von CS 2
+  ändert (wird im PR klar genannt, CS 2 ist Reviewer).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Die erste Fassung brach zwei API-Tests von CS 2. Ursache: Dieselbe Regel stand an
+zwei Stellen, und beide meldeten. Gefunden, weil vor dem Commit die ganze Testsuite lief, nicht nur die
+Tests des Moduls.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, zweite Absicherung (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> Vor du den Code pushst, lass Code-Review nochmals den Code prüfen.
+
+**Was zurückkam:** 5 Kleinigkeiten, 2 davon übernommen:
+- **Zweite Absicherung in der Route:** Mit Option A hing der Schutz gegen A12 allein am Modul. Würde die
+  Regel dort später gelockert, fiele er unbemerkt weg. Jetzt prüft die Route wieder die ganze Regel
+  (`no_show_allowed`), meldet sich aber nur, wenn `validate_rating` nichts gemeldet hat. So bleibt es bei
+  einer Meldung, und die Regel steht doppelt. Gegenprobe: Fehlt die Regel im Modul, werden die
+  Modul-Tests rot, die API-Tests von CS 2 bleiben grün (die Route schützt allein).
+- **Neuer Testfall:** Zustimmung einer unbeteiligten Person plus nur einer beteiligten → Fehler. Sonst
+  bliebe eine Abkürzung wie «zwei Zustimmungen reichen» unbemerkt. Mit Mutation geprüft.
+- Nicht geändert, im PR genannt:
+  - Die App ruft `ratings_with_scores` noch nicht auf (CS 2 stellt das laut Issue selbst um).
+  - Erweiterte Schnittstelle und geänderter Docstring (so von CS 2 im Issue gewünscht).
+  - Die API-Tests von CS 2 prüfen den Anfang des Meldungstexts (Hinweis an CS 2).
+- Ergebnis: 101 Tests im Modul, Modul und Route 100 %; gesamt 768 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):** – (gleicher Auftrag: vor dem Push das Code-Review laufen lassen)
+
+**Was zurückkam:** wieder nur Kleinigkeiten, 3 übernommen:
+- **Rückschritt durch die zweite Absicherung behoben:** Mit «nur melden, wenn das Modul nichts gemeldet
+  hat» fehlte bei einem No-Show mit zusätzlichem Fehler (z. B. Freitext) die Videocall-Meldung. Die
+  Person hätte zweimal korrigieren müssen. Jetzt kommt die Videocall-Meldung immer; nur «beide müssen
+  zustimmen» wird unterdrückt, wenn das Modul schon etwas gemeldet hat.
+- **Ein Text statt zwei:** Die Meldung steht als Konstante `NO_SHOW_NEEDS_AGREED_SETUP` im Modul; die
+  Route übernimmt sie, statt eine eigene Kopie zu führen.
+- **KI-Log:** Beim Eintrag «Option A» steht jetzt, dass er durch die späteren Einträge überholt ist.
+- **Neuer API-Test** für die zweite Absicherung: Meldet das Modul nichts, lehnt die Route den No-Show ohne
+  Setup trotzdem ab, ohne Punkt. Mit Mutation geprüft (ohne die Zeile in der Route wird er rot).
+- Nicht geändert: Die App ruft `ratings_with_scores` noch nicht auf, das übernimmt CS 2. Darum im PR
+  «Refs #29» statt «Closes #29». Erweiterte Schnittstelle und Docstring wurden im Issue gewünscht.
+- Ergebnis: Modul und Route 100 %; gesamt 769 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Meine eigene Korrektur aus der ersten Runde (`and not errors`) hatte einen
+Nebeneffekt, den erst die zweite Runde gefunden hat: Sie unterdrückte auch die Videocall-Meldung.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Letzte Code-Review-Runde vor dem Push (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** nur Kleinigkeiten, 3 übernommen:
+- Route: Die Meldung «beide müssen zustimmen» kommt, sobald sie in den Fehlern noch fehlt (Vergleich mit
+  der gemeinsamen Konstante, nicht mit einem Wortlaut), statt nur bei sonst leerer Fehlerliste. So erfährt
+  die Person alle Gründe auf einmal.
+- Kommentar in der Route an das Verhalten angepasst.
+- Die Modul-Tests zur Zustimmung prüfen die genaue Meldung statt nur «eine Meldung».
+- Nicht geändert, im PR genannt: App nutzt `ratings_with_scores` noch nicht (CS 2); erweiterte
+  Schnittstelle (im Issue gewünscht).
+- Ergebnis: 769 passed, Modul und Route 100 %, ruff grün. Danach gepusht und PR angelegt.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Reviews von CS 1 und CS 2 zu PR #40 eingebaut (FR-15, FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> führe mich durch beide Kommentare durch … fahre so fort wie du vorgeschlagen hast, also C hier
+> erledigen und D Lukas überlassen
+
+**Ausgangslage:** CS 2 hat freigegeben (mit zwei kleinen Bitten), CS 1 gibt frei, sobald vier kleine
+Punkte drin sind. Beide sehen A und B gleich, bei C und D widersprechen sie sich.
+
+**Was zurückkam:**
+- **A, Kommentar zur Videocall-Meldung (beide):** Der Kommentar in der Route sagte «immer». Tatsächlich
+  kommt die Meldung nur, wenn beide zugestimmt haben. Kommentare an das Verhalten angepasst (das Verhalten
+  bleibt, weil sich das Setup nach Beginn nicht mehr ändern lässt).
+- **B, Test für die doppelte Meldung (beide):** Zuerst nachgeprüft: Mit `else:` statt
+  `elif NO_AGREED_SETUP not in errors:` kam die Meldung doppelt, und alle 59 Tests blieben grün, weil die
+  zwei API-Tests nur den Anfang des Textes prüften. Die Tests prüfen jetzt auf Gleichheit mit
+  `ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP`; mit `else:` werden sie rot.
+- **C, `ratings_with_scores` in der App (CS 1):** `rules.public_scores` nutzt jetzt
+  `ratings_blacklist.ratings_with_scores`, der Umweg `_with_scores` ist gelöscht. Damit ist Issue #29 mit
+  diesem PR erledigt («Closes #29»); CS 2 muss dafür nichts mehr tun.
+- **D, Threat Model A12 (CS 1):** Nicht geändert. CS 2 hat angekündigt, A12 selbst nachzuführen, und das
+  Threat Model ist seine Datei.
+- Ergebnis: 769 passed; Modul und Route 100 %, die geänderte Zeile in `rules.py` abgedeckt; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: C in diesem PR erledigen (eine Zeile, Bedingung von CS 1 für die Freigabe), D CS 2
+  überlassen (seine Datei, von ihm angekündigt).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Mein eigener Kommentar aus der letzten Runde («every reason at once») beschrieb
+das Verhalten falsch. Beide Reviewer haben es bemerkt. Der Test, der eine doppelte Meldung finden
+sollte, fehlte; erst die Mutation `else:` zeigte die Lücke.
+
+**Gelernt:** Widersprechen sich die Kommentare verschiedener Reviewer, hier CS 1 und CS 2 bei C und
+D, entscheide ich mich klar und schreibe die Entscheidung ausdrücklich in den PR: wer was erledigt und
+warum. Ohne diese Klarheit warten womöglich beide aufeinander, oder zwei Personen ändern dieselbe
+Stelle. Hier stand im PR deshalb ausdrücklich, dass C in diesem PR erledigt ist und CS 2 dafür nichts
+mehr tun muss, und dass CS 2 das Threat Model (D) wie angekündigt selbst nachführt.
+
+---
+---
+
 # Issue #36: Teilfeedback pro Ziel-Track (FR-13)
 
 Ab hier arbeite ich an Issue #36 (von CS 2, 30.11.2026), Branch `bwl3/sub-feedback`.

@@ -21,7 +21,7 @@ sequenceDiagram
     participant R as API /api/auth/register
 
     S->>B: PDF wählen (Seite 1 «CV»)
-    alt kein PDF oder über 5 MB
+    opt kein PDF oder über 5 MB
         B-->>S: Meldung, nichts gesendet
     end
     B->>A: POST, Body = PDF
@@ -36,7 +36,7 @@ sequenceDiagram
         A-->>B: «unavailable»
     end
     Note over A: Modell-Aufruf zählen:<br/>alle Limits oder keins
-    alt Limit erreicht (gleichzeitige Uploads)
+    opt Limit erreicht (gleichzeitige Uploads)
         A-->>B: 429
     end
     A->>M: Tokens zählen (ohne Inferenz)
