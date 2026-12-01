@@ -375,12 +375,21 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
 
     Reading takes up to 20 seconds. If the student disconnected or pasted a new link meanwhile,
     nothing is written: the tick wrote the busy times of the old link back (review of PR #14 by
-    CS 2). The row is locked and read again, so a disconnect waits until this is stored."""
-    url = settings.source_url
+    CS 2). The row is locked and read again, so a disconnect waits until this is stored.
+
+    The same link connected again counts as a change too (review of PR #41 by CS 2): the connect
+    has just read it, and the tick would write its older result over that, or an error right
+    after the student connected. And the tick loads the calendars that are due at its start: a
+    link removed or replaced since then is not read at all."""
+    link = (settings.source_url, settings.source_connected_at)
+    # None: removed, seen in a copy that was loaded again after a commit of the tick
+    if link[0] is None or _connected(db, settings.student_id) != link:
+        db.rollback()
+        return
     db.commit()  # no transaction stays open while the link is read
     busy: list[Interval] | None = None
     try:
-        busy = parse_busy(fetch(url, "tick"), now, now + HORIZON, "tick")
+        busy = parse_busy(fetch(link[0], "tick"), now, now + HORIZON, "tick")
     except ics_parse.Busy:  # not the calendar's fault: read later, no error on its page
         raise
     except SourceError as error:
@@ -391,7 +400,7 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if current is None or current.source_url != url:
+    if current is None or (current.source_url, current.source_connected_at) != link:
         db.rollback()
         return
     if busy is None:
@@ -399,6 +408,16 @@ def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
         db.commit()
         return
     store(db, current, busy, now)
+
+
+def _connected(db: Session, student_id: int) -> tuple[str | None, datetime | None]:
+    """The student's link and when it was connected, as stored now (not the copy in ``db``)."""
+    row = db.execute(
+        select(CalendarSettings.source_url, CalendarSettings.source_connected_at).where(
+            CalendarSettings.student_id == student_id
+        )
+    ).first()
+    return (row.source_url, row.source_connected_at) if row else (None, None)
 
 
 def failing(settings: CalendarSettings | None, now: datetime) -> bool:
