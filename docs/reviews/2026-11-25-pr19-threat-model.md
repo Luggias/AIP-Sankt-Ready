@@ -19,10 +19,10 @@ Die Tests prüfen, was sie sollen (Gegenprobe: Nimmt `client_ip` den linken, gef
 
 | # | Schwere | Befund | Lösung |
 |---|---|---|---|
-| T1 | vor dem Merge | Die Grenze von 21.45 $ pro Tag hält nicht: Die Zähler leben im Speicher, nach einem Neustart (`minReplicas 0`) beginnen sie bei null; Budget-Alarm und Guthaben stoppen nichts. | Kontingent von Bedrock abgefragt (10 Anfragen und 6 Mio. Tokens pro Minute, bis rund 1 544 $ pro Tag über die App). Echte Grenze ist das Spend Limit des AWS-Kontos (20 $ pro Monat); Notfall im Runbook. |
+| T1 | vor dem Merge | Die Grenze von 21.45 $ pro Tag hält nicht: Die Zähler leben im Speicher, nach einem Neustart (`minReplicas 0`) beginnen sie bei null; Budget-Alarm und Guthaben stoppen nichts. | Kontingent von Bedrock abgefragt (10 Anfragen und 6 Mio. Tokens pro Minute, bis rund 1 544 $ pro Tag über die App). Was am Ende begrenzt, ist das Spend Limit des AWS-Kontos (20 $ pro Monat, greift mit Verzögerung); Notfall im Runbook. |
 | T2 | vor dem Merge | Die Begründung für A4b nimmt an, dass sich die Person selbst angreift; eine indirekte Injection über eine CV-Vorlage fehlt. | A4b nennt die indirekte Injection und was sie begrenzt (nur erlaubte Werte, nur eigenes Profil, jeder Wert sichtbar; das Modell hat keine Werkzeuge). |
 | T3 | klein | Der Server prüft Sprachen nur auf das Format (`xx` geht durch). | Im Code behoben: 63 Codes in `domain/languages.py` für `ProfileIn`, Suche und `clean()`, Test hält Server und Formular gleich, A4 prüft `["xx", "zz"]`. |
-| T4 | klein | In Abschnitt 3 fehlen Zeilen (Passwort raten, Mails an fremde Postfächer, Brevo-Budget, Meeting-Link, CV-Upload für alle sperren). | Zeilen ergänzt; dabei gefunden und als Rest aufgenommen: Mit mindestens 10 IPs lässt sich jemand 15 Minuten aussperren. |
+| T4 | klein | In Abschnitt 3 fehlen Zeilen (Passwort raten, Mails an fremde Postfächer, Brevo-Budget, Meeting-Link, CV-Upload für alle sperren). | Zeilen ergänzt; dabei gefunden und als Rest aufgenommen: Konten lassen sich vorübergehend aussperren. |
 | T5 | klein | Der Docstring von A1 beschreibt einen anderen Angriff als der Test. | Korrigiert. |
 
 ## Zweite Review von CS 1 (29.11.2026, auf `94e8cca`)
@@ -30,7 +30,7 @@ Die Tests prüfen, was sie sollen (Gegenprobe: Nimmt `client_ip` den linken, gef
 | # | Schwere | Befund | Lösung |
 |---|---|---|---|
 | T6 | klein | Die Zeile «SSRF beim Kalender-Abruf» ist nach `7536188` in #14 veraltet; der Kalender-Link fehlt als sensibles Asset. | In PR #27 nachgetragen. |
-| T7 | klein | «Nur Doku und Tests, kein Produktivcode» in der PR-Beschreibung stimmt nicht mehr. | Nicht angepasst, die Beschreibung lautet weiter so. |
+| T7 | klein | «Nur Doku und Tests, kein Produktivcode» in der PR-Beschreibung stimmt nicht mehr. | Beschreibung am 1.12.2026 auf GitHub korrigiert (beim Schreiben dieser Protokolle aufgefallen). |
 
 ## Ergebnis
 

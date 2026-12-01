@@ -15,7 +15,7 @@
 
 | # | Schwere | Befund | Lösung |
 |---|---|---|---|
-| T1 | vor dem Merge | Kosten pro Upload nicht begrenzt: 5 MB können Hunderte Seiten sein; mit dem Tagesdeckel von 500 Aufrufen Hunderte Franken. | Tokens vorher gratis zählen, über 25 000 Tokens 413; Tagesdeckel 200. `a07f21b` |
+| T1 | vor dem Merge | Kosten pro Upload nicht begrenzt: 5 MB können Hunderte Seiten sein; mit dem Tagesdeckel von 500 Aufrufen Hunderte Franken. | Tokens vorher gratis zählen, über 25 000 Tokens 413; Tagesdeckel 200 (im Speicher, nach einem Neustart bei null, siehe #19 T1). `a07f21b` |
 | T2 | vor dem Merge | NFR-5: Der CV geht an die Claude API, die keine EU-Region anbietet. | Gruppenentscheid in Session 2: Claude über Amazon Bedrock in der EU (ADR-0005), die App startet nur mit `eu.`-Profil und EU-Region. `f1b5898` |
 | T3 | klein | Abgelehnte Uploads (kein PDF, kein Key) zählen gegen kein Limit. | Neues Limit `cv_requests_by_ip` (30/h) vor dem Lesen. `a07f21b` |
 | T4 | klein | Während des Lesens kein Ausweg, obwohl FR-19 Überspringen erlaubt. | «Fill in myself» bleibt aktiv und bricht per `AbortController` ab. `a07f21b` |

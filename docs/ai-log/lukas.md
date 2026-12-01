@@ -534,3 +534,8 @@ danach. Korrigiert. Pronomen für Personen neutral formuliert.
 
 **Gelernt:** Ein Protokoll aus vielen Quellen deckt auf, was im Alltag untergeht: drei kleine Review-Punkte waren
 nie erledigt.
+Danach je eine unabhängige Prüfung auf Richtigkeit (gegen GitHub) und auf Sicherheit. Gefunden und korrigiert: #34
+war schon veraltet (CS 1 hatte neun Minuten nach meinem Commit geantwortet); bei #14 Runde 7 standen Zahlen der
+Instanzen als meine eigenen; «jede Runde vollständig umgesetzt» war zu stark; bei noch offenen Punkten (#32) standen
+Zahlen, die fast wie eine Anleitung lesen, jetzt nur die Art des Problems; «echte Grenze ist das Spend Limit» und
+«Tagesdeckel 200» klangen fester, als sie sind; drei Formulierungen nicht neutral.

@@ -26,7 +26,7 @@ Route, Status-Codes, Limits, Browser, Registrierung und Profilseite stimmen mit 
 | # | Schwere | Befund | Lösung |
 |---|---|---|---|
 | T1 | – | Konflikt mit `main` in `docs/ai-log/lukas.md`. | Beide Einträge behalten. `737eef7` |
-| T2 | klein | Der erste Block `alt kein PDF oder über 5 MB` hat keinen zweiten Zweig; `opt` wäre passender. | Nicht umgesetzt (ändert am Inhalt nichts). |
+| T2 | klein | Der erste Block `alt kein PDF oder über 5 MB` hat keinen zweiten Zweig; `opt` wäre passender. | Erst in PR #37 umgesetzt (beim Schreiben dieser Protokolle aufgefallen). |
 
 ## Ergebnis
 
