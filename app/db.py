@@ -1,10 +1,13 @@
 """Database engine, session and declarative base."""
 
-from collections.abc import Iterator
+import inspect
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from typing import Annotated
+from functools import wraps
+from typing import Annotated, Any
 
 from fastapi import Depends
+from fastapi.routing import APIRoute
 from sqlalchemy import MetaData, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -62,3 +65,35 @@ def get_db() -> Iterator[Session]:
 
 # Use as parameter type in routes: ``def route(db: DbSession): ...``
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+class ReleasingRoute(APIRoute):
+    """The class of every route of the app (``APIRouter(route_class=ReleasingRoute)``, checked by
+    tests/api/test_rate_limits.py): a route that is not async gives its connection back as soon
+    as it returns (fourth review of PR #35 by CS 2).
+
+    Such a route runs in one of the 40 threads of the thread pool, and FastAPI checks its answer
+    afterwards in another one; the session of get_db only closes after that. Meanwhile it kept its
+    connection, idle in transaction: with 100 requests at once (GET /api/health/db, or the pages
+    of one account), the 15 routes with a connection waited for a thread to check their answer,
+    the 40 threads waited for a connection, and the app stood still for 30 to 60 s, also before
+    PR #35. A route that did not commit loses its changes, as it did when the session closed."""
+
+    def __init__(self, path: str, endpoint: Callable[..., Any], **kwargs: Any) -> None:
+        super().__init__(path, _released_after(endpoint), **kwargs)
+
+
+def _released_after(endpoint: Callable[..., Any]) -> Callable[..., Any]:
+    if inspect.iscoroutinefunction(endpoint):
+        return endpoint  # runs in the event loop; no async route takes a session
+
+    @wraps(endpoint)
+    def route(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return endpoint(*args, **kwargs)
+        finally:
+            for value in kwargs.values():
+                if isinstance(value, Session):
+                    value.rollback()
+
+    return route

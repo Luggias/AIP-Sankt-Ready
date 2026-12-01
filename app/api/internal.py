@@ -3,6 +3,7 @@
 import logging
 import secrets
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -10,12 +11,12 @@ from sqlalchemy.orm import Session
 
 from app.auth import public
 from app.config import get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.services import jobs, rules
 from app.services.email import EmailSender, get_email_sender
 
 log = logging.getLogger(__name__)
-router = APIRouter(tags=["internal"], include_in_schema=False)
+router = APIRouter(tags=["internal"], include_in_schema=False, route_class=ReleasingRoute)
 
 
 def _guarded(job: Callable[..., dict[str, int]], db: Session, *args) -> dict[str, int]:
@@ -28,6 +29,18 @@ def _guarded(job: Callable[..., dict[str, int]], db: Session, *args) -> dict[str
         db.rollback()
         log.exception("Tick job %s failed", job.__name__)
         return {f"{job.__name__}_failed": 1}
+
+
+def _suspensions(db: Session, now: datetime) -> dict[int, datetime] | None:
+    """rules.suspensions for the jobs below; None if it failed, then each job reads them itself,
+    guarded (fourth review of PR #35 by CS 2: outside _guarded, one error stopped the jobs after
+    it, the calendars too)."""
+    try:
+        return rules.suspensions(db, now)
+    except Exception:
+        db.rollback()
+        log.exception("Reading the suspensions failed")
+        return None
 
 
 @router.post("/tick")
@@ -44,7 +57,7 @@ def tick(
     counts = _guarded(jobs.delete_expired, db, now)
     counts |= _guarded(jobs.setup_deadlines, db, now, mailer)
     # Computed once for both jobs (review of PR #28 by CS 1); neither of them adds points.
-    until = rules.suspensions(db, now)
+    until = _suspensions(db, now)
     # In this order: the deadlines of FR-12 and the cancellations of FR-29 must not wait for slow
     # calendars (review of PR #14).
     return (

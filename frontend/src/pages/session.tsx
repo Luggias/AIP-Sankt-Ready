@@ -160,12 +160,17 @@ const toSetup = (f: FormFields): SetupFields => {
 // A link in the place of a session in person, as app/schemas.py LINKISH: "://", "www.", a dot
 // with a letter right after it, like in a domain (also the full stops of other scripts), or an IP
 // address. Checked as looks_like_link does: on the place as mails and calendars show it, without
-// invisible characters and with the dots that only look like one as "." (NFKC)
+// invisible characters, with the dots that only look like one as "." (NFKC), without combining
+// marks, and without abbreviations of single letters like "z.B." (ABBREVIATION)
 const LINKISH = /:\/\/|\bwww\.|[\p{L}\p{N}_][.\u3002\uff0e\uff61]\p{L}|\b\d{1,3}(?:\.\d{1,3}){3}\b/iu
 const INVISIBLE = /[\p{Cc}\p{Cf}\u115f\u1160\u3164\uffa0\u2800]/gu
+const ABBREVIATION = /(?<![\p{L}\p{N}_])\p{L}\.(?:\p{L}\.)+(?![\p{L}\p{N}_])/gu
+const PLACE_WITH_LINK =
+  "Write the place without a link, and with a space after a dot (St. Gallen, 2. OG)."
 
 function looksLikeLink(place: string): boolean {
-  return LINKISH.test(place.replace(INVISIBLE, "").normalize("NFKC"))
+  const shown = place.replace(INVISIBLE, "").normalize("NFKC").replace(/\p{M}/gu, "")
+  return LINKISH.test(shown.replace(ABBREVIATION, " "))
 }
 
 /** The partner's values where they differ from one's own edits, for the notice (review of PR #8:
@@ -219,7 +224,7 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
     }
     // In person no link, not even a bare domain: calendars make it clickable as the place
     if (!body.online && looksLikeLink(body.location)) {
-      setError("Write the place without a link, and with a space after a dot (St. Gallen).")
+      setError(PLACE_WITH_LINK)
       return
     }
     setError(undefined)

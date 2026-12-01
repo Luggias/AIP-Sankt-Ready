@@ -1535,3 +1535,34 @@ Zählen ausserhalb der Transaktion bestand zuerst mit dem alten Code, weil die R
 Validierung scheiterte. Gegen ein frisches Postgres: 100 gleichzeitige Resets, alle 202, keine Verbindung
 gehalten; die Migration zahlt genau für die erinnerte aktive Buchung voraus; rauf, runter, rauf,
 `alembic check`, `tests/db` 24 grün. 19 Gegenproben, jede schlägt fehl.
+
+## 2026-12-01: Vierte Review von CS 2 zu PR #35 (Issue #32), alle Punkte im PR (Branch `cs1/mail-budget`)
+
+**Prompt:** Auto-fix mit der vierten Review von CS 2 (zwei Punkte, mit denen er freigibt, drei Entscheide,
+die älter sind als der PR, sechs kleinere). Alles in diesem PR.
+
+**Was zurückkam:**
+- `auth._session_user` gibt die Verbindung nach dem Lesen zurück: Mit irgendeinem Cookie, auch einem
+  erfundenen, hielt `require_login` sie vorher während der ganzen Route.
+- Jede Route beendet ihre Transaktion, wenn sie zurückkehrt (`db.ReleasingRoute`): 100 GETs auf einmal legten
+  die App sonst still, auch auf `main`.
+- Absagen über dem Limit für Entfernungen gehen über die Limits der Mails zu Sessions, nicht mehr über die 15
+  Absagen ohne Punkt.
+- Mails, die Studis auslösen, nehmen höchstens 90 der 120; FR-12 bleiben 30.
+- Von den 80 Mails für Registrierung und Reset bleiben 15 für Resets von Konten; ein Reset antwortet immer 202.
+- Kleinere Punkte: Über dem Limit der buchenden Person bekommt die Person mit dem Slot die Erinnerung; der Tick
+  zählt, ohne die Buchung zu sperren, und gibt die Zahlung zurück, wenn sie nicht mehr nötig ist; Schutz um
+  `_note_seconds` und das Lesen der Sperren; Ort: Kürzel wie «z.B.» gehen, kombinierende Zeichen verstecken
+  keinen Punkt mehr, die Meldung nennt «2. OG»; die Kosten der vorausbezahlten Absagen im Kommentar; Tests für
+  die Rückgabe bei einer Sperre und für die Migration. Turnstile gegen Registrierungen mit erfundenen Adressen
+  steht als offener Entscheid im Threat Model.
+
+**Was ich geprüft oder korrigiert habe:** Der erste Versuch gegen den Stillstand ohne Mail war
+`Depends(get_db, scope="function")`; der neue Test zeigte, dass FastAPI 0.165 auch damit erst nach der Prüfung
+der Antwort schliesst. Ersetzt durch eine eigene Routenklasse. Ein Tageslimit von 40 pro IP brach den Test,
+nach dem 50 Registrierungen von einer IP gehen müssen (Hörsaal); darum die Reserve für Resets. Der alte Test
+mit 100 Resets schickte jede Anfrage über einen eigenen TestClient, also mit eigener Event-Loop und eigenen 40
+Threads, und konnte den Stillstand mit Cookie so nicht finden. Die neuen Tests laufen in einer Event-Loop wie
+unter uvicorn und schlagen mit der alten Version fehl. Gegen ein frisches Postgres: alle 861 Tests grün
+(Abdeckung 92,7 %), `alembic check` ohne Änderungen. 22 Gegenproben (17 auf SQLite, 5 auf Postgres), jede
+schlägt fehl.

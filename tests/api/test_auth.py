@@ -292,12 +292,27 @@ def test_35_a_reset_counts_the_same_with_or_without_an_account(client: TestClien
     assert rate_limit.account_mails_total.left("all") == left - 6
     assert [mail.to for mail in outbox.mails] == ["anna.muster@student.unisg.ch"] * 3
 
+    # Fourth review: when the 65 any request can use are gone, the answer is 202 all the same, and
+    # only a reset for an address with an account takes one of the 15 kept for resets
     rate_limit.mails_by_account_and_ip.reset()
-    for _ in range(rate_limit.account_mails_total.left("all")):
-        rate_limit.account_mails_total.hit("all")
+    outbox.mails.clear()
+    for _ in range(rate_limit.open_account_mails_total.left("all")):
+        rate_limit.open_account_mails_total.hit("all")
+    kept = rate_limit.account_mails_total.left("all")
     for address in ("anna.muster@student.unisg.ch", "nobody@student.unisg.ch"):
         response = client.post("/api/auth/password-reset", json={"email": address})
-        assert response.status_code == 503
+        assert response.status_code == 202
+    assert [mail.to for mail in outbox.mails] == ["anna.muster@student.unisg.ch"]
+    assert rate_limit.account_mails_total.left("all") == kept - 1
+    assert register(client, "new.student@student.unisg.ch").status_code == 503  # sign-ups: 503
+
+    for _ in range(rate_limit.account_mails_total.left("all")):  # the 15 are gone as well
+        rate_limit.account_mails_total.hit("all")
+    response = client.post(
+        "/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"}
+    )
+    assert response.status_code == 202
+    assert len(outbox.mails) == 1  # no mail, and nothing tells
 
 
 # --- Second review of PR #35 by CS 2 ---------------------------------------------------------
@@ -351,16 +366,15 @@ def test_35_a_registration_takes_as_long_with_or_without_an_account(
 
 
 def test_35_requests_refused_for_the_budget_count_on_the_ip(client: TestClient, outbox: Outbox):
-    """A request refused with 503 (the 80 used up, or not countable) threw before mails_by_ip
+    """A request refused with 503 (the budget used up, or not countable) threw before mails_by_ip
     was counted, so one machine could send them without end. Now every request that gets past
-    the 429 counts on its IP."""
+    the 429 counts on its IP. Since the fourth review only sign-ups get the 503."""
     from app.services import rate_limit
 
-    for _ in range(rate_limit.account_mails_total.limit):
-        rate_limit.account_mails_total.hit("all")
+    for _ in range(rate_limit.open_account_mails_total.limit):
+        rate_limit.open_account_mails_total.hit("all")
     ip = "testclient"
     for i in range(3):
-        address = f"nobody{i}@student.unisg.ch"
-        response = client.post("/api/auth/password-reset", json={"email": address})
+        response = register(client, f"nobody{i}@student.unisg.ch")
         assert response.status_code == 503
     assert rate_limit.mails_by_ip.left(ip) == rate_limit.mails_by_ip.limit - 3

@@ -17,12 +17,12 @@ from fastapi import APIRouter, HTTPException, status
 from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import BookingSetup, Profile
 from app.schemas import CallTokenIn, CallTokenOut
 from app.services import rate_limit, rules, video_call
 
-router = APIRouter(tags=["call"])
+router = APIRouter(tags=["call"], route_class=ReleasingRoute)
 
 
 @router.post("/bookings/{booking_id}/call-token")

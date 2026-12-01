@@ -23,11 +23,13 @@ requests, which hold their own connection while they count. Tests on SQLite coun
 (count_in_database is only called for Postgres, app/main.py).
 
 The daily mail budget (#32, from the ninth round of the review of PR #14): sign-up, confirmation
-and reset mails have their 80 (account_mails_total), every other mail counts on mails_total
+and reset mails have their 80 (account_mails_total; the last 15 for resets of an account, fourth
+review of PR #35), every other mail counts on mails_total
 (200): 280 of Brevo's 300 in any 24 hours. Within the 200, session mails stop at 120, removals of
 calendar entries at 40, and the mails students cause that must go out (a cancellation within 48
 hours or with a point) at 25 (review of PR #35): the last 15 are kept for the tick's own mails
-(FR-12, FR-29, FR-27), which wait for a later tick when they do not fit (app/services/jobs.py).
+(FR-12, FR-29, FR-27), which wait for a later tick when they do not fit (app/services/jobs.py). Of
+the 120, the session mails students cause stop at 90, so FR-12 keeps 30 (fourth review of PR #35).
 
 Known limit: after a restart the limits in memory start from zero. Someone guessing passwords
 slowly, with pauses longer than the scale-down, is not stopped by them; argon2 keeps each guess
@@ -373,6 +375,17 @@ mails_total = RateLimiter(200, DAY, shared="mails")
 # use up the mails about sessions, so not even a cancellation shortly before a session went out.
 # Only on this cap, not on mails_total (#32).
 account_mails_total = RateLimiter(80, DAY, shared="account_mails")
+# Of the 80, any request can use 65; the last 15 only go to resets for addresses with an account
+# (fourth review of PR #35 by CS 2): one machine used up the 80 in about a second with resets to
+# made-up addresses (100 an hour per IP), and sign-up and reset answered 503 to everyone for a day.
+# A reset counts on the 65 for every address, so nobody can tell from the answers which ones have
+# an account; when they are used up, it answers 202 all the same, and only a reset for an address
+# with an account takes one of the 15, after the answer (auth._send_reset_link). A limit per IP and
+# day well below 80 would also have stopped one machine, but a lecture hall on HSG Wi-Fi must be
+# able to sign up (tests/api/test_rate_limits.py, 50 from one IP). Sign-ups with made-up addresses
+# can still use up the 65 for a day: a check that a human is asking (Turnstile) is a service from
+# outside, an open decision (docs/threat-model.md).
+open_account_mails_total = RateLimiter(65, DAY, shared="open_account_mails")
 # FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
 # within the 200 of mails_total), and take at most this share of it, so booking and setup mails keep
 # room (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
@@ -411,14 +424,20 @@ cv_total = RateLimiter(200, DAY, shared="cv")
 # of PR #35, see the top). Removals have a cap of their own, so entries gathered over many days
 # cannot use up the day's mails when they are removed at once.
 session_mails_total = RateLimiter(120, DAY, shared="session_mails")
+# Of the 120, the mails students cause (session_mail.send) take at most 90, so the tick keeps 30 for
+# the reminders and deadlines of FR-12 (fourth review of PR #35 by CS 2: 4 accounts with their 30
+# each filled the 120, setup_deadlines could not pay, and other bookings lost their reminder and
+# deadline from 36 h before the start on). FR-9 and the calendar mails leave the same 30
+# (jobs.KEEP_FOR_OTHERS). 3 accounts fill the 90, as 4 filled the 120 before.
+student_session_mails_total = RateLimiter(90, DAY, shared="student_session_mails")
 removal_mails_total = RateLimiter(40, DAY, shared="removal_mails")
-# A cancellation that costs a point (session_mail.send, always=True), comes within 48 hours of
-# the start (urgent) or goes without its removal: past the caps above, which others can fill, but
+# A cancellation that costs a point (session_mail.send, always=True) or comes within 48 hours of
+# the start (urgent): past the caps above, which others can fill, but
 # on a cap of its own (review of PR #35 by CS 2: before only on mails_total, so 7 accounts that
 # cancelled 24 to 48 hours ahead, for free, used up the 200 and the tick's mails with them).
 urgent_mails_total = RateLimiter(25, DAY, shared="urgent_mails")
-# Of these 25, the ones without a point (24 to 48 hours ahead, or without their removal) take at
-# most 15, so the ones with a point always have 10 (third review of PR #35 by CS 2): before, 5
+# Of these 25, the ones without a point (24 to 48 hours ahead) take at most 15, so the ones with a
+# point always have 10 (third review of PR #35 by CS 2): before, 5
 # accounts that cancelled 5 sessions each 30 hours ahead, for free and every day, filled the 25,
 # and a cancellation 3 hours ahead did not reach the partner.
 free_urgent_mails_total = RateLimiter(15, DAY, shared="free_urgent_mails")
@@ -498,7 +517,9 @@ ALL = [
     mails_by_ip,
     mails_total,
     account_mails_total,
+    open_account_mails_total,
     session_mails_total,
+    student_session_mails_total,
     removal_mails_total,
     urgent_mails_total,
     free_urgent_mails_total,

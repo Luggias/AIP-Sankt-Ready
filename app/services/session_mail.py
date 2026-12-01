@@ -17,9 +17,12 @@ cap for everyone (seventh round).
 
 Over the caps for removals, a cancellation to the partner still goes out, without the part that
 removes the entry: only the removal is lost, not the message (eighth round). It then says to delete
-the entry by hand, and counts like one shortly before the start: before, with session_mails_total
-full as well, nobody was told (#32). A removal alone (the student's own, or after turning
-invitations off) has nothing else to say and is skipped.
+the entry by hand, and counts like any other session mail (fourth review of PR #35 by CS 2): #32
+had it count like one shortly before the start, so a few accounts that filled the caps for
+removals moved their cancellations weeks ahead onto the 15 urgent ones without a point, and on a
+full day a cancellation 30 hours ahead did not reach the partner. With the session limits full as
+well it is skipped: it comes more than 48 hours ahead, and the pages show it. A removal alone (the
+student's own, or after turning invitations off) has nothing else to say and is skipped.
 
 A cancellation less than 48 hours before the start (``urgent``) must reach the partner (review
 of PR #13, CS 1), also when it removes an entry: it passes the caps above, which others can fill
@@ -29,7 +32,11 @@ mails of the tick (review of PR #35 by CS 2), and on the canceller's own urgent_
 on free_urgent_mails_total (15 of the 25, third review of PR #35 by CS 2). One that costs a point
 (``always``) only counts on the 25, of which the free ones leave it 10: it cannot be repeated for
 free, and before, accounts that cancelled 24 to 48 hours ahead, for free, filled the 25, so it
-did not reach the partner. So does a cancellation that goes without its removal (urgent below).
+did not reach the partner.
+
+Every other mail counts on session_mails_total (120) and, as one a student causes, on
+student_session_mails_total (90 of them), so the reminders and deadlines of FR-12 keep 30 (fourth
+review of PR #35 by CS 2).
 
 Beyond a limit a mail is skipped and the action stands; a failed mail is only logged, since the
 booking or change is already saved and the pages show it.
@@ -93,8 +100,7 @@ def send(
             log.warning("Removal limit reached; no %s mail for booking %s", kind, booking_id)
             return False
         log.warning("Removal limit reached; cancellation of booking %s goes without it", booking_id)
-        mail = without_entry(mail)
-        urgent = True  # the message must arrive: on the urgent caps (#32, review of PR #35)
+        mail = without_entry(mail)  # on the session limits, not the urgent ones (see the top)
     if always:  # costs a point: must reach the partner
         checks.append((rate_limit.urgent_mails_total, "all"))
     elif urgent:  # before removal: also with an entry, not on caps that others fill (see the top)
@@ -103,6 +109,7 @@ def send(
         checks.append((rate_limit.urgent_mails_by_sender, str(sender)))
     else:
         checks.append((rate_limit.session_mails_total, "all"))
+        checks.append((rate_limit.student_session_mails_total, "all"))  # 30 stay for FR-12
         checks.append((rate_limit.session_mails_by_sender, str(sender), 2 if entry else 1))
         if kind == "resend":
             checks.append((rate_limit.calendar_resends_by_student, str(sender)))
@@ -142,8 +149,15 @@ def deadline_paid_ahead(start: datetime) -> list:
 def give_back_deadline(booking: Booking, start: datetime) -> None:
     """The cancellations of FR-12 paid ahead for a booking that is cancelled otherwise, by a
     student (FR-10) or a suspension (FR-29), before the tick did: they will not go (third review
-    of PR #35 by CS 2). Call it once, with the cancellation. Not for an agreed booking: a new
-    setup before the start takes the agreement back, and the deadline cancels it after all."""
+    of PR #35 by CS 2). Call it once, with the cancellation.
+
+    Not for an agreed booking: a new setup before the start takes the agreement back, and the
+    deadline cancels it after all. Its 2 + 2 stay counted until a day after the deadline, which is
+    the start (rate_limit._count), so from the reminder, 36 to 48 hours ahead, until the start
+    (fourth review of PR #35 by CS 2): on a day with N bookings that were reminded and then agreed,
+    2 * N of mails_total (200) and of session_mails_total (120) are held for mails that do not
+    go, 20 of each for 10 such bookings. Given back at the agreement, they would have to be paid
+    again when it is taken back, and over the budget the deadline could then not cancel."""
     if booking.setup_reminded_at is None:
         return
     for limiter, key, weight, at in deadline_paid_ahead(start):

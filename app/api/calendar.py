@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
-from app.db import DbSession, release, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
 from app.services import busy, calendar, ics_parse, rate_limit, session_mail
 from app.services.email import (
@@ -28,7 +28,7 @@ from app.services.email import (
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
-router = APIRouter(tags=["calendar"])
+router = APIRouter(tags=["calendar"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 

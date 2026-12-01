@@ -15,13 +15,13 @@ from app import repositories
 from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.config import get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import BookingSetup, Slot
 from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
 from domain import ratings_blacklist
 from domain import types as d
 
-router = APIRouter(tags=["ratings"])
+router = APIRouter(tags=["ratings"], route_class=ReleasingRoute)
 
 ALREADY_RATED = "This session has already been rated by this student."
 # Security reviews of package G: a no-show can only be reported when both students agreed to

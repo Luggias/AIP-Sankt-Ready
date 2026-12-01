@@ -697,3 +697,54 @@ def test_32_connecting_has_the_deadline_of_the_tick_and_waits_for_the_other_fetc
     sign_up(client, outbox)
     assert connect(client).status_code == 200
     assert waits == [(busy.PAGE_FETCHES - 1) * (ics_parse.HARD_SECONDS + 1)] == [24]
+
+
+# --- Fourth review of PR #35 by CS 2 ---------------------------------------------------------
+
+
+def test_35_a_failure_noting_the_time_does_not_stop_the_other_calendars(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """_note_seconds ran in the except of _sync_due without a guard of its own: after an error of
+    the database there, the other calendars of the tick were not read."""
+    from sqlalchemy.exc import OperationalError
+
+    for name in ("anna", "ben"):
+        student = TestClient(client.app)
+        sign_up(student, outbox, f"{name}.test@student.unisg.ch", name=f"{name.title()} Test")
+        connect(student)
+    later = db.scalar(select(m.CalendarSettings.source_synced_at)) + timedelta(minutes=10)
+    failed = []
+    real = jobs.update
+
+    def broken_once(*args):
+        if not failed:
+            failed.append(True)
+            raise OperationalError("UPDATE calendar_settings", {}, Exception("connection lost"))
+        return real(*args)
+
+    def unreadable_first(db, settings, now):
+        if not failed:
+            raise ValueError("not a calendar")
+
+    monkeypatch.setattr(jobs, "update", broken_once)
+    monkeypatch.setattr(busy, "sync", unreadable_first)
+    assert jobs.sync_calendars(db, later) == {"calendars_synced": 1, "calendars_postponed": 0}
+
+
+def test_35_the_tick_runs_on_when_the_suspensions_cannot_be_read(client: TestClient, monkeypatch):
+    """rules.suspensions ran outside _guarded: one error stopped every job after it, the calendars
+    too. Now the jobs that need it fail on their own, and the others run."""
+    from app.services import rules
+
+    def broken(db, now):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(rules, "suspensions", broken)
+    secret = get_settings().tick_secret
+    response = client.post("/internal/tick", headers={"X-Tick-Secret": secret})
+    assert response.status_code == 200
+    counts = response.json()
+    for job in ("suspension_cancellations", "suspension_lifted", "session_reminders"):
+        assert counts[f"{job}_failed"] == 1
+    assert "setup_reminders" in counts and "calendars_synced" in counts

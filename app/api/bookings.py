@@ -18,7 +18,7 @@ from app.api.ratings import no_show_allowed, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
-from app.db import DbSession, release, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
     Booking,
     BookingSetup,
@@ -50,7 +50,7 @@ from app.services.email import (
 from domain.ratings_blacklist import NO_SHOW_DELAY, RATING_WINDOW
 from domain.types import Reason
 
-router = APIRouter(tags=["bookings"])
+router = APIRouter(tags=["bookings"], route_class=ReleasingRoute)
 # Cancellations this close to the start are real: the mail always goes out (review of PR #13).
 CANCEL_MAIL_ALWAYS = timedelta(hours=48)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]

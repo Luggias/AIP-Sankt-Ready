@@ -162,7 +162,9 @@ def test_35_the_daily_budgets_are_the_ones_in_the_database():
     assert shared == {
         "mails",
         "account_mails",
+        "open_account_mails",
         "session_mails",
+        "student_session_mails",
         "removal_mails",
         "urgent_mails",
         "free_urgent_mails",
@@ -221,13 +223,14 @@ def test_35_no_request_holds_its_transaction_while_a_mail_is_counted(
 
     app.dependency_overrides[get_db] = recorded
     held: list[bool] = []
-    real = rate_limit.try_hit_all
+    real = rate_limit.RateLimiter._in_database
 
-    def counting(*checks):
-        held.append(any(session.in_transaction() for session in sessions))
-        return real(*checks)
+    def counting(limiter):  # every read and count of a budget in the database (fourth review)
+        if limiter.shared:
+            held.append(any(session.in_transaction() for session in sessions))
+        return real(limiter)
 
-    monkeypatch.setattr(rate_limit, "try_hit_all", counting)
+    monkeypatch.setattr(rate_limit.RateLimiter, "_in_database", counting)
     from tests.api.conftest import register, sign_up
 
     sign_up(client, outbox)  # the confirmation mail
@@ -247,3 +250,99 @@ def test_35_no_request_holds_its_transaction_while_a_mail_is_counted(
     assert ben.post(f"/api/bookings/{booking['id']}/cancel").status_code == 200
     assert len(held) >= 9
     assert not any(held)
+
+
+def test_35_with_any_cookie_no_request_holds_its_transaction_while_a_budget_is_read(
+    client: TestClient, engine, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Fourth review of PR #35 by CS 2: require_login runs for every route, also the public ones,
+    and with any cookie, also the made-up "x", it read the session on the request's connection and
+    kept it, idle in transaction, while reset and sign-up read the budget (blocked(), up to 5 s)
+    and the CV upload counted, read its body and waited for the model. 100 resets with "x" stood
+    still. auth._session_user gives the connection back after the read."""
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db import get_db
+    from app.main import app
+    from app.services import rate_limit
+    from app.services.cv import get_cv_extractor
+    from tests.api.conftest import register, sign_up
+    from tests.api.test_cv import HEADERS, PDF, URL, FakeExtractor
+
+    sessions: list = []
+    make = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def recorded():
+        with make() as session:
+            sessions.append(session)
+            yield session
+
+    app.dependency_overrides[get_db] = recorded
+    app.dependency_overrides[get_cv_extractor] = lambda: FakeExtractor()
+    held: list[bool] = []
+    real = rate_limit.RateLimiter._in_database
+
+    def counting(limiter):
+        if limiter.shared:
+            held.append(any(session.in_transaction() for session in sessions))
+        return real(limiter)
+
+    sign_up(client, outbox)  # a real cookie as well
+    monkeypatch.setattr(rate_limit.RateLimiter, "_in_database", counting)
+    made_up = TestClient(app, cookies={"sr_session": "x"})
+    for user in (made_up, client):
+        reset = {"email": "anna.muster@student.unisg.ch"}
+        assert user.post("/api/auth/password-reset", json=reset).status_code == 202
+        assert register(user, "new.student@student.unisg.ch").status_code == 202
+        assert user.post(URL, content=PDF, headers=HEADERS).status_code == 200
+    assert len(held) >= 6
+    assert not any(held)
+
+
+def test_35_the_connection_is_given_back_before_the_answer_is_checked(
+    client: TestClient, engine, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Fourth review of PR #35 by CS 2: a route returned with its read transaction open, and
+    FastAPI checked the answer afterwards in another of the 40 threads; 100 GETs at once (the
+    health check, or the pages of one account) held the 15 connections while they waited for a
+    thread, and the 25 others waited for a connection: 30 to 60 s still, also before PR #35.
+    Every route ends its transaction when it returns (db.ReleasingRoute)."""
+    import fastapi.routing
+    from sqlalchemy.orm import sessionmaker
+
+    from app.db import get_db
+    from app.main import app
+    from tests.api.conftest import sign_up
+
+    sessions: list = []
+    make = sessionmaker(bind=engine, expire_on_commit=False)
+
+    def recorded():
+        with make() as session:
+            sessions.append(session)
+            yield session
+
+    sign_up(client, outbox)
+    app.dependency_overrides[get_db] = recorded
+    open_at_answer: list[bool] = []
+    real = fastapi.routing.serialize_response
+
+    async def checking(*args, **kwargs):
+        open_at_answer.append(any(session.in_transaction() for session in sessions))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(fastapi.routing, "serialize_response", checking)
+    for path in ("/api/health/db", "/api/me", "/api/overview"):
+        assert client.get(path).status_code == 200, path
+    assert len(open_at_answer) == 3
+    assert not any(open_at_answer)
+
+
+def test_35_every_route_gives_its_connection_back_when_it_returns():
+    """A router without route_class=ReleasingRoute would bring the standstill back (above)."""
+    from app.db import ReleasingRoute
+    from app.main import ROUTERS
+
+    routes = [route for _, router in ROUTERS for route in router.routes]
+    assert len(routes) > 30
+    assert [r.path for r in routes if not isinstance(r, ReleasingRoute)] == []

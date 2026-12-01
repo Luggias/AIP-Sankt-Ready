@@ -101,7 +101,7 @@ def test_fr12_agreed_by_both_is_neither_reminded_nor_cancelled(
     for hours in (47, 23):
         assert run(db, outbox, start - timedelta(hours=hours)) == {
             "setup_reminders": 0,
-            "setup_deadlines_without_reminder": 0,
+            "setup_reminders_to_owner_only": 0,
             "setup_cancellations": 0,
         }
     assert outbox.mails == []
@@ -120,7 +120,7 @@ def test_fr12_no_cancellation_without_a_reminder(session, db: Session, outbox: O
     _, _, booking_id, start = session
     assert run(db, outbox, start - timedelta(hours=23)) == {
         "setup_reminders": 0,
-        "setup_deadlines_without_reminder": 0,
+        "setup_reminders_to_owner_only": 0,
         "setup_cancellations": 0,
     }
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
@@ -152,7 +152,7 @@ def test_fr12_no_deadline_when_booked_less_than_24_hours_before(
     assert ben.get(f"/api/bookings/{booking_id}/setup").json()["agree_by"] is None
     assert run(db, outbox, start - timedelta(hours=1)) == {
         "setup_reminders": 0,
-        "setup_deadlines_without_reminder": 0,
+        "setup_reminders_to_owner_only": 0,
         "setup_cancellations": 0,
     }
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
@@ -230,13 +230,15 @@ def test_32_the_reminder_counts_on_the_bookers_limit(session, db: Session, outbo
     assert rate_limit.deadline_mails_by_booker.left(str(ben_id)) == 16  # 2 reminders, 2 ahead
 
 
-def test_35_over_the_bookers_limit_the_deadline_applies_without_the_reminders(
+def test_35_over_the_bookers_limit_the_deadline_applies_and_only_the_owner_is_reminded(
     session, db: Session, outbox: Outbox
 ):
     """Third review of PR #35 by CS 2: the booker's limit lets 5 bookings a day be reminded, but
     one may have 15. The others were never reminded and so never cancelled: 8 bookings without a
-    setup on one day held 3 slots until the start. Now the deadline applies to them without the
-    reminders, with their cancellations paid ahead; the pages show it to both."""
+    setup on one day held 3 slots until the start. Now the deadline applies to them, with their
+    cancellations paid ahead; the pages show it to both. The student with the slot gets the
+    reminder (fourth review: the session dropped without warning), the booker, who caused it,
+    does not."""
     from app.services import rate_limit
 
     anna, ben, booking_id, start = session
@@ -246,12 +248,15 @@ def test_35_over_the_bookers_limit_the_deadline_applies_without_the_reminders(
     before = rate_limit.session_mails_total.left("all")
     assert run(db, outbox, start - timedelta(hours=47)) == {
         "setup_reminders": 0,
-        "setup_deadlines_without_reminder": 1,
+        "setup_reminders_to_owner_only": 1,
         "setup_cancellations": 0,
     }
-    assert outbox.mails == []
+    [reminder] = outbox.mails
+    assert reminder.to == "anna.muster@student.unisg.ch"  # the slot is Anna's
+    assert reminder.subject == "Agree on the setup of your mock interview"
     assert db.get(m.Booking, booking_id).setup_reminded_at is not None
-    assert rate_limit.session_mails_total.left("all") == before - 2  # the cancellations, ahead
+    assert rate_limit.session_mails_total.left("all") == before - 3  # 1 and the 2 cancellations
+    outbox.mails.clear()
     assert rate_limit.deadline_mails_by_booker.left(ben_id) == 3  # not on the booker's limit
     deadline = start - timedelta(hours=24)
     for client in (anna, ben):
@@ -273,7 +278,7 @@ def test_35_over_the_bookers_limit_and_the_budget_it_waits(session, db: Session,
         rate_limit.deadline_mails_by_booker.hit(ben_id)
     for _ in range(rate_limit.session_mails_total.limit - 1):
         rate_limit.session_mails_total.hit("all")
-    assert run(db, outbox, start - timedelta(hours=47))["setup_deadlines_without_reminder"] == 0
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders_to_owner_only"] == 0
     assert db.get(m.Booking, booking_id).setup_reminded_at is None
 
 
@@ -434,3 +439,100 @@ def test_fr12_no_reminder_and_no_deadline_once_it_is_too_late_for_one(
     assert agree_by(booking, slot, False, start - timedelta(hours=40)) is not None
     assert run(db, outbox, start - timedelta(hours=23))["setup_cancellations"] == 0
     assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
+
+
+# --- Fourth review of PR #35 by CS 2 ---------------------------------------------------------
+
+
+def test_35_students_leave_30_session_mails_for_fr12(session, db: Session, outbox: Outbox):
+    """4 accounts with their 30 each filled the 120 session mails, setup_deadlines could not pay,
+    and the reminders and deadlines of other bookings were dropped. Mails students cause stop at
+    90 of them now."""
+    from app.services import rate_limit, session_mail
+    from app.services.email import Mail
+
+    room = rate_limit.student_session_mails_total.left("all")  # 2 went for the booking
+    sent = 0
+    for sender in range(1000, 1004):
+        for i in range(rate_limit.session_mails_by_sender.limit):
+            mail = Mail(to=f"s{sender}-{i}@x.ch", subject="Your mock interview", text="...")
+            sent += session_mail.send(outbox, mail, sender=sender, kind="invitation", booking_id=1)
+    assert sent == room < 4 * rate_limit.session_mails_by_sender.limit
+    assert rate_limit.session_mails_total.left("all") == 30
+    outbox.mails.clear()
+    _, _, booking_id, start = session
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 1
+    assert len(outbox.mails) == 2
+
+
+def test_35_the_booking_is_not_locked_while_the_reminder_is_paid(
+    session, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Counting can wait up to 5 s for the pool of the budgets; with the booking locked, saving
+    its setup waited as long. The tick pays without the lock, then locks and decides again."""
+    from app.services import rate_limit
+
+    held = []
+    real = rate_limit.try_hit_all
+
+    def counting(*checks):
+        held.append(db.in_transaction())
+        return real(*checks)
+
+    monkeypatch.setattr(rate_limit, "try_hit_all", counting)
+    _, _, booking_id, start = session
+    remind(db, outbox, start)
+    assert held == [False]
+    assert db.get(m.Booking, booking_id).setup_reminded_at is not None
+
+
+def test_35_agreed_while_the_reminder_was_paid_it_is_given_back(
+    session, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Both agree while the tick counts the reminder without the lock: decided again under the
+    lock, the booking needs no reminder, and what was paid is given back."""
+    from app.services import rate_limit
+
+    anna, ben, booking_id, start = session
+    booking = db.get(m.Booking, booking_id)
+    students = (booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id)
+    left = {
+        "mails": rate_limit.mails_total.left("all"),
+        "session": rate_limit.session_mails_total.left("all"),
+        "booker": rate_limit.deadline_mails_by_booker.left(str(booking.booker_id)),
+    }
+    real = rate_limit.try_hit_all
+
+    def agreed_meanwhile(*checks):
+        paid = real(*checks)
+        db.add_all(m.SetupAgreement(booking_id=booking_id, student_id=s) for s in students)
+        db.commit()
+        return paid
+
+    monkeypatch.setattr(rate_limit, "try_hit_all", agreed_meanwhile)
+    assert run(db, outbox, start - timedelta(hours=47))["setup_reminders"] == 0
+    assert outbox.mails == []
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    assert left == {
+        "mails": rate_limit.mails_total.left("all"),
+        "session": rate_limit.session_mails_total.left("all"),
+        "booker": rate_limit.deadline_mails_by_booker.left(str(booking.booker_id)),
+    }
+
+
+def test_35_a_booking_cancelled_by_a_suspension_gives_back_the_cancellations_paid_ahead(
+    session, db: Session, outbox: Outbox
+):
+    """Like a cancellation by a student (third review): FR-29 cancels a reminded booking, FR-12
+    will not, so its two cancellations paid ahead come back."""
+    from app.services import rate_limit
+
+    _, _, booking_id, start = session
+    remind(db, outbox, start)
+    booker = db.get(m.Booking, booking_id).booker_id
+    before = rate_limit.session_mails_total.left("all")
+    now = start - timedelta(hours=30)
+    until = {booker: now + timedelta(days=120)}
+    assert jobs.suspension_cancellations(db, now, outbox, until)["suspension_cancellations"] == 1
+    # the notices within 48 hours of the start do not count on the 120 (_notice_mail)
+    assert rate_limit.session_mails_total.left("all") == before + 2

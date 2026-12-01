@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import public
+from app.db import ReleasingRoute
 from app.services import rate_limit
 from app.services.cv import (
     MAX_CV_BYTES,
@@ -25,7 +26,7 @@ from app.services.cv import (
 )
 
 log = logging.getLogger(__name__)
-router = APIRouter(tags=["cv"])
+router = APIRouter(tags=["cv"], route_class=ReleasingRoute)
 Extractor = Annotated[CvExtractor | None, Depends(get_cv_extractor)]
 
 

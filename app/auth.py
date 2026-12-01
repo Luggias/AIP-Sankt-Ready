@@ -16,7 +16,7 @@ from fastapi import Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 
 from app.config import cookie_secure, get_settings
-from app.db import DbSession, utcnow
+from app.db import DbSession, release, utcnow
 from app.models import AuthSession, User
 from app.services.security import hash_token, new_token
 
@@ -39,14 +39,22 @@ def is_public(endpoint) -> bool:
 
 
 def _session_user(request: Request, db: DbSession) -> User | None:
+    """The user of the session cookie. Its connection goes back to the pool right after the read
+    (db.release; fourth review of PR #35 by CS 2): require_login runs for every route, also the
+    public ones, so with any cookie, also a made-up one, every request began with a connection
+    held, idle in transaction, while reset and sign-up waited for the pool of the budgets and the
+    CV upload for its body and the model. 100 resets with the cookie "x" stood still again: 15
+    connections held, the 40 threads waiting for one, the app for 60 s."""
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         return None
-    return db.scalar(
+    user = db.scalar(
         select(User)
         .join(AuthSession, AuthSession.user_id == User.id)
         .where(AuthSession.token_hash == hash_token(token), AuthSession.expires_at > utcnow())
     )
+    release(db)
+    return user
 
 
 OptionalUser = Annotated[User | None, Depends(_session_user)]

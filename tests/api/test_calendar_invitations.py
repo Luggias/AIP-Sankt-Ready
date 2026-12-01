@@ -330,6 +330,32 @@ def test_35_the_place_is_checked_as_it_is_shown(booked):
         assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
 
 
+def test_35_abbreviations_of_single_letters_pass_and_marks_hide_no_dot(booked):
+    """Fourth review of PR #35 by CS 2: "z.B. Mensa", "e.g. room" were refused, and the message
+    named only "St. Gallen"; no domain ends in a label of one letter. A combining mark after the
+    dot ("login.<acute>ch") hid the letter from the check. "2.OG" stays refused ("2.ch" could be
+    a domain), and the message says how to write it."""
+    from app.schemas import looks_like_link
+
+    anna, _, booking_id, _ = booked
+    for place in ("z.B. Mensa", "Mensa, e.g. room 1", "Bibliothek (u.a. Lernzone)", "d.h. hier"):
+        assert not looks_like_link(place), place
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place
+    for place in (
+        "login.\u0301ch",
+        "z.B.com",
+        "i.e.example.com",
+        "x.y.ch",
+        "e.g.www.x",
+        "Raum 2.OG",
+    ):
+        setup = {"online": False, "location": place, "focus": "", "preparation": ""}
+        response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
+        assert response.status_code == 422, place
+        assert "(St. Gallen, 2. OG)" in response.text
+
+
 def test_35_the_place_in_person_holds_no_bare_domain(booked):
     """Second review of PR #35 by CS 2: "sankt-ready-login.ch" passed, and calendars make a bare
     domain clickable as well. A dot with a letter right after it is refused now, also the full
@@ -343,7 +369,7 @@ def test_35_the_place_in_person_holds_no_bare_domain(booked):
         setup = {"online": False, "location": place, "focus": "", "preparation": ""}
         response = anna.put(f"/api/bookings/{booking_id}/setup", json=setup)
         assert response.status_code == 422, place
-        assert "with a space after a dot (St. Gallen)" in response.text
+        assert "with a space after a dot (St. Gallen, 2. OG)" in response.text
     for place in ("St. Gallen, Bibliothek", "Room 09.110, 1. OG", "Café Gallus (Geb. 01)"):
         setup = {"online": False, "location": place, "focus": "", "preparation": ""}
         assert anna.put(f"/api/bookings/{booking_id}/setup", json=setup).status_code == 200, place

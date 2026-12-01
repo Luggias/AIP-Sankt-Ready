@@ -348,15 +348,28 @@ LINKISH = re.compile(
 )
 
 
+# Abbreviations of single letters, "z.B.", "e.g.", "u.a." (fourth review of PR #35 by CS 2): no
+# domain ends in a label of one letter, so they are taken out before LINKISH. Not when a letter
+# follows the last dot ("z.B.com" stays a link).
+ABBREVIATION = re.compile(r"\b[^\W\d_]\.(?:[^\W\d_]\.)+(?!\w)")
+
+
 def looks_like_link(text: str) -> bool:
     """LINKISH in the text as mails and calendars show it (third review of PR #35 by CS 2):
     without the characters visible_text drops there, which hid the dot from the check
     ("login.<zero-width space>ch" showed as "login.ch"), and in NFKC, which turns the dots that
-    only look like one into "." (U+2024 and U+FE52 in "login<dot>ch")."""
-    return LINKISH.search(unicodedata.normalize("NFKC", visible_text(text))) is not None
+    only look like one into "." (U+2024 and U+FE52 in "login<dot>ch"). Then without combining
+    marks, which hid the letter after the dot ("login.<acute>ch", fourth review), and without
+    abbreviations (ABBREVIATION)."""
+    shown = unicodedata.normalize("NFKC", visible_text(text))
+    shown = "".join(c for c in shown if not unicodedata.category(c).startswith("M"))
+    return LINKISH.search(ABBREVIATION.sub(" ", shown)) is not None
 
 
-PLACE_WITH_LINK = "Write the place without a link, and with a space after a dot (St. Gallen)."
+# "2.OG" stays refused: "2.ch" could be a domain (fourth review of PR #35 by CS 2)
+PLACE_WITH_LINK = (
+    "Write the place without a link, and with a space after a dot (St. Gallen, 2. OG)."
+)
 
 
 class SetupIn(BaseModel):

@@ -51,11 +51,13 @@ def test_several_partners_together_cannot_flood_one_inbox():
 
 def test_session_mails_leave_room_for_mails_that_must_go_out():
     """They count towards mails_total, but stop at their own cap below it, so cancellations shortly
-    before the start keep room (#32: sign-up and reset have a cap of their own)."""
+    before the start keep room (#32: sign-up and reset have a cap of their own). The mails
+    students cause stop at 90 of the 120, so FR-12 keeps 30 (fourth review of PR #35 by CS 2)."""
     mailer = Mailer()
     for i in range(rate_limit.session_mails_total.limit + 10):
         invite(mailer, 1000 + i, to=f"student{i}@student.unisg.ch")
-    assert len(mailer.mails) == rate_limit.session_mails_total.limit
+    assert len(mailer.mails) == rate_limit.student_session_mails_total.limit == 90
+    assert rate_limit.session_mails_total.left("all") == 30
     assert not rate_limit.mails_total.blocked("all")
     assert rate_limit.mails_total.limit - rate_limit.session_mails_total.limit >= 40
 
@@ -168,7 +170,8 @@ def test_session_mails_and_removals_together_leave_40_for_mails_that_must_go_out
     """CS 2's two loops, turning invitations on and off and booking and cancelling, by 20
     accounts: an entry counts twice on the account, removals stop at their own cap, and 40 stay
     for cancellations shortly before the start and the tick's mails (fifth and sixth round; #32:
-    sign-up and reset have their 80 apart)."""
+    sign-up and reset have their 80 apart), and 30 of the session mails for FR-12 (fourth review
+    of PR #35 by CS 2)."""
     sent, first = 0, None
     for account in range(20):
         mailer = Mailer()
@@ -182,8 +185,11 @@ def test_session_mails_and_removals_together_leave_40_for_mails_that_must_go_out
         sent += len(mailer.mails)
         first = first if first is not None else len(mailer.mails)
     assert first == 30  # 15 entries (30 on the limit) and their 15 removals
-    assert sent == rate_limit.session_mails_total.limit + rate_limit.removal_mails_total.limit
-    assert rate_limit.mails_total.left("all") == rate_limit.mails_total.limit - sent == 40
+    assert (
+        sent == rate_limit.student_session_mails_total.limit + rate_limit.removal_mails_total.limit
+    )
+    assert rate_limit.mails_total.left("all") == rate_limit.mails_total.limit - sent == 40 + 30
+    assert rate_limit.session_mails_total.left("all") == 30
     assert not rate_limit.mails_total.blocked("all")
 
 
@@ -192,10 +198,13 @@ def test_removals_gathered_over_days_stop_at_their_own_cap():
     (sixth round)."""
     mailer = Mailer()
     sent = [cancel(mailer, 100 + i, removal=True, to=f"s{i}@x.ch") for i in range(60)]
-    # Eighth round: over the cap the cancellation still goes, only without the removal; then on
-    # the 15 of the 25 urgent mails that need no point (third review of PR #35 by CS 2).
+    # Eighth round: over the cap the cancellation still goes, only without the removal; on the
+    # session limits, not the urgent ones (fourth review of PR #35 by CS 2: there it took the 15
+    # that a cancellation 30 hours ahead needs).
     assert removals(mailer) == rate_limit.removal_mails_total.limit == 40
-    assert sent.count(True) == len(mailer.mails) == 40 + 15
+    assert sent.count(True) == len(mailer.mails) == 60
+    assert rate_limit.free_urgent_mails_total.left("all") == 15
+    assert rate_limit.urgent_mails_total.left("all") == 25
     assert invite(mailer, BEN)  # the other session mails are not touched
     late = Mail(to=ANNA_MAIL, subject="Your mock interview was cancelled", text="...")
     assert session_mail.send(mailer, late, sender=BEN, kind="cancel", booking_id=1, always=True)
@@ -361,11 +370,12 @@ def test_35_one_account_has_5_free_cancellations_shortly_before_a_day():
 
 
 def test_32_a_cancellation_over_the_removal_caps_still_reaches_the_partner():
-    """More than 48 h before the start, with the removals (3 accounts x 15) and session_mails_total
-    (6 more accounts) used up by others, nobody was told (measured: []). Now it goes without its
-    calendar part, on the urgent caps (review of PR #35), and says to delete the entry."""
+    """More than 48 h before the start, with the removals (3 accounts x 15) used up by others, the
+    cancellation goes without its calendar part and says to delete the entry. On the session
+    limits (fourth review of PR #35 by CS 2): on the urgent ones (review of PR #35), a few accounts
+    that filled the removals moved their cancellations weeks ahead onto the 15 free urgent mails.
+    With the session limits full as well it is skipped: the pages show it."""
     fill(rate_limit.removal_mails_total)
-    fill(rate_limit.session_mails_total)
     mailer = Mailer()
     text = "Hello,\n\nBen cancelled your session.\n\nSankt Ready"
     mail = Mail(
@@ -377,8 +387,15 @@ def test_32_a_cancellation_over_the_removal_caps_still_reaches_the_partner():
     assert sent.text == (
         "Hello,\n\nBen cancelled your session.\n\n" + email.ENTRY_LEFT + "\n\nSankt Ready"
     )
-    assert rate_limit.urgent_mails_by_sender.left(str(BEN)) == 4  # on Ben's own 5
-    assert rate_limit.urgent_mails_total.left("all") == 24
+    assert rate_limit.session_mails_by_sender.left(str(BEN)) == 29  # on Ben's own 30
+    assert rate_limit.urgent_mails_total.left("all") == 25
+    assert rate_limit.free_urgent_mails_total.left("all") == 15
+
+    fill(rate_limit.session_mails_total)
+    assert not session_mail.send(
+        mailer, mail, sender=BEN, kind="cancel", booking_id=2, removal=True
+    )
+    assert len(mailer.mails) == 1
 
 
 def test_32_without_its_calendar_part_a_mail_says_to_delete_the_entry():

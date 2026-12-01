@@ -9,11 +9,11 @@ from fastapi import APIRouter
 
 from app.api.auth import me_out
 from app.auth import CurrentUser
-from app.db import DbSession
+from app.db import DbSession, ReleasingRoute
 from app.models import Profile
 from app.schemas import MeOut, ProfileIn, ProfileOut
 
-router = APIRouter(tags=["profile"])
+router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
 
 
 @router.put("/me/profile")

@@ -65,10 +65,13 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   - Das Budget des Tages (#32, aus der neunten Runde): Registrierung, Bestätigung und neues Passwort haben
     eigene 80, alle anderen Mails zusammen höchstens 200 (`mails_total`), also 280 von Brevos 300 in jeden
     24 Stunden. Von den 200 gehen höchstens 120 an Mails zu Sessions, 40 an Entfernungen von Einträgen und
-    25 an Mails, die Studis auslösen und die rausmüssen (Absagen unter 48 Stunden, mit Punkt oder über dem
-    Limit für Entfernungen; Review PR #35, CS 2). Die übrigen 15 kann keine Person füllen: Sie bleiben den
-    Mails des Ticks. Vorher zählten Absagen und Tick nur auf 280 für alle Mails und gingen immer,
-    Registrierung und Reset nur auf ihre 80: gemessen 360 Mails an einem Tag.
+    25 an Mails, die Studis auslösen und die rausmüssen (Absagen unter 48 Stunden oder mit Punkt; Review
+    PR #35, CS 2). Die übrigen 15 kann keine Person füllen: Sie bleiben den Mails des Ticks. Vorher zählten
+    Absagen und Tick nur auf 280 für alle Mails und gingen immer, Registrierung und Reset nur auf ihre 80:
+    gemessen 360 Mails an einem Tag.
+  - Von den 120 nehmen Mails, die Studis auslösen, höchstens 90 (vierte Review PR #35, CS 2): Vorher
+    füllten 4 Konten mit je 30 die 120, und FR-12 konnte Erinnerung und Frist anderer Buchungen nicht mehr
+    bezahlen. So bleiben FR-12 immer 30; 3 Konten füllen die 90.
   - Diese Budgets zählt die App in Postgres (Tabelle `rate_counts`, pro Stunde; Review PR #35, CS 2): Mit
     minReplicas 0 stoppt der Container nach einer ruhigen Phase, und im Speicher begann jeder Zähler wieder
     bei null, sodass 80 Registrierungen, eine Pause und 80 weitere nach ein paar Runden Brevos 300
@@ -88,6 +91,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Sekunden). Jetzt geben Registrierung, Reset, Buchung, Setup, Absage und die Einladungen ihre
     Verbindung vorher frei (`app/db.release`). Die Locks der Limits im Speicher sind beim Zählen in der
     Datenbank schon wieder frei; lehnt die Datenbank ab, nimmt die App die Treffer im Speicher zurück.
+  - Vierte Review PR #35 (CS 2, gemessen mit uvicorn): Mit irgendeinem Cookie, auch einem erfundenen, hielt
+    `require_login` die Verbindung, bevor die Route begann; 100 Resets mit dem Cookie «x» standen wieder
+    still. Jetzt gibt `auth._session_user` sie nach dem Lesen zurück. Und eine Route hielt ihre Verbindung,
+    bis FastAPI ihre Antwort in einem weiteren der 40 Threads geprüft hatte; 100 GETs auf einmal legten die
+    App so 30 bis 60 Sekunden still, auch vor PR #35. Jetzt beendet jede Route ihre Transaktion, wenn sie
+    zurückkehrt (`db.ReleasingRoute`). Getestet mit 100 Anfragen in einer Event-Loop gegen Postgres.
   - Eine Mail, die einen Eintrag aus dem Kalender entfernt, hält kein Limit einer Person oder eines Paars auf:
     Sonst blieb eine Session, die jemand immer wieder buchte und stornierte, für immer im Kalender, weil die
     Einladung durchkam und die Absage nicht (vierte Runde). Es gelten die 40 pro Tag und höchstens 15 pro
@@ -125,13 +134,19 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     CS 2): Erlaubt sind 15 Buchungen, erinnert werden 5 pro Tag, und die übrigen wurden nie erinnert, also
     nie storniert; so liessen sich Slots ohne Setup bis zum Beginn belegen. Jetzt wird die Buchung ohne die
     zwei Erinnerungen markiert, ihre zwei Absagen sind vorausbezahlt (nicht auf das Limit der Person), und
-    die Seiten zeigen beiden die Frist. Eine Person löst so höchstens 5 × 4 + 10 × 2 = 40 Mails von FR-12 am
-    Tag aus.
+    die Seiten zeigen beiden die Frist. Die Person mit dem Slot bekommt die Erinnerung trotzdem (vierte
+    Review: sonst fiel die Session ohne Vorwarnung weg), auf die 200 und die 120, mit den zwei Absagen also
+    3. Eine Person löst so höchstens 5 × 4 + 10 × 3 = 50 Mails von FR-12 am Tag aus.
+  - Der Tick zählt die Erinnerung, ohne die Buchung zu sperren (vierte Review: Zählen kann bis 5 Sekunden
+    auf den Pool der Budgets warten, und so lange wartete das Speichern des Setups mit). Danach sperrt er die
+    Buchung und entscheidet neu; braucht sie keine Erinnerung mehr, gibt er die Zahlung zurück.
   - Die vorausbezahlten Absagen zählen für die Stunde der Frist, wenn sie gehen (dritte Review): vorher in
     der Stunde der Erinnerung, und einen Tag später kamen sie auf das Budget jenes Tages obendrauf. Eine
     Buchung, die eine Person oder eine Sperre storniert, gibt sie zurück; eine vereinbarte nicht, denn ein
-    neues Setup vor dem Beginn hebt die Zustimmung auf, und dann storniert die Frist doch. Für Buchungen,
-    die vor dieser Version erinnert wurden, zahlt die Migration die Absagen voraus.
+    neues Setup vor dem Beginn hebt die Zustimmung auf, und dann storniert die Frist doch. Das kostet
+    (vierte Review): Sie bleiben von der Erinnerung bis zum Beginn belegt, bei N solchen Buchungen 2 × N
+    der 200 und der 120, also 20 von jedem bei 10. Für Buchungen, die vor dieser Version erinnert wurden,
+    zahlt die Migration die Absagen voraus (Test gegen Postgres).
   - Damit bekommt eine Buchung 24 bis 36 Stunden vor Beginn nie eine Frist (FR-12): Die Erinnerung käme
     später als 12 Stunden vor der Frist. Session 2 hat nur Buchungen unter 24 Stunden ausgenommen. Seit #28
     ist das unschädlich (kein No-Show ohne vereinbartes Setup), bewusst so (#32, Punkt 7); BWL 2 kann es
@@ -170,9 +185,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     gegenseitig buchen). Slots, die man wegen einer Grenze nicht buchen könnte, zeigt die Suche nicht.
   - Ist das Limit für Entfernungen voll, geht eine Absage an die Partnerin trotzdem raus, nur ohne den Teil,
     der den Eintrag entfernt: Verloren geht dann nur die Entfernung, nicht die Nachricht (achte Runde). Das
-    gilt für Absagen von Personen und des Ticks. Die Mail sagt dann, den Eintrag selbst zu löschen, und
-    zählt wie eine Absage unter 48 Stunden, auf die 25 und die 5 der Person (#32: waren auch die 120 voll,
-    ging sie gar nicht raus). Eine Entfernung allein (die eigene, oder nach dem Ausschalten der
+    gilt für Absagen von Personen und des Ticks. Die Mail sagt dann, den Eintrag selbst zu löschen. Eine
+    Absage einer Person zählt dann wie jede andere Mail zu einer Session (vierte Review PR #35, CS 2): #32
+    liess sie wie eine Absage unter 48 Stunden zählen, und so nahmen Konten, die die Entfernungen füllten,
+    mit Absagen weit im Voraus die 15 Absagen ohne Punkt. Sind auch die Limits der Mails zu Sessions voll,
+    fällt sie weg; die Absage liegt dann mehr als 48 Stunden vor dem Beginn, und die Seiten zeigen sie.
+    Eine Entfernung allein (die eigene, oder nach dem Ausschalten der
     Einladungen) hat sonst nichts zu sagen und fällt weg.
   - Registrierung, Bestätigung und neues Passwort haben ein eigenes Limit von 80 pro Tag und hängen nicht
     an den 200 (achte Runde, #32): Sie brauchen kein Konto, und ohne eigenes Limit konnten sie den Tag
@@ -184,6 +202,13 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     nur bei einem Konto und verriet es über die Zeit, ebenso ein 503, wenn Brevo ablehnte. Bei der
     Registrierung läuft argon2 auch für eine Adresse mit Konto. Jede Anfrage, die nicht schon 429 bekommt,
     zählt auf das Limit ihrer IP, auch eine mit 503 (vorher nur gesendete Mails).
+  - Von den 80 kann jede Anfrage 65 nutzen, die letzten 15 bekommen nur Resets für Adressen mit Konto
+    (vierte Review PR #35, CS 2): Eine IP leerte die 80 in etwa 1 Sekunde mit Resets an erfundene Adressen,
+    danach antworteten Registrierung und Reset 24 Stunden lang 503. Ein Reset zählt für jede Adresse auf die
+    65 und antwortet 202, auch wenn sie aufgebraucht sind; erst nach der Antwort nimmt ein Reset für ein
+    Konto eine der 15. So verrät weiter nichts, welche Adressen ein Konto haben. Registrierungen mit
+    erfundenen Adressen können die 65 noch füllen; eine Prüfung, dass ein Mensch fragt (Turnstile), ist
+    offen (`docs/threat-model.md`, Abschnitt 6).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
   gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die

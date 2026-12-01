@@ -3,11 +3,12 @@
 from fastapi import APIRouter
 
 from app.auth import public
+from app.db import ReleasingRoute
 from app.schemas import FirmOut, ProgrammeOut
 from domain.firms import KNOWN_FIRMS, tier_of
 from domain.programmes import PROGRAMMES
 
-router = APIRouter(tags=["profile"])
+router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
 
 
 @router.get("/firms")

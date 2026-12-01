@@ -18,12 +18,12 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import and_, func, select
 
 from app.auth import CurrentUser
-from app.db import DbSession, utcnow
+from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
 from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
 from app.services import busy, rules
 
-router = APIRouter(tags=["slots"])
+router = APIRouter(tags=["slots"], route_class=ReleasingRoute)
 
 INVALID = status.HTTP_422_UNPROCESSABLE_CONTENT
 CONFLICT = status.HTTP_409_CONFLICT

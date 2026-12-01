@@ -89,13 +89,17 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     held back by the booker's own limit (deadline_mails_by_booker) is the exception: the booking is
     marked all the same and cancelled at the deadline (third review of PR #35 by CS 2: otherwise a
     booker with more than 5 such bookings a day held the others without a setup until the start).
-    The booker caused it; the pages show the deadline to both.
+    The booker caused it and gets no reminder; the student with the slot gets one, so the session
+    does not drop without warning (fourth review), and the pages show the deadline to both.
 
     Each booking is locked while it is decided, like saving and agreeing to a setup (setup.py),
     so an agreement in the same moment either counts or comes after the cancellation. The mails
     of a cancellation are PendingNotices, written with it and sent at the end (_send_notices).
+    The reminder is paid without the lock (fourth review of PR #35 by CS 2: counting can wait up
+    to 5 s for the pool of the budgets, and saving the setup waited with it); then the booking is
+    locked and decided again, and if it needs no reminder any more, the payment is given back.
     """
-    counts = {"setup_reminders": 0, "setup_deadlines_without_reminder": 0, "setup_cancellations": 0}
+    counts = {"setup_reminders": 0, "setup_reminders_to_owner_only": 0, "setup_cancellations": 0}
     soon = (
         select(Booking.id)
         .join(Slot, Slot.id == Booking.slot_id)
@@ -106,29 +110,11 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
         )
     )
     for booking_id in db.scalars(soon).all():
-        row = db.execute(
-            select(Booking, Slot)
-            .join(Slot, Slot.id == Booking.slot_id)
-            .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
-            .with_for_update(of=Booking)
-        ).first()
-        if row is None:  # cancelled in the meantime
+        found = _decide_setup(db, booking_id, now)
+        if found is None:  # cancelled in the meantime
             db.rollback()
             continue
-        booking, slot = row
-        agreed = db.scalars(
-            select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id)
-        )
-        decision = rules.setup_status(
-            d.Booking(
-                booking_id=booking.id,
-                slot=to_domain_slot(slot, booked=True),
-                booker_id=booking.booker_id,
-                agreed=frozenset(agreed),
-                booked_at=booking.created_at,
-            ),
-            now,
-        )
+        booking, slot, decision = found
         if decision == SetupStatus.CANCEL and booking.setup_reminded_at is not None:
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_at = now
@@ -142,50 +128,103 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             if now > slot.start - rules.CANCEL_BEFORE - rules.REMIND_AT_LEAST:
                 db.rollback()  # too late for a reminder: no deadline either (rules.py)
                 continue
-            # Both mails counted before the booking is marked (review of PR #14 by CS 2, seventh
-            # round): over the limit, it stays unmarked and the next tick tries again. Without a
-            # reminder there is no cancellation either (see above). Also per booker (#32, like
-            # FR-9), on deadline_mails_by_booker (review of PR #35 by CS 2, rate_limit.py):
-            # otherwise a few accounts that book many slots and agree on nothing fill the budgets
-            # with reminders and cancellations. The two cancellations that may follow are paid
-            # here as well, on all three (second round): counted only when they went, on
-            # mails_total alone, they used up the mails for urgent cancellations and the tick.
-            # Paid for the hour of the deadline, when they go (third round, rate_limit._count).
-            paid_ahead = session_mail.deadline_paid_ahead(slot.start)
-            booker = str(booking.booker_id)
-            remind = rate_limit.try_hit_all(
-                (rate_limit.mails_total, "all", 2),
-                (rate_limit.session_mails_total, "all", 2),
-                (rate_limit.deadline_mails_by_booker, booker, 4),
-                *paid_ahead,
-            )
-            if not remind and not (
-                # the booker's own limit: the deadline without the reminders (see above)
-                rate_limit.deadline_mails_by_booker.left(booker) < 4
-                and rate_limit.try_hit_all(*paid_ahead)
-            ):
-                db.rollback()
+            booker_id, start = booking.booker_id, slot.start
+            db.rollback()  # the lock is not held while counting (see above)
+            paid = _pay_setup_reminder(booker_id, start)
+            if paid is None:
                 log.warning(
                     "Mail limit reached; setup reminder for booking %s postponed", booking_id
                 )
                 continue
+            checks, owner_only = paid
+            found = _decide_setup(db, booking_id, now)
+            if (
+                found is None
+                or found[2] != SetupStatus.REMIND
+                or found[0].setup_reminded_at is not None
+            ):  # agreed, cancelled or reminded in the meantime
+                db.rollback()
+                for limiter, key, weight, *at in checks:
+                    limiter.undo(key, weight, *at)
+                continue
+            booking, slot, _ = found
             booking.setup_reminded_at = now
             db.commit()
-            if not remind:
+            if owner_only:
                 log.warning(
-                    "Booker's limit reached; booking %s has its deadline without the reminders",
+                    "Booker's limit reached; booking %s is reminded to the slot's owner only",
                     booking_id,
                 )
-                counts["setup_deadlines_without_reminder"] += 1
-                continue
             link = f"{get_settings().app_base_url.rstrip('/')}/sessions/{booking.id}"
             reminder = partial(setup_reminder_mail, link=link)
-            _remind_both(db, mailer, booking, slot, reminder)
-            counts["setup_reminders"] += 1
+            _remind(db, mailer, booking, slot, reminder, owner_only=owner_only)
+            counts["setup_reminders_to_owner_only" if owner_only else "setup_reminders"] += 1
         else:
             db.rollback()  # release the lock
     _send_notices(db, now, mailer, [NoticeKind.SETUP_CANCELLED])
     return counts
+
+
+def _decide_setup(
+    db: Session, booking_id: int, now: datetime
+) -> tuple[Booking, Slot, SetupStatus] | None:
+    """The active booking locked, with its slot and BWL 2's decision (rules.setup_status); None if
+    it was cancelled in the meantime."""
+    row = db.execute(
+        select(Booking, Slot)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
+        .with_for_update(of=Booking)
+    ).first()
+    if row is None:
+        return None
+    booking, slot = row
+    agreed = db.scalars(
+        select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id)
+    )
+    decision = rules.setup_status(
+        d.Booking(
+            booking_id=booking.id,
+            slot=to_domain_slot(slot, booked=True),
+            booker_id=booking.booker_id,
+            agreed=frozenset(agreed),
+            booked_at=booking.created_at,
+        ),
+        now,
+    )
+    return booking, slot, decision
+
+
+def _pay_setup_reminder(booker_id: int, start: datetime) -> tuple[list, bool] | None:
+    """FR-12: count the reminder of a booking before it is marked; the checks counted, and True if
+    only the student with the slot gets it. None: over the budget, the next tick tries again;
+    without a reminder there is no cancellation either (setup_deadlines).
+
+    Both mails are counted (review of PR #14 by CS 2, seventh round), also per booker (#32, like
+    FR-9), on deadline_mails_by_booker (review of PR #35 by CS 2, rate_limit.py): otherwise a few
+    accounts that book many slots and agree on nothing fill the budgets with reminders and
+    cancellations. The two cancellations that may follow are paid here as well (second round:
+    counted only when they went, on mails_total alone, they used up the mails for urgent
+    cancellations and the tick), for the hour of the deadline, when they go (third round,
+    rate_limit._count). Over the booker's own limit, the student with the slot is reminded alone,
+    on the budgets only (fourth round): 1 + 2 instead of 4."""
+    paid_ahead = session_mail.deadline_paid_ahead(start)
+    booker = str(booker_id)
+    both = [
+        (rate_limit.mails_total, "all", 2),
+        (rate_limit.session_mails_total, "all", 2),
+        (rate_limit.deadline_mails_by_booker, booker, 4),
+        *paid_ahead,
+    ]
+    if rate_limit.try_hit_all(*both):
+        return both, False
+    if rate_limit.deadline_mails_by_booker.left(booker) >= 4:
+        return None  # the budget, not the booker's limit
+    owner = [(rate_limit.mails_total, "all", 1), (rate_limit.session_mails_total, "all", 1)]
+    owner += paid_ahead
+    if rate_limit.try_hit_all(*owner):
+        return owner, True
+    return None
 
 
 REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
@@ -220,6 +259,8 @@ def session_reminders(
     mail went out gets no second one.
     """
     counts = {"session_reminders": 0}
+    if until is None:  # not computed by the tick (internal.tick)
+        until = rules.suspensions(db, now)
     due = (
         select(Booking.id, Booking.created_at, Slot.start)
         .join(Slot, Slot.id == Booking.slot_id)
@@ -265,7 +306,7 @@ def session_reminders(
         booking.reminded_at = now
         db.commit()
         reminder = partial(_reminder, plan=plan, booking_id=booking.id)
-        _remind_both(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder)
+        _remind(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder)
         counts["session_reminders"] += 1
     return counts
 
@@ -610,14 +651,22 @@ def _send_logged(mailer: EmailSender, mail: Mail, booking_id: int | None) -> Non
         log.exception("Sending %r for booking %s failed", mail.subject, booking_id)
 
 
-def _remind_both(
-    db: Session, mailer: EmailSender, booking: Booking, slot: Slot, template: Callable[..., Mail]
+def _remind(
+    db: Session,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    template: Callable[..., Mail],
+    owner_only: bool = False,
 ) -> None:
     """The reminders of FR-9 and FR-12: one mail to each student, from ``template(to, partner,
-    start)``. Both mails were counted by the caller before the booking was marked (_reserve,
+    start)``; ``owner_only``: to the student with the slot alone (FR-12 over the booker's limit).
+    The mails were counted by the caller before the booking was marked (_reserve,
     setup_deadlines); the tick's other mails go through _send_notices. A failed mail is logged
     and does not stop the other jobs: the overview shows the session."""
-    pair = [(booking.booker_id, slot.owner_id), (slot.owner_id, booking.booker_id)]
+    pair = [(slot.owner_id, booking.booker_id)]
+    if not owner_only:
+        pair.insert(0, (booking.booker_id, slot.owner_id))
     for student_id, partner_id in pair:
         email = db.scalar(select(User.email).where(User.id == student_id))
         _send_logged(mailer, template(email, _name(db, partner_id), slot.start), booking.id)
@@ -727,14 +776,20 @@ def _note_seconds(
 ) -> None:
     """The worst time lately (source_seconds): this read, or the one before, faded. Only while
     the link is still the one read (third review of PR #35 by CS 2): a new link connected during
-    the read starts without a time (connect), and this one is not its time."""
+    the read starts without a time (connect), and this one is not its time. A failure is logged
+    and the next calendar is read (fourth review: in the except of _sync_due, it stopped the
+    other calendars of the tick)."""
     worst = max(seconds, (before or 0.0) * SLOW_FADES)
-    db.execute(
-        update(CalendarSettings)
-        .where(CalendarSettings.student_id == student_id, CalendarSettings.source_url == url)
-        .values(source_seconds=round(worst, 2))
-    )
-    db.commit()
+    try:
+        db.execute(
+            update(CalendarSettings)
+            .where(CalendarSettings.student_id == student_id, CalendarSettings.source_url == url)
+            .values(source_seconds=round(worst, 2))
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+        log.exception("Noting the time of the calendar of student %s failed", student_id)
 
 
 def suspension_lifted(
