@@ -517,3 +517,47 @@ optional, und ein nie benutzter Zweig hätte eine vergangene Frist als «free un
 Ausfällen war die Reihenfolge zufällig. Alle drei behoben, mit Tests. Beim Test für die Reihenfolge fiel mir
 auf, dass er ohne `order_by` auch grün gewesen wäre (SQLite liefert in der Reihenfolge des Einfügens); die
 ältere Störung steht jetzt als zweite Zeile, und die Mutation schlägt fehl.
+
+## 2026-12-01: Aufräumen, was in Reviews liegen blieb
+
+**Prompt (gekürzt):** > Ja (zum kleinen PR für die drei vergessenen Review-Punkte).
+
+**Was zurückkam:** Beim Schreiben der Review-Protokolle fielen drei kleine Punkte aus Reviews auf, die nie umgesetzt
+wurden: nach dem Abmelden `location.replace` statt `assign` (#18), `opt` statt `alt` für Blöcke ohne zweiten
+Zweig im Sequenzdiagramm (#30), und die Beschreibung von #19. Dazu der Text «the PDF is sent once» im CV-Upload,
+den die Reviews von #30 als ungenau gefunden hatten (es sind zwei Aufrufe: Zählen und Lesen, dazu eine mögliche
+Wiederholung). Die unabhängige Review riet, die Zahl ganz wegzulassen: Für die Einwilligung zählt, wer das PDF
+bekommt, wo es verarbeitet und dass es nicht behalten wird; die Zahl der Aufrufe ändert sich mit dem Code.
+
+**Was ich geprüft oder korrigiert habe:** Den Mermaid-Block mit dem Parser geprüft; im Diagramm gab es einen
+zweiten Block mit nur einem Zweig, auch der ist jetzt `opt`. Die Beschreibung von #19 ist auf GitHub korrigiert,
+nicht im Code.
+
+**Gelernt:** Kleine Punkte aus einer Freigabe brauchen einen Ort, an dem sie nicht verloren gehen, sonst gehen sie
+mit dem Merge unter.
+Die unabhängigen Reviews fanden ausserdem: Mein Kommentar zu `replace` versprach mehr, als es tut (es verhindert
+nur, dass «Zurück» wieder auf `/logout` landet); die früheren Seiten der alten Sitzung bleiben im Verlauf und
+können aus dem Back/Forward-Cache des Browsers mit ihren Daten zurückkommen. Deshalb lädt die App eine solche
+Seite neu (`pageshow` mit `persisted`), dann entscheidet der Server. Im Browser nicht von Hand nachgeprüft.
+
+## 2026-12-01: Aufräumen, Review von #37 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Das Neuladen aus dem Back/Forward-Cache steht jetzt in einem kleinen Modul
+`frontend/src/lib/reload-from-cache.ts`, das beide Einstiege importieren, `main.tsx` und neu auch `call.tsx`. Auf
+der Call-Seite liegt das Token im Speicher, und «Join» nimmt es bis 20 Minuten ohne neue Anfrage; nach einem
+Logout am geteilten Rechner hätte «Zurück» sonst die Vorschau der vorherigen Person zeigen können.
+
+**Was ich geprüft oder korrigiert habe:** `main` vorher in den Branch gemergt (mit #34, das die Call-Seite
+ändert). `tsc` und oxlint sauber; im Build importieren beide Einstiege (`main-*.js`, `call-*.js`) den Chunk mit
+dem Listener. Nicht im Browser mit dem Test für den Back/Forward-Cache geprüft.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Eine Seite mit eigenem Einstieg (`call.html`) erbt nichts aus `main.tsx`; was für alle Seiten gelten
+soll, gehört in ein Modul, das jeder Einstieg importiert.
+Die unabhängigen Reviews (Code und Security) der Änderung: im Build importieren beide Einstiege den Listener; ein
+Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-Review nennt zwei ältere Punkte der
+Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
+`sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
