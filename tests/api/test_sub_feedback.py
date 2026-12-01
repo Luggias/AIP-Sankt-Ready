@@ -234,3 +234,19 @@ def test_fr13_old_or_odd_stored_entries_do_not_break_the_pages(pair, db: Session
     (received,) = ben.get("/api/ratings/received").json()["ratings"]
     assert received["sub_feedback"] == {"synthesis": {"score": 4, "comment": None}}
     assert overview_entry(ben, booking)["received"]["sub_feedback"] == received["sub_feedback"]
+
+
+def test_fr13_windows_line_breaks_are_stored_as_one(pair, db: Session):
+    """BWL 3's note (#42): CRLF becomes LF before the check and is stored like that, so 500
+    characters with CRLF still fit; a lone CR stays refused."""
+    anna, ben, anna_id, _ = pair
+    booking = case(db, anna, ben)
+    lone_cr = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": "a\rb"}}}
+    assert "control characters" in rate(anna, booking, **lone_cr).json()["detail"]
+    text = "x" * 249 + "\r\n" + "y" * 250  # 501 characters, 500 with one line break
+    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": text}}}
+    assert rate(anna, booking, **body).status_code == 201
+    stored = select(m.Rating.sub_feedback).where(
+        m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
+    )
+    assert db.scalar(stored) == {"math": {"comment": "x" * 249 + "\n" + "y" * 250}}

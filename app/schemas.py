@@ -410,6 +410,12 @@ class SubPoint(BaseModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=SUB_COMMENT_MAX)] | None
     ) = None
 
+    @field_validator("comment", mode="before")
+    @classmethod
+    def _one_line_break(cls, text):
+        # a Windows line break counts and is stored as one, before the length is checked (#42)
+        return text.replace("\r\n", "\n") if isinstance(text, str) else text
+
     @field_validator("comment")
     @classmethod
     def _no_empty(cls, text: str | None) -> str | None:

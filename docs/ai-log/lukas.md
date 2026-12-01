@@ -728,3 +728,7 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
 - **Fehler von mir:** `npx prettier --write` ohne Konfiguration hatte die drei Dateien auf Semikolons und 80
   Spalten umformatiert, das halbe Diff war Formatierung. Mit `--no-semi --print-width 120` ändert Prettier die
   alten Fassungen dieser Dateien nicht; damit neu formatiert.
+- **Nach dem Merge von #42:** Aurel hatte vor dem Merge ergänzt, dass `\r\n` als ein Zeilenumbruch zählt und die
+  App ihn vor der Prüfung in `\n` umwandelt und so speichert. `main` in #39 gemerged (ohne Konflikt) und die
+  Umwandlung in `SubPoint` als Validator vor der Längenprüfung eingebaut, damit 500 Zeichen mit `\r\n` gleich
+  gezählt werden wie im Modul. Test dazu (auch: einzelnes `\r` bleibt abgelehnt), Gegenprobe ohne Validator rot.
