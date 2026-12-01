@@ -59,7 +59,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     """FR-13, FR-14, FR-26: error messages, [] if valid. Only the two
     participants, one rating per rater and booking, from the start of the
     session until 7 days after its scheduled end; no_show -> all scores None
-    and no written feedback, otherwise all four scores 1-5."""
+    and no written feedback, and only if both participants agreed to the
+    setup (issue #29); otherwise all four scores 1-5."""
     errors = []
     owner, booker = booking.slot.owner_id, booking.booker_id
 
@@ -99,6 +100,15 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # feedback may be None when mapped from a NULL column; counts as empty
         if any(v is not None for v in values) or (rating.feedback or "").strip():
             errors.append("A no-show rating must not contain scores or written feedback.")
+        # Issue #29 (A12 in the threat model): without a setup both agreed to,
+        # someone could book shortly before the start, agree to nothing and
+        # report the other as a no-show. The video-call part of this rule needs
+        # the app's settings and stays in the app (ratings.no_show_allowed).
+        if not {owner, booker} <= booking.agreed:
+            errors.append(
+                "A no-show can only be reported when you both agreed on the setup. "
+                "You can still rate the session."
+            )
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
 

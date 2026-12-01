@@ -717,3 +717,44 @@ ausserhalb von iCloud klonen.
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: No-Show nur mit vereinbartem Setup (FR-26, Issue #29, Teil 2)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> 2. Ja … Nimm Option A wie du empfohlen hast.
+
+**Was zurückkam:**
+- `validate_rating` lehnt einen No-Show ab, wenn nicht beide Beteiligten in `Booking.agreed` stehen.
+  Sonst könnte man jemanden sperren lassen: kurz vor Beginn buchen, kein Setup vereinbaren, No-Show
+  melden, zweimal (A12 im Threat Model).
+- Tests zuerst (3 neue, zusammen 5 Fälle):
+  - No-Show mit nur einer oder keiner Zustimmung → genau eine Fehlermeldung
+  - No-Show mit beiden Zustimmungen → gültig
+  - Eine normale Bewertung ohne vereinbartes Setup bleibt gültig.
+- **Konflikt mit der App:** Die Route (`app/api/ratings.py`, CS 2) prüfte dieselbe Regel selbst und hängte
+  ihre Meldung an. Bei einem No-Show ohne Setup kamen dadurch zwei Meldungen mit derselben Aussage, und
+  zwei API-Tests von CS 2 (sie prüfen den Anfang der Meldung) wurden rot. Nichts committet, drei Optionen
+  vorgelegt.
+- **Option A umgesetzt:**
+  - Das Modul verwendet den Wortlaut der App («A no-show can only be reported when you both agreed on
+    the setup. You can still rate the session.»).
+  - Die Route prüft nur noch den Videocall-Teil, der App-Einstellungen braucht. Die Konstante
+    `NO_AGREED_SETUP` fällt weg.
+  - Ergebnis: eine Meldung statt zwei; die Tests von CS 2 bleiben unverändert grün.
+- Gegenprobe mit drei eingebauten Fehlern, jeder gefunden, teils auch von den API-Tests: Regel fehlt im
+  Modul; eine Zustimmung reicht; Regel gilt auch für normale Bewertungen.
+- Ergebnis: 100 Tests im Modul, Modul und Route 100 %; gesamt 767 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: Option A. Das ist die kleinste vollständige Lösung, auch wenn sie eine Datei von CS 2
+  ändert (wird im PR klar genannt, CS 2 ist Reviewer).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Die erste Fassung brach zwei API-Tests von CS 2. Ursache: Dieselbe Regel stand an
+zwei Stellen, und beide meldeten. Gefunden, weil vor dem Commit die ganze Testsuite lief, nicht nur die
+Tests des Moduls.
+
+**Gelernt:** _(selbst ergänzen)_

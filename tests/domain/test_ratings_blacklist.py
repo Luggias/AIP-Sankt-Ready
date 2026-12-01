@@ -764,3 +764,29 @@ def test_fr15_average_comes_from_exactly_the_counted_ratings():
     received = [rating(p=5), rating(p=4), rating(p=3), rating(no_show=True), invalid]
     assert ratings_with_scores(received) == 3
     assert scores(received)["punctuality"] == 4.0
+
+
+# --- Issue #29, Teil 2: No-Show nur mit vereinbartem Setup (FR-26, A12) -----
+
+ONLY_OWNER_AGREED = Booking(100, SLOT, BOOKER, frozenset({OWNER}), utc(2026, 12, 1, 9))
+NOBODY_AGREED = Booking(100, SLOT, BOOKER, frozenset(), utc(2026, 12, 1, 9))
+
+
+@pytest.mark.parametrize("booking", [ONLY_OWNER_AGREED, NOBODY_AGREED])
+def test_fr26_no_show_needs_both_to_have_agreed_to_the_setup(booking):
+    """#29 (A12 im Threat Model): Ohne beidseitig vereinbartes Setup kein
+    No-Show. Sonst könnte man jemanden sperren lassen: Slot kurz vor Beginn
+    buchen, kein Setup vereinbaren, No-Show melden, zweimal. Sonst gültig ->
+    genau eine Fehlermeldung."""
+    assert len(validate_rating(rating(no_show=True), booking, [])) == 1
+
+
+def test_fr26_no_show_with_both_agreed_is_valid():
+    assert validate_rating(rating(no_show=True), BOOKING, []) == []
+
+
+@pytest.mark.parametrize("booking", [ONLY_OWNER_AGREED, NOBODY_AGREED])
+def test_fr13_normal_rating_without_agreed_setup_is_still_valid(booking):
+    """Die Regel gilt nur für No-Shows: Bewerten geht auch ohne vereinbartes
+    Setup (die App sagt «You can still rate the session»)."""
+    assert validate_rating(rating(), booking, []) == []
