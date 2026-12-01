@@ -237,7 +237,9 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   bis 30 Minuten auf, simuliert von CS 2; Review PR #35: halbiert war jedes 5. Mal vorne, wer 4-mal schnell
   und dann langsam antwortete). Ein Link, den der Tick noch nie gelesen hat, gilt als langsam; beim
   Verbinden und Trennen beginnt die Dauer neu (Review PR #35: sonst bekam jedes neue Konto einmal 21
-  Sekunden vorne; das Lesen beim Verbinden zählt nicht, wer verbindet, weiss, wann es kommt). Die langsamen
+  Sekunden vorne; das Lesen beim Verbinden zählt nicht, wer verbindet, weiss, wann es kommt). Ein Tick, der
+  dabei las, schreibt seine Dauer nur zum Link, den er gelesen hat: gleicher Link und gleicher Zeitpunkt des
+  Verbindens, wie in `busy.sync` (Review PR #41: auch derselbe Link neu verbunden beginnt neu). Die langsamen
   Kalender teilen sich höchstens 20 der 60 Sekunden eines Ticks; die übrigen liest ein späterer Tick
   (Review PR #35: simuliert ergaben 10 bis 15 Konten 50 bis 60 Minuten Verzug, FR-32 verlangt 15). Höchstens 3 Abrufe
   für die Seiten und einer für den Tick laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält; Versuche

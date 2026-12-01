@@ -587,29 +587,33 @@ def test_the_tick_takes_calendars_that_were_slow_last(
     assert db.get(m.CalendarSettings, second).source_seconds < jobs.SLOW
 
 
+@pytest.mark.parametrize("link", ["new link", "same link again"])
 def test_35_a_link_connected_during_the_read_keeps_its_start(
     booked,  # noqa: F811
     server,
     db: Session,
     monkeypatch,
+    link,
 ):
     """Third review of PR #35 by CS 2: the tick wrote the time of its read without looking at the
     link, so a new link connected meanwhile got the time of the old one instead of None (a new
-    link counts as slow until the tick read it)."""
+    link counts as slow until the tick read it). The same link connected again too: the time it
+    was connected tells them apart, as in busy.sync (review of PR #41 by CS 2)."""
     anna, *_ = booked
     assert connect(anna).status_code == 200
     settings = db.scalar(select(m.CalendarSettings))
     later = settings.source_synced_at + timedelta(minutes=10)
+    url = "https://calendar.example.com/new.ics" if link == "new link" else settings.source_url
 
-    def read_while_a_new_link_comes(db, settings, now):
+    def read_while_a_link_is_connected(db, settings, now):
         db.execute(
             update(m.CalendarSettings).values(
-                source_url="https://calendar.example.com/new.ics", source_seconds=None
+                source_url=url, source_connected_at=datetime.now(UTC), source_seconds=None
             )
         )
         db.commit()
 
-    monkeypatch.setattr(busy, "sync", read_while_a_new_link_comes)
+    monkeypatch.setattr(busy, "sync", read_while_a_link_is_connected)
     jobs.sync_calendars(db, later)
     db.expire_all()
     assert db.scalar(select(m.CalendarSettings)).source_seconds is None

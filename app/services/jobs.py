@@ -751,7 +751,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
                 postponed += 1  # the quick ones that failed last time still get their turn
                 continue
         student_id, before = settings.student_id, settings.source_seconds
-        url = settings.source_url
+        link = (settings.source_url, settings.source_connected_at)
         began = time.monotonic()
         try:
             busy.sync(db, settings, now)
@@ -763,27 +763,37 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
             log.exception("Reading the calendar of student %s failed", student_id)
-            _note_seconds(db, student_id, url, time.monotonic() - began, before)
+            _note_seconds(db, student_id, link, time.monotonic() - began, before)
             continue
         counts["calendars_synced"] += 1
-        _note_seconds(db, student_id, url, time.monotonic() - began, before)
+        _note_seconds(db, student_id, link, time.monotonic() - began, before)
     counts["calendars_postponed"] = postponed
     return counts
 
 
 def _note_seconds(
-    db: Session, student_id: int, url: str | None, seconds: float, before: float | None
+    db: Session,
+    student_id: int,
+    link: tuple[str | None, datetime | None],
+    seconds: float,
+    before: float | None,
 ) -> None:
     """The worst time lately (source_seconds): this read, or the one before, faded. Only while
     the link is still the one read (third review of PR #35 by CS 2): a new link connected during
-    the read starts without a time (connect), and this one is not its time. A failure is logged
+    the read starts without a time (connect), and this one is not its time. ``link``: the link
+    and when it was connected, as busy.sync compares them, so the same link connected again
+    starts without a time too (review of PR #41 by CS 2). A failure is logged
     and the next calendar is read (fourth review: in the except of _sync_due, it stopped the
     other calendars of the tick)."""
     worst = max(seconds, (before or 0.0) * SLOW_FADES)
     try:
         db.execute(
             update(CalendarSettings)
-            .where(CalendarSettings.student_id == student_id, CalendarSettings.source_url == url)
+            .where(
+                CalendarSettings.student_id == student_id,
+                CalendarSettings.source_url == link[0],
+                CalendarSettings.source_connected_at == link[1],
+            )
             .values(source_seconds=round(worst, 2))
         )
         db.commit()

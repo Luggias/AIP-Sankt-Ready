@@ -1693,3 +1693,22 @@ Threads, und konnte den Stillstand mit Cookie so nicht finden. Die neuen Tests l
 unter uvicorn und schlagen mit der alten Version fehl. Gegen ein frisches Postgres: alle 861 Tests grün
 (Abdeckung 92,7 %), `alembic check` ohne Änderungen. 23 Gegenproben (18 auf SQLite, 5 auf Postgres), jede
 schlägt fehl.
+
+## 2026-12-01: `main` in #35 nach dem Merge von #41, #42 und #43 (Branch `cs1/mail-budget`)
+
+**Prompt (gekürzt):** #43, #41 und #42 mergen; danach hatte #35 Konflikte (Auto-fix).
+
+**Was zurückkam:**
+- Konflikte nur, weil beide Seiten anhängen: AI-Log, Testplan (neue Zeile aus #42), Ende von
+  `tests/api/test_calendar_source.py`. Beide Seiten behalten; die alte Prüfung auf `TICK_FETCH_SECONDS` von
+  `main` fällt weg, weil #35 diese Konstante entfernt hat (eine Frist für jeden Abruf).
+- `busy.sync` ging ohne Konflikt zusammen: die Prüfungen aus #41 mit der Frist von 10 s aus #35.
+- Beim Zusammenführen gefunden: `_note_seconds` aus #35 verglich nach dem Lesen nur den Link. Wer denselben
+  Link neu verband, während der Tick las, bekam die Dauer des alten Lesens statt eines Neustarts. Dieselbe Lücke,
+  die #41 in `busy.sync` geschlossen hat; jetzt vergleicht auch `_note_seconds` den Zeitpunkt des Verbindens.
+  Der Test der dritten Runde hat dafür den Fall «same link again».
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe: Ohne den neuen Vergleich scheitert der Fall «same link again».
+- Ohne Postgres 939 grün (Merge allein). Gegen ein frisches Postgres 16 (Wegwerf-Container, Zufallspasswort):
+  ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, ganze Suite 971 grün. TypeScript und oxlint sauber.
