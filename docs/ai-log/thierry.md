@@ -1428,3 +1428,24 @@ das Menü des roten Knopfs ist im Vollbild sichtbar.
 - Danach selbst in Chrome mit echten Geräten getestet (Anna und Ben lokal, die Session auf «in 9 Minuten»
   gelegt): Kamera in der Vorschau ausgesteckt, gedrosselte Verbindung, Mikrofon in den ersten Sekunden,
   Kamera aus, Gerätenamen nach Abmelden und abgelaufener Sitzung. Alle fünf Fälle wie erwartet.
+
+## 2026-12-01: Sicherheitsreview CS 2 zu #37, zwei Punkte zur Call-Seite (Branch `cs1/call-review-37`)
+
+**Prompt (gekürzt):** Die zwei Punkte zur Call-Seite aus der Antwort von CS 2 auf PR #37 in einem eigenen
+kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vorschau nehmen, und
+`forgetCallDevices` soll auch die Daten des Zoom-SDK im `sessionStorage` löschen.
+
+**Was zurückkam:**
+- «Join» holt immer ein neues Token; `TOKEN_FRESH_FOR` und die Wiederverwendung sind weg. Ein 401 dabei
+  (abgemeldet in einem anderen Tab) führt wie beim Laden der Seite zum Login.
+- Im Bundle des SDK 2.6.10 den Schlüssel gefunden: `zoom-storage-` und Zooms Meeting-ID, base64 URL-sicher
+  ohne `=`. `forgetCallDevices` löscht jeden solchen Schlüssel im `sessionStorage`.
+- Kommentar zum Limit angepasst: zwei Tokens pro Versuch, 60 pro Stunde lassen 30 Versuche.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Dekodierung mit Schlüsseln geprüft, wie das SDK sie bildet (in Node nachgebaut), auch mit `-` und `_`
+  im Schlüssel; andere Schlüssel bleiben.
+- Im Bundle nachgesehen, dass Zoom den Eintrag beim Verlassen selbst löscht; er bleibt nur, wenn die Seite
+  während des Calls verlassen wird.
+- 757 Tests grün (10 ohne Postgres übersprungen); ruff, oxlint und TypeScript sauber.
+- Noch offen: Test in Chrome mit echtem Call.

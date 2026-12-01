@@ -44,14 +44,43 @@ export const TOOLKIT_DEVICE_KEYS = {
 const ZOOM_STORAGE_KEYS = ["em9vbS1sb2NhbC1zdG9yYWdl", "zoom-local-storage"]
 
 /**
- * Once nobody is logged in: the device names ("Lukas's AirPods") and Zoom's id of the device do not
- * stay in the browser for the next person (review of #34). Called on logout, also when it fails,
- * and when the session has ended (expired, logged out elsewhere; second review of #34 by CS 2).
+ * The SDK's data of one call, in sessionStorage (this tab): among it a meeting token of Zoom and
+ * the name. Its key is "zoom-storage-" and Zoom's meeting id, in base64 as above, URL-safe and
+ * without "=" (review of #37 by CS 2). Zoom removes it on leaving; it stays when the page is left
+ * during the call (reload, the link back to the session). Found in the SDK 2.6.10, check after an
+ * update.
+ */
+const ZOOM_SESSION_PREFIX = "zoom-storage-"
+
+/** The name behind a key of the SDK, or "" for a key that is not base64. */
+function zoomKeyName(key: string) {
+  try {
+    const base64 = key.replace(/-/g, "+").replace(/_/g, "/")
+    return atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "="))
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * Once nobody is logged in: the device names ("Lukas's AirPods"), Zoom's id of the device and the
+ * SDK's data of the last call do not stay in the browser for the next person (review of #34,
+ * review of #37 by CS 2). Called on logout, also when it fails, and when the session has ended
+ * (expired, logged out elsewhere; second review of #34 by CS 2). sessionStorage only in this tab:
+ * a logout elsewhere reaches it once this tab gets a 401, or when the tab is closed.
  */
 export function forgetCallDevices() {
   const keys = [...Object.values(TOOLKIT_DEVICE_KEYS).flat(), ...ZOOM_STORAGE_KEYS]
   try {
     keys.forEach((key) => localStorage.removeItem(key))
+  } catch {
+    // storage blocked: nothing was stored either
+  }
+  try {
+    // The keys first: removing while going through sessionStorage would skip some.
+    Object.keys(sessionStorage)
+      .filter((key) => zoomKeyName(key).startsWith(ZOOM_SESSION_PREFIX))
+      .forEach((key) => sessionStorage.removeItem(key))
   } catch {
     // storage blocked: nothing was stored either
   }

@@ -277,6 +277,28 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   - Kamera aus in der Vorschau bleibt im Call aus.
   - Gerätenamen und Speicher des SDK sind nach dem Abmelden weg, ebenso nach gelöschtem Session-Cookie.
 
+**Sicherheitsreview CS 2 zu PR #37 (01.12.2026), umgesetzt:** zwei Punkte zur Call-Seite, in einem eigenen
+PR statt als Issue.
+- **Token bei jedem «Join» neu:** «Join» nahm bisher das Token der Vorschau, solange es jünger als 20 Minuten
+  war. Wer sich in einem anderen Tab abmeldete oder in der Zeit gesperrt wurde, konnte im offenen Call-Tab
+  noch bis zu 20 Minuten beitreten, ohne dass der Server nochmals prüfte. Jetzt holt «Join» immer ein neues
+  Token. Das Token der Vorschau bleibt als frühe Prüfung, wer beitreten darf (Zeiten, Hinweis, Sperre), und
+  dient nicht mehr zum Beitreten. Ein 401 führt wie beim Laden der Seite zum Login (vorher «Please log in.»
+  mit dem Knopf zurück zur Session). Pro Versuch zählen zwei Tokens: Das Limit von 60 pro Stunde lässt 30
+  Versuche.
+- **Daten des SDK im `sessionStorage`:** Nach dem Beitritt legt das SDK einen Eintrag `zoom-storage-<mid>`
+  an (`mid`: Zooms Meeting-ID aus der Antwort auf den Beitritt), darin u. a. ein Meeting-Token von Zoom und
+  der Name. Der Schlüssel ist base64-kodiert wie bei `zoom-local-storage`, aber URL-sicher und ohne `=` (im
+  Bundle `Gl`, also `Ol(e, true)`). Zoom löscht den Eintrag beim Verlassen selbst (`leaveMeeting`,
+  `endMeeting`). Er bleibt, wenn die Seite während des Calls verlassen wird (Neuladen, «Back to the
+  session»). `forgetCallDevices` löscht jetzt auch jeden Schlüssel im `sessionStorage`, dessen dekodierter
+  Name mit `zoom-storage-` beginnt. Der `sessionStorage` gilt nur im eigenen Tab: Ein Abmelden in einem
+  anderen Tab erreicht ihn erst beim nächsten 401 in diesem Tab oder wenn der Tab geschlossen wird. Im SDK
+  2.6.10 gefunden, nach einem Update prüfen.
+- **Geprüft:** Die Dekodierung mit Schlüsseln, wie das SDK sie bildet (in Node nachgebaut), auch mit `-` und
+  `_` im Schlüssel; andere Schlüssel wie `zoom-local-storage` oder `_sp_tab_id` bleiben. **Noch offen:** ein
+  Test in Chrome mit echtem Call.
+
 ## Stand der offenen Punkte (28.11.2026)
 
 1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Offen: Zooms DPA ablegen und
