@@ -555,3 +555,7 @@ Review von CS 1, ich habe den Gerätetest nicht selbst gemacht.
 **Fehler / Debugging:** Keine.
 
 **Gelernt:** Ein Protokoll mit «offen» veraltet schnell; im Index den Stand mit Datum nennen.
+Die unabhängige Code-Review der Änderung fand fünf Ungenauigkeiten, alle korrigiert: Der Satz «Protokolle reichen
+bis 09:30» klang vollständig, obwohl #37 und #39 fehlten (jetzt als offen in der Tabelle, und der Satz sagt, dass
+nicht jeder PR ein Protokoll hat); die Status-Symbole stammten aus der Antwort von CS 1, nicht aus meiner zweiten
+Runde; die Zahl der Tests der zweiten Runde (715); «merged» statt «gemergt».

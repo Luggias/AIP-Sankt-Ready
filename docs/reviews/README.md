@@ -22,9 +22,13 @@ Kontext der Autorin oder des Autors, mit `/code-review` und `/security-review`.
 | [#31](2026-11-30-pr31-emails.md) | Erinnerung FR-9 (Paket H, Teil 1) | CS 2 | CS 2 unabhängig (3 Runden), CS 1 (3 Runden) | freigegeben und gemergt 30.11. |
 | [#33](2026-11-30-pr33-mail-texts.md) | Bestätigung FR-8, Namen, Kalender-Mail (Paket H, Teil 2) | CS 2 | CS 2 unabhängig, CS 1 (2 Runden) | freigegeben und gemergt 30.11. |
 | [#34](2026-11-30-pr34-call-ui.md) | Videocall: Vorschau, Join, Vollbild | CS 1 | CS 2 unabhängig (2 Runden) | freigegeben und gemergt 1.12. |
-| #35 | Mail-Budget, FR-29 als Sammelmail, 15 Buchungen | CS 1 | CS 2 unabhängig (2 Runden, mit Messungen) | **offen** (Umsetzung der zweiten Runde da, ohne eigenes Protokoll) |
+| #35 | Mail-Budget, FR-29 als Sammelmail, 15 Buchungen | CS 1 | CS 2 unabhängig (2 Runden, mit Messungen) | **offen**, noch ohne Protokoll |
+| #37 | Aufräumen nach #18, #30 und CV-Text | CS 2 | CS 2 unabhängig, CS 1 | **offen**, noch ohne Protokoll |
+| #38 | Diese Review-Protokolle | CS 2 | CS 2 unabhängig, CS 1 | **offen**, noch ohne Protokoll |
+| #39 | FR-13 Teilfeedback pro Ziel-Track | CS 2 | CS 2 unabhängig, CS 1 | **offen**, noch ohne Protokoll |
 
-Die Protokolle reichen bis zum Stand vom 1.12.2026, 09:30 UTC.
+Stand: 1.12.2026, 09:30 UTC. Die offenen PRs stehen noch ohne Protokoll in der Tabelle und bekommen ihres nach
+dem Merge. Nicht jeder PR hat ein Protokoll; PRs von BWL 3 sind nicht aufgenommen.
 
 Dazu der Systemtest [NFR-7 und NFR-8](nfr7-nfr8-systemtest.md) (CS 1 mit BWL 2).
 
