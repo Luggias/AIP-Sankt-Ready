@@ -2,7 +2,7 @@ import { Link } from "react-router"
 
 import { ScoreLine } from "@/components/app-shell"
 import { errorMessage } from "@/lib/auth"
-import { type ReceivedRating, SCORE_FIELDS, useReceived } from "@/lib/ratings"
+import { type ReceivedRating, SCORE_FIELDS, sheetFor, useReceived, useSubSheet } from "@/lib/ratings"
 import { label } from "@/lib/slots"
 import { formatDay } from "@/lib/time"
 
@@ -85,9 +85,45 @@ export function RatingDetails({ rating }: { rating: ReceivedRating }) {
               </div>
             ))}
           </dl>
-          {rating.feedback && <p className="text-sm whitespace-pre-line">{rating.feedback}</p>}
+          <ReceivedSheet rating={rating} />
+          {rating.feedback && <p className="text-sm break-words whitespace-pre-line">{rating.feedback}</p>}
         </>
       )}
     </>
+  )
+}
+
+/**
+ * FR-13: the feedback sheet of a rating received, criterion by criterion in the order of the sheet, the general
+ * impression last. Comments are shown as plain text with their line breaks.
+ */
+function ReceivedSheet({ rating }: { rating: ReceivedRating }) {
+  const query = useSubSheet()
+  const sheet = query.data
+  const given = rating.sub_feedback ?? {}
+  if (query.isError && Object.keys(given).length > 0)
+    return <p className="text-sm text-muted-foreground">The feedback sheet could not be loaded. Try again later.</p>
+  const keys = sheet ? sheetFor(sheet, rating.format, rating.track).filter((key) => given[key]) : []
+  if (!sheet || keys.length === 0) return null
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className="text-muted-foreground">
+        Feedback sheet
+        {rating.track && rating.format !== "personal_fit" ? `, for ${label(rating.track)}` : ""}. A 3 means{" "}
+        {sheet.scale["3"]}, a 5 {sheet.scale["5"]}.
+      </p>
+      <dl className="grid gap-3">
+        {keys.map((key) => {
+          const { score, comment } = given[key]
+          return (
+            <div key={key} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5">
+              <dt className="text-muted-foreground">{sheet.criteria[key].label}</dt>
+              {score ? <dd className="font-medium tabular-nums">{score} / 5</dd> : <span aria-hidden />}
+              {comment && <dd className="col-span-2 break-words whitespace-pre-line">{comment}</dd>}
+            </div>
+          )
+        })}
+      </dl>
+    </div>
   )
 }

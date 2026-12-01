@@ -140,8 +140,14 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   24-h-Regel liess sich umgehen), Grund für
   Punkte mit 0, Anzahl Bewertungen bei den Scores, Punkte-Hinweis und erhaltenes Feedback in der
   Übersicht (FR-17), Bestätigung vor einer No-Show-Meldung
-- [ ] **Offen, eigener PR mit BWL 3:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback
-  points per target track». `Rating` hat dafür kein Feld; Vorschlag: pro Track einige Punkte zum Abhaken.
+- [x] **FR-13 Teilfeedback pro Ziel-Track** (Issue #36 an BWL 3): Wer bewertet, wählt einen Track der anderen
+  Person (bei einem vorgewählt) und gibt pro Punkt «Strong», «OK» oder «Work on it», alles freiwillig, nur für die
+  bewertete Person sichtbar [Entscheid Lukas, 1.12.2026]. Spalten `ratings.track` und `ratings.sub_feedback`,
+  Regel als Platzhalter in `rules.sub_feedback_errors`, bis BWL 3 sie in `validate_rating` übernimmt
+- [x] **FR-13 als Feedbackbogen** (nach #42 von BWL 3): Kriterien pro Format und Track mit Score 1 bis 5 (Anker bei
+  1, 3, 5) und Kommentar, General impression zuletzt, das Feedback als Zusammenfassung; Personal Fit ohne Track.
+  Die App nimmt Kriterien, Skala und Prüfung aus dem Modul (`GET /api/ratings/criteria`, keine Kopie im Frontend),
+  `rules.sub_feedback_errors` prüft nur noch die Tracks der Person. Merge nach #42
 - [x] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen (PR #40,
   Issue #29; die Route prüft weiter als zweite Absicherung, A12 im Threat Model nachgeführt)
 - [x] FR-15: «from N ratings» zählt die App seit PR #40 mit `ratings_with_scores` von BWL 3 (Issue #29)
