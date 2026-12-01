@@ -30,11 +30,11 @@ ALREADY_RATED = "This session has already been rated by this student."
 # student had no place or link to come to: a last-minute booking, a booking the tick never
 # reminded, or a setup changed shortly before the start would otherwise let one student give the
 # other 2 points (A12 in docs/threat-model.md). [Decision Lukas, 30.11.2026; proposed to BWL 3
-# for validate_rating.]
-NO_AGREED_SETUP = (
-    "A no-show can only be reported when you both agreed on the setup. You can still rate the "
-    "session."
-)
+# for validate_rating; there since issue #29 (BWL 3). Checked here as well as a second line of
+# defence: the agreement message only if validate_rating did not already report it, so it never
+# comes twice; the video-call message only when both agreed (without an agreement the setup cannot
+# change any more after the start, so that is the reason to show).]
+NO_AGREED_SETUP = ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP  # one text for module and route
 NO_VIDEO_CALL = (
     "A no-show cannot be reported: the video call in Sankt Ready was not available. You can "
     "still rate the session."
@@ -81,11 +81,17 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
         body.no_show, track, body.sub_feedback, rated.tracks if rated else []
     )
     setup = db.get(BookingSetup, booking.id)
+    # Since issue #29 validate_rating refuses a no-show without a setup both agreed to. The full
+    # rule is still checked here as a second line of defence (A12): the video-call part, which
+    # needs the app's settings, only when both agreed; the agreement only if validate_rating did
+    # not report it already (same constant), so no message comes twice.
     if body.no_show and not no_show_allowed(
         slot.owner_id, booking.booker_id, domain_booking.agreed, setup
     ):
-        both = {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed)
-        errors.append(NO_VIDEO_CALL if both else NO_AGREED_SETUP)
+        if {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed):
+            errors.append(NO_VIDEO_CALL)
+        elif NO_AGREED_SETUP not in errors:
+            errors.append(NO_AGREED_SETUP)
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 

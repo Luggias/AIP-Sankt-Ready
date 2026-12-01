@@ -73,7 +73,8 @@ BWL 2 (fachlich).
 - [x] PR #1 (BWL 1): zwei Runden, freigegeben, gemergt 29.11.2026
 - [x] BWL 3: Code-Review von #12, vier Runden, gemergt 29.11.2026
 - [x] Review #22, #23, #24, #25, #26 freigegeben (29.11.2026), #22, #23, #25, #26 gemergt; #14 zweite Runde kommentiert, RRULE-Fix von CS 1 seither in #14
-- [ ] Review-Protokolle unter `docs/reviews/` wie bei CS 1 (Grundlage für Abschnitt 4 und 5 des Reports)
+- [x] Review-Protokolle unter `docs/reviews/` wie bei CS 1 (Grundlage für Abschnitt 4 und 5 des Reports): #7, #14, #18,
+  #19, #24, #27, #28, #30, #31, #33, #34 (offen), mit Index `docs/reviews/README.md`
 - Regel seit 24.11.2026: vor jeder PR und jeder erneuten Review-Anfrage eigenes `/code-review`
 
 ### T: Test-Setup · Branch `cs2/test-setup` · bis Session 2 (laut Aufteilung)
