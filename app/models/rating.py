@@ -50,10 +50,11 @@ class Rating(Base):
     preparation: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     performance: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # FR-16
     feedback: Mapped[str] = mapped_column(Text, default="")  # FR-16
-    # FR-13: the target track the rater chose and, per point of it, "strong", "ok" or "work_on"
-    # (rules.SUB_FEEDBACK, issue #36); private like performance (FR-16). Empty for a no-show.
+    # FR-13: the feedback sheet. The target track the rater chose (none for personal fit) and per
+    # criterion {"score": 1-5, "comment": text}, each part optional (ratings_blacklist.SUB_FEEDBACK,
+    # issue #36); private like performance (FR-16). Empty for a no-show.
     track: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    sub_feedback: Mapped[dict[str, str]] = mapped_column(Json, default=dict, server_default="{}")
+    sub_feedback: Mapped[dict[str, dict]] = mapped_column(Json, default=dict, server_default="{}")
 
 
 class Point(Base):

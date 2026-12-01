@@ -19,6 +19,7 @@ from pydantic import (
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
 from domain.firms import count_tiers, normalize_firm, normalize_firms
+from domain.ratings_blacklist import SUB_COMMENT_MAX, SUB_FEEDBACK
 from domain.types import DURATIONS, Format, Gpa, Reason, Track
 
 HSG_DOMAIN = "@student.unisg.ch"  # FR-1
@@ -393,6 +394,28 @@ class CancelOut(BaseModel):
 MAX_FEEDBACK = 2000  # characters of written feedback (FR-16)
 
 
+# FR-13: at most as many criteria as the longest list of the feedback sheet (8 for a case)
+MAX_SUB_POINTS = max(len(keys) for tracks in SUB_FEEDBACK.values() for keys in tracks.values())
+
+
+class SubPoint(BaseModel):
+    """FR-13: one criterion of the feedback sheet, a score 1-5 and/or a comment. Both optional
+    here; BWL 3's validate_sub_feedback checks the range, the characters and that one is given.
+    Strict ints, so True or "5" are not read as scores."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    score: StrictInt | None = None
+    comment: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=SUB_COMMENT_MAX)] | None
+    ) = None
+
+    @field_validator("comment")
+    @classmethod
+    def _no_empty(cls, text: str | None) -> str | None:
+        return text or None  # only blanks is no comment (stripped first)
+
+
 class RatingIn(BaseModel):
     """FR-13, FR-26: four scores 1-5 and feedback, or a no-show without either. The range is
     checked by BWL 3's validate_rating, so its messages reach the student; strict ints only, so
@@ -407,15 +430,13 @@ class RatingIn(BaseModel):
     preparation: StrictInt | None = None
     performance: StrictInt | None = None  # FR-16: only the rated student sees it
     feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
-    # FR-13: the partner's target track the feedback is for, and per point of it "strong", "ok"
-    # or "work_on" (rules.SUB_FEEDBACK); every point optional, checked by rules.sub_feedback_errors.
+    # FR-13: the feedback sheet. The partner's target track it is for (none for personal fit)
+    # and per criterion of the session's format and that track a score and/or a comment
+    # (ratings_blacklist.SUB_FEEDBACK); each optional, checked by rules.sub_feedback_errors.
     track: Track | None = None
     sub_feedback: Annotated[
-        dict[
-            Annotated[str, StringConstraints(max_length=30)],
-            Annotated[str, StringConstraints(max_length=10)],
-        ],
-        Field(max_length=4),
+        dict[Annotated[str, StringConstraints(max_length=30)], SubPoint],
+        Field(max_length=MAX_SUB_POINTS),
     ] = {}
 
 
@@ -425,6 +446,24 @@ class RatingOut(BaseModel):
 
 
 Scores = dict[str, float]  # FR-15: punctuality, engagement, preparation (averages)
+
+
+class CriterionOut(BaseModel):
+    label: str
+    low: str  # what a 1 looks like
+    mid: str  # a 3
+    high: str  # a 5
+
+
+class SubSheetOut(BaseModel):
+    """FR-13: the feedback sheet as BWL 3's module has it, for the rating page and the ratings
+    received, so the criteria are written down only once (domain/ratings_blacklist.py)."""
+
+    scale: dict[int, str]  # what 1, 3 and 5 mean
+    comment_max: int
+    general: list[str]  # the general impression, last in every list
+    criteria: dict[str, CriterionOut]
+    sheets: dict[Format, dict[Track, list[str]]]  # per format and track, in order
 
 
 class ReceivedRatingOut(BaseModel):
@@ -440,8 +479,8 @@ class ReceivedRatingOut(BaseModel):
     preparation: int | None
     performance: int | None  # FR-16: private
     feedback: str  # FR-16: private
-    track: Track | None = None  # FR-13: private, like performance
-    sub_feedback: dict[str, str] = {}
+    track: Track | None = None  # FR-13: private, like performance; none for personal fit
+    sub_feedback: dict[str, SubPoint] = {}
 
 
 class ReceivedOut(BaseModel):

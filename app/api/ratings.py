@@ -17,7 +17,14 @@ from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import DbSession, utcnow
 from app.models import BookingSetup, Profile, Slot
-from app.schemas import RatingIn, RatingOut, ReceivedOut, ReceivedRatingOut
+from app.schemas import (
+    CriterionOut,
+    RatingIn,
+    RatingOut,
+    ReceivedOut,
+    ReceivedRatingOut,
+    SubSheetOut,
+)
 from app.services import rules
 from domain import ratings_blacklist
 from domain import types as d
@@ -53,6 +60,20 @@ def no_show_allowed(
     return not (setup is not None and setup.video_call and not get_settings().video_call_enabled)
 
 
+@router.get("/ratings/criteria")
+def criteria() -> SubSheetOut:
+    """FR-13: the criteria of the feedback sheet, their anchors and the scale (BWL 3's module).
+    The same for everyone; behind the login like every route."""
+    rb = ratings_blacklist
+    return SubSheetOut(
+        scale=rb.SUB_SCALE,
+        comment_max=rb.SUB_COMMENT_MAX,
+        general=list(rb.SUB_GENERAL),
+        criteria={k: CriterionOut(**vars(c)) for k, c in rb.SUB_CRITERIA.items()},
+        sheets={f: {t: list(keys) for t, keys in ts.items()} for f, ts in rb.SUB_FEEDBACK.items()},
+    )
+
+
 @router.post("/bookings/{booking_id}/rating", status_code=status.HTTP_201_CREATED)
 def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> RatingOut:
     """FR-13: the student rates the other participant of an active (not cancelled) session,
@@ -73,12 +94,14 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if any(r.rater_id == user.id for r in existing):
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
     errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
-    # FR-13: a track only with at least one point, as on the rating page; nothing shows it alone,
-    # so a lone track is neither checked nor stored (independent review of #39's fixes)
-    track = body.track if body.sub_feedback else None
+    # FR-13: a track only with at least one criterion, as on the rating page; nothing shows it
+    # alone, so a lone track is neither checked nor stored (independent review of #39's fixes).
+    # Personal fit has the same criteria for every track: the page asks for none, none is stored.
+    track = body.track if body.sub_feedback and slot.format is not d.Format.FIT else None
+    sub_feedback = {k: p.model_dump(exclude_none=True) for k, p in body.sub_feedback.items()}
     rated = db.get(Profile, partner)  # FR-13: the track must be one of the partner's
     errors += rules.sub_feedback_errors(
-        body.no_show, track, body.sub_feedback, rated.tracks if rated else []
+        body.no_show, track, sub_feedback, rated.tracks if rated else [], slot.format
     )
     setup = db.get(BookingSetup, booking.id)
     # Since issue #29 validate_rating refuses a no-show without a setup both agreed to. The full
@@ -95,7 +118,7 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 
-    repositories.add_rating(db, rating, track.value if track else None, body.sub_feedback)
+    repositories.add_rating(db, rating, track.value if track else None, sub_feedback)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)
     if point is not None:  # FR-26: 2 points for the other student
         repositories.add_point(db, point)

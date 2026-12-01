@@ -10,7 +10,6 @@ suspended_students has no stand-in any more: it runs BWL 3's status() (merged wi
 stored points; tests in tests/api/test_suspension.py.
 """
 
-from contextlib import suppress
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -20,7 +19,7 @@ from domain import booking_rules, matching, ratings_blacklist
 from domain.booking_rules import SetupStatus
 from domain.firms import firm_key
 from domain.matching import Criteria, Match
-from domain.types import Booking, Gpa, Point, Profile, Reason, Slot, Track
+from domain.types import Booking, Format, Gpa, Point, Profile, Reason, Slot, Track
 
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
@@ -223,44 +222,24 @@ def free_cancel_until(start: datetime) -> datetime:
     return start - LATE_CANCEL
 
 
-# FR-13: "detailed sub-feedback points per target track". Stand-in for BWL 3 (issue #36, decided
-# by Lukas as PO on 1.12.2026): per point of the chosen track one of three levels, each optional,
-# only for the rated student (FR-16). Once BWL 3's module has validate_sub_feedback and these
-# lists, they apply instead.
-SUB_LEVELS = ("strong", "ok", "work_on")
-SUB_FEEDBACK: dict[Track, tuple[str, ...]] = {
-    Track.CONSULTING: ("structure", "math", "synthesis", "communication"),
-    Track.IB: ("technicals", "market", "story", "precision"),
-    Track.PE: ("judgement", "modelling", "industry", "communication"),
-    Track.LAW: ("legal_reasoning", "argument", "language", "commercial"),
-    Track.OTHER: ("problem_solving", "communication", "knowledge", "motivation"),
-}
+# FR-13: "detailed sub-feedback points per target track" (issue #36). The criteria, the 1-5
+# scale with its anchors and the check are BWL 3's (domain/ratings_blacklist.py, SUB_FEEDBACK
+# per format and track, validate_sub_feedback); the app adds what domain/ cannot know.
 
 
 def sub_feedback_errors(
-    no_show: bool, track: Track | None, points: dict[str, str], rated_tracks: list[str]
+    no_show: bool,
+    track: Track | None,
+    points: dict[str, dict],
+    rated_tracks: list[str],
+    slot_format: Format,
 ) -> list[str]:
-    """FR-13 (BWL 3, stand-in): messages for the student, [] if valid. The allow-list of points
-    and levels always applies here, also once BWL 3 has its own check, which is added on top
-    (security review of FR-13). Whether the track is one of the rated student's is the app's
-    check: domain/ does not know the profiles. Issue #36 proposes the check inside
-    validate_rating; until it is agreed there, this hook looks for validate_sub_feedback, and
-    switching to BWL 3's version may need a change here."""
-    errors: list[str] = []
-    if no_show and (track is not None or points):
-        errors.append("A no-show rating has no feedback per track.")
-    elif track is None and points:
-        errors.append("Choose the track the feedback is for.")
-    elif track is not None:
-        allowed = SUB_FEEDBACK[track]
-        if any(key not in allowed for key in points):
-            errors.append("This feedback point does not belong to the chosen track.")
-        if any(level not in SUB_LEVELS for level in points.values()):
-            errors.append("Each feedback point is strong, ok or work on it.")
-    validate = getattr(ratings_blacklist, "validate_sub_feedback", None)
-    if validate is not None:
-        with suppress(NotImplementedError):
-            errors += [e for e in validate(no_show, track, points) if e not in errors]
+    """FR-13: messages for the student, [] if valid. BWL 3's check of the criteria, scores and
+    comments for the session's format and the chosen track, then the app's own: the track must
+    be one the rated student prepares for (domain/ does not know the profiles)."""
+    errors = ratings_blacklist.validate_sub_feedback(
+        no_show, track, points, slot_format=slot_format
+    )
     if track is not None and track.value not in rated_tracks:
         errors.append("Choose one of the tracks your partner prepares for.")
     return errors

@@ -886,3 +886,246 @@ D, entscheide ich mich klar und schreibe die Entscheidung ausdrücklich in den P
 warum. Ohne diese Klarheit warten womöglich beide aufeinander, oder zwei Personen ändern dieselbe
 Stelle. Hier stand im PR deshalb ausdrücklich, dass C in diesem PR erledigt ist und CS 2 dafür nichts
 mehr tun muss, und dass CS 2 das Threat Model (D) wie angekündigt selbst nachführt.
+
+---
+---
+
+# Issue #36: Teilfeedback pro Ziel-Track (FR-13)
+
+Ab hier arbeite ich an Issue #36 (von CS 2, 30.11.2026), Branch `bwl3/sub-feedback`.
+
+## 2026-12-01: Start von Issue #36, das Problem und die Kriterien
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> Ich will zuerst verstehen, wie die aktuelle Software aufgebaut ist bezüglich Arten von Interviews –
+> kann man sich spezifisch für Technische und Personal-Fit-Interviews anmelden? Je nachdem müsste es ja
+> dann auch andere Kriterien geben. … Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen.
+
+**Problem:** FR-13 verlangt bei der Interview-Performance «detailed sub-feedback points per target
+track». `Rating` hat dafür kein Feld. CS 2 hat die App-Seite in PR #39 gebaut (Formular, Speicherung,
+Anzeige nur für die bewertete Person, FR-16). Die Prüfregel steht dort vorläufig in
+`rules.sub_feedback_errors`, mit einem Anschluss für eine Funktion `validate_sub_feedback` in meinem
+Modul. Sein Entwurf ordnete die Kriterien nur nach dem **Track**.
+
+**Was die Analyse der Software ergab:**
+- Jede Session hat genau **ein Format**: Case Study, Technical oder Personal Fit (Entscheid Session 2,
+  Punkt 4). Das Format ist ein Pflichtfilter der Suche, beide üben dasselbe Format abwechselnd.
+- Der **Track** gehört zur Person, nicht zur Session. Für das Teilfeedback wählt die bewertende Person
+  einen Track der anderen.
+- Folge: Kriterien nur nach Track vermischen die Formate. «Rechnen» lässt sich in einer Personal-Fit-Session
+  nicht bewerten; IB mischte technisches Wissen und die Story «Why IB».
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob man sich für einzelne Interviewarten anmelden kann. Entschieden: Die Kriterien hängen von
+  **Format und Track** ab, damit jedes Kriterium in jeder Session Sinn ergibt.
+- Geprüft, ob Case Studies über die Tracks ähnlich sind. Sie sind es nicht:
+  - Consulting: Geschäftsproblem
+  - IB: Modell aufsetzen und erklären
+  - PE: These aufstellen und begründen
+  - Law: Fallbearbeitung ohne Rechnen
+
+  Darum auch bei Case Study **eigene Kriterien pro Track**. So ist die Struktur einheitlich: jedes Format
+  für jeden Track, je 4 Kriterien. Personal Fit ist für alle Tracks gleich.
+- Kriterien vorerst festgelegt; **die Gruppe muss sie noch absegnen** (vielleicht hat jemand weitere Ideen).
+- **Vorschlag an die Gruppe:** den Track auch auf die Session festlegen. Dann kann man sich gleichzeitig auf
+  IB und Consulting vorbereiten, und die Kriterien sind pro Session eindeutig.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Bei Details der Geschäftslogik, hier den Kriterien für das Teilfeedback, muss ich das
+Fachliche selbst genau verstehen. Die KI füllt Lücken mit Vorschlägen, die plausibel klingen, aber
+unscharf oder falsch sind. Der erste Entwurf ordnete die Kriterien nur nach Track und vermischte damit
+die Formate. Der nächste Vorschlag nannte Case Studies über die Tracks «weitgehend gleich» und fasste IB
+und PE zusammen. Erst durch meine Rückfragen und Hinweise auf Fehler in der Logik wurde das Ergebnis gut:
+Kann man sich für einzelne Formate anmelden? Sind Cases wirklich ähnlich? Bei IB baut man Modelle, bei
+PE stellt man Thesen auf. Darauf hat die KI gut reagiert, die Analyse vertieft und die Vorschläge sauber
+angepasst. Für mich heisst das: Fachliche Entscheidungen treffe ich selbst und prüfe jede Annahme der KI
+gegen mein eigenes Verständnis, statt den ersten Vorschlag zu übernehmen.
+
+---
+
+## 2026-12-01: Kriterien und `validate_sub_feedback` (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> Kriterien passen vorerst so. Gehe so vor wie vorgeschlagen. Klarer Hinweis im PR reicht, begründe es
+> auch.
+
+**Was zurückkam:**
+- `SUB_LEVELS` («strong», «ok», «work_on») und `SUB_FEEDBACK[format][track]`: je 4 Kriterien pro Format
+  und Track, mit englischen Schlüsseln. Case Study und Technical haben pro Track eigene Kriterien,
+  Personal Fit ist für alle gleich.
+- `validate_sub_feedback(no_show, format, track, points) -> list[str]`:
+  - Ein No-Show hat kein Teilfeedback.
+  - Punkte brauchen einen Track.
+  - Jedes Kriterium gehört zum Format der Session und zum gewählten Track.
+  - Jede Stufe ist eine der drei.
+
+  Ob der Track einer der bewerteten Person ist, prüft die App.
+- Die Funktion verlangt das **Format** als Pflichtargument. Der vorbereitete Anschluss von CS 2 (PR #39)
+  übergibt es noch nicht; Hinweis und Begründung im PR.
+- Tests zuerst (14 Testfunktionen, mit allen Kombinationen 40 Fälle), zuerst rot, weil die Funktion fehlte:
+  - Struktur der Tabelle (jedes Format, jeder Track, je 4); Case und Technical pro Track verschieden, Fit gleich
+  - jedes Kriterium in seinem Format und Track gültig
+  - Kriterium eines anderen Tracks / eines anderen Formats ungültig
+  - unbekannte Stufen; Punkte ohne Track; No-Show mit Teilfeedback
+- Gegenprobe mit 6 eingebauten Fehlern, jeder gefunden: Format ignoriert, Track ignoriert, Kriterien nicht
+  geprüft, Stufen nicht geprüft, No-Show nicht geprüft, Punkte ohne Track erlaubt.
+- Ergebnis: 120 Tests im Modul, 100 % (Zeilen und Zweige); ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Bei der Gegenprobe meldete «Track ignoriert» zuerst den falschen Test. Ursache: Die
+eingebauten Fehler «Format ignoriert» und «Track ignoriert» waren genau gleich lang, und die Datei wurde
+in derselben Sekunde neu geschrieben. Python erkannte die Änderung nicht und verwendete die
+zwischengespeicherte kompilierte Fassung (`__pycache__`) des vorherigen Fehlers. Mit gelöschtem Cache und
+`PYTHONDONTWRITEBYTECODE=1` wiederholt: Beide Fehler werden von ihrem eigenen Test gefunden.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, Zusammenspiel mit PR #39 (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** zwei wichtige Befunde, beide zum Zusammenspiel mit dem noch offenen PR #39 von CS 2:
+1. **Absturz nach dem Merge beider PRs:** Der Anschluss der App ruft `validate_sub_feedback(no_show,
+   track, points)` mit drei Argumenten auf, die Funktion erwartete vier (mit Format). Jede Bewertung hätte
+   einen Fehler 500 ergeben.
+   → Behoben: `format` ist jetzt ein optionales Argument mit Namen (`format=`). Ohne Format prüft die
+   Funktion vorerst nur, ob das Kriterium zum Track gehört; mit Format vollständig.
+2. **Die neuen Kriterien lassen sich erst speichern, wenn CS 2 umstellt:** Seine vorläufige Liste in der
+   App (`rules.SUB_FEEDBACK`, nur nach Track, alte Schlüssel) prüft immer zusätzlich, das Frontend hat
+   dieselben Listen. → Im Modul nicht lösbar. CS 2 soll in PR #39 `SUB_FEEDBACK` aus dem Modul als
+   einzige Quelle nehmen und `format=` mitgeben. Klar begründet im PR.
+
+Dazu übernommen:
+- gleicher Wortlaut wie der Platzhalter der App (sonst zwei fast gleiche Meldungen)
+- robust gegen kaputte Eingaben (unbekanntes Format oder unbekannter Track als Text → Fehlermeldung
+  statt Absturz; `points = None` → kein Teilfeedback)
+
+Nicht geändert, im PR genannt: neue Funktion und Konstanten in der Schnittstelle (der Anschluss von CS 2
+sucht genau diese Funktion).
+- Tests zuerst (4 neue; die bestehenden Aufrufe auf `format=` umgestellt). Gegenprobe mit 8 eingebauten
+  Fehlern, jeder gefunden. Ergebnis: 125 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Beim Umstellen der Testaufrufe hat ein Suchen-und-Ersetzen das Format entfernt
+statt es ans Ende zu schieben. Die Datei wurde aus dem letzten Commit wiederhergestellt und die Ersetzung
+mit einem Skript wiederholt, das die Argumente einzeln zerlegt.
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde, und PR (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high), GitHub CLI
+
+**Was zurückkam:**
+- Die zwei wichtigen Befunde betreffen wieder die Abstimmung mit PR #39 und lassen sich nur dort lösen:
+  - Die App-Liste hat andere Schlüssel; CS 2 muss `SUB_FEEDBACK` aus dem Modul übernehmen.
+  - Ohne Format ist die Prüfung nur eine Übergangslösung; die App muss das Format mitgeben, danach soll
+    das Argument Pflicht werden.
+
+  Beides klar und begründet im PR.
+- Übernommen:
+  - Das Argument heisst `slot_format` statt `format` (`format` ist eine eingebaute Python-Funktion).
+  - Format und Track als Text werden umgewandelt, unbekannte Werte ergeben eine Fehlermeldung.
+  - Teilfeedback, das kein Dict ist, ergibt eine Fehlermeldung statt eines Absturzes.
+
+  Mit 3 neuen Tests; Gegenprobe mit 4 eingebauten Fehlern, jeder gefunden.
+- Ergebnis: 128 Tests im Modul, 100 %; ruff grün. Danach gepusht und PR angelegt, mit Punkten für die
+  Gruppe (Kriterien absegnen, Vorschlag Track pro Session) und dem Hinweis an CS 2.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Review von CS 2 zu PR #42 eingebaut (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> vor du es umsetzt, braucht es dann überhaupt die Kriterien zum Track «Other»? … ok verstanden, ja gehe
+> so vor, wie von dir vorgeschlagen, und ändere bei Other nichts
+
+**Ausgangslage:** CS 2 findet die Kriterien pro Format und Track besser als seinen Platzhalter und
+übernimmt sie in PR #39 als einzige Quelle; er bittet, #42 vor #39 zu mergen. Zwei kleine Punkte, danach
+gibt er frei. Den Track pro Session will er nach den offenen PRs in der Gruppe besprechen.
+
+**Was zurückkam:**
+- **`slot_format` ist Pflicht** (Argument mit Namen, ohne Default). Auf `main` ruft noch niemand die
+  Funktion auf, und CS 2 gibt das Format in #39 ohnehin mit. Die Übergangslösung ohne Format, mit der sich
+  Kriterien aller Formate mischen liessen, ist weg.
+- **Eigene Meldung bei unbekanntem Format oder Track** («The track or the format of this session is
+  unknown.») statt der Meldung zum falschen Kriterium. **Ohne Punkte immer `[]`**, bevor Track und Format
+  gelesen werden.
+- Tests angepasst bzw. neu (Pflicht-Argument, eigene Meldung, ohne Punkte gültig). Gegenprobe mit 4
+  eingebauten Fehlern, jeder gefunden. Ergebnis: 130 Tests im Modul, 100 %; ruff grün.
+- **Code-Review vor dem Push**, 3 Kleinigkeiten übernommen (Tests zuerst, zuerst rot):
+  - Nur `None` heisst «kein Teilfeedback»; ein leeres, aber falsches Format (`[]`, `""`) gibt eine
+    Fehlermeldung, statt still durchzugehen.
+  - Ein leerer Track `""` (Formular ohne Auswahl) zählt wie «kein Track» und blockiert keinen No-Show
+    mehr.
+  - Hinweis für den Einbau: `slot_format` vom gebuchten Slot, nie aus der Anfrage; die App prüft, ob der
+    Track zur bewerteten Person gehört; das Teilfeedback ist privat (FR-16).
+
+  Nicht übernommen: die Kriterientabelle schreibgeschützt machen (für dieses Projekt übertrieben). Danach
+  135 Tests im Modul, 100 %.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob es die Kriterien für «Other» überhaupt braucht. Entschieden: behalten. «Other» ist laut FR-3
+  ein wählbarer Track (z. B. Corporate Finance, Tech, Marketing); ohne Kriterien bekämen Studierende mit
+  nur diesem Track kein Teilfeedback, weil die Bewertungsseite nur Tracks mit Kriterien anbietet. Die
+  Kriterien sind dort bewusst allgemein gehalten.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+## 2026-12-01: Merge-Konflikt nach dem Merge von PR #40 gelöst (FR-13, FR-15, FR-26)
+
+**Werkzeug:** Claude Code (Opus 5.5), git, uv, ruff
+**Prompt (gekürzt):**
+> wenn du den Konflikt löst, dann mergst du nicht was in den main, sondern main in den Branch, oder? –
+> bleiben dann alle Teile des AI-Logs erhalten? Das ist äusserst wichtig, und auch andere Files dürfen nicht
+> beschädigt werden … ja, so vorgehen, aber vor dem Push kurz zeigen
+
+**Ausgangslage:** PR #40 (Issue #29) und PR #42 (Issue #36) liefen gleichzeitig und fügten beide etwas ans
+Ende derselben drei Dateien an: `domain/ratings_blacklist.py`, die Testdatei und dieses KI-Log. Nach dem
+Merge von #40 meldete GitHub für #42 «CONFLICTING».
+
+**Was zurückkam:**
+- Richtung: `main` in den Branch `bwl3/sub-feedback` gemergt, `main` selbst bleibt unberührt.
+- Vorher eine Vorschau ohne Änderung (`git merge-tree`): Konflikte nur in den drei Dateien, die übrigen 23
+  auf `main` geänderten Dateien ohne Konflikt. Dann Sicherung (Tag und Kopien der drei Dateien in allen
+  drei Ständen).
+- Git hatte die Einträge beider Seiten im KI-Log ineinander verschachtelt. Da beide Seiten nur angefügt
+  hatten, wurde es zusammengesetzt als gemeinsamer Teil, dann Issue #29, dann Issue #36. Im Modul und in
+  den Tests an jeder Konfliktstelle beide Seiten übernommen.
+- Geprüft per Skript: keine Zeile aus beiden Ständen fehlt im KI-Log und in den Tests; im Modul fehlen nur
+  die 8 Zeilen der alten Zählweise, die #40 durch `_has_scores` ersetzt hat. Alle anderen Dateien gleich
+  wie auf `main` oder im Branch. 823 Tests grün, Modul 151 Tests, 100 %; ruff und Hook grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nachgefragt, in welche Richtung gemergt wird und ob das KI-Log vollständig bleibt; vor dem Push das
+  Ergebnis zeigen lassen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Der Konflikt entstand, weil zwei meiner PRs gleichzeitig ans Ende derselben Dateien
+anfügten; nach dem ersten Merge war er beim zweiten unvermeidlich. Ihn mit KI zu lösen, ging sehr gut: Sie
+hat vorher ohne Risiko gezeigt, welche Dateien betroffen sind, eine Sicherung angelegt, beide Seiten
+übernommen und danach per Skript nachgewiesen, dass keine Zeile verloren ging und keine andere Datei
+verändert wurde. Von Hand wäre das bei über 1000 Zeilen KI-Log mühsam und fehleranfällig gewesen; gerade
+bei Merge-Konflikten ist die KI darum sehr hilfreich.
