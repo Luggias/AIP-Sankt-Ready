@@ -1428,3 +1428,39 @@ das Menü des roten Knopfs ist im Vollbild sichtbar.
 - Danach selbst in Chrome mit echten Geräten getestet (Anna und Ben lokal, die Session auf «in 9 Minuten»
   gelegt): Kamera in der Vorschau ausgesteckt, gedrosselte Verbindung, Mikrofon in den ersten Sekunden,
   Kamera aus, Gerätenamen nach Abmelden und abgelaufener Sitzung. Alle fünf Fälle wie erwartet.
+
+## 2026-12-01: Zeilensperren des Kalender-Ticks gegen Postgres (Branch `cs1/calendar-sync-locks`, offen aus #14)
+
+**Prompt (gekürzt):** Den Postgres-Test für die Zeilensperren von `busy.sync` schreiben, den CS 2 in der Review
+von #14 verlangt hat (SQLite setzt Sperren nicht durch). Ich hatte ihn als Issue nach dem Merge vorgeschlagen,
+angelegt wurde aber weder das Issue noch der Test. Eigener Branch, kein PR.
+
+**Was zurückkam:**
+- 7 Testfälle in `tests/db/test_nfr3_concurrency.py`, im Stil der anderen Postgres-Tests (Threads, `engine`, nur
+  mit `TEST_DATABASE_URL`). Abruf und Parser sind ersetzt. Die Reihenfolge setzen Events, eine Barriere und
+  Postgres selbst (`pg_blocking_pids`: Wartet die andere Verbindung auf meine Sperre?), nicht `sleep`.
+- Trennen oder neuer Link, während der Tick liest (4 Fälle, mit gelesenen Zeiten oder mit Fehler): Die Änderung
+  gewinnt; weder die Belegt-Zeiten noch der Fehler des alten Links kommen zurück. Die Sessions sind wie in der App
+  (`expire_on_commit=False`), sonst würde der Test `populate_existing` gar nicht prüfen.
+- Dasselbe, während der Tick speichert (2 Fälle): Die Änderung wartet auf die Sperre und ersetzt danach, was der
+  Tick gespeichert hat.
+- Zwei Ticks gleichzeitig für denselben Kalender (zwei Repliken beim Wechsel der Revision; `_SYNCING` gilt nur im
+  Prozess): eine Liste von Belegt-Zeiten, `source_synced_at` vom selben Tick. `calendar_sequence` aus dem Auftrag
+  gehört zu den Buchungen (FR-37) und wird von `sync` nicht angefasst, darum nicht geprüft.
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): Ohne die Prüfung «Link unverändert» und ohne
+  `populate_existing` scheitern die vier Fälle beim Lesen, ohne `with_for_update` die zwei beim Speichern und die
+  zwei Ticks (beide Listen gespeichert). Jeder Fall scheitert an mindestens einer der Änderungen.
+- 15 Läufe hintereinander grün, ohne `TEST_DATABASE_URL` übersprungen. Postgres 16 in einem Wegwerf-Container mit
+  Zufallspasswort, `alembic upgrade head`, danach `tests/db` und die ganze Suite dagegen: 774 Tests grün; ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Ohne Sperre kommen beim Trennen während des Speicherns nicht die alten
+Zeiten zurück, wie im ersten Docstring vermutet, sondern Postgres meldet einen Deadlock: Die Änderung hält die
+Zeile der Einstellungen und wartet auf die Belegt-Zeiten, die der Tick schon gelöscht hat; der Tick wartet auf die
+Zeile. Der Docstring sagt das jetzt so.
+
+**Gelernt:** Mit der Sperre hängt das Trennen auch an der Reihenfolge in `disconnect`: zuerst das UPDATE der
+Einstellungen (Autoflush), dann das DELETE der Belegt-Zeiten. Umgekehrt wartet das DELETE auf die vom Tick
+gelöschten Zeilen, sieht danach dessen neue nicht (READ COMMITTED) und lässt sie stehen. Gegenprobe gemacht: Der
+Fall «Trennen beim Speichern» scheitert dann; er hält die Reihenfolge also fest.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Das Ergebnis habe ich noch nicht selbst durchgesehen.

@@ -17,19 +17,20 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, func, select
+from sqlalchemy import create_engine, delete, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 import app.models as m
 from app.auth import SESSION_COOKIE
 from app.db import get_db
 from app.main import create_app
-from app.services import rate_limit, rules
+from app.services import busy, rate_limit, rules
 from app.services.email import get_email_sender
 from app.services.security import new_token
 from domain.types import Format
@@ -387,3 +388,286 @@ def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
             db.execute(delete(m.CalendarSettings).where(m.CalendarSettings.student_id == user_id))
             db.execute(delete(m.User).where(m.User.id == user_id))
             db.commit()
+
+
+# --- FR-31, FR-32: the tick reads a calendar while the student changes it --------------------
+# Review of PR #14 by CS 2: SQLite does not enforce row locks, so busy.sync is tested here. The
+# tick reads the link for up to 20 s without a transaction, then locks the settings row, reads it
+# again and saves only if the link is still the one it read. The fetch and the parser are
+# stubbed; events and Postgres's own lock view (pg_blocking_pids) set the order, not sleeps.
+
+OLD_LINK = "https://calendar.example/old.ics"
+NEW_LINK = "https://calendar.example/new.ics"
+DAY = (datetime.now(UTC) + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def hours(*starts: int) -> list[tuple[datetime, datetime]]:
+    """One-hour busy times starting ``starts`` hours after DAY."""
+    return [(DAY + timedelta(hours=h), DAY + timedelta(hours=h + 1)) for h in starts]
+
+
+STORED = hours(8)  # what the last tick read from the old link
+OLD_NOW = hours(9, 10)  # what the old link says now
+NEW = hours(14)  # what the new link says
+
+# Sessions as in the app (app.db.SessionLocal): objects keep their values after a commit, so the
+# tick sees a change only because it reads the row again (populate_existing).
+AppSession = partial(Session, expire_on_commit=False)
+
+
+@dataclass
+class Connected:
+    student_id: int
+    client: TestClient  # the student, logged in
+    began: datetime  # when the test started
+
+
+@pytest.fixture
+def connected(engine, scenario: Scenario) -> Iterator[Connected]:
+    """The owner of the scenario's slot connected OLD_LINK; the last tick read it 10 minutes ago
+    and stored STORED."""
+    began = datetime.now(UTC)
+    with Session(engine) as db:
+        student_id = db.scalar(select(m.Slot.owner_id).where(m.Slot.id == scenario.slot_id))
+        db.add(
+            m.CalendarSettings(
+                student_id=student_id,
+                source_url=OLD_LINK,
+                source_connected_at=began - timedelta(days=1),
+                source_synced_at=began - timedelta(minutes=10),
+            )
+        )
+        db.add_all(m.BusyTime(student_id=student_id, starts=s, ends=e) for s, e in STORED)
+        db.commit()
+    yield Connected(student_id=student_id, client=scenario.owner, began=began)
+    with Session(engine) as db:
+        db.execute(delete(m.BusyTime).where(m.BusyTime.student_id == student_id))
+        db.execute(delete(m.CalendarSettings).where(m.CalendarSettings.student_id == student_id))
+        db.commit()
+
+
+def busy_times(engine, student_id: int) -> list[tuple[datetime, datetime]]:
+    with Session(engine) as db:
+        rows = db.execute(
+            select(m.BusyTime.starts, m.BusyTime.ends).where(m.BusyTime.student_id == student_id)
+        )
+        return sorted(tuple(row) for row in rows)
+
+
+def settings_row(engine, student_id: int) -> m.CalendarSettings:
+    with Session(engine, expire_on_commit=False) as db:
+        return db.get(m.CalendarSettings, student_id)
+
+
+def blocked_by(engine, pid: int) -> bool:
+    """Another connection waits for a lock that the connection with ``pid`` holds."""
+    with engine.connect() as conn:
+        waiting = text(
+            "SELECT count(*) FROM pg_stat_activity WHERE :pid = ANY(pg_blocking_pids(pid))"
+        )
+        return conn.scalar(waiting, {"pid": pid}) > 0
+
+
+def wait_for(condition, seconds: float = 30) -> None:
+    """Checks ``condition`` until it holds; gives up after ``seconds`` instead of hanging. Only
+    how often it looks depends on time, not what the test sees."""
+    deadline = time.monotonic() + seconds
+    while not condition():
+        if time.monotonic() > deadline:
+            raise TimeoutError("the other side never got there")
+        time.sleep(0.01)
+
+
+def stub_reading(monkeypatch: pytest.MonkeyPatch, tick_fetch=None, tick_busy=None) -> None:
+    """busy.fetch and busy.parse_busy without network and process. The page (connect) reads NEW;
+    the tick calls ``tick_fetch`` first and reads ``tick_busy`` (default OLD_NOW)."""
+
+    def fetch(url: str, user: str = "page") -> bytes:
+        if user == "tick":
+            assert url == OLD_LINK
+            if tick_fetch is not None:
+                tick_fetch()
+        return b"BEGIN:VCALENDAR"
+
+    def parse_busy(ics, start, end, user="page", wait=None):
+        if user == "page":
+            return NEW
+        return tick_busy() if tick_busy is not None else OLD_NOW
+
+    monkeypatch.setattr(busy, "fetch", fetch)
+    monkeypatch.setattr(busy, "parse_busy", parse_busy)
+
+
+def change(connected: Connected, what: str) -> None:
+    """The student disconnects or pastes NEW_LINK, through the API."""
+    if what == "disconnect":
+        assert connected.client.delete("/api/calendar/source").status_code == 204
+    else:
+        body = {"url": NEW_LINK, "consent": True}
+        assert connected.client.put("/api/calendar/source", json=body).status_code == 200
+
+
+def assert_the_change_won(engine, connected: Connected, what: str) -> None:
+    """Nothing of the tick's read of OLD_LINK is left: neither its busy times nor its error."""
+    settings = settings_row(engine, connected.student_id)
+    if what == "disconnect":
+        assert settings.source_url is None
+        assert settings.source_synced_at is None
+        assert busy_times(engine, connected.student_id) == []
+    else:
+        assert settings.source_url == NEW_LINK
+        assert settings.source_synced_at >= connected.began  # the connect, not the old tick
+        assert busy_times(engine, connected.student_id) == NEW
+    assert settings.source_error is None
+
+
+def run_threads(*targets) -> list[str]:
+    """Runs each target in a thread of its own; returns the errors instead of hanging."""
+    errors: list[str] = []
+
+    def run(target) -> None:
+        try:
+            target()
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            errors.append(f"{type(error).__name__}: {error}")
+
+    threads = [threading.Thread(target=run, args=(t,), name=str(i)) for i, t in enumerate(targets)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert not any(thread.is_alive() for thread in threads), "a thread hangs"
+    return errors
+
+
+def tick(engine, student_id: int, now: datetime, session=AppSession) -> None:
+    """What the tick does for one calendar (jobs._sync_due)."""
+    with session(engine) as db:
+        busy.sync(db, db.get(m.CalendarSettings, student_id), now)
+
+
+@pytest.mark.parametrize("scenario", [0], indirect=True)
+@pytest.mark.parametrize("read", ["busy times", "error"])
+@pytest.mark.parametrize("what", ["disconnect", "new link"])
+def test_fr31_a_change_while_the_tick_reads_the_link_wins(
+    engine, connected: Connected, monkeypatch: pytest.MonkeyPatch, what: str, read: str
+):
+    """The student disconnects or pastes a new link while the tick reads the old one; the change
+    commits before the tick saves. The tick reads the row again under the lock, sees another link
+    and saves nothing: neither the old link's busy times nor, if it could not be read, its error.
+    The tick's fetch waits until the change is committed. Fails without the check "link
+    unchanged" in busy.sync, and without populate_existing (the tick would see its old copy)."""
+    reading, changed = threading.Event(), threading.Event()
+
+    def tick_fetch() -> None:
+        reading.set()
+        assert changed.wait(30)
+        if read == "error":
+            raise busy.SourceError("The calendar server answered 404. Is it still published?")
+
+    def student() -> None:
+        assert reading.wait(30)
+        try:
+            change(connected, what)
+        finally:
+            changed.set()
+
+    stub_reading(monkeypatch, tick_fetch)
+    errors = run_threads(lambda: tick(engine, connected.student_id, datetime.now(UTC)), student)
+    assert errors == []
+    assert_the_change_won(engine, connected, what)
+
+
+@pytest.mark.parametrize("scenario", [0], indirect=True)
+@pytest.mark.parametrize("what", ["disconnect", "new link"])
+def test_fr31_a_change_while_the_tick_saves_waits_for_it_and_wins(
+    engine, connected: Connected, monkeypatch: pytest.MonkeyPatch, what: str
+):
+    """The other order: the tick has locked the row, found the link unchanged and is saving when
+    the student disconnects or pastes a new link. The change waits for the lock and then replaces
+    what the tick saved. The tick stops right before its commit until Postgres shows the change
+    waiting for the tick's lock. Fails without with_for_update in busy.sync: the change then takes
+    the settings row first and waits for the busy times the tick deleted, the tick waits for the
+    row, and Postgres stops one of the two (deadlock; checked on 01.12.2026)."""
+    saving, done = threading.Event(), threading.Event()
+    waited: list[bool] = []
+
+    class Saving(Session):
+        commits = 0
+
+        def commit(self) -> None:
+            self.commits += 1
+            if self.commits == 2:  # busy.sync commits first before the fetch, then in store
+                pid = self.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar()
+                saving.set()
+                wait_for(lambda: done.is_set() or blocked_by(engine, pid))
+                waited.append(not done.is_set())
+            super().commit()
+
+    def student() -> None:
+        assert saving.wait(30)
+        try:
+            change(connected, what)
+        finally:
+            done.set()
+
+    stub_reading(monkeypatch)
+    errors = run_threads(
+        lambda: tick(engine, connected.student_id, datetime.now(UTC), Saving), student
+    )
+    assert errors == []
+    assert waited == [True]  # the change waited for the tick's lock
+    assert_the_change_won(engine, connected, what)
+
+
+@pytest.mark.parametrize("scenario", [0], indirect=True)
+def test_fr32_two_ticks_read_the_same_calendar_at_the_same_moment(
+    engine, connected: Connected, monkeypatch: pytest.MonkeyPatch
+):
+    """Two ticks (two replicas during a new revision: jobs._SYNCING holds only within one
+    process) read the same calendar at the same moment. Both are past the fetch before either
+    saves (barrier); the first to save stops before its commit until Postgres shows the other
+    waiting for its lock. With the lock the second waits, reads the row again and replaces what
+    the first saved: one set of busy times, and source_synced_at from the same tick. Fails without
+    with_for_update: both delete the old busy times, and both sets end up stored."""
+    read = {"0": hours(9, 10), "1": hours(11, 12)}  # what each tick read
+    nows = {"0": datetime.now(UTC), "1": datetime.now(UTC) + timedelta(seconds=1)}
+    barrier = threading.Barrier(2, timeout=30)
+    done = {name: threading.Event() for name in read}
+    saved: list[str] = []
+
+    class Saving(Session):
+        commits = 0
+
+        def commit(self) -> None:
+            self.commits += 1
+            if self.commits != 2:  # busy.sync commits first before the fetch, then in store
+                return super().commit()
+            me = threading.current_thread().name
+            other = done["1" if me == "0" else "0"]
+            pid = self.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar()
+            wait_for(lambda: other.is_set() or blocked_by(engine, pid))
+            super().commit()
+            saved.append(me)
+
+    def run_tick() -> None:
+        me = threading.current_thread().name
+        try:
+            tick(engine, connected.student_id, nows[me], Saving)
+        finally:
+            done[me].set()
+
+    stub_reading(
+        monkeypatch,
+        tick_fetch=barrier.wait,
+        tick_busy=lambda: read[threading.current_thread().name],
+    )
+    errors = run_threads(run_tick, run_tick)
+    assert errors == []
+    assert len(saved) == 2
+    last = saved[-1]
+    assert busy_times(engine, connected.student_id) == read[last]
+    settings = settings_row(engine, connected.student_id)
+    assert settings.source_url == OLD_LINK
+    assert settings.source_synced_at == nows[last]
+    assert settings.source_error is None
