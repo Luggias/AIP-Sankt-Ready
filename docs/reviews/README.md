@@ -21,7 +21,10 @@ Kontext der Autorin oder des Autors, mit `/code-review` und `/security-review`.
 | [#30](2026-11-30-pr30-cv-sequence.md) | Sequenzdiagramm CV-Upload | CS 2 | CS 2 unabhängig (2 Runden), CS 1 | freigegeben und gemergt 30.11. |
 | [#31](2026-11-30-pr31-emails.md) | Erinnerung FR-9 (Paket H, Teil 1) | CS 2 | CS 2 unabhängig (3 Runden), CS 1 (3 Runden) | freigegeben und gemergt 30.11. |
 | [#33](2026-11-30-pr33-mail-texts.md) | Bestätigung FR-8, Namen, Kalender-Mail (Paket H, Teil 2) | CS 2 | CS 2 unabhängig, CS 1 (2 Runden) | freigegeben und gemergt 30.11. |
-| [#34](2026-11-30-pr34-call-ui.md) | Videocall: Vorschau, Join, Vollbild | CS 1 | CS 2 unabhängig | **offen** (Umsetzung da, zweite Runde läuft) |
+| [#34](2026-11-30-pr34-call-ui.md) | Videocall: Vorschau, Join, Vollbild | CS 1 | CS 2 unabhängig (2 Runden) | freigegeben und gemergt 1.12. |
+| #35 | Mail-Budget, FR-29 als Sammelmail, 15 Buchungen | CS 1 | CS 2 unabhängig (2 Runden, mit Messungen) | **offen** (Umsetzung der zweiten Runde da, ohne eigenes Protokoll) |
+
+Die Protokolle reichen bis zum Stand vom 1.12.2026, 09:30 UTC.
 
 Dazu der Systemtest [NFR-7 und NFR-8](nfr7-nfr8-systemtest.md) (CS 1 mit BWL 2).
 

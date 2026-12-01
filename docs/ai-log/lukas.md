@@ -539,3 +539,19 @@ war schon veraltet (CS 1 hatte neun Minuten nach meinem Commit geantwortet); bei
 Instanzen als meine eigenen; «jede Runde vollständig umgesetzt» war zu stark; bei noch offenen Punkten (#32) standen
 Zahlen, die fast wie eine Anleitung lesen, jetzt nur die Art des Problems; «echte Grenze ist das Spend Limit» und
 «Tagesdeckel 200» klangen fester, als sie sind; drei Formulierungen nicht neutral.
+
+## 2026-12-01: Review-Protokolle, Review von #38 durch CS 1
+
+**Prompt (gekürzt):** > Thierry hat auch einiges reviewed.
+
+**Was zurückkam:** Das Protokoll zu #34 ist nachgeführt (zweite Runde, sechs kleine Punkte, Umsetzung, Merge am
+1.12. um 09:01 UTC), im Index steht #34 als gemergt und #35 als offen, dazu der Stand, bis zu dem die Protokolle
+reichen.
+
+**Was ich geprüft oder korrigiert habe:** Daten, Commits und die sechs Punkte direkt aus den Reviews und Commits
+von #34 auf GitHub gelesen, nicht aus dem Gedächtnis. Die Angabe «alle fünf Fälle wie erwartet» stammt aus der
+Review von CS 1, ich habe den Gerätetest nicht selbst gemacht.
+
+**Fehler / Debugging:** Keine.
+
+**Gelernt:** Ein Protokoll mit «offen» veraltet schnell; im Index den Stand mit Datum nennen.
