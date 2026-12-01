@@ -723,8 +723,8 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
   Filter rot); Hinweis, wenn der Bogen lädt oder nicht geladen werden kann; im Bogen steht, dass seine Scores das
   Niveau für ein Angebot messen (oben auf der Seite gilt «1 = poor, 5 = excellent»); die erhaltene Bewertung nennt,
   was 3 und 5 heissen; kein leeres `<dd>`; «Tap a chosen score again» nach oben; Hinweis bei mehreren Tracks; auf
-  dem Handy Name über den Knöpfen. Nicht umgesetzt: Zeichenzähler (500 reichen, `maxLength` schneidet nichts ab,
-  was getippt wurde).
+  dem Handy Name über den Knöpfen. Nicht umgesetzt: Zeichenzähler; beim Tippen hält `maxLength` bei 500 an, ein
+  längerer eingefügter Text wird aber still gekürzt (offen, im PR erwähnt).
 - **Fehler von mir:** `npx prettier --write` ohne Konfiguration hatte die drei Dateien auf Semikolons und 80
   Spalten umformatiert, das halbe Diff war Formatierung. Mit `--no-semi --print-width 120` ändert Prettier die
   alten Fassungen dieser Dateien nicht; damit neu formatiert.
