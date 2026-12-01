@@ -823,15 +823,13 @@ def test_fr26_no_show_without_sub_feedback_is_valid():
     assert validate_sub_feedback(True, None, {}, slot_format=Format.CASE) == []
 
 
-def test_fr13_call_of_the_app_hook_without_format_still_works():
-    """Code-Review: Der Anschluss von CS 2 (PR #39) ruft heute
-    validate_sub_feedback(no_show, track, points) ohne Format auf. Das darf nicht
-    abstürzen. Ohne Format gilt vorerst: Das Kriterium gehört zum Track, egal in
-    welchem Format. Die genaue Prüfung kommt, sobald die App format= mitgibt."""
-    assert validate_sub_feedback(False, None, {}) == []
-    assert validate_sub_feedback(False, Track.IB, {"model_setup": "ok"}) == []
-    assert validate_sub_feedback(False, Track.IB, {"accounting": "ok"}) == []
-    assert len(validate_sub_feedback(False, Track.IB, {"structure": "ok"})) == 1
+def test_fr13_slot_format_is_required():
+    """Review CS 2 (PR #42): slot_format ist Pflicht. Ohne Format liessen sich
+    Kriterien aller Formate mischen (z. B. IB-Technical und IB-Case in einer
+    Session). Auf main ruft noch niemand die Funktion auf, CS 2 gibt das Format in
+    PR #39 mit; eine Übergangslösung braucht es nicht."""
+    with pytest.raises(TypeError):
+        validate_sub_feedback(False, Track.IB, {"accounting": "ok", "model_setup": "strong"})
 
 
 def test_fr13_wrong_criterion_has_the_same_text_as_the_app():
@@ -852,8 +850,19 @@ def test_fr13_format_and_track_as_text_are_understood(fmt, track):
 
 
 @pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
-def test_fr13_unknown_format_or_track_gives_an_error_not_a_crash(fmt, track):
-    assert len(validate_sub_feedback(False, track, {"model_setup": "ok"}, slot_format=fmt)) == 1
+def test_fr13_unknown_format_or_track_gives_its_own_error(fmt, track):
+    """Review CS 2 (PR #42): Ein unbekanntes Format oder ein unbekannter Track
+    bekommt eine eigene Meldung, nicht die zum falschen Kriterium."""
+    assert validate_sub_feedback(False, track, {"model_setup": "ok"}, slot_format=fmt) == [
+        "The track or the format of this session is unknown."
+    ]
+
+
+@pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
+def test_fr13_no_points_is_valid_even_with_unknown_format_or_track(fmt, track):
+    """Review CS 2 (PR #42): Ohne Punkte gibt es nichts zu prüfen, also [],
+    bevor Track und Format gelesen werden."""
+    assert validate_sub_feedback(False, track, {}, slot_format=fmt) == []
 
 
 def test_fr13_points_that_are_not_a_dict_give_an_error_not_a_crash():

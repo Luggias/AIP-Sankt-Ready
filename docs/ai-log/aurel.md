@@ -793,3 +793,37 @@ mit einem Skript wiederholt, das die Argumente einzeln zerlegt.
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Review von CS 2 zu PR #42 eingebaut (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> vor du es umsetzt, braucht es dann überhaupt die Kriterien zum Track «Other»? … ok verstanden, ja gehe
+> so vor, wie von dir vorgeschlagen, und ändere bei Other nichts
+
+**Ausgangslage:** CS 2 findet die Kriterien pro Format und Track besser als seinen Platzhalter und
+übernimmt sie in PR #39 als einzige Quelle; er bittet, #42 vor #39 zu mergen. Zwei kleine Punkte, danach
+gibt er frei. Den Track pro Session will er nach den offenen PRs in der Gruppe besprechen.
+
+**Was zurückkam:**
+- **`slot_format` ist Pflicht** (Argument mit Namen, ohne Default). Auf `main` ruft noch niemand die
+  Funktion auf, und CS 2 gibt das Format in #39 ohnehin mit. Die Übergangslösung ohne Format, mit der sich
+  Kriterien aller Formate mischen liessen, ist weg.
+- **Eigene Meldung bei unbekanntem Format oder Track** («The track or the format of this session is
+  unknown.») statt der Meldung zum falschen Kriterium. **Ohne Punkte immer `[]`**, bevor Track und Format
+  gelesen werden.
+- Tests angepasst bzw. neu (Pflicht-Argument, eigene Meldung, ohne Punkte gültig). Gegenprobe mit 4
+  eingebauten Fehlern, jeder gefunden. Ergebnis: 130 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gefragt, ob es die Kriterien für «Other» überhaupt braucht. Entschieden: behalten. «Other» ist laut FR-3
+  ein wählbarer Track (z. B. Corporate Finance, Tech, Marketing); ohne Kriterien bekämen Studierende mit
+  nur diesem Track kein Teilfeedback, weil die Bewertungsseite nur Tracks mit Kriterien anbietet. Die
+  Kriterien sind dort bewusst allgemein gehalten.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
