@@ -1091,3 +1091,41 @@ gibt er frei. Den Track pro Session will er nach den offenen PRs in der Gruppe b
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+## 2026-12-01: Merge-Konflikt nach dem Merge von PR #40 gelöst (FR-13, FR-15, FR-26)
+
+**Werkzeug:** Claude Code (Opus 5.5), git, uv, ruff
+**Prompt (gekürzt):**
+> wenn du den Konflikt löst, dann mergst du nicht was in den main, sondern main in den Branch, oder? –
+> bleiben dann alle Teile des AI-Logs erhalten? Das ist äusserst wichtig, und auch andere Files dürfen nicht
+> beschädigt werden … ja, so vorgehen, aber vor dem Push kurz zeigen
+
+**Ausgangslage:** PR #40 (Issue #29) und PR #42 (Issue #36) liefen gleichzeitig und fügten beide etwas ans
+Ende derselben drei Dateien an: `domain/ratings_blacklist.py`, die Testdatei und dieses KI-Log. Nach dem
+Merge von #40 meldete GitHub für #42 «CONFLICTING».
+
+**Was zurückkam:**
+- Richtung: `main` in den Branch `bwl3/sub-feedback` gemergt, `main` selbst bleibt unberührt.
+- Vorher eine Vorschau ohne Änderung (`git merge-tree`): Konflikte nur in den drei Dateien, die übrigen 23
+  auf `main` geänderten Dateien ohne Konflikt. Dann Sicherung (Tag und Kopien der drei Dateien in allen
+  drei Ständen).
+- Git hatte die Einträge beider Seiten im KI-Log ineinander verschachtelt. Da beide Seiten nur angefügt
+  hatten, wurde es zusammengesetzt als gemeinsamer Teil, dann Issue #29, dann Issue #36. Im Modul und in
+  den Tests an jeder Konfliktstelle beide Seiten übernommen.
+- Geprüft per Skript: keine Zeile aus beiden Ständen fehlt im KI-Log und in den Tests; im Modul fehlen nur
+  die 8 Zeilen der alten Zählweise, die #40 durch `_has_scores` ersetzt hat. Alle anderen Dateien gleich
+  wie auf `main` oder im Branch. 823 Tests grün, Modul 151 Tests, 100 %; ruff und Hook grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nachgefragt, in welche Richtung gemergt wird und ob das KI-Log vollständig bleibt; vor dem Push das
+  Ergebnis zeigen lassen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** Der Konflikt entstand, weil zwei meiner PRs gleichzeitig ans Ende derselben Dateien
+anfügten; nach dem ersten Merge war er beim zweiten unvermeidlich. Ihn mit KI zu lösen, ging sehr gut: Sie
+hat vorher ohne Risiko gezeigt, welche Dateien betroffen sind, eine Sicherung angelegt, beide Seiten
+übernommen und danach per Skript nachgewiesen, dass keine Zeile verloren ging und keine andere Datei
+verändert wurde. Von Hand wäre das bei über 1000 Zeilen KI-Log mühsam und fehleranfällig gewesen; gerade
+bei Merge-Konflikten ist die KI darum sehr hilfreich.
