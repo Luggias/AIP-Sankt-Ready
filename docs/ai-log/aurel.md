@@ -722,3 +722,38 @@ zwischengespeicherte kompilierte Fassung (`__pycache__`) des vorherigen Fehlers.
 `PYTHONDONTWRITEBYTECODE=1` wiederholt: Beide Fehler werden von ihrem eigenen Test gefunden.
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review vor dem Push, Zusammenspiel mit PR #39 (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+
+**Was zurückkam:** zwei wichtige Befunde, beide zum Zusammenspiel mit dem noch offenen PR #39 von CS 2:
+1. **Absturz nach dem Merge beider PRs:** Der Anschluss der App ruft `validate_sub_feedback(no_show,
+   track, points)` mit drei Argumenten auf, die Funktion erwartete vier (mit Format). Jede Bewertung hätte
+   einen Fehler 500 ergeben.
+   → Behoben: `format` ist jetzt ein optionales Argument mit Namen (`format=`). Ohne Format prüft die
+   Funktion vorerst nur, ob das Kriterium zum Track gehört; mit Format vollständig.
+2. **Die neuen Kriterien lassen sich erst speichern, wenn CS 2 umstellt:** Seine vorläufige Liste in der
+   App (`rules.SUB_FEEDBACK`, nur nach Track, alte Schlüssel) prüft immer zusätzlich, das Frontend hat
+   dieselben Listen. → Im Modul nicht lösbar. CS 2 soll in PR #39 `SUB_FEEDBACK` aus dem Modul als
+   einzige Quelle nehmen und `format=` mitgeben. Klar begründet im PR.
+
+Dazu übernommen:
+- gleicher Wortlaut wie der Platzhalter der App (sonst zwei fast gleiche Meldungen)
+- robust gegen kaputte Eingaben (unbekanntes Format oder unbekannter Track als Text → Fehlermeldung
+  statt Absturz; `points = None` → kein Teilfeedback)
+
+Nicht geändert, im PR genannt: neue Funktion und Konstanten in der Schnittstelle (der Anschluss von CS 2
+sucht genau diese Funktion).
+- Tests zuerst (4 neue; die bestehenden Aufrufe auf `format=` umgestellt). Gegenprobe mit 8 eingebauten
+  Fehlern, jeder gefunden. Ergebnis: 125 Tests im Modul, 100 %; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Beim Umstellen der Testaufrufe hat ein Suchen-und-Ersetzen das Format entfernt
+statt es ans Ende zu schieben. Die Datei wurde aus dem letzten Commit wiederhergestellt und die Ersetzung
+mit einem Skript wiederholt, das die Argumente einzeln zerlegt.
+
+**Gelernt:** _(selbst ergänzen)_
