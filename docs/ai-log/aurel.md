@@ -686,7 +686,13 @@ abhängt und das Modul nur `types.py` und die Standardbibliothek nutzen darf.
 vielen gleichzeitigen Dateiänderungen (Pull) entstehen Konfliktkopien. Abhilfe auf Dauer: das Repo
 ausserhalb von iCloud klonen.
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** Ein Git-Repository gehört nicht in einen synchronisierten Ordner wie iCloud Drive. iCloud
+und Git schreiben gleichzeitig in dieselben Dateien, und iCloud legt dann eigene Kopien an («Dateiname 2»,
+auch im versteckten `.git`-Ordner) oder eigene Hilfsdateien. Das ist mir mehrmals passiert: `.coverage 2`
+nach einem Testlauf (28.11.) und 155 Kopien nach dem Pull von `main` (01.12.). Solche Kopien können
+unbemerkt in einen Commit geraten (`git add -A`) oder Tests und Werkzeuge stören. Die Versionierung und
+das Backup übernimmt ohnehin GitHub. Beim nächsten Projekt klone ich das Repository darum von Anfang an in
+einen lokalen, nicht synchronisierten Ordner (z. B. `~/dev/`).
 
 ---
 
@@ -744,6 +750,8 @@ ausserhalb von iCloud klonen.
   - Die Route prüft nur noch den Videocall-Teil, der App-Einstellungen braucht. Die Konstante
     `NO_AGREED_SETUP` fällt weg.
   - Ergebnis: eine Meldung statt zwei; die Tests von CS 2 bleiben unverändert grün.
+  - *Später geändert (siehe die zwei nächsten Einträge):* Die Route prüft wieder die ganze Regel als
+    zweite Absicherung, und der Text steht nur noch einmal, als Konstante im Modul.
 - Gegenprobe mit drei eingebauten Fehlern, jeder gefunden, teils auch von den API-Tests: Regel fehlt im
   Modul; eine Zustimmung reicht; Regel gilt auch für normale Bewertungen.
 - Ergebnis: 100 Tests im Modul, Modul und Route 100 %; gesamt 767 passed; ruff grün.
@@ -784,5 +792,33 @@ Tests des Moduls.
 **Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
 
 **Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Code-Review, zweite Runde (FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), `/code-review` (Stufe high)
+**Prompt (gekürzt):** – (gleicher Auftrag: vor dem Push das Code-Review laufen lassen)
+
+**Was zurückkam:** wieder nur Kleinigkeiten, 3 übernommen:
+- **Rückschritt durch die zweite Absicherung behoben:** Mit «nur melden, wenn das Modul nichts gemeldet
+  hat» fehlte bei einem No-Show mit zusätzlichem Fehler (z. B. Freitext) die Videocall-Meldung. Die
+  Person hätte zweimal korrigieren müssen. Jetzt kommt die Videocall-Meldung immer; nur «beide müssen
+  zustimmen» wird unterdrückt, wenn das Modul schon etwas gemeldet hat.
+- **Ein Text statt zwei:** Die Meldung steht als Konstante `NO_SHOW_NEEDS_AGREED_SETUP` im Modul; die
+  Route übernimmt sie, statt eine eigene Kopie zu führen.
+- **KI-Log:** Beim Eintrag «Option A» steht jetzt, dass er durch die späteren Einträge überholt ist.
+- **Neuer API-Test** für die zweite Absicherung: Meldet das Modul nichts, lehnt die Route den No-Show ohne
+  Setup trotzdem ab, ohne Punkt. Mit Mutation geprüft (ohne die Zeile in der Route wird er rot).
+- Nicht geändert: Die App ruft `ratings_with_scores` noch nicht auf, das übernimmt CS 2. Darum im PR
+  «Refs #29» statt «Closes #29». Erweiterte Schnittstelle und Docstring wurden im Issue gewünscht.
+- Ergebnis: Modul und Route 100 %; gesamt 769 passed; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** Meine eigene Korrektur aus der ersten Runde (`and not errors`) hatte einen
+Nebeneffekt, den erst die zweite Runde gefunden hat: Sie unterdrückte auch die Videocall-Meldung.
 
 **Gelernt:** _(selbst ergänzen)_

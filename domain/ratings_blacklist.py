@@ -45,6 +45,11 @@ PUBLIC_SCORES = ("punctuality", "engagement", "preparation")  # FR-15, FR-16
 MIN_RATINGS_FOR_SCORES = 3  # FR-15
 MAX_POINTS = 3  # FR-28: suspended when a student has MORE than this
 SUSPENSION = timedelta(days=120)  # FR-28 (Session 2)
+# Issue #29: the app shows this text as it is (also used by app/api/ratings.py)
+NO_SHOW_NEEDS_AGREED_SETUP = (
+    "A no-show can only be reported when you both agreed on the setup. "
+    "You can still rate the session."
+)
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
 
@@ -105,10 +110,7 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # report the other as a no-show. The video-call part of this rule needs
         # the app's settings and stays in the app (ratings.no_show_allowed).
         if not {owner, booker} <= booking.agreed:
-            errors.append(
-                "A no-show can only be reported when you both agreed on the setup. "
-                "You can still rate the session."
-            )
+            errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
     elif not all(_is_score(v) for v in values):
         errors.append("All four scores must be whole numbers from 1 to 5.")
 

@@ -465,6 +465,21 @@ def test_fr26_no_no_show_without_an_agreed_setup(pair, db: Session):
     assert rate(ben, booking, **GOOD).status_code == 201  # rating it normally still works
 
 
+def test_fr26_route_still_refuses_a_no_show_without_setup_if_the_domain_does_not(
+    pair, db: Session, monkeypatch
+):
+    """Issue #29 (BWL 3): validate_rating refuses a no-show without a setup both agreed to. The
+    route checks the rule as well, as a second line of defence for A12: if the domain check is
+    ever loosened, the no-show is still refused with one clear message and no point is stored."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=1), agreed=False)
+    monkeypatch.setattr(ratings_blacklist, "validate_rating", lambda *_: [])
+    response = rate(ben, booking, no_show=True)
+    assert response.status_code == 422
+    assert response.json()["detail"] == ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP
+    assert db.scalar(select(m.Point)) is None
+
+
 def test_fr26_no_no_show_after_a_change_of_the_setup_shortly_before(pair, db: Session):
     """Both agreed; Ben changes the link just before the start, so Anna's agreement is gone and
     she had the old link only. Ben cannot report her (independent security review)."""
