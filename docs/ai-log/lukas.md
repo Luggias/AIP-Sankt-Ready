@@ -603,3 +603,36 @@ Die unabhängigen Reviews (Code und Security) der Änderung: im Build importiere
 Kommentar in `lib/auth.ts` zeigte noch auf `main.tsx`, korrigiert. Die Security-Review nennt zwei ältere Punkte der
 Call-Seite (Token bleibt im offenen Tab, wenn man in einem anderen Tab abmeldet; ein Eintrag des Zoom-SDK in
 `sessionStorage`), beide an CS 1 weitergegeben, nicht hier gelöst.
+
+## 2026-12-01: FR-13 Teilfeedback wie ein Feedbackbogen, Commit auf #42 (BWL 3)
+
+**Prompt (gekürzt):** > #42 möchte ich doch noch nicht mergen. Feedbacks an diesem Vorbild strukturieren
+(Feedbackbogen eines Case-Interviews, insb. für Consulting, ähnlich für die anderen Tracks). Ausserdem überall
+Freitext ermöglichen. Entscheide: Skala 1–5 mit Ankern, Kommentar pro Kriterium plus Zusammenfassung, weiter pro
+Format und Track, ich committe direkt auf #42.
+
+**Was zurückkam:** In `domain/ratings_blacklist.py` (Modul von BWL 3) ersetzt ein Score 1–5 und ein Kommentar pro
+Kriterium die drei Stufen «strong / ok / work_on». Consulting-Case: Structuring, Math, Judgement and insights,
+Creativity, Synthesis, Case leadership; die anderen Tracks analog mit eigenen Kriterien; Technical und Fit mit je 4.
+Jede Liste endet mit dem allgemeinen Eindruck (Presence, Communication). Name und Anker für 1, 3 und 5 stehen als
+`SUB_CRITERIA` im Modul, die Bedeutung der Skala als `SUB_SCALE`, damit die Seite sie von dort nimmt statt einer
+eigenen Liste. Die Zusammenfassung ist das bestehende Freitextfeld der Bewertung.
+
+**Was ich geprüft oder korrigiert habe:** Die Anker sind eigene Formulierungen, nicht vom Vorbild abgeschrieben;
+übernommen sind nur der Aufbau und gängige Namen der Kriterien. Leere Einträge (ohne Score und ohne Kommentar)
+werden abgelehnt, sonst sähe die bewertete Person leere Zeilen. 6 Mutationen der neuen Prüfung, jede von einem Test
+gefunden. Auf `main` ruft noch niemand die Funktion auf; #39 stellt danach auf das Modul um.
+
+**Fehler / Debugging:** Ein neuer Testname war schon vergeben (`test_fr13_score_outside_1_to_5_is_invalid` für die
+vier Scores); ruff meldete die Neudefinition, umbenannt in `test_fr13_sub_score_…`.
+
+**Gelernt:** Wenn Namen und Anker im Modul stehen, muss die Seite sie nur anzeigen. Die unabhängige Code-Review
+korrigierte meine erste Annahme: TypeScript kann die Python-Konstanten nicht importieren, die Seite braucht dafür
+einen Endpunkt (in #39), sonst kommt die zweite Liste zurück.
+Die unabhängigen Reviews (Code und Security) fanden ausserdem: `comment: null` wurde abgelehnt, `score: null` nicht;
+ein unlesbarer Eintrag gab zwei Meldungen; Kommentare aus unsichtbaren Zeichen (Zero-Width Space) galten als
+Kommentar, NUL hätte Postgres mit einem 500 scheitern lassen, Richtungszeichen können Text umdrehen; bei Personal
+Fit musste man einen Track wählen, der nichts ändert; einige Anker wiederholten sich («Basics unclear» fünfmal),
+«Explaining» doppelte «Communication». Alles behoben, 6 weitere Mutationen, jede gefunden. Was #39 für die
+Kommentare braucht (Schema mit 8 Einträgen, Strip, Ausgabe nur an die bewertete Person, nie in Mails oder Logs),
+steht für die Umstellung von #39 an.
