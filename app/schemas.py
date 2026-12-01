@@ -448,6 +448,14 @@ class RatingOut(BaseModel):
 Scores = dict[str, float]  # FR-15: punctuality, engagement, preparation (averages)
 
 
+class SubPointOut(BaseModel):
+    """FR-13: a stored criterion as it is, without the limits of the request: a later change of
+    BWL 3's limits must not make older ratings unreadable (independent review of #39)."""
+
+    score: int | None = None
+    comment: str | None = None
+
+
 class CriterionOut(BaseModel):
     label: str
     low: str  # what a 1 looks like
@@ -480,7 +488,7 @@ class ReceivedRatingOut(BaseModel):
     performance: int | None  # FR-16: private
     feedback: str  # FR-16: private
     track: Track | None = None  # FR-13: private, like performance; none for personal fit
-    sub_feedback: dict[str, SubPoint] = {}
+    sub_feedback: dict[str, SubPointOut] = {}
 
 
 class ReceivedOut(BaseModel):

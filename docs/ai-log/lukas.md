@@ -717,3 +717,14 @@ aus #42 umstellen).
 
 **Gelernt:** Eine geteilte Test-Fixture legt Annahmen fest, die man nicht sieht (hier das Format). Ein Test, der
 etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture statt der Regel.
+- **Unabhängige Reviews (Code und Security):** keine wichtigen Befunde. Umgesetzt: Ausgabe mit eigenem,
+  nachsichtigem Modell (`SubPointOut`), damit spätere Grenzen des Moduls alte Bewertungen nicht unlesbar machen;
+  gespeicherte Einträge nur mit `score` und `comment` (Test mit einer Zeile des ersten Entwurfs, Gegenprobe: ohne
+  Filter rot); Hinweis, wenn der Bogen lädt oder nicht geladen werden kann; im Bogen steht, dass seine Scores das
+  Niveau für ein Angebot messen (oben auf der Seite gilt «1 = poor, 5 = excellent»); die erhaltene Bewertung nennt,
+  was 3 und 5 heissen; kein leeres `<dd>`; «Tap a chosen score again» nach oben; Hinweis bei mehreren Tracks; auf
+  dem Handy Name über den Knöpfen. Nicht umgesetzt: Zeichenzähler (500 reichen, `maxLength` schneidet nichts ab,
+  was getippt wurde).
+- **Fehler von mir:** `npx prettier --write` ohne Konfiguration hatte die drei Dateien auf Semikolons und 80
+  Spalten umformatiert, das halbe Diff war Formatierung. Mit `--no-semi --print-width 120` ändert Prettier die
+  alten Fassungen dieser Dateien nicht; damit neu formatiert.

@@ -143,15 +143,23 @@ def sub_feedback_received(
     db: Session, student_id: int, booking_ids: Iterable[int]
 ) -> dict[int, tuple[str | None, dict[str, dict]]]:
     """FR-13, FR-16: per booking, the track and the feedback sheet the student received there (one
-    rating per booking can be about them). Only for the student themselves. Entries of the first
-    draft (a level as text, only ever in local databases) are left out."""
+    rating per booking can be about them). Only for the student themselves. Only the score and the
+    comment of each criterion; entries of the first draft (a level as text, only ever in local
+    databases) are left out."""
     rows = db.execute(
         select(m.Rating.booking_id, m.Rating.track, m.Rating.sub_feedback).where(
             m.Rating.rated_id == student_id, m.Rating.booking_id.in_(list(booking_ids))
         )
     )
     return {
-        booking: (track, {k: v for k, v in (sub or {}).items() if isinstance(v, dict)})
+        booking: (
+            track,
+            {
+                key: {part: point.get(part) for part in ("score", "comment")}
+                for key, point in (sub or {}).items()
+                if isinstance(point, dict)
+            },
+        )
         for booking, track, sub in rows
     }
 

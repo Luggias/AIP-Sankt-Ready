@@ -216,3 +216,21 @@ def test_fr16_the_sheet_stays_hidden_until_revealed_also_in_the_overview(pair, d
     assert received["track"] == "consulting"
     assert received["sub_feedback"]["structuring"]["comment"] == "Clear tree,\nbut slow to start."
     assert "slow to start" not in anna.get("/api/overview").text  # Anna's own sheet stays hers
+
+
+def test_fr13_old_or_odd_stored_entries_do_not_break_the_pages(pair, db: Session):
+    """Rows of the first draft ({"math": "ok"}, only ever in local databases) and stored entries
+    with other keys: /ratings/received and the overview still answer, with what can be read
+    (independent reviews of #39)."""
+    anna, ben, anna_id, _ = pair
+    booking = case(db, anna, ben)
+    assert rate(anna, booking, **GOOD | {"track": "consulting", "sub_feedback": POINTS}).is_success
+    assert rate(ben, booking, **GOOD).status_code == 201
+    row = db.scalar(
+        select(m.Rating).where(m.Rating.booking_id == booking, m.Rating.rater_id == anna_id)
+    )
+    row.sub_feedback = {"math": "ok", "synthesis": {"score": 4, "level": "x"}}
+    db.commit()
+    (received,) = ben.get("/api/ratings/received").json()["ratings"]
+    assert received["sub_feedback"] == {"synthesis": {"score": 4, "comment": None}}
+    assert overview_entry(ben, booking)["received"]["sub_feedback"] == received["sub_feedback"]

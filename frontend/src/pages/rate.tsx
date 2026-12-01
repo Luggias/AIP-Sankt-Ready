@@ -1,11 +1,11 @@
-import { type FormEvent, useEffect, useId, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { type FormEvent, useEffect, useId, useState } from "react"
+import { Link, useNavigate, useParams } from "react-router"
 
-import { AppShell, SessionTime } from "@/components/app-shell";
-import { Choices, FormError } from "@/components/form";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { errorMessage, type Format, type Track } from "@/lib/auth";
+import { AppShell, SessionTime } from "@/components/app-shell"
+import { Choices, FormError } from "@/components/form"
+import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { errorMessage, type Format, type Track } from "@/lib/auth"
 import {
   MAX_FEEDBACK,
   type RatingInput,
@@ -16,13 +16,13 @@ import {
   sheetFor,
   useRate,
   useSubSheet,
-} from "@/lib/ratings";
-import { label, useOverview } from "@/lib/slots";
-import { formatDay, formatMoment } from "@/lib/time";
+} from "@/lib/ratings"
+import { label, useOverview } from "@/lib/slots"
+import { formatDay, formatMoment } from "@/lib/time"
 
-const LEVELS = ["1", "2", "3", "4", "5"] as const;
-type Level = (typeof LEVELS)[number];
-const OPTIONS = LEVELS.map((value) => ({ value, label: value }));
+const LEVELS = ["1", "2", "3", "4", "5"] as const
+type Level = (typeof LEVELS)[number]
+const OPTIONS = LEVELS.map((value) => ({ value, label: value }))
 
 /**
  * Package G (CS 2), FR-13 and FR-26: four scores from 1 to 5 and written feedback, or "did not
@@ -30,38 +30,23 @@ const OPTIONS = LEVELS.map((value) => ({ value, label: value }));
  * says so before sending. The rules (who, when, what) are checked by the server (validate_rating).
  */
 export function RatePage() {
-  const id = Number(useParams().id);
-  const overview = useOverview();
-  const session =
-    overview.data &&
-    [...overview.data.past, ...overview.data.upcoming].find((s) => s.id === id);
+  const id = Number(useParams().id)
+  const overview = useOverview()
+  const session = overview.data && [...overview.data.past, ...overview.data.upcoming].find((s) => s.id === id)
 
   return (
     <AppShell title="Rate the session">
-      {overview.isPending && (
-        <p className="text-muted-foreground">Loading the session…</p>
-      )}
-      {overview.isError && (
-        <p className="text-destructive">{errorMessage(overview.error)}</p>
-      )}
-      {overview.data && !session && (
-        <p>This session was not found. It may have been cancelled.</p>
-      )}
-      {session && session.rating === "done" && (
-        <p>You have rated this session already.</p>
-      )}
+      {overview.isPending && <p className="text-muted-foreground">Loading the session…</p>}
+      {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
+      {overview.data && !session && <p>This session was not found. It may have been cancelled.</p>}
+      {session && session.rating === "done" && <p>You have rated this session already.</p>}
       {session && session.rating === null && (
-        <p>
-          This session cannot be rated: it has not started yet, or the 7 days
-          for rating it are over.
-        </p>
+        <p>This session cannot be rated: it has not started yet, or the 7 days for rating it are over.</p>
       )}
       {session && session.rating === "open" && (
         <>
           <div className="mb-10 grid gap-1">
-            <p className="text-sm text-muted-foreground">
-              {formatDay(session.start)}
-            </p>
+            <p className="text-sm text-muted-foreground">{formatDay(session.start)}</p>
             <SessionTime
               start={session.start}
               minutes={session.duration_minutes}
@@ -69,10 +54,7 @@ export function RatePage() {
               online={session.online}
             />
             <p className="text-sm text-muted-foreground">
-              With{" "}
-              <span className="font-medium text-foreground">
-                {session.partner.name}
-              </span>
+              With <span className="font-medium text-foreground">{session.partner.name}</span>
             </p>
           </div>
           <RatingForm
@@ -90,7 +72,7 @@ export function RatePage() {
         </Link>
       </p>
     </AppShell>
-  );
+  )
 }
 
 function RatingForm({
@@ -100,73 +82,65 @@ function RatingForm({
   partnerTracks,
   noShowFrom,
 }: {
-  bookingId: number;
-  partner: string;
-  format: Format;
-  partnerTracks: Track[];
-  noShowFrom: string | null;
+  bookingId: number
+  partner: string
+  format: Format
+  partnerTracks: Track[]
+  noShowFrom: string | null
 }) {
   // FR-13: the feedback sheet, for one of the partner's tracks (preselected if there is only one);
   // personal fit has the same criteria for every track and asks for none. Without the sheet from
-  // the server the rating still works, only without it.
-  const sheet = useSubSheet().data;
-  const tracks = sheet
-    ? partnerTracks.filter((t) => Object.hasOwn(sheet.sheets[format] ?? {}, t))
-    : [];
-  const fit = format === "personal_fit";
-  const [chosen, setTrack] = useState<Track | null>(null);
-  const track = fit
-    ? null
-    : (chosen ?? (tracks.length === 1 ? tracks[0] : null));
-  const [sub, setSub] = useState<Record<string, SubPoint>>({});
-  const navigate = useNavigate();
-  const rate = useRate(bookingId);
-  const [noShow, setNoShow] = useState(false);
-  const [confirming, setConfirming] = useState(false); // a no-show costs 2 points: asked once more
+  // the server the rating still works, only without it (and the page says so).
+  const sheetQuery = useSubSheet()
+  const sheet = sheetQuery.data
+  const tracks = sheet ? partnerTracks.filter((t) => Object.hasOwn(sheet.sheets[format] ?? {}, t)) : []
+  const fit = format === "personal_fit"
+  const [chosen, setTrack] = useState<Track | null>(null)
+  const track = fit ? null : (chosen ?? (tracks.length === 1 ? tracks[0] : null))
+  const [sub, setSub] = useState<Record<string, SubPoint>>({})
+  const navigate = useNavigate()
+  const rate = useRate(bookingId)
+  const [noShow, setNoShow] = useState(false)
+  const [confirming, setConfirming] = useState(false) // a no-show costs 2 points: asked once more
   // FR-26: from 15 minutes after the start, and only with a setup both agreed to. The page may be
   // open before that moment, so it unlocks itself then (independent code review).
-  const [now, setNow] = useState(() => Date.now());
-  const opensAt = noShowFrom === null ? null : Date.parse(noShowFrom);
+  const [now, setNow] = useState(() => Date.now())
+  const opensAt = noShowFrom === null ? null : Date.parse(noShowFrom)
   useEffect(() => {
-    if (opensAt === null || opensAt <= now) return;
+    if (opensAt === null || opensAt <= now) return
     // Capped: browsers fire a longer timeout at once (more than about 24.8 days).
-    const timer = window.setTimeout(
-      () => setNow(Date.now()),
-      Math.min(opensAt - now + 500, 2 ** 31 - 1),
-    );
-    return () => window.clearTimeout(timer);
-  }, [opensAt, now]);
-  const noShowOpen = opensAt !== null && now >= opensAt;
-  const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({});
-  const [feedback, setFeedback] = useState("");
-  const [missing, setMissing] = useState(false);
-  const feedbackId = useId();
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(opensAt - now + 500, 2 ** 31 - 1))
+    return () => window.clearTimeout(timer)
+  }, [opensAt, now])
+  const noShowOpen = opensAt !== null && now >= opensAt
+  const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({})
+  const [feedback, setFeedback] = useState("")
+  const [missing, setMissing] = useState(false)
+  const feedbackId = useId()
 
   const submit = (event: FormEvent) => {
-    event.preventDefault();
-    let body: RatingInput = { no_show: true };
+    event.preventDefault()
+    let body: RatingInput = { no_show: true }
     if (noShow && !confirming) {
-      setConfirming(true);
-      return;
+      setConfirming(true)
+      return
     }
     if (!noShow) {
       if (SCORE_FIELDS.some((f) => !scores[f.key])) {
-        setMissing(true);
-        return;
+        setMissing(true)
+        return
       }
       body = {
         no_show: false,
-        ...Object.fromEntries(
-          SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])]),
-        ),
+        ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
         feedback,
         ...sheetBody(sub, track),
-      };
+      }
     }
     rate.mutate(body, {
       onSuccess: () => navigate("/overview?rated", { replace: true }),
-    });
-  };
+    })
+  }
 
   return (
     <form onSubmit={submit} className="grid max-w-2xl gap-10" noValidate>
@@ -182,8 +156,8 @@ function RatingForm({
           checked={noShow}
           disabled={!noShowOpen}
           onChange={(e) => {
-            setNoShow(e.target.checked);
-            setConfirming(false);
+            setNoShow(e.target.checked)
+            setConfirming(false)
           }}
           className="mt-1 size-4"
         />
@@ -201,9 +175,7 @@ function RatingForm({
 
       {!noShow && (
         <>
-          <p className="-mb-4 text-sm text-muted-foreground">
-            1 = poor, 5 = excellent
-          </p>
+          <p className="-mb-4 text-sm text-muted-foreground">1 = poor, 5 = excellent</p>
           {SCORE_FIELDS.map((field) => (
             <Choices
               key={field.key}
@@ -213,16 +185,18 @@ function RatingForm({
               multiple={false}
               value={scores[field.key] ? [scores[field.key]!] : []}
               onChange={([value]) => {
-                setScores((old) => ({ ...old, [field.key]: value }));
-                setMissing(false);
+                setScores((old) => ({ ...old, [field.key]: value }))
+                setMissing(false)
               }}
-              error={
-                missing && !scores[field.key]
-                  ? "Choose from 1 (poor) to 5 (excellent)."
-                  : undefined
-              }
+              error={missing && !scores[field.key] ? "Choose from 1 (poor) to 5 (excellent)." : undefined}
             />
           ))}
+          {sheetQuery.isPending && <p className="text-sm text-muted-foreground">Loading the feedback sheet…</p>}
+          {sheetQuery.isError && (
+            <p className="text-sm text-muted-foreground">
+              The feedback sheet could not be loaded. You can still send the rating and the summary.
+            </p>
+          )}
           {sheet && (fit || tracks.length > 0) && (
             <FeedbackSheet
               sheet={sheet}
@@ -231,14 +205,10 @@ function RatingForm({
               tracks={fit ? [] : tracks}
               track={track}
               onTrack={(t) => {
-                setTrack(t);
+                setTrack(t)
                 // criteria both tracks share (synthesis, the general impression) are kept
-                const keep = new Set(sheetFor(sheet, format, t));
-                setSub((old) =>
-                  Object.fromEntries(
-                    Object.entries(old).filter(([key]) => keep.has(key)),
-                  ),
-                );
+                const keep = new Set(sheetFor(sheet, format, t))
+                setSub((old) => Object.fromEntries(Object.entries(old).filter(([key]) => keep.has(key))))
               }}
               value={sub}
               onChange={setSub}
@@ -255,13 +225,9 @@ function RatingForm({
               onChange={(e) => setFeedback(e.target.value)}
               className="w-full rounded-xl border border-input bg-background px-4 py-3 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
             />
-            <p
-              id={`${feedbackId}-hint`}
-              className="text-sm text-muted-foreground"
-            >
-              What went well and what to work on first. Only {partner} reads
-              this, like the performance score and the feedback sheet. Others
-              see the averages of the first three scores, from 3 ratings on.
+            <p id={`${feedbackId}-hint`} className="text-sm text-muted-foreground">
+              What went well and what to work on first. Only {partner} reads this, like the performance score and the
+              feedback sheet. Others see the averages of the first three scores, from 3 ratings on.
             </p>
           </div>
         </>
@@ -270,25 +236,17 @@ function RatingForm({
       <div className="grid gap-4">
         <FormError>{rate.isError && errorMessage(rate.error)}</FormError>
         {confirming ? (
-          <div
-            role="alert"
-            className="grid gap-3 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive"
-          >
+          <div role="alert" className="grid gap-3 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
             <p className="font-medium">Report {partner} as a no-show?</p>
             <p className="text-sm">
-              {partner} gets 2 blacklist points. This cannot be changed or taken
-              back. If you both report each other, each of you has one such case
-              in 120 days that does not count.
+              {partner} gets 2 blacklist points. This cannot be changed or taken back. If you both report each other,
+              each of you has one such case in 120 days that does not count.
             </p>
             <span className="flex flex-wrap gap-2">
               <Button type="submit" disabled={rate.isPending}>
                 {rate.isPending ? "Sending…" : "Yes, report the no-show"}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setConfirming(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
                 Back
               </Button>
             </span>
@@ -296,50 +254,36 @@ function RatingForm({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">
-              A rating cannot be changed or deleted once it is sent. {partner}{" "}
-              sees it with the session, so it is not anonymous, after rating you
-              too, or 7 days after the session.
+              A rating cannot be changed or deleted once it is sent. {partner} sees it with the session, so it is not
+              anonymous, after rating you too, or 7 days after the session.
             </p>
             <span>
               <Button type="submit" disabled={rate.isPending}>
-                {rate.isPending
-                  ? "Sending…"
-                  : noShow
-                    ? "Report the no-show"
-                    : "Send the rating"}
+                {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
               </Button>
             </span>
           </>
         )}
       </div>
     </form>
-  );
+  )
 }
 
 /**
  * FR-13: what is sent of the sheet. Only criteria with a score or a comment (trimmed, as the server does), and the
  * track only with at least one of them: a preselected track alone says nothing (code review of FR-13).
  */
-function sheetBody(
-  sub: Record<string, SubPoint>,
-  track: Track | null,
-): Pick<RatingInput, "track" | "sub_feedback"> {
+function sheetBody(sub: Record<string, SubPoint>, track: Track | null): Pick<RatingInput, "track" | "sub_feedback"> {
   const points = Object.fromEntries(
     Object.entries(sub)
-      .map(
-        ([key, p]) =>
-          [
-            key,
-            { score: p.score ?? null, comment: p.comment?.trim() || null },
-          ] as const,
-      )
+      .map(([key, p]) => [key, { score: p.score ?? null, comment: p.comment?.trim() || null }] as const)
       .filter(([, p]) => p.score !== null || p.comment !== null),
-  );
-  if (Object.keys(points).length === 0) return {};
-  return { sub_feedback: points, ...(track ? { track } : {}) };
+  )
+  if (Object.keys(points).length === 0) return {}
+  return { sub_feedback: points, ...(track ? { track } : {}) }
 }
 
-const SCORES = [1, 2, 3, 4, 5];
+const SCORES = [1, 2, 3, 4, 5]
 
 /**
  * FR-13 (issue #36): the feedback sheet, laid out like the one of a mock interview. Per criterion a score from 1
@@ -356,20 +300,19 @@ function FeedbackSheet({
   value,
   onChange,
 }: {
-  sheet: SubSheet;
-  partner: string;
-  format: Format;
-  tracks: Track[];
-  track: Track | null;
-  onTrack: (track: Track) => void;
-  value: Record<string, SubPoint>;
-  onChange: (value: Record<string, SubPoint>) => void;
+  sheet: SubSheet
+  partner: string
+  format: Format
+  tracks: Track[]
+  track: Track | null
+  onTrack: (track: Track) => void
+  value: Record<string, SubPoint>
+  onChange: (value: Record<string, SubPoint>) => void
 }) {
-  const keys = sheetFor(sheet, format, track);
-  const general = keys.filter((key) => sheet.general.includes(key));
-  const specific = keys.filter((key) => !sheet.general.includes(key));
-  const set = (key: string, point: SubPoint) =>
-    onChange({ ...value, [key]: point });
+  const keys = sheetFor(sheet, format, track)
+  const general = keys.filter((key) => sheet.general.includes(key))
+  const specific = keys.filter((key) => !sheet.general.includes(key))
+  const set = (key: string, point: SubPoint) => onChange({ ...value, [key]: point })
   const row = (key: string) => (
     <Criterion
       key={key}
@@ -378,32 +321,29 @@ function FeedbackSheet({
       value={value[key] ?? {}}
       onChange={(point) => set(key, point)}
     />
-  );
+  )
   return (
     <fieldset className="grid gap-6 rounded-2xl border px-5 py-4">
-      <legend className="px-1 text-sm font-medium">
-        Feedback sheet for {partner} (optional)
-      </legend>
+      <legend className="px-1 text-sm font-medium">Feedback sheet for {partner} (optional)</legend>
       <div className="grid gap-1 text-sm text-muted-foreground">
         <p>
-          Score what you saw, from 1 to 5, and add a comment where it helps.
-          Only {partner} sees this.
+          Score what you saw and add a comment where it helps. Only {partner} sees this. The scores here measure the
+          level needed for an offer:
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           {Object.entries(sheet.scale).map(([score, meaning]) => (
             <div key={score} className="contents">
-              <dt className="font-medium text-foreground tabular-nums">
-                {score}
-              </dt>
+              <dt className="font-medium text-foreground tabular-nums">{score}</dt>
               <dd>{meaning}</dd>
             </div>
           ))}
         </dl>
+        <p>Tap a chosen score again to clear it.</p>
       </div>
       {tracks.length > 1 && (
         <Choices
           legend="For which track"
-          hint={`${partner} prepares for more than one; the criteria differ.`}
+          hint={`${partner} prepares for more than one, and the criteria differ. Choose one to see them.`}
           options={tracks.map((t) => ({ value: t, label: label(t) }))}
           multiple={false}
           value={track ? [track] : []}
@@ -420,13 +360,10 @@ function FeedbackSheet({
             <h3 className="text-sm font-medium">General impression</h3>
             {general.map(row)}
           </section>
-          <p className="text-sm text-muted-foreground">
-            Click a chosen score again to clear it.
-          </p>
         </>
       )}
     </fieldset>
-  );
+  )
 }
 
 function Criterion({
@@ -435,32 +372,27 @@ function Criterion({
   value,
   onChange,
 }: {
-  criterion: { label: string; low: string; mid: string; high: string };
-  max: number;
-  value: SubPoint;
-  onChange: (value: SubPoint) => void;
+  criterion: { label: string; low: string; mid: string; high: string }
+  max: number
+  value: SubPoint
+  onChange: (value: SubPoint) => void
 }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
+  const id = useId()
+  const [open, setOpen] = useState(false)
   const anchors = [
     [1, criterion.low],
     [3, criterion.mid],
     [5, criterion.high],
-  ] as const;
+  ] as const
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-sm font-medium" id={`${id}-label`}>
           {criterion.label}
         </span>
-        <span
-          role="group"
-          aria-labelledby={`${id}-label`}
-          aria-describedby={`${id}-anchors`}
-          className="flex gap-1"
-        >
+        <span role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-anchors`} className="flex gap-1">
           {SCORES.map((score) => {
-            const on = value.score === score;
+            const on = value.score === score
             return (
               <button
                 key={score}
@@ -476,14 +408,11 @@ function Criterion({
               >
                 {score}
               </button>
-            );
+            )
           })}
         </span>
       </div>
-      <dl
-        id={`${id}-anchors`}
-        className="grid gap-x-4 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-3"
-      >
+      <dl id={`${id}-anchors`} className="grid gap-x-4 gap-y-0.5 text-xs text-muted-foreground sm:grid-cols-3">
         {anchors.map(([score, text]) => (
           <div key={score} className="flex gap-1.5">
             <dt className="font-medium tabular-nums">{score}</dt>
@@ -511,5 +440,5 @@ function Criterion({
         </button>
       )}
     </div>
-  );
+  )
 }
