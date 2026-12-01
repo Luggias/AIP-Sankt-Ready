@@ -35,13 +35,16 @@ Notes for the integration (CS 2):
 - validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
   otherwise criteria of another format could be sent; check in the app that the track is
   one of the rated student's tracks; strip blanks from the comments before the check; the
-  sub-feedback is shown only to the rated student (FR-16), like performance. Take labels,
-  anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE, so the rating page
-  and the check cannot drift apart.
+  sub-feedback is shown only to the rated student (FR-16), like performance. Serve labels,
+  anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE to the rating page
+  (an API endpoint; the page cannot import Python), so the page and the check cannot drift
+  apart. Show SUB_SCALE once as a legend and the anchors of each criterion next to its
+  scores. A session in personal fit needs no track: its criteria are the same for all.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
 
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -75,7 +78,7 @@ SUB_SCORES = range(1, 6)
 SUB_SCALE = {  # what 1, 3 and 5 mean for every criterion
     1: "below the level needed for an offer",
     3: "meets the level needed for an offer",
-    5: "stands out (top 10 %); only if 3 is clearly met",
+    5: "clearly above the level needed for an offer (top 10 %)",
 }
 SUB_COMMENT_MAX = 500  # characters per comment; the summary has its own limit in the app
 SUB_GENERAL = ("presence", "communication")  # the general impression, last in every list
@@ -94,13 +97,13 @@ SUB_CRITERIA: dict[str, Criterion] = {
     "structuring": Criterion(
         "Structuring",
         "No recognisable structure",
-        "Clarified the question; complete structure without overlaps",
+        "Complete structure without overlaps, fitting the question",
         "Prioritised the structure; showed early where to look first",
     ),
     "math": Criterion(
         "Math",
         "Mistakes, needed help",
-        "Correct and calm; said what the numbers mean",
+        "Correct and calm; checked the result for plausibility",
         "Smart shortcut, fast and without mistakes",
     ),
     "judgement": Criterion(
@@ -238,11 +241,11 @@ SUB_CRITERIA: dict[str, Criterion] = {
         "Business knowledge",
         "Little business knowledge",
         "Solid grasp of business concepts",
-        "Deep knowledge, used with ease",
+        "Deep knowledge, applied to the case at hand",
     ),
     "accounting": Criterion(
         "Accounting",
-        "Basics unclear",
+        "Mixed up the statements",
         "Statements and their links correct",
         "Explained complex effects with ease",
     ),
@@ -254,7 +257,7 @@ SUB_CRITERIA: dict[str, Criterion] = {
     ),
     "ma_lbo": Criterion(
         "M&A and LBO",
-        "Basics unclear",
+        "Could not explain how a deal works",
         "Explained deals and LBOs correctly",
         "Explained the effects on every side of a deal",
     ),
@@ -266,7 +269,7 @@ SUB_CRITERIA: dict[str, Criterion] = {
     ),
     "lbo_mechanics": Criterion(
         "LBO mechanics",
-        "Basics unclear",
+        "Could not explain how an LBO works",
         "Explained debt, cash flow and returns correctly",
         "Explained every lever of the returns with ease",
     ),
@@ -290,7 +293,7 @@ SUB_CRITERIA: dict[str, Criterion] = {
     ),
     "legal_knowledge": Criterion(
         "Legal knowledge",
-        "Basics unclear",
+        "Gaps in the basics of the relevant law",
         "Solid knowledge of the relevant law",
         "Deep knowledge, including recent cases",
     ),
@@ -308,9 +311,9 @@ SUB_CRITERIA: dict[str, Criterion] = {
     ),
     "domain_knowledge": Criterion(
         "Knowledge of the field",
-        "Basics unclear",
+        "Gaps in the basics of the field",
         "Solid knowledge of the field",
-        "Deep knowledge, used with ease",
+        "Deep knowledge, also beyond the basics",
     ),
     "problem_solving": Criterion(
         "Problem solving",
@@ -324,11 +327,11 @@ SUB_CRITERIA: dict[str, Criterion] = {
         "Reasoned logically",
         "Reasoned logically and saw the consequences",
     ),
-    "explaining": Criterion(
-        "Explaining",
-        "Hard to follow",
-        "Explained clearly",
-        "Made complex things simple",
+    "application": Criterion(
+        "Applying knowledge",
+        "Could not apply it to the question",
+        "Applied the knowledge to the question",
+        "Transferred it to new, unfamiliar questions",
     ),
     # personal fit
     "motivation": Criterion(
@@ -418,13 +421,15 @@ SUB_FEEDBACK: dict[Format, dict[Track, tuple[str, ...]]] = {
         Track.IB: ("accounting", "valuation", "ma_lbo", "market_knowledge"),
         Track.PE: ("lbo_mechanics", "returns_valuation", "deal_process", "industry_knowledge"),
         Track.LAW: ("legal_knowledge", "legal_method", "legal_language", "commercial_awareness"),
-        Track.OTHER: ("domain_knowledge", "problem_solving", "analytical_thinking", "explaining"),
+        Track.OTHER: ("domain_knowledge", "problem_solving", "analytical_thinking", "application"),
     },
     Format.FIT: dict.fromkeys(Track, ("motivation", "story", "behavioural", "firm_knowledge")),
 }
-for _tracks in SUB_FEEDBACK.values():  # the general impression closes every list
-    for _track, _criteria in _tracks.items():
-        _tracks[_track] = _criteria + SUB_GENERAL
+# the general impression closes every list
+SUB_FEEDBACK = {
+    fmt: {track: criteria + SUB_GENERAL for track, criteria in tracks.items()}
+    for fmt, tracks in SUB_FEEDBACK.items()
+}
 
 
 @dataclass(frozen=True)
@@ -534,8 +539,10 @@ def validate_sub_feedback(
 ) -> list[str]:
     """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
     `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
-    text}; each part is optional, but a criterion that is sent has at least one of them, and a
-    comment has at most SUB_COMMENT_MAX characters (the app strips blanks first). A no-show
+    text}; each part is optional (missing or None), but a criterion that is sent has a score or
+    a visible comment; a comment has at most SUB_COMMENT_MAX characters (the app strips blanks
+    first) and no control characters except line breaks and tabs. Personal fit needs no track,
+    its criteria are the same for all. A no-show
     has no sub-feedback; points need a track; every criterion must belong to the chosen track
     and to the format of the session. Whether the track is one of the rated student's is the
     app's check (domain/ does not know the profiles). Like performance, it is shown only to the
@@ -551,6 +558,8 @@ def validate_sub_feedback(
         return ["A no-show rating has no feedback per track."] if track or points else []
     if not points:  # nothing to check, before track and format are read (review of PR #42)
         return []
+    if not track and slot_format in (Format.FIT, Format.FIT.value):
+        track = Track.OTHER  # personal fit: the same criteria for every track (review)
     if not track:  # None, or "" from a form without a choice
         return ["Choose the track the feedback is for."]
     try:
@@ -568,14 +577,37 @@ def validate_sub_feedback(
     # same 1-5 rule as the four scores; None means "no score", e.g. only a comment
     if any(not _is_score(e["score"]) for e in entries if e.get("score") is not None):
         errors.append("Each feedback point has a score from 1 to 5.")
-    comments = [e["comment"] for e in entries if "comment" in e]
+    # None means "no comment", like a score of None (a form may always send both keys)
+    comments = [e["comment"] for e in entries if e.get("comment") is not None]
     if any(not isinstance(c, str) for c in comments):
         errors.append("The feedback per point could not be read.")
-    elif any(len(c) > SUB_COMMENT_MAX for c in comments):
+        return errors
+    if any(len(c) > SUB_COMMENT_MAX for c in comments):
         errors.append(f"A comment has at most {SUB_COMMENT_MAX} characters.")
-    if any(e.get("score") is None and not str(e.get("comment") or "").strip() for e in entries):
+    if any(_hidden_control(c) for c in comments):
+        errors.append("A comment may not contain control characters.")
+    if any(e.get("score") is None and not _visible(e.get("comment") or "") for e in entries):
         errors.append("Give a score or a comment for each feedback point you send.")
     return errors
+
+
+# Security review of #42: NUL breaks Postgres JSON, other control characters and bidi
+# overrides can hide or turn text around; line breaks and tabs are fine in a comment.
+_BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def _hidden_control(text: str) -> bool:
+    return any(
+        (unicodedata.category(ch) == "Cc" and ch not in "\n\t") or ch in _BIDI for ch in text
+    )
+
+
+def _visible(text: str) -> bool:
+    # a comment of only blanks or invisible characters (zero-width space, Hangul filler, ...)
+    # counts as empty; emoji with a zero-width joiner still have visible characters
+    return any(
+        not ch.isspace() and unicodedata.category(ch) != "Cf" and ch != "\u3164" for ch in text
+    )
 
 
 def point_from_rating(rating: Rating, booking: Booking) -> Point | None:

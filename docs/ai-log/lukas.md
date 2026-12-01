@@ -626,5 +626,13 @@ gefunden. Auf `main` ruft noch niemand die Funktion auf; #39 stellt danach auf d
 **Fehler / Debugging:** Ein neuer Testname war schon vergeben (`test_fr13_score_outside_1_to_5_is_invalid` für die
 vier Scores); ruff meldete die Neudefinition, umbenannt in `test_fr13_sub_score_…`.
 
-**Gelernt:** Wenn Namen und Anker im Modul stehen, muss die Seite sie nur anzeigen; eine zweite Liste im Frontend
-mit Sync-Test braucht es dann nicht mehr.
+**Gelernt:** Wenn Namen und Anker im Modul stehen, muss die Seite sie nur anzeigen. Die unabhängige Code-Review
+korrigierte meine erste Annahme: TypeScript kann die Python-Konstanten nicht importieren, die Seite braucht dafür
+einen Endpunkt (in #39), sonst kommt die zweite Liste zurück.
+Die unabhängigen Reviews (Code und Security) fanden ausserdem: `comment: null` wurde abgelehnt, `score: null` nicht;
+ein unlesbarer Eintrag gab zwei Meldungen; Kommentare aus unsichtbaren Zeichen (Zero-Width Space) galten als
+Kommentar, NUL hätte Postgres mit einem 500 scheitern lassen, Richtungszeichen können Text umdrehen; bei Personal
+Fit musste man einen Track wählen, der nichts ändert; einige Anker wiederholten sich («Basics unclear» fünfmal),
+«Explaining» doppelte «Communication». Alles behoben, 6 weitere Mutationen, jede gefunden. Was #39 für die
+Kommentare braucht (Schema mit 8 Einträgen, Strip, Ausgabe nur an die bewertete Person, nie in Mails oder Logs),
+steht für die Umstellung von #39 an.
