@@ -29,6 +29,10 @@ Notes for the integration (CS 2):
   again, a different mutual no-show becomes the free one, or a suspension starts earlier
   (and ends earlier). Intended (CS 1, BWL 3): the misconduct happened in that period.
   Show the status as provisional until 7 days after the student's last session.
+- validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
+  otherwise criteria of another format could be sent; check in the app that the track is
+  one of the rated student's tracks; the sub-feedback is shown only to the rated student
+  (FR-16), like performance.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -174,16 +178,15 @@ def validate_sub_feedback(
 
     `slot_format` (the slot's format) is required: without it criteria of all formats could
     be mixed (review of PR #42 by CS 2). Format and track may also come as their text values."""
-    points = points or {}
+    if points is None:
+        points = {}
     if not isinstance(points, dict):
         return ["The feedback per track could not be read."]
     if no_show:
-        return (
-            ["A no-show rating has no feedback per track."] if track is not None or points else []
-        )
+        return ["A no-show rating has no feedback per track."] if track or points else []
     if not points:  # nothing to check, before track and format are read (review of PR #42)
         return []
-    if track is None:
+    if not track:  # None, or "" from a form without a choice
         return ["Choose the track the feedback is for."]
     try:
         allowed = SUB_FEEDBACK[Format(slot_format)][Track(track)]

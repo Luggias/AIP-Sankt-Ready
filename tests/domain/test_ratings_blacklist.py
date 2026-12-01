@@ -874,3 +874,19 @@ def test_fr13_points_that_are_not_a_dict_give_an_error_not_a_crash():
 def test_fr13_points_none_counts_as_no_sub_feedback():
     assert validate_sub_feedback(False, Track.IB, None, slot_format=Format.CASE) == []
     assert validate_sub_feedback(True, None, None, slot_format=Format.CASE) == []
+
+
+@pytest.mark.parametrize("points", [[], "", 0, ()])
+def test_fr13_empty_points_of_the_wrong_type_give_an_error(points):
+    """Code-Review: Nur None heisst «kein Teilfeedback». Ein leeres, aber falsches
+    Format (Liste, Text) ist eine kaputte Eingabe und gibt eine Fehlermeldung."""
+    assert len(validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE)) == 1
+
+
+def test_fr13_empty_track_counts_as_no_track():
+    """Code-Review: Ein Webformular ohne Auswahl schickt "" statt None. Das darf
+    einen gültigen No-Show nicht blockieren und gilt ohne Punkte als gültig."""
+    assert validate_sub_feedback(True, "", {}, slot_format=Format.CASE) == []
+    assert validate_sub_feedback(False, "", {"model_setup": "ok"}, slot_format=Format.CASE) == [
+        "Choose the track the feedback is for."
+    ]

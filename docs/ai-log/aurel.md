@@ -816,6 +816,16 @@ gibt er frei. Den Track pro Session will er nach den offenen PRs in der Gruppe b
   gelesen werden.
 - Tests angepasst bzw. neu (Pflicht-Argument, eigene Meldung, ohne Punkte gültig). Gegenprobe mit 4
   eingebauten Fehlern, jeder gefunden. Ergebnis: 130 Tests im Modul, 100 %; ruff grün.
+- **Code-Review vor dem Push**, 3 Kleinigkeiten übernommen (Tests zuerst, zuerst rot):
+  - Nur `None` heisst «kein Teilfeedback»; ein leeres, aber falsches Format (`[]`, `""`) gibt eine
+    Fehlermeldung, statt still durchzugehen.
+  - Ein leerer Track `""` (Formular ohne Auswahl) zählt wie «kein Track» und blockiert keinen No-Show
+    mehr.
+  - Hinweis für den Einbau: `slot_format` vom gebuchten Slot, nie aus der Anfrage; die App prüft, ob der
+    Track zur bewerteten Person gehört; das Teilfeedback ist privat (FR-16).
+
+  Nicht übernommen: die Kriterientabelle schreibgeschützt machen (für dieses Projekt übertrieben). Danach
+  135 Tests im Modul, 100 %.
 
 **Was ich geprüft oder korrigiert habe:**
 - Gefragt, ob es die Kriterien für «Other» überhaupt braucht. Entschieden: behalten. «Other» ist laut FR-3
