@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router"
 
 import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
+import { JoinCallPanel } from "@/components/join-call"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage, useMe } from "@/lib/auth"
+import { CALL_LABEL, callPhase, useNow } from "@/lib/call"
 import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
@@ -63,6 +65,7 @@ export function SessionPage() {
   return (
     <AppShell title={`Session with ${firstName(data.partner.name)}`}>
       <div className="grid max-w-3xl gap-10">
+        {data.online && data.video_call && <OpenCall setup={data} />}
         <section aria-label="When and with whom" className="grid gap-1">
           <p className="text-sm text-muted-foreground">{formatDay(data.start)}</p>
           <SessionTime start={data.start} minutes={data.duration_minutes} format={data.format} online={data.online} />
@@ -136,7 +139,8 @@ interface FormFields {
 const toForm = (setup: Setup): FormFields => ({
   focus: setup.focus,
   online: setup.online,
-  call: setup.video_call,
+  // Online defaults to the video call in Sankt Ready while nothing is saved (nothing to set up)
+  call: setup.proposed ? setup.video_call : setup.video_call_available,
   link: setup.online ? setup.location : "",
   place: setup.online ? "" : setup.location,
   preparation: setup.preparation,
@@ -153,7 +157,6 @@ const toSetup = (f: FormFields): SetupFields => {
   }
 }
 
-const CALL_LABEL = "Video call in Sankt Ready"
 // A link in the place of a session in person, as app/schemas.py LINKISH: "://", "www.", or a dot
 // with a letter right after it, like in a domain (also the full stops of other scripts)
 const LINKISH = /:\/\/|\bwww\.|[\p{L}\p{N}_][.\u3002\uff0e\uff61]\p{L}/iu
@@ -186,7 +189,9 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
   const [error, setError] = useState<string>()
   const update = (changes: Partial<FormFields>) => setFields({ ...fields, ...changes })
   const partner = firstName(setup.partner.name)
-  const edited = !same(toSetup(fields), base)
+  // Against the form's own start, not the saved setup: with nothing saved the form preselects the
+  // video call, which is no edit (review of #34 by CS 2: a partner's proposal looked overtaken)
+  const edited = !same(toSetup(fields), toSetup(toForm(base)))
 
   // A new version arrived (the partner's change, or our own save). Without own edits, or when it is
   // exactly what we typed, the form follows it; otherwise the edits stay and a notice explains.
@@ -251,7 +256,13 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
           { value: "in_person", label: "In person" },
         ]}
         value={[fields.online ? "online" : "in_person"]}
-        onChange={([where]) => update({ online: where === "online" })}
+        onChange={([where]) =>
+          // Back to online without a link yet: the video call again, as the default
+          update({
+            online: where === "online",
+            ...(where === "online" && !fields.link.trim() && setup.video_call_available ? { call: true } : {}),
+          })
+        }
       />
       {fields.online && (setup.video_call_available || fields.call) && (
         <Choices
@@ -453,38 +464,33 @@ function Summary({ setup }: { setup: Setup }) {
   )
 }
 
-/** The current time, renewed every 30 seconds: the join button appears and goes by itself. */
-function useNow() {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [])
-  return now
-}
-
 /**
  * ADR-0006: the video call opens 10 minutes before the start and closes 30 minutes after the planned
- * end; the server checks the same times. The call has its own page (call.html), loaded in full, so
- * Zoom's code and its styles stay off all other pages.
+ * end; the server checks the same times. While it is open, the join panel comes first on the page.
+ * The call has its own page (call.html), loaded in full, so Zoom's code and its styles stay off all
+ * other pages.
  */
+function OpenCall({ setup }: { setup: Setup }) {
+  const now = useNow()
+  if (!setup.call_available || callPhase(setup.call_opens_at, setup.call_closes_at, now) !== "open") return null
+  return <JoinCallPanel bookingId={setup.booking_id} partner={firstName(setup.partner.name)} />
+}
+
+/** Before and after the call: when it opens, or that it ended (the panel above while it is open). */
 function JoinCall({ setup }: { setup: Setup }) {
   const now = useNow()
-  if (now > Date.parse(setup.call_closes_at)) return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
-  if (now < Date.parse(setup.call_opens_at)) {
+  const phase = callPhase(setup.call_opens_at, setup.call_closes_at, now)
+  if (phase === "ended") return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
+  // No Zoom keys on the server, or suspended: the token would be refused (review of #34 by CS 2)
+  if (!setup.call_available) return <p className="text-sm">{CALL_LABEL}: not available right now.</p>
+  if (phase === "before") {
     return (
       <p className="text-sm">
         {CALL_LABEL}. You can join from {formatMoment(setup.call_opens_at)}.
       </p>
     )
   }
-  return (
-    <div className="mt-3 grid justify-items-start gap-2">
-      <Button asChild size="sm">
-        <a href={`/call.html?session=${setup.booking_id}`}>Join the call</a>
-      </Button>
-    </div>
-  )
+  return null // open: the panel at the top of the page
 }
 
 function MeetingLink({ href }: { href: string }) {

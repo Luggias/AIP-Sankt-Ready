@@ -93,6 +93,7 @@ fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
    - Nur die zwei Teilnehmenden einer aktiven Buchung bekommen ein Token.
    - Keine der beiden Personen ist gesperrt (FR-28).
    - Nur von 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende.
+   - Höchstens 60 Tokens pro Person und Stunde (zweite Review von #34 durch CS 2).
    - **Nicht** geprüft wird, ob beide dem Setup zugestimmt haben (FR-12), mit Absicht (Review PR #23 durch
      CS 2): Zustimmen geht nur bis zum Beginn. Würde der Call darauf warten, sperrte eine Änderung kurz vor
      Beginn ihn endgültig. Sessions, die mehr als 24 Stunden im Voraus gebucht sind, storniert FR-12 ohnehin,
@@ -155,6 +156,126 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   und die echte dasselbe Zoom-Konto nutzen und Buchungsnummern sich wiederholen; mit einer Nummer als Name
   landeten Buchung 1 lokal und Buchung 1 live im selben Call. Statt des Namens zeigt `src/call.css` «Mock
   interview with <Vorname>».
+
+**Rückmeldung CS 1 nach eigenem Test (30.11.2026), umgesetzt:**
+- **Vorauswahl:** «Online» heisst bei einem neuen Setup jetzt «Video call in Sankt Ready», nicht «Meeting link».
+  Wer von «In person» zurück auf «Online» wechselt und noch keinen Link hat, landet wieder beim Call.
+- **Join gut sichtbar:** Ab 10 Minuten vor Beginn steht zuoberst auf der Übersicht und auf der Session-Seite
+  ein farbiger Block «Your call with <Vorname> is open» mit grossem «Join the call»
+  (`src/components/join-call.tsx`), dazu ein Knopf im Eintrag der Übersicht. Die Übersicht bekommt dafür
+  `video_call`, `call_opens_at` und `call_closes_at` pro Session (Test in `tests/api/test_call.py`).
+- **Keine Zwischenseite:** Wer den Hinweis zu Zoom schon akzeptiert hat, kommt direkt zur Vorschau.
+- **Eigene Vorschau** (`src/components/call-preview.tsx`): Die Vorschau des Toolkits passte nicht zur App.
+  Zoom bietet keine andere an; das helle Theme des Toolkits machte in der Vorschau nur die Auswahlfelder
+  unlesbar. Unsere nutzt die Bordmittel des Browsers (`getUserMedia` fürs Bild, ein `AudioContext` für den
+  Pegel): Kamerabild, Pegel des Mikrofons, Wahl von Kamera und Mikrofon, beide ein- und ausschaltbar. Vor
+  «Join» geht nichts an Zoom. Danach tritt das Toolkit ohne seine Vorschau bei, und `applyChoice` setzt die
+  Wahl über Zooms Client (`window.zmClient`, siehe Review CS 2 unten): die Kamera gleich, das Mikrofon,
+  sobald der Ton verbunden ist. Die Geräte-IDs sind die des Browsers, dieselben, die Zoom verwendet. Den Ton verbindet das Toolkit mit
+  einer eigenen Frage («Join audio?»), weil Browser Ton erst nach einem Klick starten. Das CSS des Toolkits
+  lädt erst beim Beitritt: Es liegt ausserhalb unserer Cascade-Layer und hätte die Vorschau umgestylt.
+  Die erste Fassung mit den Vorschau-Spuren des Video SDK zeigte im Test von CS 1 kein Bild: Die Kamera
+  startete zweimal kurz nacheinander (zuerst ohne Gerät, dann mit dem gefundenen), und ein Fehler des
+  Mikrofons blendete auch das Bild aus. Jetzt hält jede Änderung die alte Aufnahme an, bevor die neue
+  beginnt, und Kamera und Mikrofon haben je eine eigene Meldung mit dem Grund (z. B. von einer anderen App
+  belegt).
+- **Ganze Fläche und Vollbild:** Der Call füllt das Fenster; «Full screen» schaltet die Seite in den
+  Vollbildmodus des Browsers, ohne ihren Kopf, «Exit full screen» oder Esc zurück (nicht auf dem iPhone, Safari hat dort keine Fullscreen
+  API). Das Toolkit braucht einen Container mit fester Höhe; mit Flexbox allein blieb sein Inhalt 300 px hoch.
+  Im Vollbild steht «Exit full screen» in einer eigenen Leiste über dem Call: Über dem Call lag der Knopf auf
+  dem Ansicht-Symbol des Toolkits und war kaum zu sehen (Test CS 1). Die beiden Knöpfe erzwingen ihr Aussehen
+  (`!` von Tailwind), weil das CSS des Toolkits nach dem Beitritt Knöpfe zurücksetzt.
+- **Gewählte Geräte und Kamera an:** Im Test von CS 1 nahm der Call das Standardmikrofon und begann mit
+  ausgeschalteter Kamera. Grund: Das Toolkit gibt Zooms Client (`getClient`) nur im Debug-Modus heraus; ohne
+  ihn kam die Wahl der Vorschau nie an. Jetzt:
+  - Die Vorschau legt Kamera und Mikrofon dort ab, wo das Toolkit seine eigene Wahl speichert
+    (`localStorage`, `activeCameraDeviceId` und `activeMicrophoneDeviceId` mit Namen; im Code des Toolkits
+    2.6.0-1 gefunden, nach einem Update prüfen). Das Toolkit tritt damit direkt mit diesen Geräten bei.
+  - Zooms Client für `applyChoice`: zuerst mit `debug: true` und `getClient`, nach der Review von CS 2 ohne
+    Debug über `window.zmClient` (unten). `applyChoice` schaltet damit die Kamera ein und wählt das Mikrofon,
+    sobald der Ton verbunden ist (zweimal pro Sekunde nachgesehen). Zooms Funktionen melden Fehler als
+    Rückgabewert; jeder wird geprüft und gemeldet («Video call: … failed»).
+- **Getestet:** Kamera, Mikrofon und Vollbild von CS 1 in Chrome mit echten Geräten (30.11.2026); im
+  eingebauten Browser ohne Geräte: Vorschau, Ein- und Ausschalten, Beitritt, Höhe des Calls, Join-Blöcke,
+  Vorauswahl.
+
+**Review CS 2 zu PR #34 (30.11.2026), umgesetzt:**
+- **Kein Debug mehr:** Die Regel in `call.css`, die mit Debug die roten Hinweise ausblendete
+  (`.text-red-500`), traf im Toolkit 34 Stellen: auch «Leave session» im Menü des roten Knopfs (wer nicht
+  Host ist, kam nicht mehr aus dem Call), die Symbole für stummes Mikrofon, Kamera aus und schlechtes Netz,
+  Fehler in Meldungen. Debug zeigte ausserdem «(WebRTC)», einen Info-Block und Knöpfe für die Auflösung.
+  Jetzt ohne `debug` und ohne die Regel; den Client setzt das Toolkit bei «Connected» als `window.zmClient`
+  (im Bundle 2.6.0-1 gefunden, nicht dokumentiert, nach einem Update prüfen). `applyChoice` wartet darauf,
+  bis die Session verbunden oder geschlossen ist (zweite Review, unten).
+- **Mikrofon nie kurz offen:** `audio.muteEntry` (im Toolkit vorhanden, nicht in seinen Typen) ist
+  `true`, wenn das Mikrofon in der Vorschau aus war: Der Ton verbindet sich stumm. Vorher war es bis zu einer
+  Sekunde offen, bis `applyChoice` stumm schaltete; dieser Rückfall ist nach der zweiten Review weg (unten).
+- **Vollbild für die ganze Seite:** Das Toolkit öffnet Menüs und Dialoge («Leave», «End for all») am Ende
+  der Seite, ausserhalb des Calls. Im Vollbild nur des Calls wären sie unsichtbar gewesen. Jetzt geht
+  `document.documentElement` ins Vollbild, der Kopf der Seite verschwindet, die eigene Leiste bleibt.
+- **Kein falscher Konflikt im Setup:** Die Vorauswahl «Video call» zählte als eigene Änderung, sobald noch
+  nichts gespeichert war. Schlug die andere Person in der Zwischenzeit etwas vor, hiess es «changed the
+  setup in the meantime», und «Agree» war gesperrt. Jetzt wird gegen den eigenen Ausgangspunkt des
+  Formulars verglichen.
+- **Join nur, wo das Token kommt:** `call_available` in Übersicht und Setup (Zoom-Keys und keine Sperre,
+  dieselben Prüfungen wie beim Token, `can_join_calls`); sonst steht «not available right now» statt
+  «Join» (Test in `tests/api/test_call.py`).
+- **Token frisch beim Beitritt:** Das Token kommt schon mit der Vorschau (so meldet der Server früh, wer
+  nicht beitreten darf). Ist es beim Klick auf «Join» älter als 20 Minuten, holt die Seite ein neues; es
+  lebt 30 Minuten. Das «Retry» des Toolkits nach einem Abbruch nimmt weiter das Token vom Beitritt; nach
+  dessen Ablauf führt «Back to the session» und erneutes «Join» zu einem neuen.
+- **Vorschau:**
+  - Anfragen an Kamera und Mikrofon laufen je nacheinander (eine Anfrage lässt sich nicht abbrechen).
+  - Die Gerätelisten werden nach jeder Aufnahme und bei `devicechange` neu gelesen; so füllen sie sich
+    auch, wenn es nur ein Mikrofon oder nur eine Kamera gibt.
+  - Ohne gewähltes Gerät gilt das Standardgerät des Browsers.
+  - Der `AudioContext` wird fortgesetzt, falls der Browser ihn pausiert startet (sonst beim ersten Klick).
+  - Im Hintergrund-Tab und während des Beitritts sind Kamera und Mikrofon frei, die Wahl ist dann
+    gesperrt.
+- **Barrierefreiheit:**
+  - Die Knöpfe heissen fest «Microphone» und «Camera»; `aria-pressed` sagt, ob an.
+  - Die Fehler haben `role="alert"`.
+  - Der pulsierende Punkt läuft nur ohne «Bewegung reduzieren».
+- **Abmelden** löscht die Gerätenamen im `localStorage` (`forgetCallDevices`).
+- **Stil:** `join-call.tsx` und `lib/call.ts` ohne Semikolons wie der Rest.
+- **Getestet:**
+  - CS 1 in Chrome mit echten Geräten (30.11.2026): Mit Mikrofon aus in der Vorschau bleibt es beim
+    Beitritt stumm, die Kamera ist im Call an, und das Menü des roten Knopfs ist im Vollbild sichtbar.
+  - Im eingebauten Browser:
+    - «Leave Session» steht im Menü, und es gibt keine Debug-Hinweise.
+    - Der Client kommt ohne Debug.
+    - Das Layout im Vollbild ist nur simuliert geprüft.
+    - Ein Vorschlag der anderen Person erscheint ohne falschen Konflikt.
+
+**Zweite Review CS 2 zu PR #34 (01.12.2026):** freigegeben; die kleinen Punkte sind im PR umgesetzt.
+- **Standardkamera ausgesteckt:** Die Vorschau vergisst Geräte, die nicht mehr in den Listen stehen, ob
+  gewählt oder Standard des Browsers. Endet eine Aufnahme (`ended`, z. B. ausgesteckt), startet sie neu, mit
+  dem neuen Standardgerät. Vorher ging die alte ID in den Call, und die Kamera blieb dort aus.
+- **Warten auf Zooms Client:** `applyChoice` sieht zehnmal pro Sekunde nach, bis die Session verbunden ist,
+  wie lange das auch dauert, oder bis sie geschlossen wird. Vorher höchstens 30 Sekunden: Auf einer
+  langsamen Verbindung blieb die Kamera aus, nur mit einer Warnung in der Konsole.
+- **Die ersten Sekunden im Call:** Beim Mikrofon setzt `applyChoice` nur noch das Gerät, und nur, wenn ein
+  anderes aktiv ist. Stumm oder nicht stellt `muteEntry` schon beim Beitritt richtig (im Bundle
+  nachgesehen: Das Toolkit ruft `startAudio({ mute: muteEntry })`). Vorher schaltete `applyChoice` 500 ms
+  nach dem Ton gemäss Vorschau um und überstimmte, wer in diesem Moment im Toolkit umschaltete. Die Kamera
+  wird nur gewechselt, wenn eine andere aktiv ist.
+- **Gerätenamen nach dem Ende der Sitzung:** `forgetCallDevices` läuft auch, wenn das Abmelden scheitert,
+  bei einem 401 während der Sitzung (`forgetUserOnSessionEnd`), beim Laden ohne Sitzung (`useMe`) und auf
+  der Call-Seite vor dem Weg zum Login. Es löscht auch den Speicher des SDK mit einer Geräte-ID von Zoom
+  (`zoom-local-storage`, als Schlüssel base64-kodiert; im SDK 2.6.10 gefunden, nach einem Update prüfen).
+- **Limit für Tokens:** höchstens 60 pro Person und Stunde (`rate_limit.call_tokens_by_student`), jede
+  Anfrage zählt, darüber 429. Ein Laden der Call-Seite holt eines, «Join» nach 20 Minuten ein zweites.
+- **Tests:** `call_available` ist ohne Videocall für beide `false` (noch kein Setup, Meeting-Link, vor Ort);
+  das Limit gilt pro Person.
+- **Getestet:** CS 1 in Chrome mit echten Geräten (01.12.2026), Anna und Ben lokal in zwei Fenstern, alles
+  wie erwartet:
+  - Standardkamera in der Vorschau ausgesteckt: Das Bild kommt von der eingebauten Kamera, im Call ist die
+    Kamera an.
+  - Gedrosselte Verbindung: Die Kamera geht an, sobald der Call verbunden ist.
+  - Mikrofon in den ersten Sekunden: Im Toolkit gleich nach «Join audio» eingeschaltet, bleibt es an; ohne
+    Zutun ist es an oder stumm wie in der Vorschau; das gewählte Mikrofon ist aktiv.
+  - Kamera aus in der Vorschau bleibt im Call aus.
+  - Gerätenamen und Speicher des SDK sind nach dem Abmelden weg, ebenso nach gelöschtem Session-Cookie.
 
 ## Stand der offenen Punkte (28.11.2026)
 

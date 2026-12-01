@@ -307,6 +307,12 @@ class BookingOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool  # from the setup once there is one, otherwise from the slot
+    # ADR-0006: the setup is the video call in Sankt Ready; the overview shows "Join" between
+    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end)
+    video_call: bool = False
+    call_available: bool = False  # and this student can join it (api/setup.can_join_calls)
+    call_opens_at: datetime | None = None
+    call_closes_at: datetime | None = None
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
     partner: PersonOut
     # FR-11: "none" (nothing saved yet), "draft" (saved without link or place, nobody agreed),
@@ -393,6 +399,8 @@ class SetupOut(BaseModel):
     # is asked once per student.
     video_call: bool
     video_call_available: bool
+    # the video call, and this student can join it: Zoom keys, no suspension (can_join_calls)
+    call_available: bool
     call_opens_at: datetime
     call_closes_at: datetime
     call_notice_accepted: bool

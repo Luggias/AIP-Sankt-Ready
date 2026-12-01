@@ -1362,6 +1362,73 @@ kleinere). Alles in diesem PR, wie in der sechsten Runde verlangt.
 
 **Was ich geprüft oder korrigiert habe:** Auto-fix freigegeben; alle Punkte in diesem PR verlangt.
 
+## 2026-11-30: Videocall nach eigenem Test, eigene Vorschau (Branch `cs1/call-ui`)
+
+**Prompt (gekürzt):** Online soll Zoom vorgewählt sein; «Join» in der Übersicht und gut sichtbar auf der
+Session-Seite ab 10 Minuten vorher; keine Zwischenseite «check your camera»; die Vorschau von Zoom sieht
+schlimm aus, gibt es etwas von Zoom oder bauen wir sie selbst; Vollbild. Danach: «Eigene Vorschau».
+
+**Was zurückkam:**
+- Zoom als Vorauswahl, Join-Block zuoberst auf Übersicht und Session-Seite, keine Zwischenseite, Call über
+  die ganze Fläche, Vollbild-Knopf.
+- Zur Vorschau: Es war schon Zooms eigene (UI Toolkit); das helle Theme machte sie schlechter. Eigene Vorschau,
+  danach Beitritt ohne die Vorschau des Toolkits und die Wahl über `getClient` gesetzt.
+- Im Test von CS 1 zeigte die erste Fassung (mit den Vorschau-Spuren des Video SDK) kein Kamerabild, obwohl der
+  Browser Zugriff hatte. Ursache: zwei Starts der Kamera kurz nacheinander, und ein Fehler des Mikrofons
+  blendete auch das Bild aus. Neu mit `getUserMedia`, Starts der Reihe nach, getrennten Meldungen.
+- Danach: Vollbild-Knopf kaum sichtbar (über dem Toolkit), und der Call nahm das Standardmikrofon, die Kamera
+  aus. Ursache: `getClient` des Toolkits gibt den Client nur mit `debug` heraus. Jetzt eigene Leiste im
+  Vollbild; Geräte im `localStorage` des Toolkits, `debug: true` für die Kamera, Debug-Hinweise per CSS weg.
+- Unterwegs gefunden: Das CSS des Toolkits überschreibt unsere Styles, darum lädt es erst beim Beitritt; das
+  Toolkit braucht einen Container mit fester Höhe.
+
+**Was ich geprüft oder korrigiert habe:** In Chrome mit echter Kamera und echtem Mikrofon getestet: Kamerabild
+in der Vorschau, gewähltes Mikrofon und Kamera im Call, Vollbild mit eigener Leiste und Esc. Zweimal
+zurückgemeldet (kein Kamerabild; Mikrofon und Kamera kamen nicht an), beides behoben.
+
+## 2026-11-30: Review CS 2 zu #34 (Videocall), alle Punkte im PR
+
+**Prompt (gekürzt):** Auto-fix für #34; die Review von CS 2 umsetzen, auch die Punkte «gern nach dem Merge»
+(Regel: alle Punkte im selben PR).
+
+**Was zurückkam:**
+- Kein `debug` mehr: Die CSS-Regel für die roten Debug-Hinweise blendete im Toolkit auch «Leave session» und
+  die Status-Symbole aus. Zooms Client kommt jetzt aus `window.zmClient` (im Bundle nachgesehen).
+- `audio.muteEntry` gegen das kurz offene Mikrofon; Vollbild für die ganze Seite statt nur den Call (Menüs
+  des Toolkits liegen ausserhalb); Vergleich im Setup gegen den eigenen Ausgangspunkt des Formulars.
+- `call_available` in Übersicht und Setup, frisches Token beim Beitritt nach 20 Minuten, Vorschau mit
+  Anfragen der Reihe nach, neu gelesenen Gerätelisten, `resume()` des Pegels, frei im Hintergrund-Tab,
+  Barrierefreiheit, Gerätenamen beim Abmelden gelöscht, Semikolons weg.
+
+**Was ich geprüft oder korrigiert habe:** Im eingebauten Browser: «Leave Session» wieder im Menü, keine
+Debug-Hinweise, Client ohne Debug gefunden, Layout im Vollbild (nur simuliert: der eingebaute Browser gibt
+kein echtes Vollbild frei), Bens Vorschlag erscheint ohne falschen Konflikt. Danach selbst in Chrome mit
+echten Geräten getestet: Mikrofon bleibt stumm, wenn es in der Vorschau aus war, die Kamera ist im Call an,
+das Menü des roten Knopfs ist im Vollbild sichtbar.
+
+## 2026-12-01: Zweite Review CS 2 zu #34 (Videocall), die kleinen Punkte im PR
+
+**Prompt (gekürzt):** Die kleinen offenen Punkte aus der Freigabe von CS 2 zu #34 noch im PR umsetzen.
+
+**Was zurückkam:**
+- Vorschau: Geräte, die nicht mehr in den Listen stehen, werden vergessen, auch das Standardgerät; eine
+  Aufnahme, die endet (ausgesteckt), startet neu.
+- `applyChoice` wartet auf Zooms Client, bis die Session verbunden oder geschlossen ist (vorher 30 s), und
+  setzt beim Mikrofon nur noch das Gerät: Stumm oder nicht stellt `muteEntry` schon beim Beitritt.
+- `forgetCallDevices` auch bei gescheitertem Abmelden, nach Ende der Sitzung und für den Speicher des
+  Zoom-SDK.
+- Limit von 60 Tokens pro Person und Stunde; Tests für das Limit und für `call_available` ohne Videocall.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Bundle des Toolkits nachgesehen, dass `muteEntry` als `startAudio({ mute })` ankommt, also in beide
+  Richtungen stimmt. Erst danach den Zweig zum Ein- und Ausschalten des Mikrofons entfernt.
+- Den Schlüssel des SDK im Bundle gefunden: Er ist base64-kodiert, «zoom-local-storage» allein hätte nichts
+  gelöscht.
+- 717 Tests grün; ruff, oxlint und TypeScript sauber.
+- Danach selbst in Chrome mit echten Geräten getestet (Anna und Ben lokal, die Session auf «in 9 Minuten»
+  gelegt): Kamera in der Vorschau ausgesteckt, gedrosselte Verbindung, Mikrofon in den ersten Sekunden,
+  Kamera aus, Gerätenamen nach Abmelden und abgelaufener Sitzung. Alle fünf Fälle wie erwartet.
+
 ## 2026-11-30: Issue #32, Mail-Budget hart, FR-29 als Sammelmail, Fairness im Tick (Branch `cs1/mail-budget`)
 
 **Prompt (gekürzt):** «Fang an mit Issue 32». Entscheide dazu: höchstens 15 kommende Buchungen einbauen (mit
@@ -1439,4 +1506,3 @@ kleinere). Alles in diesem PR, auch der Reset, der älter ist als der PR.
 dem eigenen Pool 0,2 s und alle 202. Die neuen Tests zu FR-12 zählten zuerst absolut und schlugen fehl, weil
 die Buchung selbst schon Session-Mails zählt; sie vergleichen jetzt vorher und nachher. 14 Gegenproben, jede
 schlägt fehl. Migration rauf, runter, rauf, `alembic check`, `tests/db` 21 grün.
-
