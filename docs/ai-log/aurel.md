@@ -844,3 +844,41 @@ Nebeneffekt, den erst die zweite Runde gefunden hat: Sie unterdrückte auch die 
 **Fehler / Debugging:** –
 
 **Gelernt:** _(selbst ergänzen)_
+
+---
+
+## 2026-12-01: Reviews von CS 1 und CS 2 zu PR #40 eingebaut (FR-15, FR-26, Issue #29)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> führe mich durch beide Kommentare durch … fahre so fort wie du vorgeschlagen hast, also C hier
+> erledigen und D Lukas überlassen
+
+**Ausgangslage:** CS 2 hat freigegeben (mit zwei kleinen Bitten), CS 1 gibt frei, sobald vier kleine
+Punkte drin sind. Beide sehen A und B gleich, bei C und D widersprechen sie sich.
+
+**Was zurückkam:**
+- **A, Kommentar zur Videocall-Meldung (beide):** Der Kommentar in der Route sagte «immer». Tatsächlich
+  kommt die Meldung nur, wenn beide zugestimmt haben. Kommentare an das Verhalten angepasst (das Verhalten
+  bleibt, weil sich das Setup nach Beginn nicht mehr ändern lässt).
+- **B, Test für die doppelte Meldung (beide):** Zuerst nachgeprüft: Mit `else:` statt
+  `elif NO_AGREED_SETUP not in errors:` kam die Meldung doppelt, und alle 59 Tests blieben grün, weil die
+  zwei API-Tests nur den Anfang des Textes prüften. Die Tests prüfen jetzt auf Gleichheit mit
+  `ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP`; mit `else:` werden sie rot.
+- **C, `ratings_with_scores` in der App (CS 1):** `rules.public_scores` nutzt jetzt
+  `ratings_blacklist.ratings_with_scores`, der Umweg `_with_scores` ist gelöscht. Damit ist Issue #29 mit
+  diesem PR erledigt («Closes #29»); CS 2 muss dafür nichts mehr tun.
+- **D, Threat Model A12 (CS 1):** Nicht geändert. CS 2 hat angekündigt, A12 selbst nachzuführen, und das
+  Threat Model ist seine Datei.
+- Ergebnis: 769 passed; Modul und Route 100 %, die geänderte Zeile in `rules.py` abgedeckt; ruff grün.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: C in diesem PR erledigen (eine Zeile, Bedingung von CS 1 für die Freigabe), D CS 2
+  überlassen (seine Datei, von ihm angekündigt).
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Mein eigener Kommentar aus der letzten Runde («every reason at once») beschrieb
+das Verhalten falsch. Beide Reviewer haben es bemerkt. Der Test, der eine doppelte Meldung finden
+sollte, fehlte; erst die Mutation `else:` zeigte die Lücke.
+
+**Gelernt:** _(selbst ergänzen)_

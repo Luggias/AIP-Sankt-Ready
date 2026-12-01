@@ -91,22 +91,13 @@ def public_scores(
 ) -> dict[int, tuple[dict[str, float] | None, int]]:
     """FR-15 (BWL 3's scores): what others see of each student's revealed ratings (see
     repositories.ratings_received), in one query, with how many ratings with scores they come
-    from. Only punctuality, engagement and preparation; performance and feedback stay private
-    (FR-16)."""
+    from (ratings_with_scores: the same rule as scores(), issue #29). Only punctuality,
+    engagement and preparation; performance and feedback stay private (FR-16)."""
     received = repositories.ratings_received(db, student_ids, now)
     return {
-        sid: (ratings_blacklist.scores(ratings), _with_scores(ratings))
+        sid: (ratings_blacklist.scores(ratings), ratings_blacklist.ratings_with_scores(ratings))
         for sid, ratings in received.items()
     }
-
-
-def _with_scores(ratings) -> int:
-    """How many ratings the scores come from. Asked of BWL 3's scores() itself, one rating at a
-    time (repeated up to the minimum it needs), so the number always follows its rule of which
-    ratings count, instead of a copy of it (review of PR #28 by CS 1). [Proposed to BWL 3:
-    scores() returns the number as well.]"""
-    need = ratings_blacklist.MIN_RATINGS_FOR_SCORES
-    return sum(ratings_blacklist.scores([r] * need) is not None for r in ratings)
 
 
 def suspended_students(db: Session, now: datetime) -> set[int]:

@@ -30,8 +30,9 @@ ALREADY_RATED = "This session has already been rated by this student."
 # reminded, or a setup changed shortly before the start would otherwise let one student give the
 # other 2 points (A12 in docs/threat-model.md). [Decision Lukas, 30.11.2026; proposed to BWL 3
 # for validate_rating; there since issue #29 (BWL 3). Checked here as well as a second line of
-# defence: the video-call message is always added, the agreement message only if validate_rating
-# did not already report it, so it never comes twice.]
+# defence: the agreement message only if validate_rating did not already report it, so it never
+# comes twice; the video-call message only when both agreed (without an agreement the setup cannot
+# change any more after the start, so that is the reason to show).]
 NO_AGREED_SETUP = ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP  # one text for module and route
 NO_VIDEO_CALL = (
     "A no-show cannot be reported: the video call in Sankt Ready was not available. You can "
@@ -74,8 +75,8 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     setup = db.get(BookingSetup, booking.id)
     # Since issue #29 validate_rating refuses a no-show without a setup both agreed to. The full
     # rule is still checked here as a second line of defence (A12): the video-call part, which
-    # needs the app's settings, is always reported; the agreement only if validate_rating did not
-    # report it already (same constant), so the student gets every reason at once, each once.
+    # needs the app's settings, only when both agreed; the agreement only if validate_rating did
+    # not report it already (same constant), so no message comes twice.
     if body.no_show and not no_show_allowed(
         slot.owner_id, booking.booker_id, domain_booking.agreed, setup
     ):
