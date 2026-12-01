@@ -267,8 +267,15 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
   Anfrage zählt, darüber 429. Ein Laden der Call-Seite holt eines, «Join» nach 20 Minuten ein zweites.
 - **Tests:** `call_available` ist ohne Videocall für beide `false` (noch kein Setup, Meeting-Link, vor Ort);
   das Limit gilt pro Person.
-- **Nicht getestet:** die Fälle mit echten Geräten (Kamera ausstecken, langsame Verbindung, Mikrofon in den
-  ersten Sekunden im Call); der eingebaute Browser hat keine.
+- **Getestet:** CS 1 in Chrome mit echten Geräten (01.12.2026), Anna und Ben lokal in zwei Fenstern, alles
+  wie erwartet:
+  - Standardkamera in der Vorschau ausgesteckt: Das Bild kommt von der eingebauten Kamera, im Call ist die
+    Kamera an.
+  - Gedrosselte Verbindung: Die Kamera geht an, sobald der Call verbunden ist.
+  - Mikrofon in den ersten Sekunden: Im Toolkit gleich nach «Join audio» eingeschaltet, bleibt es an; ohne
+    Zutun ist es an oder stumm wie in der Vorschau; das gewählte Mikrofon ist aktiv.
+  - Kamera aus in der Vorschau bleibt im Call aus.
+  - Gerätenamen und Speicher des SDK sind nach dem Abmelden weg, ebenso nach gelöschtem Session-Cookie.
 
 ## Stand der offenen Punkte (28.11.2026)
 

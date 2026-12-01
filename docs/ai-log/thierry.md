@@ -1425,5 +1425,6 @@ das Menü des roten Knopfs ist im Vollbild sichtbar.
 - Den Schlüssel des SDK im Bundle gefunden: Er ist base64-kodiert, «zoom-local-storage» allein hätte nichts
   gelöscht.
 - 717 Tests grün; ruff, oxlint und TypeScript sauber.
-- Mit echten Geräten noch nicht getestet: Kamera während der Vorschau ausstecken, langsame Verbindung,
-  Mikrofon in den ersten Sekunden im Call.
+- Danach selbst in Chrome mit echten Geräten getestet (Anna und Ben lokal, die Session auf «in 9 Minuten»
+  gelegt): Kamera in der Vorschau ausgesteckt, gedrosselte Verbindung, Mikrofon in den ersten Sekunden,
+  Kamera aus, Gerätenamen nach Abmelden und abgelaufener Sitzung. Alle fünf Fälle wie erwartet.
