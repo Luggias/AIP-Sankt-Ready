@@ -75,6 +75,8 @@ class Booking(Base):
     booker_invited: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # FR-9: when both were reminded of the session (24 h before); sent once (package H).
+    reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

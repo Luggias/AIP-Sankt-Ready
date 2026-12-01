@@ -267,3 +267,123 @@ def test_fr27_two_ticks_at_the_same_moment_send_the_end_of_a_suspension_once(eng
             db.execute(delete(m.SuspensionNotice).where(m.SuspensionNotice.student_id == user_id))
             db.execute(delete(m.User).where(m.User.id == user_id))
             db.commit()
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario):
+    """FR-9, package H: the tick may run twice at the same moment (two job runs). Both find the
+    booking due, but it is locked and ``reminded_at`` checked again under the lock, so only one
+    sends the two mails. Each run waits at a barrier after finding the due bookings, so the two
+    really overlap; without the lock both would send (checked by removing with_for_update)."""
+    from app.services import jobs
+
+    [booker] = scenario.clients
+    booking = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()
+    with Session(engine) as db:
+        start = db.get(m.Slot, scenario.slot_id).start
+    barrier = threading.Barrier(2, timeout=30)
+
+    class Overlapping(Session):
+        found = False
+
+        def execute(self, *args, **kwargs):
+            if self.found:
+                return super().execute(*args, **kwargs)
+            self.found = True  # the first query: the due bookings
+            result = super().execute(*args, **kwargs).all()
+            barrier.wait()
+            return SimpleNamespace(all=lambda: result)
+
+    mails: list = []
+    counts: list[int | str] = []
+    lock = threading.Lock()
+
+    def run() -> None:
+        try:
+            with Overlapping(engine) as db:
+                outbox = SimpleNamespace(send=mails.append)
+                result: int | str = jobs.session_reminders(db, start - timedelta(hours=23), outbox)[
+                    "session_reminders"
+                ]
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            barrier.abort()
+            result = f"{type(error).__name__}: {error}"
+        with lock:
+            counts.append(result)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert sorted(counts, key=str) == [0, 1], counts
+    assert len(mails) == 2  # one to each student, not four
+    with Session(engine) as db:
+        assert db.get(m.Booking, booking["id"]).reminded_at is not None
+
+
+def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
+    """Package H: two ticks find the same failing calendar; the row is locked and checked again
+    (told since the last good read?), so only one sends. Each run waits at a barrier after the
+    query, so the two really overlap; without the check under the lock both send."""
+    from app.services import jobs
+
+    tag = uuid4().hex[:8]
+    now = datetime.now(UTC)
+    with Session(engine) as db:
+        user = m.User(email=f"cal-{tag}@student.unisg.ch", password_hash="x")
+        db.add(user)
+        db.flush()
+        db.add(
+            m.CalendarSettings(
+                student_id=user.id,
+                source_url="https://calendar.example/feed.ics",
+                source_connected_at=now - timedelta(days=3),
+                source_synced_at=now - timedelta(hours=25),
+                source_error="The calendar server is too slow. Try again later.",
+            )
+        )
+        db.commit()
+        user_id, email = user.id, user.email
+    for limiter in rate_limit.ALL:
+        limiter.reset()
+    barrier = threading.Barrier(2, timeout=30)
+    sent: list[str] = []
+    errors: list[str] = []
+    lock = threading.Lock()
+
+    class Overlapping(Session):
+        found = False
+
+        def scalars(self, *args, **kwargs):
+            if self.found:
+                return super().scalars(*args, **kwargs)
+            self.found = True  # the first query: the due calendars
+            result = super().scalars(*args, **kwargs).all()
+            barrier.wait()
+            return SimpleNamespace(all=lambda: result)
+
+    def run() -> None:
+        try:
+            with Overlapping(engine, expire_on_commit=False) as db:
+                outbox = SimpleNamespace(
+                    send=lambda mail: (lock.acquire(), sent.append(mail.to), lock.release())
+                )
+                jobs.calendar_failing_mails(db, now, outbox)
+        except Exception as error:  # noqa: BLE001  (reported below)
+            barrier.abort()
+            errors.append(f"{type(error).__name__}: {error}")
+
+    try:
+        threads = [threading.Thread(target=run) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        assert errors == []
+        assert sent.count(email) == 1
+    finally:
+        with Session(engine) as db:
+            db.execute(delete(m.CalendarSettings).where(m.CalendarSettings.student_id == user_id))
+            db.execute(delete(m.User).where(m.User.id == user_id))
+            db.commit()

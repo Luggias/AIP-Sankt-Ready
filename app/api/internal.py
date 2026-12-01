@@ -34,5 +34,10 @@ def tick(
         counts
         | jobs.suspension_cancellations(db, now, mailer, until)  # FR-29
         | jobs.suspension_lifted(db, now, mailer, until)  # FR-27
+        # FR-9: after FR-12 and FR-29, so a session they cancel now gets no reminder; before the
+        # calendars, so reminders do not wait for slow ones (code review of package H)
+        | jobs.session_reminders(db, now, mailer, until)
         | jobs.sync_calendars(db, now)
+        # after the calendars were read: only those still not readable (package H)
+        | jobs.calendar_failing_mails(db, now, mailer)
     )

@@ -37,7 +37,10 @@ from app.services import busy, calendar, rate_limit, rules
 from app.services.email import (
     EmailSender,
     Mail,
+    SessionPlan,
+    calendar_failing_mail,
     partner_suspended_mail,
+    session_reminder_mail,
     setup_cancelled_mail,
     setup_reminder_mail,
     suspended_cancelled_mail,
@@ -149,6 +152,153 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
         else:
             db.rollback()  # release the lock
     return counts
+
+
+REMIND_SESSION_BEFORE = timedelta(hours=24)  # FR-9
+
+
+# FR-9 leaves this many session mails of the day to booking invitations and FR-12 reminders,
+# which are not tried again; a reminder is, every tick until the start (review after #14).
+KEEP_FOR_OTHERS = 40
+
+
+def session_reminders(
+    db: Session, now: datetime, mailer: EmailSender, until: dict[int, datetime] | None = None
+) -> dict[str, int]:
+    """FR-9: both students of an active session get one reminder within the 24 h before its start.
+    Runs after setup_deadlines in the tick, so a session that FR-12 cancels at the same moment gets
+    no reminder. A booking made less than 24 h before the start gets none (package H, decided
+    30.11.2026): it normally has the booking mail of FR-8 (session_mail, #14). If the tick was
+    down, the reminder comes late rather than not at all, as long as the session has not started.
+    ``until``: the suspensions of this tick (internal.tick); a session of a suspended student gets
+    no reminder, FR-29 cancels it.
+
+    Exactly once: the booking is locked and ``reminded_at`` committed before the mails go out, so
+    a tick that runs twice at the same moment sends nothing twice. A mail that fails is logged and
+    not sent again (at most once, like the setup reminder of FR-12).
+
+    The mail budget (_reserve) is taken for both mails before the booking is marked: over it,
+    the booking stays unmarked and the next tick tries again, as long as the session has not
+    started (independent reviews of package H, second round); the earliest sessions go first.
+    Right before each mail the booking is read again, so a session cancelled while the first
+    mail went out gets no second one.
+    """
+    counts = {"session_reminders": 0}
+    due = (
+        select(Booking.id, Booking.created_at, Slot.start)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            Booking.reminded_at.is_(None),
+            Slot.start > now,
+            Slot.start <= now + REMIND_SESSION_BEFORE,
+        )
+        .order_by(Slot.start, Booking.id)
+    )
+    # Booked shortly before the start: never due, so not locked in every tick (code review of
+    # package H). Compared here, not in SQL: date arithmetic differs between Postgres and SQLite.
+    ids = [
+        i for i, booked, start in db.execute(due).all() if start - booked >= REMIND_SESSION_BEFORE
+    ]
+    for booking_id in ids:
+        row = db.execute(
+            select(Booking, Slot)
+            .join(Slot, Slot.id == Booking.slot_id)
+            .where(
+                Booking.id == booking_id,
+                Booking.status == BookingStatus.ACTIVE,
+                Booking.reminded_at.is_(None),
+            )
+            .with_for_update(of=Booking)
+        ).first()
+        if row is None:  # cancelled or reminded in the meantime
+            db.rollback()
+            continue
+        booking, slot = row
+        if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
+            db.rollback()  # booked shortly before the start: no reminder
+            continue
+        if until and {booking.booker_id, slot.owner_id} & until.keys():
+            db.rollback()  # suspended in this tick: FR-29 cancels it (security review after #14)
+            continue
+        if not _reserve(booking.booker_id, slot.owner_id):
+            db.rollback()  # not marked: the next tick tries again
+            log.warning("Mail limit reached; reminder for booking %s postponed", booking.id)
+            continue
+        plan = _plan(db, booking, slot)  # read under the lock (security review of package H)
+        booking.reminded_at = now
+        db.commit()
+        reminder = partial(_reminder, plan=plan, booking_id=booking.id)
+        # counted=True: _reserve counted both mails already (#14: otherwise a system mail)
+        _tell_both(db, _WhileActive(db, mailer, booking.id), booking, slot, reminder, counted=True)
+        counts["session_reminders"] += 1
+    return counts
+
+
+def _reserve(booker_id: int, owner_id: int) -> bool:
+    """The two FR-9 mails, counted together and all or nothing: towards Brevo's daily budget
+    (mails_total), the session mails in it (session_mails_total, #14, so the 160 + 40 + 80 of
+    rate_limit.py hold), the share of reminders (reminder_mails_total), the reminders of this
+    pair of students (reminder_mails_by_pair) and those of the booker, who causes them
+    (reminder_mails_by_booker, session_mails_by_sender). Only while KEEP_FOR_OTHERS session mails
+    are left for mails that are not tried again. See rate_limit.py. Not given back if a mail is
+    then skipped (_WhileActive): that needs a cancellation within those seconds."""
+    pair = "-".join(str(s) for s in sorted((booker_id, owner_id)))
+    # A soft limit: left() and try_hit_all are two steps, so other mails may count in between;
+    # with one tick at a time the 40 hold closely enough (review of #31 by CS 1).
+    if rate_limit.session_mails_total.left("all") < 2 + KEEP_FOR_OTHERS:
+        return False
+    return rate_limit.try_hit_all(
+        (rate_limit.mails_total, "all", 2),
+        (rate_limit.session_mails_total, "all", 2),
+        # the booker caused the session, so the reminders count on their 30 as well (review
+        # after #14): otherwise fewer accounts would use up the session mails of everyone
+        (rate_limit.session_mails_by_sender, str(booker_id), 2),
+        (rate_limit.reminder_mails_total, "all", 2),
+        (rate_limit.reminder_mails_by_pair, pair, 2),
+        (rate_limit.reminder_mails_by_booker, str(booker_id), 2),
+    )
+
+
+class _WhileActive:
+    """Sends a reminder only while its session is still active: the booking is read again right
+    before each mail (security review of package H, second round)."""
+
+    def __init__(self, db: Session, mailer: EmailSender, booking_id: int) -> None:
+        self.db, self.mailer, self.booking_id = db, mailer, booking_id
+
+    def send(self, mail: Mail) -> None:
+        status = self.db.scalar(select(Booking.status).where(Booking.id == self.booking_id))
+        if status is not BookingStatus.ACTIVE:
+            log.info("Booking %s cancelled meanwhile; reminder not sent", self.booking_id)
+            return
+        self.mailer.send(mail)
+
+
+def _plan(db: Session, booking: Booking, slot: Slot) -> SessionPlan:
+    setup = db.get(BookingSetup, booking.id)
+    agreed = set(
+        db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
+    )
+    plan = SessionPlan(
+        format=slot.format.value,
+        minutes=slot.duration_minutes,
+        agreed=setup is not None and {booking.booker_id, slot.owner_id} <= agreed,
+    )
+    if not plan.agreed or setup is None:
+        return plan
+    return replace(
+        plan,
+        online=setup.online,
+        video_call=setup.video_call,
+        location=setup.location.strip(),
+        focus=setup.focus.strip(),
+        preparation=setup.preparation.strip(),
+    )
+
+
+def _reminder(to: str, partner: str, start: datetime, plan: SessionPlan, booking_id: int) -> Mail:
+    return session_reminder_mail(to, partner, start, plan, calendar.session_link(booking_id))
 
 
 def suspension_cancellations(
@@ -446,4 +596,72 @@ def suspension_lifted(
         locked.lifted_mail_at = now
         db.commit()
         counts["suspension_lifted_mails"] += 1
+    return counts
+
+
+def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
+    """Package H (idea of CS 2 for #24): a student whose connected calendar has not been read for
+    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. One per
+    failure: the next only after a successful read (``source_synced_at`` later than the mail).
+
+    At most once: the row is locked and marked before the mail goes out, like FR-9; the mark is
+    the failure's last good read (``source_synced_at``). The mail counts on mails_total,
+    session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
+    mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
+    counts = {"calendar_failing_mails": 0}
+    due = (
+        select(CalendarSettings.student_id)
+        .where(
+            CalendarSettings.source_url.is_not(None),
+            CalendarSettings.source_error.is_not(None),
+            CalendarSettings.source_synced_at <= now - busy.FAILING_AFTER,
+            or_(
+                CalendarSettings.source_failing_mailed_at.is_(None),
+                CalendarSettings.source_failing_mailed_at != CalendarSettings.source_synced_at,
+            ),
+        )
+        .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
+            CalendarSettings.source_synced_at, CalendarSettings.student_id
+        )
+    )
+    postponed = 0
+    for student_id in db.scalars(due).all():
+        settings = db.scalar(
+            select(CalendarSettings)
+            .where(CalendarSettings.student_id == student_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            settings is None
+            or not busy.failing(settings, now)
+            or settings.source_failing_mailed_at == settings.source_synced_at
+        ):
+            db.rollback()  # read again, disconnected or told in the meantime
+            continue
+        if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
+            rate_limit.try_hit_all(
+                (rate_limit.mails_total, "all"),
+                (rate_limit.session_mails_total, "all"),
+                (rate_limit.calendar_mails_total, "all"),
+            )
+        ):
+            db.rollback()  # not marked: the next tick tries again
+            postponed += 1
+            continue
+        since, reason = settings.source_synced_at, settings.source_error
+        # the failure itself is marked (its last good read), not this tick's time: a read that
+        # another tick stores meanwhile cannot hide the next failure (code review of package H)
+        settings.source_failing_mailed_at = since
+        db.commit()
+        email = db.scalar(select(User.email).where(User.id == student_id))
+        link = f"{calendar.base_url()}/calendar"
+        try:
+            mailer.send(calendar_failing_mail(email, since, reason, link))
+        except Exception:  # not sent again, like the other mails of the tick
+            log.exception("Sending the calendar mail to student %s failed", student_id)
+            continue
+        counts["calendar_failing_mails"] += 1
+    if postponed:
+        log.warning("Mail limit reached; %s calendar mails postponed", postponed)
     return counts

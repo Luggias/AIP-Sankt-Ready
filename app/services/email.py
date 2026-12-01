@@ -21,11 +21,13 @@ import base64
 import logging
 import smtplib
 import ssl
+import textwrap
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Protocol
 
 import httpx
@@ -216,6 +218,7 @@ def _when(start: datetime) -> str:
 
 def setup_reminder_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
     """FR-12: 48 h before the start, the setup is not agreed by both yet."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject="Agree on the setup of your mock interview",
@@ -235,6 +238,7 @@ def setup_cancelled_mail(
     to: str, partner: str, start: datetime, calendar: CalendarPart | None = None
 ) -> Mail:
     """FR-12: 24 h before the start, the setup was still not agreed by both."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         calendar=calendar,
         to=to,
@@ -245,6 +249,129 @@ def setup_cancelled_mail(
             "because you did not both agree on the setup 24 hours before the start.\n"
             "Nobody gets points for this.\n\n"
             "You can book or publish a new slot at any time.\n\n"
+            "Sankt Ready"
+        ),
+    )
+
+
+FORMAT_NAMES = {
+    "case_study": "case study",
+    "technical": "technical",
+    "personal_fit": "personal fit",
+}
+
+
+@dataclass(frozen=True)
+class SessionPlan:
+    """What the reminder of FR-9 says about the session. ``agreed``: both agreed to the current
+    setup (FR-12). Only then is the place or link in the mail: nobody is sent a link that the
+    other has not seen and accepted."""
+
+    format: str
+    minutes: int
+    agreed: bool
+    online: bool = True
+    video_call: bool = False
+    location: str = ""
+    focus: str = ""
+    preparation: str = ""
+
+
+# Characters that show nothing, beyond the categories Cc and Cf: Hangul fillers and the blank
+# Braille pattern (independent reviews of package H, second round).
+_BLANK = {"\u115f", "\u1160", "\u3164", "\uffa0", "\u2800"}
+QUOTE_WIDTH = 72
+
+
+def _visible(line: str) -> str:
+    """One line of user text as it is shown: no control, bidi or blank characters, at most two
+    combining marks in a row (no text that spills over its neighbours), and every run of spaces,
+    also non-breaking ones, as one space (no padding that pushes text onto a line of its own)."""
+    kept, marks = [], 0
+    for c in line:
+        category = unicodedata.category(c)
+        if category in ("Cc", "Cf") or c in _BLANK:
+            continue
+        marks = marks + 1 if category in ("Mn", "Me") else 0
+        if marks <= 2:
+            kept.append(c)
+    return " ".join("".join(kept).split())
+
+
+def _quoted(text: str, one_line: bool = False) -> str:
+    """User text in a mail, marked as such (security review of package H): every line behind "> ",
+    so it cannot pose as a line of Sankt Ready (a fake "Session page:" link). Long lines with
+    spaces are wrapped here, each part behind "> ", so a mail app that wraps them does not start
+    a line without it (second round). A single word longer than a line (a link) stays whole
+    (review of #31); if a mail app wraps it, the rest has no "> ", but without spaces it cannot
+    pose as a line like "Session page: …". ``one_line`` joins the lines first (focus, place)."""
+    lines = [" ".join(text.split())] if one_line else text.splitlines()
+    out = []
+    for line in lines:
+        # A link (no spaces) stays whole on its line, or mail apps link only its first part
+        # (review of #31 by CS 1); text with spaces is still wrapped.
+        parts = textwrap.wrap(
+            _visible(line), QUOTE_WIDTH - 2, break_long_words=False, break_on_hyphens=False
+        )
+        out += [f"> {part}" for part in parts] or [">"]
+    return "\n".join(out)
+
+
+def visible_name(name: str) -> str:
+    """A student's name in a mail: one line, only visible characters (second round of the
+    reviews of package H; the profile allows more)."""
+    return _visible(name)[:120] or "your partner"
+
+
+def _setup_block(plan: SessionPlan) -> str:
+    """FR-9: what both agreed to, after the links of Sankt Ready. Only an agreed setup (FR-12)."""
+    if not plan.agreed:
+        return (
+            "The setup is not agreed by both of you yet: agree on it, or change it, on the\n"
+            "session page.\n"
+        )
+    if plan.video_call:
+        where = (
+            "Online, in the video call of Sankt Ready. Join it from the session page; it\n"
+            "opens 10 minutes before the start.\n"
+        )
+    else:
+        where = ("Online, link:" if plan.online else "In person, place:") + "\n"
+        place = _quoted(plan.location, one_line=True) if _visible(plan.location) else "> -"
+        where += place + "\n"
+    parts = ["The setup you both agreed to, as written by you and your partner:\n", where]
+    if plan.focus:
+        parts.append("Focus:\n" + _quoted(plan.focus, one_line=True) + "\n")
+    if plan.preparation:
+        parts.append("Preparation:\n" + _quoted(plan.preparation) + "\n")
+    return "".join(parts)
+
+
+# With package G a no-show can only be reported for a setup both agreed to.
+NO_SHOW_LINE = "Not coming without cancelling can be reported as a no-show: 2 points.\n"
+
+
+def session_reminder_mail(
+    to: str, partner: str, start: datetime, plan: SessionPlan, link: str
+) -> Mail:
+    """FR-9: within the 24 h before the start, to each of the two. A booking made less than 24 h
+    before the start gets none (package H, decided 30.11.2026): it relies on the booking mail of
+    FR-8, which comes with CS 1's #14. Cancelling now always costs a point (FR-10), so the mail
+    says so plainly, as the session page does."""
+    kind = FORMAT_NAMES.get(plan.format, plan.format)
+    return Mail(
+        to=to,
+        subject=f"Reminder: your mock interview on {_when(start)}",
+        text=(
+            "Hello,\n\n"
+            f"your {plan.minutes}-minute {kind} session starts on {_when(start)}\n"
+            "(Zurich time).\n\n"
+            f"Session page: {link}\n"
+            f"Your partner: {visible_name(partner)}\n\n"
+            f"{_setup_block(plan)}\n"
+            "If you cannot come, cancel on the session page, so that your partner knows.\n"
+            "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point.\n"
+            f"{NO_SHOW_LINE if plan.agreed else ''}\n"
             "Sankt Ready"
         ),
     )
@@ -262,6 +389,7 @@ def suspended_cancelled_mail(
 ) -> Mail:
     """FR-29: to the suspended student, one per cancelled session, with the end of the
     suspension. ``calendar``: removes the entry (FR-37)."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         calendar=calendar,
@@ -301,6 +429,7 @@ def partner_suspended_mail(
     """FR-29: to the other student. It does not say why: a suspension is nobody else's business,
     only that the session does not take place and gives no points. ``slot_open``: the mail goes
     to the owner of the slot, which can be booked again."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     after = (
         "Your slot is open again, so someone else can book it.\n"
         if slot_open
@@ -333,6 +462,7 @@ def booking_cancelled_mail(
     """FR-10: the partner cancelled the session. ``slot_open``: the mail goes to the owner of the
     slot, which can be booked again. ``teams``: the setup has a Teams link, whose meeting stays in
     the calendar (review of the Teams button, CS 1)."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     after = (
         "Your slot is open again, so someone else can book it.\n"
         if slot_open
@@ -355,6 +485,7 @@ def booking_cancelled_mail(
 
 def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
     """FR-10, FR-37: the one who cancelled gets the cancellation for their own calendar."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject="You cancelled your mock interview",
@@ -371,6 +502,7 @@ def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: Calenda
 def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
     """FR-36: invitations by e-mail are on again; the entry of a session booked in the meantime
     (review of PR #14 by CS 2, third round)."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject=f"In your calendar: mock interview with {partner}",
@@ -389,6 +521,7 @@ def calendar_entry_removed_mail(
 ) -> Mail:
     """FR-36: invitations by e-mail are off, the feed shows the sessions; the entry from the
     invitation leaves the calendar, so the session is not in it twice."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     return Mail(
         to=to,
         subject=f"Moved to your calendar feed: mock interview with {partner}",
@@ -410,29 +543,65 @@ def _where_in_calendar(calendar: CalendarPart | None) -> str:
 
 
 def booked_mail(
-    to: str, partner: str, start: datetime, link: str, booker: bool, calendar: CalendarPart | None
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    booker: bool,
+    calendar: CalendarPart | None,
+    *,
+    minutes: int,
+    format: str,
+    agree_by: datetime | None,
+    free_until: datetime,
+    now: datetime,
 ) -> Mail:
-    """FR-7, FR-36: a session was booked; both get the calendar invitation.
-
-    CS 2 (FR-8, NFR-8, package H) may turn this into the confirmation mail of FR-8; it already
-    goes out right after the booking, as agreed in the review of PR #5."""
+    """FR-8, FR-36: the confirmation to both right after a booking, with the calendar invitation.
+    NFR-8: it goes out in book() itself, not through the tick (review of PR #5). It says what
+    comes next: agree on the setup (with the FR-12 deadline while it applies), and what cancelling
+    costs (FR-10: free until 24 h before the start, then 1 point)."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    session = f"{minutes}-minute {FORMAT_NAMES.get(format, format)} session"
     if booker:
         subject = f"Booked: mock interview with {partner}"
-        first = f"you booked a session with {partner} on {_when(start)} (Zurich time)."
+        first = f"you booked a {session} with {partner} on {_when(start)} (Zurich time)."
     else:
         subject = f"{partner} booked your slot"
-        first = f"{partner} booked your slot on {_when(start)} (Zurich time)."
+        first = f"{partner} booked your slot: a {session} on {_when(start)} (Zurich time)."
+    # FR-10 with the actual time (rules.free_cancel_until); booked less than 24 h ahead, there is
+    # no free window at all (code review of package H, part 2).
+    if free_until <= now:
+        cost = "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point."
+    else:
+        cost = (
+            f"Cancelling is free until {_when(free_until)} (Zurich time); after that it gives "
+            "you 1 blacklist point."
+        )
+    paragraphs = [
+        f"{first} {_where_in_calendar(calendar)}",
+        "Next, agree on the setup (online or in person, focus, preparation) on the session page:",
+    ]
+    after = []
+    if agree_by:
+        after.append(
+            f"Please agree by {_when(agree_by)} (Zurich time). Otherwise the session is "
+            "cancelled automatically, without points for anyone."
+        )
+    after.append(
+        f"If you cannot come, cancel on the session page, so that your partner knows. {cost}"
+    )
+    # not at hyphens or inside words: double names and "45-minute" stay whole (review of #33)
+    wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
     return Mail(
         to=to,
         subject=subject,
         calendar=calendar,
         text=(
             "Hello,\n\n"
-            f"{first}\n"
-            f"{_where_in_calendar(calendar)}\n\n"
-            "Agree on the setup (online or in person, focus, preparation) here:\n\n"
-            f"{link}\n\n"
-            "Sankt Ready"
+            + "\n\n".join(map(wrap, paragraphs))
+            + f"\n\n{link}\n\n"  # not wrapped: a link must stay in one piece
+            + "\n\n".join(map(wrap, after))
+            + "\n\nSankt Ready"
         ),
     )
 
@@ -453,6 +622,7 @@ def setup_changed_mail(
     calendar entry. The partner is asked to check and agree (the spot CS 2 had marked in
     save_setup), with the FR-12 deadline while it applies. A ``draft`` (no link or place yet)
     cannot be agreed to, so the partner is asked to complete it instead."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
     done = "proposed a setup for" if first else "changed the setup of"
     if by_me:
         subject = "Your calendar entry was updated"
@@ -492,6 +662,29 @@ def setup_changed_mail(
         subject=subject,
         calendar=calendar,
         text=f"Hello,\n\n{body}\nSankt Ready",
+    )
+
+
+def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> Mail:
+    """Package H (idea of CS 2 for #24): the connected calendar has not been read for 24 h, once
+    per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data."""
+    return Mail(
+        to=to,
+        subject="Your calendar could not be read",
+        text=(
+            "Hello,\n\n"
+            "Sankt Ready has not read your connected calendar successfully since\n"
+            f"{_when(since)} (Zurich time). The last reason was:\n\n"
+            f"{_quoted(reason, one_line=True)}\n\n"
+            "Until it works again, Sankt Ready uses your busy times from that day: new\n"
+            "appointments are missing, so proposed slots and the note when someone books\n"
+            "you can be wrong.\n\n"
+            "Check the link on your calendar page, or disconnect the calendar if you no\n"
+            "longer use it:\n\n"
+            f"{link}\n\n"
+            "You get this e-mail once; the next one only if it stops working again.\n\n"
+            "Sankt Ready"
+        ),
     )
 
 

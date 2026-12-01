@@ -55,6 +55,12 @@ class RateLimiter:
             for key in list(self._hits):
                 self._prune(key, now)
 
+    def left(self, key: str) -> int:
+        """How many hits ``key`` has left in the window (FR-9 keeps room for others, package H)."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            return self.limit - len(hits or ())
+
     def blocked(self, key: str) -> bool:
         with self._lock:
             hits = self._prune(key, time.monotonic())
@@ -162,6 +168,24 @@ mails_total = RateLimiter(280, DAY)  # Brevo free plan: 300 mails per day
 # use up mails_total, so not even a cancellation shortly before a session went out. With 160 + 40
 # for sessions this is the 280; these mails are held back by this cap, not by mails_total.
 account_mails_total = RateLimiter(80, DAY)
+# FR-9 reminders (package H) are session mails: they count towards session_mails_total (and so
+# within the 280), and take at most this share of it, so booking and setup mails keep room
+# (security review of package H, adapted after #14); at most 3 sessions (6 mails) per pair of
+# students a day, so a few accounts that book each other cannot use up the share of everyone else
+# (second round). Per pair, not per student: otherwise someone who books another student's slots
+# again and again would use up that student's reminders for sessions with others (automated
+# security review). Over a limit, the next tick tries again.
+reminder_mails_total = RateLimiter(60, DAY)
+reminder_mails_by_pair = RateLimiter(6, DAY)
+# And at most 3 sessions (6 mails) a day per booker, who causes them (second automated security
+# review; 3 instead of 5 after #14, so it takes 10 accounts to use up the 60): otherwise one
+# account that books the slots of many students would get around the pair limit. Keyed on the
+# booker only, so nobody can use up someone else's share.
+reminder_mails_by_booker = RateLimiter(6, DAY)
+# Package H: the mail when a connected calendar has not been read for 24 h is a session mail too,
+# at most 20 a day: an outage of one provider fails every calendar at once (security review of
+# package H, part 2). Over it, the next tick tries again.
+calendar_mails_total = RateLimiter(20, DAY)
 
 # CV upload: every call costs money at the LLM provider (CS 2, FR-19).
 cv_requests_by_ip = RateLimiter(150, HOUR)  # every request, before the body is read (review #7)
@@ -241,6 +265,10 @@ ALL = [
     removal_mails_by_sender,
     session_mails_by_sender,
     cancel_mails_by_pair,
+    reminder_mails_total,
+    reminder_mails_by_pair,
+    reminder_mails_by_booker,
+    calendar_mails_total,
     cancel_mails_by_recipient,
     cancel_mails_by_sender,
     invitation_mails_by_pair,
