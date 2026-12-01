@@ -34,7 +34,9 @@ Notes for the integration (CS 2):
   Show the status as provisional until 7 days after the student's last session.
 - validate_sub_feedback: pass `slot_format` from the booked slot, never from the request,
   otherwise criteria of another format could be sent; check in the app that the track is
-  one of the rated student's tracks; strip blanks from the comments before the check; the
+  one of the rated student's tracks; before the check, turn Windows line breaks (CRLF) into LF in
+  the comments and strip blanks, and store them like that (the check counts CRLF as one
+  character); the
   sub-feedback is shown only to the rated student (FR-16), like performance. Serve labels,
   anchors and the meaning of the scale from SUB_CRITERIA and SUB_SCALE to the rating page
   (an API endpoint; the page cannot import Python), so the page and the check cannot drift
@@ -541,7 +543,8 @@ def validate_sub_feedback(
     `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
     text}; each part is optional (missing or None), but a criterion that is sent has a score or
     a visible comment; a comment has at most SUB_COMMENT_MAX characters (the app strips blanks
-    first) and no control characters except line breaks and tabs. Personal fit needs no track,
+    and turns CRLF into LF first, a CRLF counts as one) and no control characters except line
+    breaks and tabs (a lone CR is refused). Personal fit needs no track,
     its criteria are the same for all. A no-show
     has no sub-feedback; points need a track; every criterion must belong to the chosen track
     and to the format of the session. Whether the track is one of the rated student's is the
@@ -582,6 +585,8 @@ def validate_sub_feedback(
     if any(not isinstance(c, str) for c in comments):
         errors.append("The feedback per point could not be read.")
         return errors
+    # a Windows line break (\r\n) is one line break, as in the text field of the page
+    comments = [c.replace("\r\n", "\n") for c in comments]
     if any(len(c) > SUB_COMMENT_MAX for c in comments):
         errors.append(f"A comment has at most {SUB_COMMENT_MAX} characters.")
     if any(_hidden_control(c) for c in comments):
@@ -592,7 +597,8 @@ def validate_sub_feedback(
 
 
 # Security review of #42: NUL breaks Postgres JSON, other control characters and bidi
-# overrides can hide or turn text around; line breaks and tabs are fine in a comment.
+# overrides can hide or turn text around; line breaks and tabs are fine in a comment. \r\n
+# (Windows) is turned into \n before; a lone \r stays refused, it can overwrite the line.
 _BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 

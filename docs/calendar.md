@@ -208,7 +208,11 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   20 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
   derselbe Link verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten
-  Zeiten zurück.
+  Zeiten zurück. «Derselbe» heisst: gleicher Link und gleicher Zeitpunkt des Verbindens
+  (`source_connected_at`). Wer trennt und denselben Link neu verbindet, während der Tick liest, bekam sonst
+  dessen älteres Ergebnis, oder gleich nach dem Verbinden einen Fehler (Review PR #41, CS 2). Ebenso prüft der
+  Tick vor dem Lesen, ob der Link noch derselbe ist: Er lädt die fälligen Kalender am Anfang, und ein eben
+  entfernter Link wurde sonst noch einmal gelesen.
 - **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro
   Tick. Der Rest kommt im nächsten Tick dran, die ältesten zuerst; Kalender, die beim letzten Mal nicht
   lesbar waren, zuletzt.
