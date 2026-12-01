@@ -102,6 +102,7 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         preparation=setup.preparation if setup else "",
         video_call=setup.video_call if setup else False,
         video_call_available=get_settings().video_call_enabled,
+        call_available=bool(setup and setup.video_call) and can_join_calls(db, user_id, utcnow()),
         call_opens_at=opens,
         call_closes_at=closes,
         call_notice_accepted=me.call_notice_at is not None,
@@ -117,6 +118,13 @@ def _free_cancel_until(slot: Slot) -> datetime | None:
     """FR-10: until when cancelling gives no point; None once it does (the page then warns)."""
     free = rules.free_cancel_until(slot.start)
     return free if utcnow() < free else None
+
+
+def can_join_calls(db: DbSession, user_id: int, now: datetime) -> bool:
+    """ADR-0006: what the call token (api/call.py) checks besides the session and its times: Zoom
+    keys on the server and no suspension (FR-28). The overview and the session page offer "Join"
+    only then; before, the click ended in 503 or 403 (review of #34 by CS 2)."""
+    return get_settings().video_call_enabled and user_id not in rules.suspended_students(db, now)
 
 
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:

@@ -2,9 +2,11 @@ import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { JoinCallPanel } from "@/components/join-call"
 import { RatingDetails } from "@/components/received-ratings"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
+import { callHref, callPhase, useNow } from "@/lib/call"
 import { useCalendar } from "@/lib/calendar"
 import { type Session, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
@@ -42,6 +44,7 @@ export function OverviewPage() {
 
   return (
     <AppShell title="Overview" intro={intro}>
+      {overview.data && <OpenCalls sessions={overview.data.upcoming.concat(overview.data.past)} />}
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
       {overview.data && (overview.data.points > 0 || overview.data.suspended_until) && (
         <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
@@ -139,6 +142,7 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
             <SessionTime start={s.start} minutes={s.duration_minutes} format={s.format} online={s.online} />
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
+          <CallLine session={s} />
           {upcoming && <SetupLine session={s} />}
           <RatingLine session={s} />
           {s.received && (
@@ -152,6 +156,50 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
         </li>
       ))}
     </ul>
+  )
+}
+
+/** ADR-0006: every call that is open right now, first on the page (a running session is listed
+ * under "Past" once its planned end has passed, but its call stays open for 30 minutes). */
+function OpenCalls({ sessions }: { sessions: Session[] }) {
+  const now = useNow()
+  const open = sessions.filter(
+    (s) =>
+      s.call_available &&
+      s.call_opens_at &&
+      s.call_closes_at &&
+      callPhase(s.call_opens_at, s.call_closes_at, now) === "open",
+  )
+  if (!open.length) return null
+  return (
+    <div className="mb-10 grid max-w-3xl gap-3">
+      {open.map((s) => (
+        <JoinCallPanel key={s.id} bookingId={s.id} partner={s.partner.name.split(" ")[0]} />
+      ))}
+    </div>
+  )
+}
+
+/** ADR-0006: in the list, the call as well: when it opens, a join button while it is open. */
+function CallLine({ session }: { session: Session }) {
+  const now = useNow()
+  if (!session.video_call || !session.call_opens_at || !session.call_closes_at) return null
+  const phase = callPhase(session.call_opens_at, session.call_closes_at, now)
+  if (phase === "ended") return null
+  // No Zoom keys on the server, or suspended: the token would be refused (review of #34 by CS 2)
+  if (!session.call_available)
+    return <p className="mt-2 text-sm text-muted-foreground">Video call in Sankt Ready, not available right now</p>
+  if (phase === "before") {
+    return (
+      <p className="mt-2 text-sm text-muted-foreground">
+        Video call in Sankt Ready, opens {formatMoment(session.call_opens_at)}
+      </p>
+    )
+  }
+  return (
+    <Button asChild size="sm" className="mt-3">
+      <a href={callHref(session.id)}>Join the call</a>
+    </Button>
   )
 }
 
