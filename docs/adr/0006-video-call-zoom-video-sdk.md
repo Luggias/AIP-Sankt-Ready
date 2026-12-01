@@ -296,8 +296,8 @@ PR statt als Issue.
   anderen Tab erreicht ihn erst beim nächsten 401 in diesem Tab oder wenn der Tab geschlossen wird. Im SDK
   2.6.10 gefunden, nach einem Update prüfen.
 - **Geprüft:** Die Dekodierung mit Schlüsseln, wie das SDK sie bildet (in Node nachgebaut), auch mit `-` und
-  `_` im Schlüssel; andere Schlüssel wie `zoom-local-storage` oder `_sp_tab_id` bleiben. **Noch offen:** ein
-  Test in Chrome mit echtem Call.
+  `_` im Schlüssel; andere Schlüssel wie `zoom-local-storage` oder `_sp_tab_id` bleiben. Danach von CS 1 in
+  Chrome mit echtem Call getestet (01.12.2026): funktioniert.
 
 ## Stand der offenen Punkte (28.11.2026)
 

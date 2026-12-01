@@ -1448,4 +1448,4 @@ kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vors
 - Im Bundle nachgesehen, dass Zoom den Eintrag beim Verlassen selbst löscht; er bleibt nur, wenn die Seite
   während des Calls verlassen wird.
 - 757 Tests grün (10 ohne Postgres übersprungen); ruff, oxlint und TypeScript sauber.
-- Noch offen: Test in Chrome mit echtem Call.
+- Danach selbst in Chrome mit echtem Call getestet: funktioniert.
