@@ -1129,3 +1129,36 @@ hat vorher ohne Risiko gezeigt, welche Dateien betroffen sind, eine Sicherung an
 übernommen und danach per Skript nachgewiesen, dass keine Zeile verloren ging und keine andere Datei
 verändert wurde. Von Hand wäre das bei über 1000 Zeilen KI-Log mühsam und fehleranfällig gewesen; gerade
 bei Merge-Konflikten ist die KI darum sehr hilfreich.
+
+## 2026-12-01: Feedbackbogen von CS 2 geprüft, `\r` erlaubt (FR-13, Issue #36)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> die Kriterien sind gut; bei Synthesis und Case leadership bei Law Case Studies bin ich mir unsicher, aber
+> ich lasse es drin; … in einer/mehreren Tabellen kompakt zusammenfassen, welche Kriterien es aktuell gibt …
+> formuliere die Antwort an Lukas und behebe \r
+
+**Ausgangslage:** CS 2 hat zwei Commits direkt auf den Branch von PR #42 gepusht (`58e79cd`, `a2d8e4e`) und das
+Teilfeedback wie einen Feedbackbogen eines Mock-Interviews aufgebaut: pro Kriterium Score 1–5 und/oder Kommentar
+(max. 500 Zeichen) statt «strong / ok / work_on»; Case 6 Kriterien pro Track, Technical und Personal Fit je 4, am
+Ende jeder Liste Presence und Communication; Namen und Anker für 1, 3 und 5 in `SUB_CRITERIA`, die Skala in
+`SUB_SCALE`; Personal Fit ohne Wahl des Tracks. Er fragt, ob das für mich als Modulverantwortlichen passt.
+
+**Was zurückkam:**
+- Die Änderung lokal geprüft: Tests grün, Modul 100 %, ruff sauber, `SUB_LEVELS` wird nirgends mehr verwendet.
+- Alle Kriterien mit ihren Ankern als Tabellen aufbereitet, mit Vergleich zu meinem Vorschlag (weggefallen:
+  IB `presentation` und Law `clarity`, jetzt Communication; PE `decision`, jetzt Synthesis; Fit `presence`, jetzt
+  allgemeiner Eindruck).
+- Gefunden: Ein Kommentar mit Windows-Zeilenumbruch (`\r\n`) wurde als Steuerzeichen abgelehnt. Test zuerst (rot),
+  dann `\r` wie `\n` und Tab erlaubt. NUL, andere Steuerzeichen und Richtungszeichen bleiben verboten.
+- Antwort an CS 2 mit den Kriterien als kompakte Tabellen, damit die Gruppe sie schnell absegnen kann; PR-Beschreibung
+  auf den Feedbackbogen nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Kriterien und Anker durchgesehen und übernommen. Unsicher bin ich, ob *Synthesis* und *Case leadership* zu
+  einem juristischen Case passen; vorerst drin gelassen und als Frage an die Gruppe gestellt.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_

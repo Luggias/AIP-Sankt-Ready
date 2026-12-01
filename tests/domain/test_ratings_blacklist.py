@@ -1015,6 +1015,15 @@ def test_fr13_line_breaks_tabs_and_emoji_are_fine_in_a_comment():
     assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
 
 
+@pytest.mark.parametrize("text", ["Good model.\r\nCheck the math.", "Old Mac\rline break"])
+def test_fr13_windows_line_breaks_are_fine_in_a_comment(text):
+    """Code-Review (BWL 3): Ein Formular oder ein Text aus Windows schickt
+    Zeilenumbrüche als \\r\\n. Das ist ein normaler Zeilenumbruch, kein
+    verstecktes Steuerzeichen."""
+    points = {"model_setup": {"score": 4, "comment": text}}
+    assert validate_sub_feedback(False, Track.IB, points, slot_format=Format.CASE) == []
+
+
 @pytest.mark.parametrize(
     "track, points",
     [(Track.IB, {}), (None, {"structuring": OK}), (Track.IB, {"model_setup": OK})],
