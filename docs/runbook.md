@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -10,13 +10,18 @@ Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und verwirft sie (#46) |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
+- **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
+  Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
+  Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung, laut Forward Email alles nur im
+  Speicher. Dabei sehen deren Server Name und Adresse der Person, den Betreff und die Daten der Session aus
+  dem `.ics`. Weder die App noch jemand von uns erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
@@ -48,6 +53,7 @@ flowchart LR
   app -- "HTTPS API" --> brevo[Brevo<br/>EU]
   user -. "Videocall mit Token der App<br/>(ADR-0006)" .-> zoom[Zoom Video SDK<br/>Medien DE/NL]
   brevo --> inbox([HSG-Postfach])
+  inbox -. "Antwort auf Einladung<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, verwirft]
   gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
   ghcr -- "Pull mit Token" --> app
   gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
@@ -390,12 +396,26 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+   | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
+   | TXT | `@` | `forward-email=/^noreply$/:!` | Forward Email: `noreply@` annehmen (250) und verwerfen |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
-   - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
+   - Kein SPF: Brevo braucht keins.
+   - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
+     an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
+     Email Mail an `noreply@` an und verwirft sie (`!`: Antwort 250, nichts wird zugestellt); andere Adressen
+     lehnt es sofort ab (`550 5.1.1 … does not exist`). Gratis-Plan, nur über DNS, ohne Konto; die Regel steht
+     öffentlich im TXT-Eintrag. Laut FAQ nimmt Forward Email nur Mails an, die SPF oder DKIM bestehen, wie die
+     von Outlook. DKIM, DMARC und der Brevo-TXT bleiben, der Versand über Brevo ändert sich nicht. Zurück: die
+     beiden MX und den TXT löschen.
+     Getestet am 2.12.2026: Eine Mail an `noreply@` kam nicht zurück; eine an `test-46@` kam nach wenigen Minuten
+     mit `550 5.1.1` zurück, also erreicht die Mail Forward Email und nicht mehr die App.
+     Verworfen: Brevo Inbound (braucht eine andere Domain als der Absender), Metanet (Weiterleitung nur mit
+     Business Mail, kostet), ein eigener Empfang in Azure (das Environment hat kein VNet, also kein Port 25),
+     Null-MX (sofort ein Fehler statt nach einem Tag).
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
@@ -411,10 +431,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
 3. Domain in Brevo bestätigen, danach `APP_BASE_URL=https://sanktready.ch` und
    `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
 
-**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und veröffentlicht ihn als CDS-Eintrag. Bei
-der Registry steht noch kein DS-Eintrag (Stand 28.11.2026), die Zone wird also noch nicht geprüft. Laut
-Metanet ist die Aktivierung «in Bearbeitung» und dauert nach einem Transfer bis zu 40 Tage; sie
-geschieht automatisch, zu tun ist nichts. Prüfen, ob der DS-Eintrag da ist:
+**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und hat ihn als CDS-Eintrag veröffentlicht. Am
+28.11.2026 stand noch kein DS-Eintrag bei der Registry; am 2.12.2026 steht er (47569, Algorithmus 13),
+die Zone wird also geprüft. Metanet hat ihn selbst eingetragen. Prüfen, ob der DS-Eintrag da ist:
 ```bash
 dig +norecurse +noall +answer DS sanktready.ch @a.nic.ch
 ```

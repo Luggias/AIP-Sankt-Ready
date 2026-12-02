@@ -1749,3 +1749,34 @@ schlägt fehl.
 **Was ich geprüft oder korrigiert habe:**
 - Gegen ein frisches Postgres 16: ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, die Kette rauf, zurück bis
   `6ce774e61946` und wieder rauf; ganze Suite 991 grün.
+
+## 2026-12-02: Review von PR #47 und Antworten auf Einladungen (#46, Branch `cs1/noreply-mx`)
+
+**Prompt (gekürzt):** «review pr 47», dann «comment with all the findings so lukas can fix», dann «check issue
+#46 and fix it». Auf die Frage nach dem Weg: «I want to forward the email via the MX entry», nach dem Blick ins
+Metanet-Panel «Forward Email (US)», dann «Drop instead of forward», «Only noreply@».
+
+**Was zurückkam:**
+- **#47:** `/code-review` (xhigh), vier Punkte als Review CS 1 auf `470d3f6` kommentiert; der wichtigste: die
+  Mail zum Update des Setups sagt nicht, dass keine Antwort nötig ist.
+- **#46:** Mit `dig` bestätigt, dass `sanktready.ch` keinen MX hat. Verworfen: Brevo Inbound (die Domain muss
+  sich vom Absender unterscheiden), ein Empfang in Azure (kein VNet, also kein Port 25), Metanet (im Panel nur
+  DNS-Einträge, Weiterleitung nur mit Business Mail), Cloudflare (Nameserver wechseln, mit DNSSEC).
+- Bei Metanet zwei MX (`mx1`/`mx2.forwardemail.net`, Priorität 0) und den TXT `forward-email=/^noreply$/:!`
+  eingetragen, sonst nichts geändert; die Zone vorher als BIND-Export gesichert.
+- Runbook (DNS-Tabelle, NFR-5, Bild, DNSSEC-Stand) und Threat Model (Zeile in Abschnitt 3, Abwägung in 6).
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst entschieden: verwerfen statt weiterleiten, nur `noreply@`. Weiterleiten hätte die Zieladresse im
+  öffentlichen TXT-Eintrag gezeigt und die Antworten in ein Postfach gelegt.
+- Alle drei Nameserver liefern die neuen Einträge, DNSSEC prüft weiter (`ad` über 1.1.1.1). Der DS-Eintrag steht
+  jetzt bei der Registry, das Runbook sagte noch «kein DS».
+- Ein SMTP-Gespräch bis `RCPT` (ohne Inhalt): Forward Email antwortet für `noreply@` mit 250, aber auch für eine
+  erfundene Adresse. Es entscheidet also erst nach dem Inhalt.
+- Selbst getestet: Eine Mail an `noreply@` kam nicht zurück. Das allein beweist nichts, denn mit dem alten,
+  noch gecachten «kein MX» hätte der Server ebenfalls still einen Tag lang wiederholt. Darum als Gegenprobe eine
+  Mail an `test-46@`: Sie kam nach wenigen Minuten mit `550 5.1.1 … does not exist` zurück, also erreicht die
+  Mail Forward Email und nicht mehr die App.
+
+**Gelernt:** Ein MX leitet nicht weiter, er nennt nur den Server, der annimmt; ohne MX versuchen Mailserver den
+A-Eintrag. Und «verwerfen» heisst trotzdem, dass der fremde Server die ganze Mail zuerst empfängt.
