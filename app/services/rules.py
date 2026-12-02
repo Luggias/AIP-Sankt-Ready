@@ -167,8 +167,9 @@ def _meets(p: Profile, c: Criteria) -> bool:
 
 
 # FR-12: the deadlines of BWL 2's module, not a copy of them (B4 of the review of #11 by CS 1, done
-# in #45 after the review by CS 2). The rest of setup_status below stays the app's own: the rules
-# of the reviews of #14 (REMIND_AT_LEAST) are not in the module.
+# in #45 after the review by CS 2). setup_status below is BWL 2's since #11; its stand-in no longer
+# runs. The app's own is REMIND_AT_LEAST from the reviews of #14, used by the tick (jobs.py) and
+# the setup page (api/setup.py), not by setup_status.
 REMIND_BEFORE = booking_rules.SETUP_REMIND
 CANCEL_BEFORE = booking_rules.SETUP_CANCEL
 # The reminder of FR-12 goes out at least this long before the deadline; later it is not sent, and

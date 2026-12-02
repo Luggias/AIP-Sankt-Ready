@@ -1975,3 +1975,33 @@ für Offsets, die nicht zusammenpassen, gab es keinen.
 
 Dazu ein Fehler im Skript: Eine Gegenprobe lief zuerst ins Leere, weil der Filter `-k` den neuen Test nicht
 auswählte.
+
+## 2026-12-02: Zweite Review von CS 2 zu #45 (`_zone_of_rules`)
+
+**Prompt (gekürzt):** Auto-fix mit dem Kommentar von CS 2 auf `3ee59f5`. Die Freigabe bleibt; vier kleine
+Vorschläge, dazu zwei Punkte aus der ersten Freigabe.
+
+**Was zurückkam:** alles im PR, auch der Punkt «nur zur Info».
+- **Gleicher Monat:** Liegen beide Wechsel am selben Tag, nimmt POSIX das ganze Jahr Sommerzeit, die Bibliothek
+  Normalzeit (nachgestellt: +11 gegen +10). Zonen mit beiden Wechseln im selben Monat liest jetzt die Bibliothek.
+- **Die fehlende Stunde:** eigener Test mit Sydney am 4.10.2026, 02:00 bis 02:45. Die neue Zone liest wie
+  Australia/Sydney (+10 bei fold 0), die Bibliothek +11.
+- **Rückfall:** Lehnt zoneinfo eine Regel ab (`ValueError`), liest die Bibliothek die Zone, statt dass der ganze
+  Kalender als «kein Kalender» endet.
+- **`INTERVAL=0`:** nachgestellt. Eine Zeitzone, deren STANDARD nie weiterkommt, liess die Bibliothek ohne Ende
+  rechnen; erst `HARD_SECONDS` beendete den Prozess. Die Schätzung machte 0 still zu 1, jetzt gilt die Regel als
+  kaputt und wird vor dem Lesen abgelehnt, in Zeitzonen wie in Terminen.
+- **`setup_status`:** Mein Satz «bleibt eigen, mit `REMIND_AT_LEAST`» war falsch. `rules.setup_status` gibt seit
+  #11 das Ergebnis von BWL 2 zurück, die Ersatzlogik darunter läuft nicht mehr, und `REMIND_AT_LEAST` brauchen nur
+  der Tick und die Seite des Setups. Korrigiert in `rules.py`, im Plan und im Docstring von
+  `tests/api/test_setup_deadline.py`, der noch «until BWL 2's setup_status is filled in» sagte.
+- **PR-Beschreibung:** war schon nachgeführt (982 Tests, eigene Zeitzonen); CS 2 hatte eine ältere Fassung
+  gelesen. Jetzt mit dieser Runde.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: gleicher Monat angenommen; ohne Rückfall; `INTERVAL` wie vorher still zu 1 gemacht.
+- Die ganze Suite ohne Postgres grün.
+
+**Fehler / Debugging (vom Agent gefunden):** Die erste Gegenprobe zu `INTERVAL=0` nahm nur die neue Prüfung
+heraus und blieb grün: Die Schätzung teilte dann durch 0 und lehnte so trotzdem ab. Richtig ist der Vergleich mit
+der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.

@@ -12,6 +12,7 @@ import zlib
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
 from time import thread_time
+from zoneinfo import ZoneInfo
 
 import pytest
 from icalendar import Calendar
@@ -720,15 +721,16 @@ def vtimezone(
 
 
 YEARLY = "FREQ=YEARLY;INTERVAL=1;"
+SYDNEY_RULES = (
+    ("+1000", YEARLY + "BYDAY=1SU;BYMONTH=4", "030000"),
+    ("+1100", YEARLY + "BYDAY=1SU;BYMONTH=10", "020000"),
+)
 
 
 @pytest.mark.parametrize(
     ("standard", "daylight"),
     [
-        (
-            ("+1000", YEARLY + "BYDAY=1SU;BYMONTH=4", "030000"),
-            ("+1100", YEARLY + "BYDAY=1SU;BYMONTH=10", "020000"),
-        ),
+        SYDNEY_RULES,
         (
             ("-0330", YEARLY + "BYDAY=1SU;BYMONTH=11", "020000"),
             ("-0230", YEARLY + "BYDAY=2SU;BYMONTH=3", "020000"),
@@ -796,6 +798,9 @@ LAST_SUNDAY_OF_OCTOBER = YEARLY + "BYDAY=-1SU;BYMONTH=10"
         ("FREQ=YEARLY;INTERVAL=2;BYDAY=-1SU;BYMONTH=10", "030000", ""),
         ("FREQ=DAILY;BYDAY=-1SU;BYMONTH=10", "030000", ""),  # yearly only
         (LAST_SUNDAY_OF_OCTOBER, "030000Z", ""),  # the change in UTC, not in local time
+        # The same day as the change to summer time: POSIX would take summer time all year, the
+        # library standard time (review of #45 by CS 2)
+        (YEARLY + "BYDAY=-1SU;BYMONTH=3", "030000", ""),
         (
             LAST_SUNDAY_OF_OCTOBER,
             "030000",
@@ -821,6 +826,7 @@ LAST_SUNDAY_OF_OCTOBER = YEARLY + "BYDAY=-1SU;BYMONTH=10"
         "every two years",
         "daily",
         "in UTC",
+        "same month",
         "second STANDARD",
         "second DAYLIGHT",
     ],
@@ -842,6 +848,67 @@ def test_a_zone_whose_offsets_do_not_meet_is_left_to_the_library():
         winter_from="+0300",
     )
     assert ics_parse._zone_of_rules(component) is None
+
+
+def test_in_the_hour_skipped_in_spring_a_zone_of_its_own_reads_like_a_named_one():
+    """Review of #45 by CS 2: the comparison above leaves this hour out. In it the zone of
+    _zone_of_rules reads a time as before the change, like Australia/Sydney; the library's own
+    reading took it as after the change."""
+    component = vtimezone(*SYDNEY_RULES)
+    made, read = ics_parse._zone_of_rules(component), ZONEINFO().create_timezone(component)
+    for minutes in (0, 15, 30, 45):
+        skipped = datetime(2026, 10, 4, 2, minutes)  # 02:00 becomes 03:00 in Sydney that day
+        for fold in (0, 1):
+            assert (
+                skipped.replace(tzinfo=made, fold=fold).utcoffset()
+                == skipped.replace(tzinfo=ZoneInfo("Australia/Sydney"), fold=fold).utcoffset()
+            )
+        assert skipped.replace(tzinfo=made).utcoffset() == timedelta(hours=10)
+        assert skipped.replace(tzinfo=read).utcoffset() == timedelta(hours=11)
+
+
+def test_a_zone_that_zoneinfo_refuses_is_left_to_the_library(monkeypatch):
+    """Review of #45 by CS 2: should zoneinfo ever refuse a rule (no such rule is known today),
+    the library reads the zone, instead of the whole calendar failing as no calendar."""
+
+    def refused(name: str, rule: str):
+        raise ValueError("Malformed transition rule in TZ string")
+
+    monkeypatch.setattr(ics_parse, "_rule_zone", refused)
+    zone = ics_parse._Zones().create_timezone(vtimezone(*SYDNEY_RULES))
+    assert not isinstance(zone, ZoneInfo)
+    assert datetime(2026, 12, 2, 8, tzinfo=zone).utcoffset() == timedelta(hours=11)
+
+
+NEVER_MOVES_ON = (
+    "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n"
+    "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=0;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+)
+
+
+@pytest.mark.parametrize(
+    "calendar",
+    [
+        ics_in_zone(
+            NEVER_MOVES_ON,
+            "DTSTART;TZID=Customized Time Zone:20261202T080000\r\n"
+            "DTEND;TZID=Customized Time Zone:20261202T090000\r\n",
+        ),
+        ics(
+            "DTSTART:20261202T080000Z\r\nDTEND:20261202T090000Z\r\nRRULE:FREQ=DAILY;INTERVAL=0\r\n"
+        ),
+    ],
+    ids=["time zone", "event"],
+)
+def test_a_rule_that_never_moves_on_is_refused(calendar):
+    """Review of #45 by CS 2: INTERVAL=0 in a time zone made the library search forever; only
+    HARD_SECONDS ended it, and the process was taken for 11 s. Such a rule is broken and refused
+    before anything is read, in a time zone as in an event."""
+    with pytest.raises(busy.SourceError, match="does not lead to a calendar"):
+        parse_busy(calendar, NOW, END)
 
 
 def test_another_time_zone_with_rules_since_1601_starts_in_1970():

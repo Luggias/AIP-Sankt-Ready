@@ -274,7 +274,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   lehnt die App vor dem Ausrechnen ab (ein Termin von 1 KB mit `FREQ=SECONDLY` wären 2,4 Millionen in vier
   Wochen). Ebenso einen Kalender, dessen Serien von ihrem Beginn bis zum Ende der vier Wochen zusammen mehr als
   100 000 Mal vorkämen, geschätzt aus der Regel (Periode aus `FREQ` und `INTERVAL`, mal die Werte der BY-Regeln,
-  begrenzt durch `COUNT` und `UNTIL`, dazu die Einzeldaten in `RDATE`). Der Grund: Die Bibliothek rechnet jede
+  begrenzt durch `COUNT` und `UNTIL`, dazu die Einzeldaten in `RDATE`). Eine Regel mit `INTERVAL=0` kommt nie
+  weiter; sie gilt als kaputt, wie `COUNT=abc` (Review #45). Der Grund: Die Bibliothek rechnet jede
   Wiederholung ab `DTSTART` aus, bevor der erste Termin der vier Wochen kommt; ein Termin `FREQ=HOURLY` ab Jahr 1
   brauchte 16 Sekunden, auch `FREQ=DAILY;BYHOUR=…;BYMINUTE=…` (jede Minute) kam an der ersten Prüfung vorbei.
   Echte Serien bleiben weit darunter (täglich seit 1990: rund 13 000, 0,2 s). Dieselben Grenzen gelten für die
@@ -350,8 +351,9 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   eine benannte Zone: 0,9 s für die 40 Serien, mit denselben Zeiten wie in Australia/Sydney. Ihre Regeln gelten
   dann für jedes Jahr, auch vor ihrem Start; so alte belegte Zeiten gibt es nicht. In der Stunde, die es beim
   Wechsel zur Sommerzeit nicht gibt, gilt eine Zeit als vor dem Wechsel, wie bei einer benannten Zone; die
-  Bibliothek nahm sie als danach. Andere Formen (ein Datum statt eines Wochentags, ein Ende, mehrere Regeln)
-  liest weiter die Bibliothek, ab 1970.
+  Bibliothek nahm sie als danach. Andere Formen (ein Datum statt eines Wochentags, ein Ende, mehrere Regeln,
+  beide Wechsel im selben Monat) liest weiter die Bibliothek, ab 1970, ebenso eine Regel, die zoneinfo ablehnen
+  sollte, statt den ganzen Kalender abzulehnen (Review #45, zweite Runde).
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
   10 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch

@@ -1,7 +1,7 @@
 """FR-12 deadline in the tick job (CS 1): remind 48 h before the start, cancel 24 h before, unless
 both agreed to the setup. Bookings made less than 24 h before the start have no deadline
-(Session 2, 24.11.2026). Runs the stand-in in app/services/rules.py until BWL 2's setup_status is
-filled in.
+(Session 2, 24.11.2026). Runs BWL 2's setup_status (domain/booking_rules.py, merged with #11)
+through app/services/rules.py; the stand-in there no longer runs.
 """
 
 from datetime import UTC, datetime, timedelta

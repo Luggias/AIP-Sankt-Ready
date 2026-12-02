@@ -5,9 +5,10 @@ CS 2, four rounds):
 
 - Rules repeating every second or minute are refused, and so is a calendar whose rules would
   repeat more than MAX_OCCURRENCES times from their start (estimated from the rule before anything
-  is expanded). This holds for events and for the time zones a calendar defines (VTIMEZONE), whose
-  rules are expanded when a time is converted. Recurring events are then expanded one by one in
-  time order; reading stops after MAX_BUSY busy times, MAX_EVENTS events or PARSE_SECONDS.
+  is expanded), or never move on (INTERVAL=0, review of #45 by CS 2). This holds for events and
+  for the time zones a calendar defines (VTIMEZONE), whose rules are expanded when a time is
+  converted. Recurring events are then expanded one by one in time order; reading stops after
+  MAX_BUSY busy times, MAX_EVENTS events or PARSE_SECONDS.
 - Those checks only catch what they know. A rule that never matches (30 February, BYYEARDAY=366,
   ...) passed them, and the library searched day by day until the year 9999, without returning
   between two results, so the time limit never got a turn. Each calendar is therefore read in a
@@ -262,6 +263,10 @@ def _zone_of_rules(component) -> ZoneInfo | None:
     to_summer, to_winter = _posix_change(summer), _posix_change(winter)
     if winter_from != summer_to or summer_from != winter_to or not to_summer or not to_winter:
         return None
+    if to_summer.split(".")[0] == to_winter.split(".")[0]:
+        # Both changes in one month: on the same day POSIX takes summer time all year, the library
+        # standard time; no zone does that (review of #45 by CS 2)
+        return None
     rule = f"STD{_posix_offset(winter_to)}DST{_posix_offset(summer_to)},{to_summer},{to_winter}"
     return _rule_zone(str(component.get("TZID", "")), rule)
 
@@ -271,7 +276,11 @@ class _Zones(ZONEINFO):
     by _zone_of_rules; any other one as the library makes it."""
 
     def create_timezone(self, tz):
-        return _zone_of_rules(tz) or super().create_timezone(tz)
+        try:
+            made = _zone_of_rules(tz)
+        except ValueError:  # a rule zoneinfo refuses: the library's reading, not a broken calendar
+            made = None  # (review of #45 by CS 2; no such rule is known today)
+        return made or super().create_timezone(tz)
 
 
 def _windows_zones() -> None:
@@ -653,7 +662,9 @@ def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
         horizon = end + ZONE_HORIZON if part.name in ZONE_PARTS else end
         for rule in _rules(part):
             freq = str((rule.get("FREQ") or ["DAILY"])[0]).upper()
-            interval = max(int((rule.get("INTERVAL") or [1])[0] or 1), 1)
+            interval = int((rule.get("INTERVAL") or [1])[0])
+            if interval < 1:  # never moves on: the library searched forever in a time zone
+                raise ValueError("INTERVAL below 1")  # (review of #45 by CS 2): a broken rule
             period = PERIOD_SECONDS.get(freq, 1) * interval
             until = horizon
             if rule.get("UNTIL"):
