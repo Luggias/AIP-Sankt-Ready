@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
-from app.api.ratings import no_show_allowed
+from app.api.ratings import joined_in_time, no_show_allowed
 from app.api.slots import LONGEST
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
@@ -101,10 +101,19 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
     ids = [booking.id for booking, *_ in rows]
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
+    joined = joined_in_time(db, [(booking.id, slot.start) for booking, slot, _ in rows])
     windows = [
         slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
         for booking, slot, setup in rows
-        if no_show_allowed(slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup)
+        if no_show_allowed(  # either of the two: a report back may also drop a point (A11)
+            slot.owner_id,
+            booking.booker_id,
+            agreed.get(booking.id, set()),
+            setup,
+            start=slot.start,
+            ended_at=booking.ended_at,
+            joined=joined.get(booking.id, set()),
+        )
     ]
     open_ = [w for w in windows if w >= now]
     return max(open_) if open_ else None

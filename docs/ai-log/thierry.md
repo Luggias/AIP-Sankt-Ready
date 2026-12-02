@@ -1896,7 +1896,59 @@ schlägt fehl.
   Tabs auf `localhost` und `127.0.0.1`, ohne Kamera und Mikrofon): Beendet die Person mit dem Slot, schliesst
   Zoom die Session für beide, und beide sind nach höchstens 3 s auf der Seite zum Bewerten. Beendet die
   andere Person, ist sie nach 1 s dort und der Host nach höchstens 8 s, über die Abfrage alle 5 s. Danach
-  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
+  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.
+- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
   Erinnerung und keine Frist von FR-12 (Frage von BWL 2 in #57). Wer die Session kurz nach dem Beginn
   beendet, kann die andere Person danach fälschlich als No-Show melden; FR-26 bleibt laut Issue unverändert,
-  das ging schon vorher (Threat Model, A12).
+  das ging schon vorher (Threat Model, A12). Inzwischen behoben, siehe den nächsten Eintrag.
+
+## 2026-12-03: A12, Setup nach der Frist von FR-12 einfrieren, Call-Beitritte speichern (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Erledige diese Aufgabe hier: «Setup nach FR-12-Frist einfrieren, Call-Beitritte
+speichern» (die zwei offenen Punkte von A12 im Threat Model, «eigener PR mit CS 1» in `docs/plan-cs2.md`).
+
+**Was zurückkam:**
+- Einfrieren: Haben beide zugestimmt und beginnt die Session in weniger als 24 h (`rules.CANCEL_BEFORE`,
+  die Frist von FR-12), wird eine Änderung am Setup zum Vorschlag statt zum neuen Setup. Tabelle
+  `setup_proposals` (einer pro Session, ein neuer ersetzt den alten), dieselbe Route `PUT …/setup` wie
+  bisher, dazu `POST …/setup/proposal/accept` und `DELETE …/setup/proposal`, beide nur für die gesehene
+  Version (`created_at`). Bis zum Annehmen gelten das vereinbarte Setup und die Zustimmung beider, der Tick
+  storniert nichts. Annehmen macht die Änderung zum Setup beider, mit neuer Version und Kalender-Update
+  (FR-37); ohne Antwort verfällt der Vorschlag beim Beginn. Eine direkte Änderung, solange nicht
+  eingefroren (etwa nach einer Verschiebung mit #54), verwirft einen wartenden Vorschlag.
+- Beitritte: Tabelle `call_joins`, das erste Token pro Person für den Videocall. Wer es vor 15 Minuten
+  nach Beginn bekam (`NO_SHOW_DELAY` von BWL 3), kann nicht als No-Show gemeldet werden. Eine Session, die
+  vor diesem Zeitpunkt beendet wurde (#54), hat für beide keinen No-Show. Die Regel steht an einer Stelle,
+  `ratings.no_show_refusal`, und gilt für Route, Übersicht und Blacklist; die Übersicht gibt den Grund
+  mit (`no_show_refusal`), die Bewertungsseite zeigt ihn.
+- Mails: Vorschlag an die andere Person ohne Kalenderteil, nach dem Annehmen «accepted your change» mit
+  Kalender-Update; Ablehnen und Zurückziehen ohne Mail. Alles über `session_mail.send`, also innerhalb der
+  Limits.
+- Frontend: Im Setup-Formular «Propose this change» mit Hinweis zu den 24 h; nach dem Absenden zeigt das
+  Formular wieder das vereinbarte Setup, darüber eine Karte mit der Änderung und «Accept change»,
+  «Decline» oder «Withdraw». «End session for both» warnt in den ersten 15 Minuten, dass danach niemand
+  einen No-Show melden kann.
+- Migration `8c4f1a7e2d63` (nach `5b8e2c7d9f14` von #54).
+- Doku: Threat Model (A12 und Rest (2) der Zeile zu #54), `docs/calendar.md`, `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), Punkt in `docs/plan-cs2.md` abgehakt.
+
+**Was ich geprüft oder korrigiert habe:**
+- 15 neue Testfunktionen in `tests/api/test_setup_freeze.py` und ein Test der Migration hin und zurück
+  (Postgres). Zwei bestehende Tests beschrieben das alte Verhalten (kein No-Show nach einer Änderung kurz
+  vorher; früheres Ende ändert FR-26 nicht) und prüfen jetzt das neue.
+- Beim Testen gefunden und korrigiert: Mein Test-Helfer für Beitritte setzte mit `monkeypatch.undo()` auch
+  die Zoom-Schlüssel zurück. Der Test zur Blacklist bestand deshalb aus dem falschen Grund (ohne Schlüssel
+  gibt es keinen No-Show); erst die Gegenprobe zeigte das. Ausserdem gibt eine No-Show-Meldung mit Scores
+  422, die Tests schicken jetzt nur `no_show`.
+- Gegenproben mit 6 Mutanten (kein Einfrieren, Beitritt nicht gespeichert, jedes Token überschreibt das
+  erste, Beitritt ohne Zeitgrenze, früheres Ende ohne Folge, Beitritt zählt nur, wenn beide beitraten):
+  Jedes Mal schlägt mindestens ein Test fehl.
+- Ganze Suite auf SQLite: 1023 grün; gegen ein frisches, migriertes Postgres: 1058 grün, `alembic check`
+  sauber. ruff, oxlint und `tsc` sauber.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank (Zoom-Schlüssel nur als Platzhalter):
+  Änderung vorgeschlagen, Karte und Mail bei der anderen Person, angenommen, neuer Link für beide mit
+  Kalender-Update; Warnung beim früheren Ende; Bewertungsseite mit dem Grund, warum kein No-Show geht.
+- Entschieden und dokumentiert (Threat Model, A12): Als Beitritt zählt das Token, nicht die Anwesenheit
+  im Zoom-Raum, denn die App sieht die Zoom-Sitzung nicht. Wer ein Token holt und gleich geht, kann nicht
+  mehr gemeldet werden; eine ehrliche Person soll dafür keine 2 Punkte bekommen. Ein früheres Ende vor
+  15 Minuten nimmt beiden den No-Show; das schliesst den Rest von #54.

@@ -114,12 +114,23 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
   - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende
     (`bookings.ended_at`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token mehr, die Seiten
-    zählen die Session als vergangen und führen zur Bewertung. Einträge im Kalender, der Slot und FR-26
-    bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht.
+    zählen die Session als vergangen und führen zur Bewertung. Einträge im Kalender und der Slot bleiben
+    wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht. Einen No-Show
+    (FR-26) gibt es nur, wenn die Session frühestens 15 Minuten nach Beginn beendet wurde, ab dann kann man
+    ihn melden; vorher beendet, für beide nicht mehr (A12 im Threat Model, `ratings.ENDED_EARLY`).
+- **Eingefrorenes Setup** (A12, nach #54): Haben beide zugestimmt und beginnt die Session in weniger als
+  24 Stunden (die Frist von FR-12), wird eine Änderung zum Vorschlag (`PUT /api/bookings/{id}/setup` wie
+  bisher, Tabelle `setup_proposals`). Das vereinbarte Setup und die Einträge bleiben; die andere Person
+  bekommt eine Mail ohne Kalenderteil («proposes a change to the setup»). Annehmen
+  (`POST …/setup/proposal/accept`) macht die Änderung zum Setup beider: neue Version, `calendar_sequence`
+  + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
+  nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
+  Mail; ohne Antwort verfällt der Vorschlag beim Beginn.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
   - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. Vorschläge und
-    angenommene neue Zeiten (#54) zählen wie Setup-Mails, Absagen im Einvernehmen wie Absagen. So kann eine
+    angenommene neue Zeiten (#54) sowie Änderungen am eingefrorenen Setup (A12) zählen wie Setup-Mails,
+    Absagen im Einvernehmen wie Absagen. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
     von allen anderen bekommt.
   - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon

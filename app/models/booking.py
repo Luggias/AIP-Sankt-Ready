@@ -178,3 +178,42 @@ class SessionProposal(Base):
     start: Mapped[datetime | None] = tz_datetime(nullable=True)  # the new start, for TIME
     # Sent back when accepting, so nobody accepts a proposal that was replaced in the meantime.
     created_at: Mapped[datetime] = created_at()
+
+
+class SetupProposal(Base):
+    """A change to a frozen setup (A12, after #54): once both agreed and the session starts within
+    the 24 h of FR-12's deadline, a change no longer replaces the agreed setup. It waits here until
+    the partner accepts it; until then the agreed setup applies (app/api/setup.py). At most one per
+    session, a new one by either replaces it; it lapses at the start. Declined or withdrawn, the row
+    is deleted."""
+
+    __tablename__ = "setup_proposals"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    proposer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The fields of BookingSetup, as proposed
+    focus: Mapped[str] = mapped_column(String(200), default="")
+    online: Mapped[bool] = mapped_column(Boolean, default=True)
+    location: Mapped[str] = mapped_column(String(500), default="")
+    video_call: Mapped[bool] = mapped_column(Boolean, default=False)
+    preparation: Mapped[str] = mapped_column(Text, default="")
+    # Sent back when accepting, so nobody accepts a proposal that was replaced in the meantime.
+    created_at: Mapped[datetime] = created_at()
+
+
+class CallJoin(Base):
+    """A student's first token for the session's video call (A12): who got one up to 15 minutes
+    after the start (FR-26's NO_SHOW_DELAY) cannot be reported as a no-show (app/api/ratings.py).
+    The server cannot see whether the student stayed in the call; a token is the closest it gets."""
+
+    __tablename__ = "call_joins"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    joined_at: Mapped[datetime] = created_at()

@@ -8,7 +8,11 @@ the same transaction, dated at the start of the slot (point_from_rating); a susp
 follows is applied by the tick (FR-29, jobs.suspension_cancellations).
 """
 
+from collections.abc import Collection, Iterable
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app import repositories
@@ -16,7 +20,7 @@ from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import DbSession, ReleasingRoute, utcnow
-from app.models import BookingSetup, Profile, Slot
+from app.models import BookingSetup, CallJoin, Profile, Slot
 from app.schemas import (
     CriterionOut,
     RatingIn,
@@ -42,22 +46,78 @@ ALREADY_RATED = "This session has already been rated by this student."
 # comes twice; the video-call message only when both agreed (without an agreement the setup cannot
 # change any more after the start, so that is the reason to show).]
 NO_AGREED_SETUP = ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP  # one text for module and route
+NO_SHOW_DELAY = ratings_blacklist.NO_SHOW_DELAY  # FR-26: a no-show from 15 min after the start
 NO_VIDEO_CALL = (
     "A no-show cannot be reported: the video call in Sankt Ready was not available. You can "
     "still rate the session."
 )
 
 
-def no_show_allowed(
-    owner_id: int, booker_id: int, agreed: set[int] | frozenset[int], setup: BookingSetup | None
-) -> bool:
-    """FR-26 with the rule above: both participants agreed to the current setup, and it was
-    possible to attend it (a video call in the app needs the Zoom keys, security review). The
-    route, the overview (no_show_from) and the blacklist page (provisional_until) all ask here.
-    The keys are those of now, not of the session time (A12 in docs/threat-model.md)."""
+# A12 (after #54): a student who got a token for the video call before a no-show could be reported
+# cannot be reported, and a session ended for both before then has no no-show at all. Both from
+# FR-26's moment, 15 minutes after the start (BWL 3's NO_SHOW_DELAY).
+PARTNER_JOINED = (
+    "A no-show cannot be reported: your partner joined the video call in Sankt Ready. You can "
+    "still rate the session."
+)
+ENDED_EARLY = (
+    "A no-show cannot be reported: the session was ended before a no-show could be reported, "
+    "15 minutes after the start. You can still rate the session."
+)
+
+
+def no_show_refusal(
+    owner_id: int,
+    booker_id: int,
+    agreed: Collection[int],
+    setup: BookingSetup | None,
+    *,
+    start: datetime | None = None,
+    ended_at: datetime | None = None,
+    joined: Collection[int] = (),
+    against: int | None = None,
+) -> str | None:
+    """FR-26 with the rules above, or None when a report is allowed: both participants agreed to
+    the current setup; it was possible to attend it (a video call in the app needs the Zoom keys,
+    security review); the session was not ended before a no-show could be reported; and the
+    student reported (``against``) did not join the video call before then (``joined``, from
+    joined_in_time). Without ``against``, whether either of the two can still be reported. The
+    keys are those of now, not of the session time (A12 in docs/threat-model.md)."""
     if not {owner_id, booker_id} <= set(agreed):
-        return False
-    return not (setup is not None and setup.video_call and not get_settings().video_call_enabled)
+        return NO_AGREED_SETUP
+    if setup is not None and setup.video_call and not get_settings().video_call_enabled:
+        return NO_VIDEO_CALL
+    if start is not None and ended_at is not None and ended_at < start + NO_SHOW_DELAY:
+        return ENDED_EARLY
+    reportable = {owner_id, booker_id} if against is None else {against}
+    if reportable <= set(joined):
+        return PARTNER_JOINED
+    return None
+
+
+def no_show_allowed(
+    owner_id: int,
+    booker_id: int,
+    agreed: Collection[int],
+    setup: BookingSetup | None,
+    **session,
+) -> bool:
+    """FR-26: whether a no-show report is allowed (no_show_refusal). The route, the overview
+    (no_show_from) and the blacklist page (provisional_until) all ask here."""
+    return no_show_refusal(owner_id, booker_id, agreed, setup, **session) is None
+
+
+def joined_in_time(db, sessions: Iterable[tuple[int, datetime]]) -> dict[int, set[int]]:
+    """A12: per booking, the students who got a token for its video call before a no-show could
+    be reported (``sessions``: booking id and start)."""
+    starts = dict(sessions)
+    joined: dict[int, set[int]] = {}
+    if not starts:
+        return joined
+    for join in db.scalars(select(CallJoin).where(CallJoin.booking_id.in_(starts))):
+        if join.joined_at < starts[join.booking_id] + NO_SHOW_DELAY:
+            joined.setdefault(join.booking_id, set()).add(join.student_id)
+    return joined
 
 
 @router.get("/ratings/criteria")
@@ -105,16 +165,22 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     )
     setup = db.get(BookingSetup, booking.id)
     # Since issue #29 validate_rating refuses a no-show without a setup both agreed to. The full
-    # rule is still checked here as a second line of defence (A12): the video-call part, which
-    # needs the app's settings, only when both agreed; the agreement only if validate_rating did
-    # not report it already (same constant), so no message comes twice.
-    if body.no_show and not no_show_allowed(
-        slot.owner_id, booking.booker_id, domain_booking.agreed, setup
-    ):
-        if {slot.owner_id, booking.booker_id} <= set(domain_booking.agreed):
-            errors.append(NO_VIDEO_CALL)
-        elif NO_AGREED_SETUP not in errors:
-            errors.append(NO_AGREED_SETUP)
+    # rule is still checked here as a second line of defence (A12), with what only the app knows
+    # (Zoom keys, the early end of #54, joins to the call); the agreement only if validate_rating
+    # did not report it already (same constant), so no message comes twice.
+    if body.no_show:
+        refusal = no_show_refusal(
+            slot.owner_id,
+            booking.booker_id,
+            domain_booking.agreed,
+            setup,
+            start=slot.start,
+            ended_at=booking.ended_at,
+            joined=joined_in_time(db, [(booking.id, slot.start)]).get(booking.id, set()),
+            against=partner,
+        )
+        if refusal is not None and refusal not in errors:
+            errors.append(refusal)
     if errors:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(errors))
 

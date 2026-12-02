@@ -26,7 +26,8 @@ Proposals [CS 1]:
 
 Ending early: either student ends the session for both, between its start and its planned end
 (``bookings.ended_at``). The call then gives no token any more (call.py), and the pages count the
-session as past. Calendar entries, the slot and the no-show report of FR-26 stay as planned.
+session as past. Calendar entries and the slot stay as planned. A no-show can be reported only if
+the session was ended 15 minutes after the start or later (A12, ratings.ENDED_EARLY).
 
 Mails, within the limits of session_mail.py: a proposal and a move count like a setup change
 (``invitation``), an agreed cancellation like a cancellation. Declining and ending send none.

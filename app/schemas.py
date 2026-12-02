@@ -344,8 +344,11 @@ class BookingOut(BaseModel):
     # "done" (I rated it), None (not started yet, or the 7 days are over)
     rating: str | None = None
     # FR-26 in the form: a no-show can be reported from then on; None if never (no setup both
-    # agreed to, or a video call that could not run; ratings.no_show_allowed)
+    # agreed to, a video call that could not run, the partner joined it in time, or the session was
+    # ended before; ratings.no_show_refusal)
     no_show_from: datetime | None = None
+    # A12: why a no-show cannot be reported, the rating route's message; None when it can
+    no_show_refusal: str | None = None
     # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
     received: "ReceivedRatingOut | None" = None
 
@@ -442,6 +445,19 @@ class ProposalAnswerIn(BaseModel):
     created_at: AwareDatetime
 
 
+class SetupProposalOut(BaseModel):
+    """A12: a change to the frozen setup that waits for the partner (setup.py), as one of the two
+    sees it. The agreed setup applies until the partner accepts it."""
+
+    focus: str
+    online: bool
+    location: str
+    video_call: bool
+    preparation: str
+    by_me: bool
+    created_at: datetime  # send back when accepting or declining
+
+
 class SetupOut(BaseModel):
     booking_id: int
     start: datetime
@@ -480,6 +496,9 @@ class SetupOut(BaseModel):
     free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
     proposal: ProposalOut | None = None  # #54: the open proposal, if any
     ended_at: datetime | None = None  # #54: one of the two ended the session early
+    # A12: both agreed and the session starts within 24 h; a change becomes a proposal
+    setup_frozen: bool = False
+    setup_proposal: SetupProposalOut | None = None  # A12: the open change to the frozen setup
 
 
 class AcceptOut(BaseModel):

@@ -450,8 +450,9 @@ def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, out
         assert overview["upcoming"] == []
         [past] = overview["past"]
         assert past["rating"] == "open"
-        # FR-26 as planned: the no-show report from 15 minutes after the start
-        assert datetime.fromisoformat(past["no_show_from"]) == start + timedelta(minutes=15)
+        # A12: ended before a no-show could be reported (15 minutes after the start), so none
+        # can be (ratings.ENDED_EARLY); rating stays open
+        assert past["no_show_from"] is None
     assert ben.post(f"/api/bookings/{booking_id}/rating", json=GOOD).status_code == 201
 
     db.expire_all()  # the slot, the calendar entries and the mails stay as they were

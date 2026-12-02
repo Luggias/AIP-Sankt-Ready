@@ -288,6 +288,67 @@ def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
         assert "ended_at" not in columns
 
 
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_a12_changes_to_a_frozen_setup_and_joins_to_the_call_come_and_go(monkeypatch):
+    """A12: one waiting change per session and one join per student and session; both tables
+    start empty and are dropped again on the way down."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "8c4f1a7e2d63")
+        start = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=3)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            slot = db.scalar(
+                text(
+                    "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
+                    "VALUES (:anna, :start, 60, 'technical', true) RETURNING id"
+                ),
+                {"anna": anna, "start": start},
+            )
+            booking = db.scalar(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active') RETURNING id"
+                ),
+                {"slot": slot, "ben": ben},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO setup_proposals (booking_id, proposer_id, focus, online, "
+                    "location, video_call, preparation) "
+                    "VALUES (:booking, :ben, '', true, 'https://zoom.us/j/2', false, '')"
+                ),
+                {"booking": booking, "ben": ben},
+            )
+            db.execute(
+                text("INSERT INTO call_joins (booking_id, student_id) VALUES (:booking, :ben)"),
+                {"booking": booking, "ben": ben},
+            )
+        for wrong in (
+            "INSERT INTO setup_proposals (booking_id, proposer_id, focus, online, location, "
+            "video_call, preparation) VALUES (:booking, :ben, '', true, '', true, '')",
+            "INSERT INTO call_joins (booking_id, student_id) VALUES (:booking, :ben)",
+        ):
+            with pytest.raises(IntegrityError), in_schema.begin() as db:
+                db.execute(text(wrong), {"booking": booking, "ben": ben})
+
+        command.downgrade(config, "5b8e2c7d9f14")
+        with in_schema.connect() as db:
+            tables = db.scalars(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema()"
+                )
+            ).all()
+        assert "setup_proposals" not in tables
+        assert "call_joins" not in tables
+        assert "session_proposals" in tables
+
+
 @contextmanager
 def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
     """A schema of its own for the test of one migration, so the schema of the other tests stays

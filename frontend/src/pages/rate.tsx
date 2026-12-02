@@ -65,6 +65,7 @@ export function RatePage() {
             format={session.format}
             partnerTracks={session.partner.tracks as Track[]}
             noShowFrom={session.no_show_from}
+            noShowRefusal={session.no_show_refusal}
           />
         </>
       )}
@@ -83,12 +84,14 @@ function RatingForm({
   format,
   partnerTracks,
   noShowFrom,
+  noShowRefusal,
 }: {
   bookingId: number
   partner: string
   format: Format
   partnerTracks: Track[]
   noShowFrom: string | null
+  noShowRefusal: string | null // A12: why not, as the server would answer
 }) {
   // FR-13: the feedback sheet, for one of the partner's tracks (preselected if there is only one);
   // personal fit has the same criteria for every track and asks for none. Without the sheet from
@@ -167,7 +170,8 @@ function RatingForm({
           <span className="font-medium">{partner} did not show up</span>
           <span className="text-sm text-muted-foreground">
             {noShowFrom === null
-              ? "Only possible when you both agreed on the setup and it could take place: without an agreed place or link, or when the video call in Sankt Ready was not available, there was nowhere to come to. You can still rate the session."
+              ? (noShowRefusal ??
+                "Only possible when you both agreed on the setup and it could take place. You can still rate the session.")
               : !noShowOpen
                 ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
                 : `${partner} gets 2 blacklist points; there are no scores or feedback.`}

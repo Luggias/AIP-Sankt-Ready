@@ -751,6 +751,52 @@ def proposal_mail(
     return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
 
 
+def setup_proposal_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
+    """A12: the setup both agreed to is frozen (less than 24 h before the start), so the partner's
+    change waits for the student; the agreed setup applies until they accept it."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    body = (
+        f"{partner} proposes a change to the setup of your session on {_when(start)}\n"
+        "(Zurich time). The setup you both agreed on applies until you accept it.\n"
+        "Accept or decline it here:\n\n"
+        f"{link}\n"
+    )
+    return Mail(
+        to=to,
+        subject=f"{partner} proposes a change to the setup of your mock interview",
+        text=f"Hello,\n\n{body}\nSankt Ready",
+    )
+
+
+def setup_accepted_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    by_me: bool,
+    calendar: CalendarPart | None,
+) -> Mail:
+    """A12, FR-37: a change to the frozen setup was accepted; it applies now, agreed by both, and
+    both get the updated calendar entry. ``by_me``: the one who accepted it, only for the entry."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if by_me:
+        subject = "Your calendar entry was updated"
+        body = (
+            f"you accepted {partner}'s change to the setup of your session on\n"
+            f"{_when(start)} (Zurich time). It applies now.\n"
+        )
+    else:
+        subject = f"{partner} accepted your change to the setup"
+        body = (
+            f"{partner} accepted your change to the setup of your session on\n"
+            f"{_when(start)} (Zurich time). It applies now:\n\n"
+            f"{link}\n"
+        )
+    if calendar:
+        body += "\nYour calendar entry is updated.\n"
+    return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
 def session_moved_mail(
     to: str,
     partner: str,

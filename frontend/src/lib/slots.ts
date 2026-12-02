@@ -83,7 +83,8 @@ export interface Session {
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start
   call_closes_at: string | null // 30 minutes after the planned end
-  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
+  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (see no_show_refusal)
+  no_show_refusal: string | null // A12: why not (no agreed setup, no video call, the partner joined it, ended early)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
 
@@ -115,6 +116,12 @@ export interface Proposal {
   expires_at: string // the earlier of the session's start and the new start
 }
 
+/** A12: a change to the frozen setup, waiting for the partner; the agreed setup applies meanwhile. */
+export interface SetupProposal extends SetupFields {
+  by_me: boolean
+  created_at: string // sent back when accepting or declining, like the setup's version
+}
+
 export interface Setup extends SetupFields {
   booking_id: number
   start: string
@@ -140,6 +147,8 @@ export interface Setup extends SetupFields {
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
   proposal: Proposal | null // #54: the open proposal, if any
   ended_at: string | null // #54: one of the two ended the session early
+  setup_frozen: boolean // A12: both agreed and it starts within 24 h, so a change waits for the partner
+  setup_proposal: SetupProposal | null // A12: the open change to the frozen setup, if any
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -330,6 +339,23 @@ export function useAcceptProposal(bookingId: number, teams = false) {
     onSettled: refresh,
   })
 }
+
+/** A12: accept the partner's change to the frozen setup, in the version seen; it applies for both. */
+export const useAcceptSetupProposal = (bookingId: number) =>
+  useSetupChange(bookingId, (createdAt: string) =>
+    api<Setup>(`/bookings/${bookingId}/setup/proposal/accept`, {
+      method: "POST",
+      body: JSON.stringify({ created_at: createdAt }),
+    }),
+  )
+
+/** A12: decline the partner's change to the frozen setup or withdraw one's own; the agreed setup stays. */
+export const useDropSetupProposal = (bookingId: number) =>
+  useSetupChange(bookingId, (createdAt: string) =>
+    api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
+      method: "DELETE",
+    }),
+  )
 
 /** #54: end the session for both, then rate it. */
 export function useEndSession(bookingId: number) {

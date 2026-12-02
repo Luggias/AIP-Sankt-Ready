@@ -4,7 +4,8 @@ Only the two students of an active booking whose setup chose the video call get 
 from 10 minutes before the start until 30 minutes after the planned end, and not while suspended
 (FR-28); at most 60 an hour per student (rate_limit.call_tokens_by_student). The slot owner is
 host. Before the first call, each student accepts once the notice on what Zoom receives (NFR-5);
-the page shows it, the server checks it.
+the page shows it, the server checks it. The first token of each student is kept (``CallJoin``,
+A12): who got one before a no-show could be reported cannot be reported (ratings.py).
 
 The call does not wait until both agreed to the setup (FR-12), on purpose (review of PR #23 by
 CS 2): agreeing is closed once the session starts, so a change shortly before the start would lock
@@ -18,7 +19,7 @@ from app.api.setup import active_session
 from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import DbSession, ReleasingRoute, utcnow
-from app.models import BookingSetup, Profile
+from app.models import BookingSetup, CallJoin, Profile
 from app.schemas import CallTokenIn, CallTokenOut
 from app.services import rate_limit, rules, video_call
 
@@ -63,6 +64,8 @@ def call_token(
         user.call_notice_at = now
     if booking.call_topic is None:
         booking.call_topic = video_call.new_topic()
+    if db.get(CallJoin, (booking.id, user.id)) is None:  # the first counts (under the lock)
+        db.add(CallJoin(booking_id=booking.id, student_id=user.id, joined_at=now))
     role = video_call.HOST if user.id == slot.owner_id else video_call.PARTICIPANT
     token = video_call.sign_token(
         settings.zoom_sdk_key, settings.zoom_sdk_secret, booking.call_topic, role, now
