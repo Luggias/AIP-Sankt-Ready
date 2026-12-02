@@ -108,21 +108,24 @@ def test_session_mails_show_only_visible_characters_of_the_name():
 # --- The mail when the connected calendar has not been read for 24 h -------------------------
 
 
-def failing_calendar(db: Session, client: TestClient, outbox: Outbox, hours: float = 25):
+def failing_calendar(
+    db: Session, client: TestClient, outbox: Outbox, hours: float = 25, name: str | None = None
+) -> m.CalendarSource:
     sign_up(client, outbox)
     student = db.query(m.User).one()
     now = datetime.now(UTC)
-    settings = m.CalendarSettings(
+    source = m.CalendarSource(
         student_id=student.id,
-        source_url="https://calendar.example/feed.ics",
-        source_connected_at=now - timedelta(days=3),
-        source_synced_at=now - timedelta(hours=hours),
-        source_error="The calendar server is too slow. Try again later.",
+        url="https://calendar.example/feed.ics",
+        name=name,
+        connected_at=now - timedelta(days=3),
+        synced_at=now - timedelta(hours=hours),
+        error="The calendar server is too slow. Try again later.",
     )
-    db.add(settings)
+    db.add(source)
     db.commit()
     outbox.mails.clear()
-    return settings
+    return source
 
 
 def failing_mails(db: Session, outbox: Outbox, now: datetime | None = None) -> int:
@@ -136,10 +139,38 @@ def test_calendar_not_read_for_24_hours_one_mail(db: Session, client: TestClient
     (mail,) = outbox.mails
     assert mail.to == "anna.muster@student.unisg.ch"
     assert mail.subject == "Your calendar could not be read"
+    assert "> calendar.example\n" in mail.text  # without a name: the host of the link (#50)
     assert "> The calendar server is too slow. Try again later." in mail.text
     assert "/calendar" in mail.text
     assert failing_mails(db, outbox) == 0  # once per failure
     assert len(outbox.mails) == 1
+
+
+def test_50_the_mail_names_the_calendar_and_each_gets_its_own(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """#50: with several calendars the mail says which one, as the student named it (quoted: it is
+    their own text), and each failing calendar gets its mail; one that works gets none."""
+    uni = failing_calendar(db, client, outbox, name="Uni")
+    now = datetime.now(UTC)
+    for url, name, error in (
+        ("https://calendar.example/work.ics", "Work", "The calendar could not be loaded."),
+        ("https://calendar.example/club.ics", "Club", None),
+    ):
+        db.add(
+            m.CalendarSource(
+                student_id=uni.student_id,
+                url=url,
+                name=name,
+                connected_at=now - timedelta(days=3),
+                synced_at=now - timedelta(hours=30),
+                error=error,
+            )
+        )
+    db.commit()
+    assert failing_mails(db, outbox) == 2
+    named = [[n for n in ("Uni", "Work", "Club") if f"> {n}\n" in m.text] for m in outbox.mails]
+    assert named == [["Work"], ["Uni"]]  # the older failure first
 
 
 def test_calendar_not_read_for_less_than_24_hours_no_mail(
@@ -152,32 +183,32 @@ def test_calendar_not_read_for_less_than_24_hours_no_mail(
 def test_calendar_a_new_failure_after_a_good_read_gets_a_new_mail(
     db: Session, client: TestClient, outbox: Outbox
 ):
-    settings = failing_calendar(db, client, outbox)
+    source = failing_calendar(db, client, outbox)
     assert failing_mails(db, outbox) == 1
     later = datetime.now(UTC) + timedelta(days=2)
-    settings.source_synced_at = later - timedelta(hours=26)  # read once more, then failing again
+    source.synced_at = later - timedelta(hours=26)  # read once more, then failing again
     db.commit()
     assert failing_mails(db, outbox, later) == 1
     assert len(outbox.mails) == 2
 
 
 def test_calendar_disconnected_gets_no_mail(db: Session, client: TestClient, outbox: Outbox):
-    settings = failing_calendar(db, client, outbox)
-    settings.source_url = None
+    source = failing_calendar(db, client, outbox)
+    db.delete(source)
     db.commit()
     assert failing_mails(db, outbox) == 0
 
 
 def test_calendar_mail_waits_for_the_mail_budget(db: Session, client: TestClient, outbox: Outbox):
     """Over the budget it is not marked, so the next tick sends it."""
-    settings = failing_calendar(db, client, outbox)
+    source = failing_calendar(db, client, outbox)
     total = rate_limit.session_mails_total
     total.reset()
     for _ in range(total.limit):
         total.hit("all")
     assert failing_mails(db, outbox) == 0
-    db.refresh(settings)
-    assert settings.source_failing_mailed_at is None
+    db.refresh(source)
+    assert source.failing_mailed_at is None
     total.reset()
     assert failing_mails(db, outbox) == 1
 
@@ -195,14 +226,14 @@ def test_calendar_mails_have_a_daily_cap_of_their_own(
 ):
     """Security review of package H, part 2: an outage of one provider fails every calendar at
     once; at most calendar_mails_total of these mails a day, the rest waits."""
-    settings = failing_calendar(db, client, outbox)
+    source = failing_calendar(db, client, outbox)
     cap = rate_limit.calendar_mails_total
     cap.reset()
     for _ in range(cap.limit):
         cap.hit("all")
     assert failing_mails(db, outbox) == 0
-    db.refresh(settings)
-    assert settings.source_failing_mailed_at is None
+    db.refresh(source)
+    assert source.failing_mailed_at is None
 
 
 def test_calendar_mails_leave_room_for_mails_that_are_not_tried_again(
@@ -224,10 +255,10 @@ def test_calendar_mail_marks_the_failure_not_the_tick(
 ):
     """Code review of package H, part 2: the mark is the failure's last good read, so a good
     read stored later by another tick starts a new failure, whatever the tick's time was."""
-    settings = failing_calendar(db, client, outbox)
+    source = failing_calendar(db, client, outbox)
     assert failing_mails(db, outbox) == 1
-    db.refresh(settings)
-    assert settings.source_failing_mailed_at == settings.source_synced_at
+    db.refresh(source)
+    assert source.failing_mailed_at == source.synced_at
 
 
 def test_fr8_double_names_are_not_cut_at_the_hyphen():
@@ -262,12 +293,12 @@ def test_calendar_mails_go_to_the_oldest_failures_first(
     ben_id = db.query(m.User).filter_by(email=BEN).one().id
     now = datetime.now(UTC)
     db.add(
-        m.CalendarSettings(
+        m.CalendarSource(
             student_id=ben_id,
-            source_url="https://calendar.example/ben.ics",
-            source_connected_at=now - timedelta(days=5),
-            source_synced_at=now - timedelta(hours=50),
-            source_error="The calendar server is too slow. Try again later.",
+            url="https://calendar.example/ben.ics",
+            connected_at=now - timedelta(days=5),
+            synced_at=now - timedelta(hours=50),
+            error="The calendar server is too slow. Try again later.",
         )
     )
     db.commit()

@@ -1793,3 +1793,56 @@ schlägt fehl.
 - Abweichung vom Issue: Dort steht, ein Slot ohne Track werde abgelehnt. Bei einem einzigen Track im Profil
   nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
   gestellt.
+
+## 2026-12-02: Issue #50, bis zu 3 Kalender pro Person (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Fang mit #50 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `calendar_sources`, eine Zeile pro Kalender (Link, Name, Zeitpunkt des Verbindens,
+  letztes Lesen, Fehler, Mail zum Ausfall, Dauer im Tick), und `busy_times.source_id` mit `ON DELETE CASCADE`.
+  Migration `3e5fadf1234b`: Der Link von vorher wird der erste Kalender, mit seinen belegten Zeiten und seinem
+  Stand im Tick; zurück behält jede Person ihren ersten Kalender.
+- API: `POST /api/calendar/sources` und `DELETE /api/calendar/sources/{id}`, die Liste mit Name und Host in
+  `GET /api/calendar`, nie mit dem Link; die alten Routen sind weg. Ein vierter Kalender und derselbe Link ein
+  zweites Mal geben 409, geprüft vor dem Abruf und nach dem Lesen nochmals unter Sperre. Der Name ist eine
+  Zeile mit höchstens 40 Zeichen.
+- Tick: liest jeden Kalender für sich und ersetzt nur dessen belegte Zeiten; ein Fehler bleibt beim
+  Kalender. Hinweis in der Übersicht und Mail «nicht lesbar» pro Kalender, mit Namen oder Host.
+- Frontend: Liste der Kalender mit Name, Host, letztem Lesen, Fehler und «Remove»; Formular mit Name
+  (optional), nach dem dritten Kalender ein Satz statt des Formulars. «Calendar» ist aus der Hauptleiste ins
+  Kontomenü gezogen, zwischen «Profile» und «Blacklist».
+- Doku: `docs/calendar.md` (bis zu 3 Kalender, Entfernen pro Kalender, Hinweis und Mail pro Kalender,
+  Kontomenü, Messung des Ticks, FR-31 neu formuliert, ein offener Punkt zu grossen Outlook-Kalendern),
+  `docs/threat-model.md` (Kalender-Links und die Zeilen zum Abruf: bis zu 3 Links pro Person),
+  `docs/test-plan.md` (Zeile zu #50), `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die neuen
+  Spaltennamen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests für 3 Kalender und einen abgelehnten vierten, denselben Link zweimal, einen Kalender, der
+  inzwischen verbunden wurde, den Namen, fremde Kalender, belegte Zeiten aus zwei Kalendern zusammen, einen
+  kaputten Link neben einem guten, die Mail pro Kalender und die Migration auf Postgres. Die bestehenden Tests
+  zu Kalender, Mails, Suche und Nebenläufigkeit sind auf die neuen Routen umgestellt.
+- Beim Testen gefunden und korrigiert: SQLite vergibt die ID eines gelöschten Kalenders neu, und der Tick
+  schrieb so die belegten Zeiten eines entfernten Links zum neuen Kalender. Jetzt zählt ein Kalender nur mit
+  gleicher ID und gleichem Zeitpunkt des Verbindens als derselbe, auch beim Notieren der Dauer. Ausserdem
+  brach der Tick ab (`ObjectDeletedError`), wenn eine andere Person während des Ticks einen Kalender
+  entfernte; er liest die fälligen Kalender jetzt als einfache Zeilen. Und der Downgrade der Migration bezog
+  seine Unterabfrage auf die falsche Tabelle (Fehler von Postgres); mit einem eigenen Alias geht es.
+- Gegenproben: Limit, Prüfung auf denselben Link, zweite Prüfung unter Sperre, Prüfung des Besitzers beim
+  Entfernen, Ersetzen pro Kalender, Vergleich von `connected_at` nach dem Lesen und beim Notieren der Dauer,
+  Zuordnung der belegten Zeiten in der Migration und Löschen im Downgrade: Ohne sie schlägt jedes Mal ein
+  Test fehl. Der Vergleich von `connected_at` vor dem Lesen fiel keinem Test auf; der Test zu einem während
+  des Ticks entfernten Link hat jetzt den Fall «ersetzt», und ohne den Vergleich schlägt er fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1014 grün, `alembic check` sauber; auf SQLite 981
+  grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: drei Google-Kalender verbunden, zwei mit
+  Namen; derselbe Link als `webcal://` abgelehnt; nach dem dritten kein Formular mehr, ein vierter über die
+  API 409; der Link steht nie in der Antwort; Entfernen eines Kalenders; Kontomenü; der Hinweis in der
+  Übersicht nennt jeden nicht lesbaren Kalender; auf 375 px kein Überlauf.
+- Gemessen, ob der Tick noch in seine 10 Minuten passt: im Container mit 0,25 vCPU und 512 MiB wie auf
+  Azure. 12 Google-Kalender in einem Tick 6,8 bis 7,6 s, rund 0,6 s pro Kalender; ein Tick schafft so rund
+  100 kleine Kalender und endet nach höchstens rund 85 s. `SYNC_BUDGET` bleibt vorerst bei 60 s. Dabei
+  gefunden: Ein grosser Outlook-Kalender (40 Wochenserien seit 2010 und 2000 Termine) braucht auf 0,25 vCPU
+  über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
+  geändert.

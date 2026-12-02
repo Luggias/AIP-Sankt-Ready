@@ -10,14 +10,24 @@ export interface Window {
   latest: string
 }
 
+/** FR-31, FR-32: a connected calendar; its link is never sent back (it is secret). */
+export interface CalendarSource {
+  id: number
+  name: string | null // chosen by the student; without one the page shows the host (#50)
+  host: string
+  synced_at: string | null // last time it was read successfully
+  error: string | null // of the last read
+  failing: boolean // not read for 24 h or more: the overview shows a note
+}
+
 export interface CalendarState {
   feed: boolean // an own feed link exists
   invitations: boolean // FR-36: invitations by e-mail
   feed_url: string | null // only right after creating it
-  connected: boolean // FR-31
-  synced_at: string | null // FR-32: last time the calendar was read successfully
-  error: string | null
-  failing: boolean // not read for 24 h or more: the overview shows a note
+  sources: CalendarSource[] // #50: up to max_sources
+  max_sources: number
+  connected: boolean // FR-31: at least one calendar
+  failing: boolean // one of them is failing
   windows: Window[]
   minutes: number | null
   format: Format | null
@@ -64,8 +74,14 @@ export const useStopFeed = () => useChange(() => api<void>("/calendar/feed", jso
 export const useSetInvitations = () =>
   useChange((invitations: boolean) => api<CalendarState>("/calendar/invitations", json("PUT", { invitations })))
 export const useConnect = () =>
-  useChange((url: string) => api<CalendarState>("/calendar/source", json("PUT", { url, consent: true })))
-export const useDisconnect = () => useChange(() => api<void>("/calendar/source", json("DELETE")))
+  useChange((body: { url: string; name: string }) =>
+    api<CalendarState>("/calendar/sources", json("POST", { ...body, consent: true })),
+  )
+export const useDisconnect = () =>
+  useChange((id: number) => api<void>(`/calendar/sources/${id}`, json("DELETE")))
+
+/** The name the student chose, or else the host of the link (#50). */
+export const sourceName = (source: CalendarSource) => source.name ?? source.host
 export const useSetAvailability = () =>
   useChange((body: { windows: Window[]; minutes: number; format: Format }) =>
     api<CalendarState>("/calendar/availability", json("PUT", body)),

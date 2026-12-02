@@ -183,11 +183,12 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [x] FR-36 (CS 1): Einladungen mit `.ics` in #14 (gemergt); Texte geprüft (siehe oben)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
-  Spalte `calendar_settings.source_failing_mailed_at`): einmal pro Ausfall, die nächste erst nach
+  Spalte `calendar_settings.source_failing_mailed_at`, seit #50 `calendar_sources.failing_mailed_at` pro
+  Kalender): einmal pro Ausfall, die nächste erst nach
   einem erfolgreichen Lesen; Hinweis in der Übersicht und `CalendarOut.failing` aus #24
 - [x] Jede Mail des Ticks höchstens einmal, mit Markierung in der DB unter Zeilensperre: FR-9
   (`reminded_at`), FR-12 (`setup_reminded_at`, CS 1), FR-27 (`suspension_notices`, mit Wiederholung),
-  Kalender (`source_failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
+  Kalender (`failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
 

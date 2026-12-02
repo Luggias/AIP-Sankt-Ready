@@ -718,21 +718,25 @@ def setup_changed_mail(
     )
 
 
-def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> Mail:
-    """Package H (idea of CS 2 for #24): the connected calendar has not been read for 24 h, once
-    per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data."""
+def calendar_failing_mail(to: str, name: str, since: datetime, reason: str, link: str) -> Mail:
+    """Package H (idea of CS 2 for #24): a connected calendar has not been read for 24 h, once
+    per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data.
+    ``name``: which of the student's calendars (#50), as they named it or the host of its link;
+    their own text, so quoted."""
     return Mail(
         to=to,
         subject="Your calendar could not be read",
         text=(
             "Hello,\n\n"
-            "Sankt Ready has not read your connected calendar successfully since\n"
-            f"{_when(since)} (Zurich time). The last reason was:\n\n"
+            "Sankt Ready has not read this connected calendar successfully since\n"
+            f"{_when(since)} (Zurich time):\n\n"
+            f"{quoted(name, one_line=True)}\n\n"
+            "The last reason was:\n\n"
             f"{quoted(reason, one_line=True)}\n\n"
-            "Until it works again, Sankt Ready uses your busy times from that day: new\n"
+            "Until it works again, Sankt Ready uses its busy times from that day: new\n"
             "appointments are missing, so proposed slots and the note when someone books\n"
             "you can be wrong.\n\n"
-            "Check the link on your calendar page, or disconnect the calendar if you no\n"
+            "Check the link on your calendar page, or remove the calendar if you no\n"
             "longer use it:\n\n"
             f"{link}\n\n"
             "You get this e-mail once; the next one only if it stops working again.\n\n"

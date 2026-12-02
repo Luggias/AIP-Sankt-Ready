@@ -10,8 +10,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
+from urllib.parse import urlsplit
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import Row, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -22,7 +23,7 @@ from app.models import (
     Booking,
     BookingSetup,
     BookingStatus,
-    CalendarSettings,
+    CalendarSource,
     CancelReason,
     NoticeKind,
     PasswordResetToken,
@@ -707,10 +708,10 @@ def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> d
 _SYNCING = threading.Lock()
 # A calendar that took longer than this lately is read after the quick ones: an honest feed answers
 # and is read within 2 s (#32: 5 s let calendars of 4.9 s go first every time). One never read by
-# the tick (source_seconds None: new, or a new link) counts as slow (review of PR #35 by CS 2: as
+# the tick (seconds None: a new link) counts as slow (review of PR #35 by CS 2: as
 # quick, every new account had one read of 21 s in front).
 SLOW = 2.5
-# What a calendar took at worst lately (source_seconds) fades by this with every read, so one slow
+# What a calendar took at worst lately (its seconds) fades by this with every read, so one slow
 # answer counts for about 10 reads and a calendar must be quick that often to be in front again
 # (#32: in memory, the last read only, alternating kept a slow calendar in front; review of PR #35:
 # halved, 4 quick reads and a slow one were in front every 5th time).
@@ -720,46 +721,55 @@ SLOW_FADES = 0.8
 SLOW_BUDGET = 20.0
 
 
-def _slow(settings: CalendarSettings) -> bool:
-    return settings.source_seconds is None or settings.source_seconds > SLOW
+def _slow(source: CalendarSource | Row) -> bool:
+    return source.seconds is None or source.seconds > SLOW
 
 
 def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int]) -> dict[str, int]:
-    due = db.scalars(
-        select(CalendarSettings)
+    """Each connected calendar on its own, also several of one student (#50). The values are
+    read once at the start, not as objects of ``db``: a calendar removed during the tick would be
+    loaded again after the next commit and fail."""
+    due = db.execute(
+        select(
+            CalendarSource.id,
+            CalendarSource.student_id,
+            CalendarSource.url,
+            CalendarSource.connected_at,
+            CalendarSource.error,
+            CalendarSource.seconds,
+        )
         .where(
-            CalendarSettings.source_url.is_not(None),
             or_(
-                CalendarSettings.source_synced_at.is_(None),
-                CalendarSettings.source_synced_at <= now - SYNC_EVERY,
+                CalendarSource.synced_at.is_(None),
+                CalendarSource.synced_at <= now - SYNC_EVERY,
             ),
         )
         .order_by(
-            CalendarSettings.source_error.is_not(None),
-            CalendarSettings.source_synced_at.asc().nulls_first(),
-            CalendarSettings.student_id,
+            CalendarSource.error.is_not(None),
+            CalendarSource.synced_at.asc().nulls_first(),
+            CalendarSource.id,
         )
     ).all()
     # Calendars that failed come last (above), and so do those that took long lately, if they
     # worked: a few slow ones must not hold up all the others (eighth round, #32).
-    due.sort(key=lambda s: (s.source_error is not None, _slow(s)))
+    due.sort(key=lambda s: (s.error is not None, _slow(s)))
     stop_at = time.monotonic() + budget
     slow_until = None  # the slow ones share SLOW_BUDGET, from the first of them on
     postponed = 0
-    for index, settings in enumerate(due):
+    for index, source in enumerate(due):
         if time.monotonic() > stop_at:
             postponed += len(due) - index
             break
-        if _slow(settings):
+        if _slow(source):
             slow_until = slow_until or time.monotonic() + SLOW_BUDGET
             if time.monotonic() > slow_until:
                 postponed += 1  # the quick ones that failed last time still get their turn
                 continue
-        student_id, before = settings.student_id, settings.source_seconds
-        link = (settings.source_url, settings.source_connected_at)
+        source_id, student_id, before = source.id, source.student_id, source.seconds
+        link = (source_id, source.connected_at)
         began = time.monotonic()
         try:
-            busy.sync(db, settings, now)
+            busy.sync(db, source, now)
         except busy.Busy:  # the tick's own fetch or process is not available (a process that
             # could not start): the rest comes later
             db.rollback()
@@ -767,44 +777,35 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             break
         except Exception:  # one broken calendar must not stop the others (review)
             db.rollback()
-            log.exception("Reading the calendar of student %s failed", student_id)
-            _note_seconds(db, student_id, link, time.monotonic() - began, before)
+            log.exception("Reading calendar %s of student %s failed", source_id, student_id)
+            _note_seconds(db, link, time.monotonic() - began, before)
             continue
         counts["calendars_synced"] += 1
-        _note_seconds(db, student_id, link, time.monotonic() - began, before)
+        _note_seconds(db, link, time.monotonic() - began, before)
     counts["calendars_postponed"] = postponed
     return counts
 
 
 def _note_seconds(
-    db: Session,
-    student_id: int,
-    link: tuple[str | None, datetime | None],
-    seconds: float,
-    before: float | None,
+    db: Session, link: tuple[int, datetime], seconds: float, before: float | None
 ) -> None:
-    """The worst time lately (source_seconds): this read, or the one before, faded. Only while
-    the link is still the one read (third review of PR #35 by CS 2): a new link connected during
-    the read starts without a time (connect), and this one is not its time. ``link``: the link
-    and when it was connected, as busy.sync compares them, so the same link connected again
-    starts without a time too (review of PR #41 by CS 2). A failure is logged
-    and the next calendar is read (fourth review: in the except of _sync_due, it stopped the
-    other calendars of the tick)."""
+    """The worst time lately (seconds of the calendar): this read, or the one before, faded. Only
+    while the calendar is still the one read (third review of PR #35 by CS 2): a link connected
+    during the read starts without a time. ``link``: its id and when it was connected, as
+    busy.sync compares them, so the same link connected again starts without a time too (review
+    of PR #41 by CS 2). A failure is logged and the next calendar is read (fourth review: in the
+    except of _sync_due, it stopped the other calendars of the tick)."""
     worst = max(seconds, (before or 0.0) * SLOW_FADES)
     try:
         db.execute(
-            update(CalendarSettings)
-            .where(
-                CalendarSettings.student_id == student_id,
-                CalendarSettings.source_url == link[0],
-                CalendarSettings.source_connected_at == link[1],
-            )
-            .values(source_seconds=round(worst, 2))
+            update(CalendarSource)
+            .where(CalendarSource.id == link[0], CalendarSource.connected_at == link[1])
+            .values(seconds=round(worst, 2))
         )
         db.commit()
     except Exception:
         db.rollback()
-        log.exception("Noting the time of the calendar of student %s failed", student_id)
+        log.exception("Noting the time of calendar %s failed", link[0])
 
 
 def suspension_lifted(
@@ -906,42 +907,42 @@ def suspension_lifted(
 def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
     """Package H (idea of CS 2 for #24): a student whose connected calendar has not been read for
     busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. One per
-    failure: the next only after a successful read (``source_synced_at`` later than the mail).
+    failure and calendar (#50): the next only after a successful read (``synced_at`` later than
+    the mail).
 
     At most once: the row is locked and marked before the mail goes out, like FR-9; the mark is
-    the failure's last good read (``source_synced_at``). The mail counts on mails_total,
+    the failure's last good read (``synced_at``). The mail counts on mails_total,
     session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
     mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
     counts = {"calendar_failing_mails": 0}
     due = (
-        select(CalendarSettings.student_id)
+        select(CalendarSource.id)
         .where(
-            CalendarSettings.source_url.is_not(None),
-            CalendarSettings.source_error.is_not(None),
-            CalendarSettings.source_synced_at <= now - busy.FAILING_AFTER,
+            CalendarSource.error.is_not(None),
+            CalendarSource.synced_at <= now - busy.FAILING_AFTER,
             or_(
-                CalendarSettings.source_failing_mailed_at.is_(None),
-                CalendarSettings.source_failing_mailed_at != CalendarSettings.source_synced_at,
+                CalendarSource.failing_mailed_at.is_(None),
+                CalendarSource.failing_mailed_at != CalendarSource.synced_at,
             ),
         )
         .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
-            CalendarSettings.source_synced_at, CalendarSettings.student_id
+            CalendarSource.synced_at, CalendarSource.id
         )
     )
     postponed = 0
-    for student_id in db.scalars(due).all():
-        settings = db.scalar(
-            select(CalendarSettings)
-            .where(CalendarSettings.student_id == student_id)
+    for source_id in db.scalars(due).all():
+        source = db.scalar(
+            select(CalendarSource)
+            .where(CalendarSource.id == source_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
         if (
-            settings is None
-            or not busy.failing(settings, now)
-            or settings.source_failing_mailed_at == settings.source_synced_at
+            source is None
+            or not busy.failing(source, now)
+            or source.failing_mailed_at == source.synced_at
         ):
-            db.rollback()  # read again, disconnected or told in the meantime
+            db.rollback()  # read again, removed or told in the meantime
             continue
         if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
             rate_limit.try_hit_all(
@@ -953,15 +954,16 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
             db.rollback()  # not marked: the next tick tries again
             postponed += 1
             continue
-        since, reason = settings.source_synced_at, settings.source_error
+        since, reason, student_id = source.synced_at, source.error, source.student_id
+        name = source.name or urlsplit(source.url).hostname or ""
         # the failure itself is marked (its last good read), not this tick's time: a read that
         # another tick stores meanwhile cannot hide the next failure (code review of package H)
-        settings.source_failing_mailed_at = since
+        source.failing_mailed_at = since
         db.commit()
         email = db.scalar(select(User.email).where(User.id == student_id))
         link = f"{calendar.base_url()}/calendar"
         try:
-            mailer.send(calendar_failing_mail(email, since, reason, link))
+            mailer.send(calendar_failing_mail(email, name, since, reason, link))
         except Exception:  # not sent again, like the other mails of the tick
             log.exception("Sending the calendar mail to student %s failed", student_id)
             continue

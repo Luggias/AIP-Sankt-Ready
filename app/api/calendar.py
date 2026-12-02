@@ -1,5 +1,6 @@
 """The student's calendar (CS 1): own feed to subscribe to, invitations by mail (FR-36), the
-connected calendar with its busy times and the proposed slots (FR-31 to FR-33).
+connected calendars with their busy times (up to three since #50) and the proposed slots (FR-31 to
+FR-33).
 
 The feed link works without login, because calendar programs cannot log in. It holds a secret of
 256 random bits; only its hash is stored, like login sessions. A new link replaces the old one,
@@ -9,15 +10,23 @@ so a link that got out can be stopped. How the calendar works overall: app/servi
 import threading
 from datetime import datetime, time, timedelta
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
 from app.db import DbSession, ReleasingRoute, release, utcnow
-from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
+from app.models import (
+    AvailabilityWindow,
+    BookingStatus,
+    BusyTime,
+    CalendarSettings,
+    CalendarSource,
+    Slot,
+)
 from app.services import busy, calendar, ics_parse, rate_limit, session_mail
 from app.services.email import (
     EmailSender,
@@ -49,15 +58,29 @@ class WindowIO(BaseModel):
         return self
 
 
+MAX_SOURCES = 3  # #50, weekly of 2.12.2026
+
+
+class SourceOut(BaseModel):
+    """FR-31, FR-32: a connected calendar. The link itself is never sent back: it is secret."""
+
+    id: int
+    name: str | None  # chosen by the student; without one the page shows the host
+    host: str  # of the link, so the student knows which calendar it is
+    synced_at: datetime | None  # the last successful read
+    error: str | None  # of the last read
+    failing: bool  # not read for 24 h or more; the overview shows a note (idea of CS 2)
+
+
 class CalendarOut(BaseModel):
     feed: bool  # an own feed link exists
     invitations: bool  # FR-36: invitations by mail
     feed_url: str | None = None  # only right after creating it; afterwards only the hash is known
-    # FR-31, FR-32: the connected calendar (the link itself is never sent back: it is secret)
-    connected: bool = False
-    synced_at: datetime | None = None  # the last successful read
-    error: str | None = None
-    failing: bool = False  # not read for 24 h or more; the overview shows a note (idea of CS 2)
+    # FR-31, FR-32: the connected calendars (#50: up to MAX_SOURCES)
+    sources: list[SourceOut] = []
+    max_sources: int = MAX_SOURCES
+    connected: bool = False  # at least one
+    failing: bool = False  # one of them is failing
     # FR-33
     windows: list[WindowIO] = []
     minutes: int | None = None
@@ -66,8 +89,18 @@ class CalendarOut(BaseModel):
 
 class SourceIn(BaseModel):
     url: str = Field(max_length=2000)
+    # #50: "Uni", "Work"; left out or empty, the page shows the host of the link
+    name: str | None = Field(default=None, max_length=40)
     # FR-31: explicit consent to reading the busy times
     consent: bool
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        value = (value or "").strip()
+        if value and not value.isprintable():
+            raise ValueError("The name cannot contain line breaks or control characters.")
+        return value or None
 
 
 class AvailabilityIn(BaseModel):
@@ -113,14 +146,25 @@ def _out(db, student_id: int, feed_url: str | None = None) -> CalendarOut:
     settings = calendar.settings_of(db, student_id)
     feed = settings is not None and settings.feed_token_hash is not None
     windows = [WindowIO(**vars(w)) for w in busy.windows_of(db, student_id)]
+    now = utcnow()
+    sources = [
+        SourceOut(
+            id=source.id,
+            name=source.name,
+            host=urlsplit(source.url).hostname or "",
+            synced_at=source.synced_at,
+            error=source.error,
+            failing=busy.failing(source, now),
+        )
+        for source in busy.sources_of(db, student_id)
+    ]
     return CalendarOut(
         feed=feed,
         invitations=not feed or settings.invitations,
         feed_url=feed_url,
-        connected=settings is not None and settings.source_url is not None,
-        synced_at=settings.source_synced_at if settings else None,
-        error=settings.source_error if settings else None,
-        failing=busy.failing(settings, utcnow()),
+        sources=sources,
+        connected=bool(sources),
+        failing=any(source.failing for source in sources),
         windows=windows,
         minutes=settings.proposal_minutes if settings else None,
         format=settings.proposal_format if settings else None,
@@ -226,16 +270,18 @@ def set_invitations(
     return _out(db, user.id)
 
 
-@router.put("/calendar/source")
+@router.post("/calendar/sources", status_code=status.HTTP_201_CREATED)
 def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
-    """FR-31: connect the calendar by the link of a published calendar. It is read right away; a
-    link that cannot be read is not stored."""
+    """FR-31: connect a calendar by the link of a published calendar, up to MAX_SOURCES (#50). It
+    is read right away; a link that cannot be read is not stored."""
     if not body.consent:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Agree that Sankt Ready reads your busy times first.",
         )
     student_id = user.id
+    url = busy.normalise_url(body.url)
+    _check_room(busy.sources_of(db, student_id), url)  # before the link is read: no try lost
     # One try per student at a time: tries sent together would each hold a thread of the API
     # for up to 30 seconds (fifth round). Not counted as a try.
     with _CONNECTING_LOCK:
@@ -247,16 +293,36 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     finally:
         with _CONNECTING_LOCK:
             _CONNECTING.discard(student_id)
-    url = busy.normalise_url(body.url)
+    _settings(db, student_id)
+    # Counted again under the lock of the student's settings: two connects at the same moment
+    # (two replicas during a new revision) cannot make a fourth.
+    db.scalar(
+        select(CalendarSettings)
+        .where(CalendarSettings.student_id == student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    _check_room(busy.sources_of(db, student_id), url)
     now = utcnow()
-    settings = _settings(db, student_id)
-    settings.source_url = url
-    settings.source_connected_at = now
-    # A new link has not been read by the tick yet: slow until it has (jobs.py, review of PR #35
-    # by CS 2). The read above does not count: whoever connects knows when it comes.
-    settings.source_seconds = None
-    busy.store(db, settings, times, now)
+    # seconds None: a new link has not been read by the tick yet, so it counts as slow until it
+    # has (jobs.py, review of PR #35 by CS 2). The read above does not count: whoever connects
+    # knows when it comes.
+    source = CalendarSource(student_id=student_id, url=url, name=body.name, connected_at=now)
+    db.add(source)
+    db.flush()
+    busy.store(db, source, times, now)
     return _out(db, student_id)
+
+
+def _check_room(sources: list[CalendarSource], url: str) -> None:
+    """#50: at most MAX_SOURCES calendars, each once."""
+    if any(source.url == url for source in sources):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This calendar is already connected.")
+    if len(sources) >= MAX_SOURCES:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You can connect up to {MAX_SOURCES} calendars. Remove one first.",
+        )
 
 
 _CONNECTING: set[int] = set()
@@ -303,18 +369,22 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
 
-@router.delete("/calendar/source", status_code=status.HTTP_204_NO_CONTENT)
-def disconnect(user: CurrentUser, db: DbSession) -> None:
-    """FR-31: disconnect; the link and every busy time are deleted. The windows stay: they are
-    the student's own input, not calendar data."""
-    settings = calendar.settings_of(db, user.id)
-    if settings is not None:
-        settings.source_url = None
-        settings.source_connected_at = None
-        settings.source_synced_at = None
-        settings.source_error = None
-        settings.source_seconds = None
-    db.execute(delete(BusyTime).where(BusyTime.student_id == user.id))
+@router.delete("/calendar/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def disconnect(source_id: int, user: CurrentUser, db: DbSession) -> None:
+    """FR-31: remove a calendar; its link and its busy times are deleted, those of the other
+    calendars stay (#50). The windows stay: they are the student's own input, not calendar data.
+
+    The row is locked first, like the tick does (busy.sync), so a removal while the tick saves
+    this calendar waits for it instead of a deadlock (review of PR #14 by CS 2)."""
+    source = db.scalar(
+        select(CalendarSource)
+        .where(CalendarSource.id == source_id, CalendarSource.student_id == user.id)
+        .with_for_update()
+    )
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found.")
+    db.execute(delete(BusyTime).where(BusyTime.source_id == source_id))
+    db.delete(source)
     db.commit()
 
 
@@ -335,7 +405,7 @@ def proposals(user: CurrentUser, db: DbSession) -> list[ProposalOut]:
     """FR-33: free times inside the windows that do not overlap the calendar, the student's own
     slots or their sessions. The student picks which to publish (POST /api/slots)."""
     settings = calendar.settings_of(db, user.id)
-    if settings is None or settings.source_url is None:
+    if settings is None or not busy.sources_of(db, user.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Connect your calendar first.")
     if not settings.proposal_minutes or not settings.proposal_format:
         return []
