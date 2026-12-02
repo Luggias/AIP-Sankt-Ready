@@ -1898,3 +1898,26 @@ Gegenproben und Läufe unter Last hat der Agent gemacht; selbst nachgestellt hab
 **Fehler / Debugging:** Der erste Commit des Merges scheiterte am Hook, weil im neuen Worktree
 `frontend/node_modules` fehlte. Der Agent wollte ihn zuerst mit `--no-verify` umgehen, das wurde zu Recht
 blockiert; danach `npm ci` und der Commit mit allen Prüfungen.
+
+## 2026-12-02: Review von CS 2 zu #45 (Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Auto-fix mit der Review von CS 2: nichts Blockierendes, Freigabe sobald Punkt 1 drin ist.
+
+**Was zurückkam:** alle Punkte im PR.
+- **Outlook-Test (1):** zusätzlich eine Grenze in Rechenzeit, unter 1 s (heute 0,2 bis 0,3 s). Das Verhältnis zu
+  Zürich merkt nicht, wenn beide gleich langsamer werden.
+- **Windows-Namen (2):** `_windows_zones` war ungetestet, weil «W. Europe Standard Time» auch über `KNOWN_RULES`
+  erkannt wird. CS 2 schlug Tokyo vor; das hat keine Sommerzeit und wäre auch ohne die Zuordnung schnell und richtig.
+  Neuer Test mit «AUS Eastern Standard Time» (Sydney, Regeln ab 1601, nicht in `KNOWN_RULES`): dieselben Zeiten
+  und dieselbe Rechenzeit wie die Serie in Australia/Sydney.
+- **Kommentar zur harten Grenze (3):** die Zeiten als die meines Laptops und von CS 2 genannt; «8 s» ist
+  `PARSE_SECONDS`, beendet wird der Prozess nach `HARD_SECONDS` (11 s).
+- **B4 aus dem Protokoll zu #11:** `rules.py` nimmt die Fristen von FR-12 aus `domain.booking_rules`, mit Test.
+- **Doku:** Plan (Überschrift, «damals noch Entwurf», was aus der Ersatzlogik wurde), Protokoll zu #11 (B4
+  erledigt), Index mit #41, #43, #44 und #45.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): ohne die Zuordnung der Windows-Namen braucht Sydney
+  2,2 s gegen 3 × 0,21 s, rot; die Fristen als eigene Kopie, rot. Liest jede Zone gleich etwa fünfmal langsamer,
+  bleibt das Verhältnis grün und die neue Grenze schlägt an (1,04 s). Eine Verdopplung findet sie nicht, wie
+  vorher die 4 s auf der Wanduhr.

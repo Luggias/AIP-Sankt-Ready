@@ -29,8 +29,12 @@ Kontext der Autorin oder des Autors, mit `/code-review` und `/security-review`.
 | #37 | Aufräumen nach #18, #30 und CV-Text | CS 2 | CS 2 unabhängig, CS 1 | gemergt 1.12., noch ohne Protokoll |
 | #38 | Diese Review-Protokolle | CS 2 | CS 2 unabhängig, CS 1 | gemergt 1.12., noch ohne Protokoll |
 | #39 | FR-13 Teilfeedback pro Ziel-Track | CS 2 | CS 2 unabhängig, CS 1 | gemergt 1.12., noch ohne Protokoll |
+| #41 | Postgres-Test für die Sperren im Kalender-Tick | CS 1 | CS 2 unabhängig | gemergt 1.12., noch ohne Protokoll |
+| #43 | Call-Seite: frisches Token bei jedem Join | CS 1 | CS 2 unabhängig | gemergt 1.12., noch ohne Protokoll |
+| #44 | Threat Model A12 nach #40 | CS 2 | CS 2 unabhängig, CS 1 (2 Runden) | gemergt 1.12., noch ohne Protokoll |
+| #45 | Zeittests unter Last, diese drei Protokolle | CS 1 | CS 2 unabhängig | **offen** |
 
-Stand: 1.12.2026, 21:30 UTC. Die PRs ohne Link haben noch kein Protokoll. Nicht jeder PR hat ein Protokoll; von den PRs
+Stand: 2.12.2026. Die PRs ohne Link haben noch kein Protokoll. Nicht jeder PR hat ein Protokoll; von den PRs
 der BWL-Mitglieder nur die ersten Runden von CS 1 zu #1, #11 und #12 (25.11.), spätere wie #40 und #42 nicht.
 
 Dazu der Systemtest [NFR-7 und NFR-8](nfr7-nfr8-systemtest.md) (CS 1 mit BWL 2).

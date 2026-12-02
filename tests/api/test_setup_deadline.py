@@ -565,3 +565,13 @@ def test_35_a_booking_cancelled_by_a_suspension_gives_back_the_cancellations_pai
     assert jobs.suspension_cancellations(db, now, outbox, until)["suspension_cancellations"] == 1
     # the notices within 48 hours of the start do not count on the 120 (_notice_mail)
     assert rate_limit.session_mails_total.left("all") == before + 2
+
+
+def test_the_deadlines_of_fr12_are_those_of_bwl_2s_module():
+    """B4 of the review of #11 by CS 1 (review of #45 by CS 2): the app kept its own copy of the
+    48 and 24 hours next to SETUP_REMIND and SETUP_CANCEL in domain/booking_rules.py."""
+    from app.services import rules
+    from domain import booking_rules
+
+    assert rules.REMIND_BEFORE is booking_rules.SETUP_REMIND
+    assert rules.CANCEL_BEFORE is booking_rules.SETUP_CANCEL

@@ -573,9 +573,10 @@ def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
     )
     started = busy.clock.monotonic()
     with pytest.raises(busy.SourceError, match="too long"):
-        parse_busy(ics(*[never] * 10), NOW, END)  # about 1.5 s each until the year 9999
+        parse_busy(ics(*[never] * 10), NOW, END)  # each one searches until the year 9999
     # Ending it is wall time: 1.5 s (HARD_SECONDS and half a second to end it), plus the start of
-    # the process, which took up to 4 s with every core busy. Waited for, it takes 11 to 15 s.
+    # the process, which took up to 4 s with every core busy. Waited for instead of ended, the ten
+    # take far longer than 6 s (11 to 15 s on the laptop of CS 1, 21.6 s at CS 2, review of #45).
     assert busy.clock.monotonic() - started < 6
 
 
@@ -619,7 +620,8 @@ def test_outlook_series_are_read_quickly_with_the_right_times(name):
     Apple): measured factor 1.0, 0.94 to 1.10 with every core busy. Read by the rules from 1970
     (KNOWN_RULES left out) they cost 10 times as much, by the rules from 1601 (the code before
     the fourth round) 50 times: 40 series took 46 s instead of 0.9 s."""
-    # 10, not 40: with every core busy, 40 reached the 8 s of the process of its own
+    # 10, not 40: with every core busy, 40 reached PARSE_SECONDS (8 s, where reading stops; the
+    # process itself is ended after HARD_SECONDS, 11 s)
     calendar = outlook_series(10, 2010, name)
     found = parse_busy(calendar, NOW, END)  # in a process of its own, as in the app
     # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
@@ -629,6 +631,36 @@ def test_outlook_series_are_read_quickly_with_the_right_times(name):
     # Alternately, the smallest of three: another process may slow either down for a moment
     runs = [(processor_seconds(calendar), processor_seconds(same_in_zurich)) for _ in range(3)]
     assert min(outlook for outlook, _ in runs) < 3 * min(zurich for _, zurich in runs)
+    # And on its own, in processor time, which does not depend on the load (review of #45 by CS 2):
+    # the ratio does not see both getting slower alike. 0.2 to 0.3 s today; on the 0.25 vCPU of
+    # Azure 40 such series take 4.5 s already (ics_parse.PARSE_SECONDS).
+    assert min(outlook for outlook, _ in runs) < 1.0
+
+
+SYDNEY_FROM_1601 = (
+    "BEGIN:VTIMEZONE\r\nTZID:AUS Eastern Standard Time\r\n"
+    "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+)
+
+
+def test_a_windows_name_outside_known_rules_is_read_as_its_zone():
+    """Review of #45 by CS 2: the lookup of the Windows names (ics_parse._windows_zones) was
+    untested, since "W. Europe Standard Time" is found by its rules (KNOWN_RULES) as well. Sydney's
+    rules are not in KNOWN_RULES, and Outlook writes them from 1601: by its Windows name the series
+    is read as Australia/Sydney, at the cost and with the times of the same series there. Without
+    the lookup, its own rules from 1970 made it about ten times as dear (counter-check)."""
+    calendar = ics_in_zone(SYDNEY_FROM_1601, *weekly_series(10, 2010, "AUS Eastern Standard Time"))
+    same_in_sydney = ics(*weekly_series(10, 2010, "Australia/Sydney"))
+    found = parse_busy(calendar, NOW, END)
+    assert found == parse_busy(same_in_sydney, NOW, END)
+    # 08:00 in Sydney in summer (+11) is 21:00 UTC the day before
+    assert found[0] == (utc(2026, 12, 1, 21), utc(2026, 12, 1, 21, 30))
+    runs = [(processor_seconds(calendar), processor_seconds(same_in_sydney)) for _ in range(3)]
+    assert min(outlook for outlook, _ in runs) < 3 * min(sydney for _, sydney in runs)
+    assert min(outlook for outlook, _ in runs) < 1.0
 
 
 def test_another_time_zone_with_rules_since_1601_starts_in_1970():
