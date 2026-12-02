@@ -208,6 +208,16 @@ class SlotIn(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    # #49: one track of the profile and some of its languages (api/slots.py checks both against
+    # the profile). Left out: the profile's only track, as the form preselects it (with several
+    # the slot is refused), and all of its languages.
+    track: Track | None = None
+    languages: list[Language] | None = Field(default=None, min_length=1, max_length=10)
+
+    @field_validator("languages")
+    @classmethod
+    def _unique_languages(cls, values: list[str] | None) -> list[str] | None:
+        return list(dict.fromkeys(values)) if values is not None else None
 
     @model_validator(mode="after")
     def _duration_fits_format(self) -> "SlotIn":
@@ -239,6 +249,8 @@ class SlotOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    track: Track | None = None  # #49; None and [] only for slots published before
+    languages: list[str] = Field(default_factory=list)
     booked: bool
     booked_by: PersonOut | None = None  # only on one's own slots
     # FR-34: a free slot that overlaps a busy time of the connected calendar
@@ -279,6 +291,8 @@ class FreeSlotOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    track: Track | None = None  # #49, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     # Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher's connected
     # calendar is busy then. Only known for the next four weeks (FR-32).
     calendar_busy: bool = False
@@ -308,6 +322,8 @@ class BookingOut(BaseModel):
     start: datetime
     format: Format
     duration_minutes: int
+    track: Track | None = None  # #49, of the slot, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     online: bool  # from the setup once there is one, otherwise from the slot
     # ADR-0006: the setup is the video call in Sankt Ready; the overview shows "Join" between
     # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end)
@@ -406,6 +422,8 @@ class SetupOut(BaseModel):
     start: datetime
     format: Format
     duration_minutes: int
+    track: Track | None = None  # #49, of the slot, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     role: str
     partner: PersonOut
     # Only the two students of a session see each other's address: for the Teams invitation.

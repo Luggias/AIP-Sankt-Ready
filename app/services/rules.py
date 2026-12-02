@@ -105,6 +105,19 @@ def suspended_students(db: Session, now: datetime) -> set[int]:
     return set(suspensions(db, now))
 
 
+def slot_fits(track: Track | None, languages: list[str], criteria: Criteria) -> bool:
+    """FR-5 since #49 (weekly of 2.12.2026): the slot's track is the searched one, and it shares a
+    language with the search. A slot published before #49 (no track, no languages) is left to the
+    check of the profile in find_partners, as before.
+
+    Until BWL 1's find_partners compares the slot itself (#56), the search keeps only the slots
+    that fit before calling it; find_partners then still checks the profile, which a fitting slot
+    always passes (its track and languages are the profile's, api/slots.py)."""
+    if track is not None and track is not criteria.track:
+        return False
+    return not languages or not criteria.languages.isdisjoint(languages)
+
+
 _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
 
 

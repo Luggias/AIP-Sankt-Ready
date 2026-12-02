@@ -363,8 +363,15 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
     <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>
-        <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
-        {/* Idea of CS 2 (review of PR #14), quiet like the note on "My slots" (FR-34). */}
+        <SessionTime
+          start={slot.start}
+          minutes={slot.duration_minutes}
+          format={slot.format}
+          online={slot.online}
+          track={slot.track}
+          languages={slot.languages}
+        />
+        {/* Idea of CS 2 (review of PR #14), quiet like the note on "Publish slots" (FR-34). */}
         {slot.calendar_busy && (
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">
             <CircleAlert aria-hidden className="size-3.5 shrink-0" />

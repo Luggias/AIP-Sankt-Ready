@@ -50,7 +50,8 @@ export function FormError({ children }: { children?: ReactNode }) {
 
 /**
  * Pill-shaped choices (multi or single select). Native checkboxes/radios underneath, so
- * keyboard and screen readers work without extra code.
+ * keyboard and screen readers work without extra code. `keepOne`: the last chosen one of a
+ * multi select cannot be taken away (#49, the languages of a slot).
  */
 export function Choices<T extends string>({
   legend,
@@ -59,6 +60,7 @@ export function Choices<T extends string>({
   value,
   onChange,
   multiple = true,
+  keepOne = false,
   error,
 }: {
   legend: string
@@ -67,6 +69,7 @@ export function Choices<T extends string>({
   value: T[]
   onChange: (value: T[]) => void
   multiple?: boolean
+  keepOne?: boolean
   error?: string
 }) {
   const name = useId()
@@ -77,11 +80,13 @@ export function Choices<T extends string>({
       <div className="flex flex-wrap gap-2">
         {options.map((option) => {
           const checked = value.includes(option.value)
+          const kept = keepOne && multiple && checked && value.length === 1
           return (
             <label
               key={option.value}
               className={cn(
-                "cursor-pointer rounded-full border px-4 py-2 text-sm transition-colors select-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                "rounded-full border px-4 py-2 text-sm transition-colors select-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                kept ? "cursor-default" : "cursor-pointer",
                 checked
                   ? "border-primary bg-primary text-primary-foreground"
                   : "bg-background hover:bg-muted",
@@ -92,6 +97,7 @@ export function Choices<T extends string>({
                 name={name}
                 className="sr-only"
                 checked={checked}
+                disabled={kept}
                 onChange={() => {
                   if (!multiple) onChange([option.value])
                   else onChange(checked ? value.filter((v) => v !== option.value) : [...value, option.value])

@@ -11,6 +11,10 @@ calendars, well above NFR-7 (50 users); the load test checks the time per search
 belongs to the slot (Session 2), so the query already keeps only slots of the searched format;
 BWL 1's rules check it again. If HSG-wide use ever needs more, track and language move into the
 query too.
+
+Since #49 the track and languages of each slot decide, not those of the profile: a slot fits when
+it is for the searched track and shares a language with the search (rules.slot_fits). Until BWL 1's
+find_partners compares them itself (#56), the slots are narrowed here before it runs.
 """
 
 from datetime import timedelta
@@ -58,7 +62,6 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
     ).all()
     cut = len(rows) > MAX_CANDIDATE_SLOTS
     rows = rows[:MAX_CANDIDATE_SLOTS]
-    profiles = {profile.student_id: profile for _, profile in rows}
 
     criteria = Criteria(
         track=query.track,
@@ -70,6 +73,9 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         tier=query.tier,
         firm=query.firm,
     )
+    rows = [(s, p) for s, p in rows if rules.slot_fits(s.track, s.languages, criteria)]  # #49
+    profiles = {profile.student_id: profile for _, profile in rows}
+    slots = {slot.id: slot for slot, _ in rows}
     public = rules.public_scores(db, profiles, now)  # FR-15: ranks by them, shown by the name
     matches = rules.find_partners(
         user.id,
@@ -95,6 +101,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
                         format=s.format,
                         duration_minutes=s.duration // timedelta(minutes=1),
                         online=s.online,
+                        track=slots[s.slot_id].track,
+                        languages=slots[s.slot_id].languages,
                         calendar_busy=busy.overlaps(s.start, s.start + s.duration, mine),
                     )
                     for s in m.free_slots

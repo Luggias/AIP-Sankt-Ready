@@ -1749,3 +1749,47 @@ schlägt fehl.
 **Was ich geprüft oder korrigiert habe:**
 - Gegen ein frisches Postgres 16: ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, die Kette rauf, zurück bis
   `6ce774e61946` und wieder rauf; ganze Suite 991 grün.
+
+## 2026-12-02: Issue #49, Publish slots: Track und Sprachen pro Slot (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Fang mit #49 an. Danach: Doku und KI-Log nachführen, committen, pushen und den PR
+öffnen.
+
+**Was zurückkam:**
+- Datenbank: `slots.track` und `slots.languages`, Migration `3d3aa480ce63`. Bestehende Slots bekommen die
+  Sprachen ihres Profils und dessen Track, wenn es nur einen hat; bei mehreren bleibt der Track leer, und die
+  Suche nimmt für sie wie bisher das Profil.
+- API: `POST /api/slots` nimmt Track und Sprachen und prüft beide gegen das Profil (422). Ohne Track nimmt der
+  Server den einzigen Track des Profils, wie das Formular ihn vorwählt; bei mehreren gibt es 422. Ohne Sprachen
+  nimmt er alle des Profils. Eigene Slots, Suchergebnis, Übersicht, Buchung und Setup geben Track und Sprachen
+  zurück.
+- Suche: Track und Sprachen des Slots statt des Profils. Bis BWL 1 das in `find_partners` macht (#56), filtert
+  `app/api/search.py` die Slots vorher mit `rules.slot_fits`; eine Person erscheint nur mit passenden Slots und
+  wird nach dem frühesten passenden sortiert.
+- Frontend: «My slots» heisst «Publish slots». Track (genau einer, vorgewählt bei einem) und Sprachen (alle
+  vorgewählt, die letzte lässt sich nicht abwählen) im Formular und bei den Vorschlägen aus dem Kalender. Die
+  Vorschläge (FR-33) sind von der Kalenderseite auf «Publish slots» gezogen, ohne verbundenen Kalender steht
+  dort ein Hinweis mit Link. Die Zeitauswahl zeigt alle 96 Viertelstunden und öffnet bei der aktuellen Zeit;
+  mit den Pfeiltasten gewählt, nimmt Enter jetzt die markierte Zeit (vorher blieb bei einem unveränderten Feld
+  die alte). Track und Sprachen stehen bei jedem Slot und jeder Session.
+- Die Hauptleiste hat auf Handys weniger Abstand, damit «Publish slots» auf 360 px Platz hat.
+- Doku: `docs/calendar.md` (Vorschläge und FR-34 auf «Publish slots»), `docs/plan-cs1.md` (Abschnitt F mit
+  #49 und dem offenen Punkt nach #56), `docs/test-plan.md` (Zeile zu #49 mit der Prüfung im Browser).
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests `tests/api/test_slot_topic.py` (10) und ein Migrationstest auf Postgres. Ganze Suite gegen ein
+  frisches Postgres: 1002 grün, `alembic check` sauber; auf SQLite 970 grün.
+- Gegenproben: Prüfung von Track oder Sprachen im Server entfernt, Track oder Sprachen des Slots in der Suche
+  übergangen, Slots von vorher verworfen, Filter in der Suche entfernt, Migration mit falschem Track oder ohne
+  Sprachen: jedes Mal schlägt ein Test fehl.
+- Im Browser mit Testkonten in einer eigenen Datenbank: Veröffentlichen ohne Track zeigt den Fehler, die
+  letzte Sprache bleibt gewählt, Slot und Vorschläge erscheinen mit Track und Sprachen; die Suche findet den
+  Slot nur mit seinem Track und seiner Sprache; Übersicht und Session zeigen beides. Auf 375 px lief die Seite
+  erst 13 px über, weil «Publish slots» länger ist; korrigiert. Auf 320 px läuft die Leiste weiterhin über, wie
+  schon vorher.
+- Beim Testen im Browser gefunden: Nach Enter ergab ein sofort getipptes «1407» «Not a time». Ursache war der
+  versteckte Browser im Test, der die Markierung des Feldes nicht setzt; mit markiertem Feld wird es 14:15.
+  Kein Fehler im Code, nichts geändert.
+- Abweichung vom Issue: Dort steht, ein Slot ohne Track werde abgelehnt. Bei einem einzigen Track im Profil
+  nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
+  gestellt.

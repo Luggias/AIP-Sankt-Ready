@@ -154,6 +154,10 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
   - «Publish a calendar» mit «Can view when I'm busy» ist im Outlook der HSG möglich (getestet von CS 1).
   - **Entscheid CS 1:** Kalender ohne Anmeldung, als Kombination aus drei Teilen: Einladungen per Mail (FR-36/37), ein eigener Feed pro Person zum Abonnieren, und das Lesen der belegten Zeiten über den veröffentlichten Kalender-Feed (FR-31–34, FR-38). FR-35 gibt es nicht mehr. Der Wortlaut von FR-31, FR-36 und FR-37 («connect», «create an event in the connected calendar») ist im Report anzupassen; Vorschlag in `docs/calendar.md` (PR #14).
 
+### F: Aus dem Weekly vom 2.12.2026 (Issues #49 bis #58)
+- [x] **#49, Publish slots** (Branch `cs1/publish-slots`): «My slots» heisst «Publish slots». Ein Slot ist für genau einen Track des Profils und für einige seiner Sprachen (`slots.track`, `slots.languages`, Migration `3d3aa480ce63`); der Server prüft beides gegen das Profil. Ohne Track nimmt er den einzigen des Profils, bei mehreren gibt es 422. Die Suche vergleicht Track und Sprachen des Slots statt des Profils; bis BWL 1 das in `find_partners` macht (#56), filtert `app/api/search.py` die Slots vorher mit `rules.slot_fits`. Slots von vorher (Track `NULL` bei mehreren Tracks im Profil) gelten wie bisher über das Profil. Die Vorschläge aus dem Kalender (FR-33) sind von der Kalenderseite hierher gezogen, die Zeitauswahl zeigt alle Viertelstunden, und Track und Sprachen stehen bei jedem Slot und jeder Session
+- [ ] **Nach #56:** den Filter in `app/api/search.py` und `rules.slot_fits` entfernen, sobald `find_partners` den Slot selbst vergleicht
+
 ## 5. Design: angelehnt an duna.com
 
 Was auf duna.com zu sehen ist:

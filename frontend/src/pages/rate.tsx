@@ -52,6 +52,8 @@ export function RatePage() {
               minutes={session.duration_minutes}
               format={session.format}
               online={session.online}
+              track={session.track}
+              languages={session.languages}
             />
             <p className="text-sm text-muted-foreground">
               With <span className="font-medium text-foreground">{session.partner.name}</span>

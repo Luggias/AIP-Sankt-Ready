@@ -26,7 +26,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 | Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde), aber nur, solange seither keine neuere Version rausging (`calendar_sequence`): Die könnte den Eintrag gebracht haben, und eine Absage zu viel schadet nicht, eine fehlende schon (fünfte Runde). Ging eine Entfernung nicht raus, kommt die Markierung immer zurück. Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`, auch bei `/api/feed//…`. | `app/api/calendar.py` |
 | Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Der Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen. | `app/services/busy.py`, `app/api/calendar.py` |
 
-**Seite:** `/calendar` in der Navigation; Warnung bei Konflikten auf «My slots».
+**Seiten:** `/calendar` zum Verbinden des Kalenders, für den Feed und die Einladungen. Die Vorschläge (FR-33) und
+der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, Weekly vom 2.12.2026).
 
 ### Einzelheiten
 
@@ -39,8 +40,11 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   auf die Viertelstunde, ohne Überschneidung mit belegten Zeiten, eigenen Slots und eigenen Sessions; nach
   einem Konflikt wird die nächste Viertelstunde versucht. Kein Vorschlag endet nach «jetzt + 28 Tage», denn
   nur bis dann sind die belegten Zeiten bekannt (Review PR #14, CS 2, vierte Runde). Veröffentlicht wird über
-  `POST /api/slots`, also mit allen Regeln von FR-4.
-- **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, bekommt auf «My slots» einen dezenten
+  `POST /api/slots`, also mit allen Regeln von FR-4. Seit #49 (Weekly vom 2.12.2026) stehen Fenster und
+  Vorschläge auf «Publish slots», nicht mehr auf der Kalenderseite; ohne verbundenen Kalender steht dort ein
+  Hinweis mit Link auf die Kalenderseite. Track und Sprachen wählt man einmal für alle gewählten Vorschläge,
+  wie beim einzelnen Slot.
+- **FR-34:** Ein freier Slot, der mit einer belegten Zeit kollidiert, bekommt auf «Publish slots» einen dezenten
   Hinweis («Note: your calendar shows you busy then»). Keine Mail (Entscheid CS 1, 25.11.2026).
 - **Hinweis beim Buchen** (Idee von CS 2, Review PR #14): Auf «Book a slot» bekommt ein freier Slot denselben
   dezenten Hinweis («Note: your calendar shows you busy then»), wenn der verbundene Kalender der suchenden
