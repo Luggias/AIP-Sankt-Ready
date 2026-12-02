@@ -333,7 +333,8 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   CS 2; mit der Zeitzone von Google oder Apple 0,4 s). Die Windows-Namen werden vor dem Lesen als die Zeitzone
   nachgeschlagen, für die sie stehen (`WINDOWS_TO_OLSON` aus der Bibliothek, z. B. Europe/Berlin), und die
   eigene Definition des Kalenders wird dann nicht verwendet. Derselbe Kalender braucht jetzt unter 1 s, mit
-  den richtigen Zeiten. Für die HSG mit Microsoft 365 ist das der Normalfall.
+  den richtigen Zeiten. Für die HSG mit Microsoft 365 ist das der Normalfall. Die eigene Definition kann auch
+  veraltet sein: Ein Outlook von vor 2022 gibt Fiji noch Sommerzeit, die es seither nicht mehr hat (Review #45).
 - **Andere Namen von Outlook** (fünfte Runde): Outlook und Exchange schreiben oft auch `Customized Time Zone`
   oder übersetzte Namen, mit denselben Regeln ab 1601. Hat eine Zeitzone die Regeln einer bekannten Zone
   (Mitteleuropa, Grossbritannien, Osteuropa, die vier Zonen der USA), liest die App sie als diese Zone, wie
@@ -341,6 +342,16 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   Uhrzeit des Wechsels, damit eine Zone mit denselben Sonntagen, aber anderer Stunde (Chisinau, Havanna)
   nicht als bekannte gilt (sechste Runde). Andere Regeln ab 1601, die weiterlaufen, beginnen 1970: Die
   Zeiten seither sind dieselben, und es sind 56 statt 425 Jahre zum Ausrechnen.
+- **Übrige Zeitzonen von Outlook** (Review #45, CS 2): Auch ab 1970 geht die Bibliothek für jeden Vergleich
+  zweier Zeiten die Wechsel seit dem Start durch. 40 Wochenserien in den Regeln von Sydney unter einem eigenen
+  Namen brauchten so 9,6 s Rechenzeit, mehr als die 8 s zum Lesen. Hat eine Zeitzone die Form, die Outlook
+  schreibt (ein `STANDARD` und ein `DAYLIGHT`, jedes Jahr am n-ten oder letzten Wochentag eines Monats), baut
+  die App aus ihren Regeln eine Zone von `zoneinfo` (eine POSIX-Regel, `_zone_of_rules`). Die kostet so viel wie
+  eine benannte Zone: 0,9 s für die 40 Serien, mit denselben Zeiten wie in Australia/Sydney. Ihre Regeln gelten
+  dann für jedes Jahr, auch vor ihrem Start; so alte belegte Zeiten gibt es nicht. In der Stunde, die es beim
+  Wechsel zur Sommerzeit nicht gibt, gilt eine Zeit als vor dem Wechsel, wie bei einer benannten Zone; die
+  Bibliothek nahm sie als danach. Andere Formen (ein Datum statt eines Wochentags, ein Ende, mehrere Regeln)
+  liest weiter die Bibliothek, ab 1970.
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
   10 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
   offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch

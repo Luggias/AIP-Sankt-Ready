@@ -1921,3 +1921,57 @@ blockiert; danach `npm ci` und der Commit mit allen Prüfungen.
   2,2 s gegen 3 × 0,21 s, rot; die Fristen als eigene Kopie, rot. Liest jede Zone gleich etwa fünfmal langsamer,
   bleibt das Verhältnis grün und die neue Grenze schlägt an (1,04 s). Eine Verdopplung findet sie nicht, wie
   vorher die 4 s auf der Wanduhr.
+
+## 2026-12-02: Eigene Zeitzonen über 8 s (#45, Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Den offenen Fund aus der Review von #45 hier lösen statt als Issue (CS 2 hatte ein Issue
+vorgeschlagen): Zeitzonen, die weder einen Windows-Namen haben noch in `KNOWN_RULES` stehen, brauchten für 40
+Serien 9,6 s.
+
+**Was zurückkam:**
+- **Ursache, gemessen mit cProfile:** Die Bibliothek baut eine solche Zone mit dateutil. Dessen `utcoffset` geht
+  bei jedem Aufruf die Wechsel seit 1970 der Reihe nach durch: 5,2 Millionen Aufrufe, 136 Millionen Schritte.
+  Australia/Sydney ruft gleich oft auf, aber in C.
+- **Lösung:** Eine Zeitzone in der Form von Outlook (ein `STANDARD` und ein `DAYLIGHT`, jedes Jahr am n-ten oder
+  letzten Wochentag eines Monats) wird als POSIX-Regel in eine Zone von `zoneinfo` übersetzt
+  (`_zone_of_rules`, eine kleine TZif-Datei ohne eigene Wechsel). Eingehängt ist das über die öffentliche
+  Schnittstelle der Bibliothek für eigene Anbieter (`tzp.use`), als Unterklasse ihres zoneinfo-Anbieters.
+  Andere Formen liest weiter die Bibliothek.
+- **Ergebnis:** 40 Serien 0,89 s statt 9,2 s, mit denselben Zeiten wie in Australia/Sydney (0,85 s).
+- **Tests:**
+  - Eigene Zone so schnell wie eine benannte: Verhältnis und 1 s.
+  - Vergleich mit der Lesart der Bibliothek für sechs Formen: Süd-Halbkugel, halbe Stunden, letzter Sonntag,
+    Samstag, Sekunden.
+  - Zwölf Formen, die bei der Bibliothek bleiben, und Offsets, die nicht zusammenpassen.
+- **Windows-Namen:** Der Test mit Sydney aus der letzten Runde fand das Fehlen der Zuordnung nur über die Zeit,
+  und die ist jetzt auch ohne sie kurz. Er prüft jetzt Fiji: Ein Outlook von vor 2022 schreibt noch Sommerzeit,
+  tzdata hat keine mehr. Über den Windows-Namen kommen die Zeiten von Pacific/Fiji (20:00 UTC), über die eigenen
+  Regeln wären es 19:00.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Einbau im Scratchpad: sieben Formen über 60 Jahre in Viertelstunden, in beide Richtungen, null
+  Abweichungen ausser in der Stunde, die es beim Wechsel zur Sommerzeit nicht gibt. Dort liest die neue Zone wie
+  Australia/Sydney, die Bibliothek eine Stunde anders; das steht jetzt in `docs/calendar.md`.
+- Gegenproben (Code kurz geändert, danach zurückgesetzt): alle 15 rot.
+  - ohne den neuen Anbieter: 2,24 s gegen 3 × 0,21 s;
+  - ohne die Zuordnung der Windows-Namen;
+  - der letzte Wochentag als vierter, das Vorzeichen des Offsets nicht gedreht, Sommer und Winter vertauscht,
+    die Uhrzeit des Wechsels weggelassen;
+  - UNTIL, zwei STANDARD, zwei DAYLIGHT, ein anderes FREQ oder INTERVAL, ein Start in UTC, -2SU, 5SU oder
+    Offsets, die nicht zusammenpassen, angenommen.
+- Ohne Postgres 982 grün.
+- Der Vergleichstest prüft nur rund um die Wechsel jede Viertelstunde, sonst alle drei Stunden: 0,12 s statt
+  1,1 s pro Form.
+
+**Fehler / Debugging (vom Agent gefunden):** Zwei Gegenproben blieben zuerst grün und zeigten Code, den kein
+Test brauchte:
+- Eine zusätzliche Prüfung auf genau zwei Teile ist herausgenommen; «genau ein STANDARD und ein DAYLIGHT» deckt
+  sie ab.
+- Ein eigenes `__reduce__` zum Kopieren der Zone ist ebenfalls herausgenommen. Nichts kopiert sie tief, und täte
+  es eine künftige Version der Bibliothek, schlügen die Tests mit eigenen Zonen an.
+
+Für zwei weitere Gegenproben fehlte ein Testfall: Der Fall «monthly» scheiterte schon am fehlenden BYMONTH, und
+für Offsets, die nicht zusammenpassen, gab es keinen.
+
+Dazu ein Fehler im Skript: Eine Gegenprobe lief zuerst ins Leere, weil der Filter `-k` den neuen Test nicht
+auswählte.
