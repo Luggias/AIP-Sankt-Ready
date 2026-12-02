@@ -817,3 +817,4 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
     (`email.NO_ANSWER`); zwei Gegenproben rot.
   - Der Test hielt pro SEQUENCE nur die letzte Mail fest; jetzt jede Mail an beide einzeln.
   - In Plan und KI-Log stand «Issue», bevor es eines gab; jetzt «Issue folgt», die Nummer kommt nach dem Posten.
+- **Issue für CS 1 eröffnet:** #46 (Empfang auf `sanktready.ch`), Nummer in Plan und Runbook nachgetragen.
