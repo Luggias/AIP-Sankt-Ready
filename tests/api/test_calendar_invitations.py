@@ -171,7 +171,10 @@ def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
         assert found["sequence"] == 2  # after the invitation (0) and the setup change (1)
 
 
-DECLINE = "Declining here does not cancel the session; cancel it on Sankt Ready."
+DECLINE = (
+    "No need to answer this invitation. Declining it does not cancel the session; "
+    "cancel it on Sankt Ready."
+)
 
 
 def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Outbox):
@@ -183,16 +186,21 @@ def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Ou
     from domain.types import Format
 
     anna, ben, booking_id, _ = booked
+    for mail in outbox.mails:  # in the text too: Outlook shows the mail, not the DESCRIPTION
+        assert email.NO_ANSWER in " ".join(mail.text.split())
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
     ben.post(f"/api/bookings/{booking_id}/cancel")
-    sequences = {}
+    seen = []
     for mail in outbox.mails:
         if mail.calendar:
             _, found = event(mail)
             lines = str(found["description"]).split("\n")
             assert lines[0].startswith("Setup on Sankt Ready: ")
-            sequences[found["sequence"]] = DECLINE in lines
-    assert sequences == {0: True, 1: True, 2: False}  # invitation, update, cancellation
+            seen.append((mail.to, found["sequence"], DECLINE in lines))
+    # Each of the two: invitation, update, cancellation
+    assert sorted(seen) == [
+        (to, sequence, sequence < 2) for to in sorted((ANNA, BEN)) for sequence in (0, 1, 2)
+    ]
 
     item = calendar.SessionEntry(
         booking_id=booking_id,

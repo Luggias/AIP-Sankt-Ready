@@ -183,8 +183,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [x] FR-36 (CS 1): Einladungen mit `.ics` in #14 (gemergt); Texte geprüft (siehe oben)
 - [x] Antworten auf Einladungen: Outlook schickt «Angenommen» trotz `RSVP=FALSE` an `noreply`, das ohne MX
-  nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung und Update sagen
-  jetzt, dass Ablehnen im Kalender nicht storniert. Empfang auf `sanktready.ch`: CS 1 (Issue, Runbook)
+  nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung, Update und die
+  Mails mit neuer Einladung sagen jetzt, dass keine Antwort nötig ist und Ablehnen nicht storniert. Empfang auf
+  `sanktready.ch`: CS 1 (Issue folgt, Runbook)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
   Spalte `calendar_settings.source_failing_mailed_at`): einmal pro Ausfall, die nächste erst nach
   einem erfolgreichen Lesen; Hinweis in der Übersicht und `CalendarOut.failing` aus #24

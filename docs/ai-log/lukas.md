@@ -795,7 +795,7 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   und dass die Einträge, die schon in Kalendern stehen, `noreply` als Organisator haben: Ein Update oder eine
   Absage mit einem anderen Organisator könnte ein Kalender ablehnen, dann bliebe eine abgesagte Session stehen.
   Wie Outlook, Gmail und Apple das handhaben, konnte weder die Review noch ich belegen. Deshalb Weg D: `noreply`
-  bleibt Organisator, `sanktready.ch` soll die Antworten annehmen (DNS, CS 1, Issue). Die Änderung am
+  bleibt Organisator, `sanktready.ch` soll die Antworten annehmen (DNS, CS 1, Issue folgt). Die Änderung am
   Organisator ist zurückgenommen, der Branch heisst jetzt `cs2/invite-replies`.
 - **Behalten und neu:** Einladung und Update sagen unter dem Link zum Setup «Declining here does not cancel the
   session; cancel it on Sankt Ready.» (Absage und eigener Feed nicht, dort gibt es nichts abzulehnen). Test dazu,
@@ -808,3 +808,12 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
 - **Gelernt:** Eine Lösung im Code, die eine Annahme über fremde Clients braucht (Organisator ≠ Absender), ist
   schlechter als eine in der Infrastruktur, die das Verhalten gleich lässt. Und ein `not in` auf Rohtext prüft
   nichts, wenn das Format den Text escaped.
+- **Zweite Runde der unabhängigen Reviews:** Security ohne Befund (die Reihenfolge aus #32 bleibt: der Hinweis ist
+  eine eigene Zeile der App nach dem Link zum Setup, vor dem zitierten Text der Studierenden). Code-Review, umgesetzt:
+  - Der Hinweis betraf nur «Ablehnen», die Fehlermail kam aber von «Annehmen». Jetzt: «No need to answer this
+    invitation. Declining it does not cancel the session; cancel it on Sankt Ready.»
+  - Outlook zeigt bei Einladungen eher den Text der Mail als die DESCRIPTION (nicht an einem echten Client
+    geprüft). Darum steht ein Satz dazu auch in der Buchungsmail und in der Mail, wenn Einladungen wieder an sind
+    (`email.NO_ANSWER`); zwei Gegenproben rot.
+  - Der Test hielt pro SEQUENCE nur die letzte Mail fest; jetzt jede Mail an beide einzeln.
+  - In Plan und KI-Log stand «Issue», bevor es eines gab; jetzt «Issue folgt», die Nummer kommt nach dem Posten.

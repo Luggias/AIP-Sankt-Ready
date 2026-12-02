@@ -201,7 +201,10 @@ def _description(item: SessionEntry, answerable: bool) -> str:
     where = "Meeting link" if item.online else "Place"
     lines = [f"Setup on Sankt Ready: {session_link(item.booking_id)}"]
     if answerable:
-        lines.append("Declining here does not cancel the session; cancel it on Sankt Ready.")
+        lines.append(
+            "No need to answer this invitation. Declining it does not cancel the session; "
+            "cancel it on Sankt Ready."
+        )
     lines.append(f"Format: {FORMAT_LABELS[item.format]}")
     own_call = item.location == call_link(item.booking_id)  # the app's video call (ADR-0006)
     if own_call or not item.location:

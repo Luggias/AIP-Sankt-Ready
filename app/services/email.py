@@ -563,7 +563,7 @@ def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: Calend
         text=(
             "Hello,\n\n"
             "you get your sessions as calendar invitations by e-mail again. This is the entry "
-            f"for your session with {partner} on {_when(start)} (Zurich time).\n\n"
+            f"for your session with {partner} on {_when(start)} (Zurich time). {NO_ANSWER}\n\n"
             "Sankt Ready"
         ),
     )
@@ -589,9 +589,14 @@ def calendar_entry_removed_mail(
     )
 
 
+# Outlook offers to accept or decline and answers noreply, which takes no mail; declining changes
+# nothing in the app (CS 2, 2.12.2026). In the text too: Outlook shows it, not the DESCRIPTION.
+NO_ANSWER = "You need not answer the invitation; declining it does not cancel the session."
+
+
 def _where_in_calendar(calendar: CalendarPart | None) -> str:
     if calendar:
-        return "The session is in the calendar invitation of this e-mail."
+        return f"The session is in the calendar invitation of this e-mail. {NO_ANSWER}"
     return "The session is in your Sankt Ready calendar feed."
 
 
