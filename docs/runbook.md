@@ -398,7 +398,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
      **Folge (1.12.2026):** Outlook schickt die Zusage auf eine Kalender-Einladung trotz `RSVP=FALSE` an den
      Organisator `noreply@sanktready.ch`, versucht ohne MX den A-Eintrag (die App) auf Port 25 und meldet nach
-     einem Tag «unzustellbar». Offen (CS 1): Empfang auf `sanktready.ch`, der diese Antworten annimmt und
+     einem Tag «unzustellbar». Offen (CS 1, Issue #46): Empfang auf `sanktready.ch`, der diese Antworten annimmt und
      verwirft oder weiterleitet. Werden sie weitergeleitet, enthalten sie Name, Adresse und Daten der Session;
      das Postfach gehört dann unter NFR-5 oben.
    ```bash
