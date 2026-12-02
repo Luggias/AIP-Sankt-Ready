@@ -171,6 +171,47 @@ def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
         assert found["sequence"] == 2  # after the invitation (0) and the setup change (1)
 
 
+def test_answers_to_an_invitation_go_to_the_reply_address(
+    client: TestClient, outbox: Outbox, monkeypatch
+):
+    """Outlook answers "Accept" to the organiser despite RSVP=FALSE; noreply receives no mail and
+    the answer bounced a day later (CS 2, 1.12.2026). With a reply address, it is the organiser
+    of the invitation, the update and the cancellation alike."""
+    monkeypatch.setattr(get_settings(), "mail_reply_to", "team@example.org")
+    anna = client
+    sign_up(anna, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(
+        hour=13, minute=0, second=0, microsecond=0
+    )
+    slot = anna.post(
+        "/api/slots",
+        json={
+            "start": start.isoformat(),
+            "format": "technical",
+            "duration_minutes": 60,
+            "online": True,
+        },
+    ).json()
+    booking_id = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()["id"]
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    ben.post(f"/api/bookings/{booking_id}/cancel")
+    methods = set()
+    for mail in [mail for mail in outbox.mails if mail.calendar]:
+        calendar, found = event(mail)
+        methods.add(calendar["method"])
+        assert str(found["organizer"]) == "mailto:team@example.org"
+        assert found["attendee"].params["rsvp"] == "FALSE"
+    assert methods == {"REQUEST", "CANCEL"}
+
+
+def test_without_a_reply_address_noreply_stays_the_organiser(booked, outbox: Outbox):
+    for mail in outbox.mails:
+        _, found = event(mail)
+        assert str(found["organizer"]) == f"mailto:{get_settings().mail_from}"
+
+
 def test_fr37_the_tick_job_removes_the_entries_when_it_cancels(booked, db: Session, outbox: Outbox):
     _, _, booking_id, start = booked
     jobs.setup_deadlines(db, start - timedelta(hours=47), outbox)  # the reminder first

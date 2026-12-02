@@ -242,11 +242,15 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
         alarm.add("trigger", -REMINDER_BEFORE)
         event.add_component(alarm)
     if attendee:  # invitations name an organiser and the recipient; the feed does not
-        organizer = vCalAddress(f"mailto:{get_settings().mail_from}")
+        # Outlook sends "Accepted" to the organiser even with RSVP=FALSE. noreply has no mailbox
+        # (no MX, runbook), so the answer bounced back a day later (CS 2, 1.12.2026); the reply
+        # address is a mailbox someone reads. Without one, noreply as before.
+        settings = get_settings()
+        organizer = vCalAddress(f"mailto:{settings.mail_reply_to or settings.mail_from}")
         organizer.params["cn"] = vText("Sankt Ready")
         event.add("organizer", organizer)
         guest = vCalAddress(f"mailto:{attendee}")
-        guest.params["rsvp"] = vText("FALSE")  # answers would go to noreply
+        guest.params["rsvp"] = vText("FALSE")  # most calendars then ask for no answer
         guest.params["partstat"] = vText("ACCEPTED")
         event.add("attendee", guest)
     return event

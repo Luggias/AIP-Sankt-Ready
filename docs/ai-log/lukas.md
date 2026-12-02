@@ -764,3 +764,29 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
   Neu: Der NFR-2-Test (eine dritte Person ruft jede GET-Route auf) legt das Geheimnis jetzt auch in einen
   Kommentar des Bogens und prüft, dass es gespeichert wurde und nur Anna es sieht; der Docstring der Migration
   beschreibt den Bogen statt der drei Stufen. Die Migration hänge ich um, sobald #35 oder #39 zuerst gemerged ist.
+
+## 2026-12-02: Zusagen auf Kalender-Einladungen an die Antwortadresse (Branch `cs2/invite-organizer`)
+
+**Prompt (gekürzt):** > ich habe außerdem folgende Nachricht auf meine Zusage auf die Kalendereinladung erhalten:
+[Unzustellbarkeitsbericht von Outlook, `550 5.4.317 Message expired, cannot connect to remote server`, an
+`noreply@sanktready.ch`] / > yes A sounds good. the production things has to be checked by thierry.
+
+**Was zurückkam:** Die Ursache aus dem Bericht und dem Code: Die Einladung nennt `noreply@sanktready.ch` als
+Organisator, Outlook schickt die Zusage dorthin. `sanktready.ch` hat keinen MX (`dig`, so im Runbook gewollt),
+also versucht Outlook den A-Eintrag (die App) auf Port 25 und gibt nach einem Tag auf. Vier Wege: Antwortadresse
+als Organisator (A), Null-MX (B), `METHOD:PUBLISH` (C), eigenes Postfach (D). Ich habe A gewählt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Einladung setzt schon `RSVP=FALSE` mit dem Kommentar «answers would go to noreply»; der Bericht zeigt, dass
+  Outlook bei «Annehmen» trotzdem antwortet.
+- Umgesetzt: Organisator ist `MAIL_REPLY_TO`, wenn gesetzt, sonst wie bisher `MAIL_FROM`. Zwei Tests (mit
+  Antwortadresse bei Einladung, Update und Absage; ohne bleibt `noreply`), Gegenprobe mit der alten Zeile rot.
+- Ob `MAIL_REPLY_TO` in Produktion gesetzt ist und wohin die Zusagen dann gehen, prüft CS 1 (DNS und Secrets
+  sind seine).
+
+**Fehler/Debugging:** keiner im Code; der Bericht kam erst einen Tag nach der Zusage, weil Outlook so lange
+erneut zustellt.
+
+**Gelernt:** Ohne MX liefern Mailserver an den A-Eintrag der Domain; «kein MX» heisst nicht «keine Mail», nur
+ein Null-MX (RFC 7505) sagt das. Und `RSVP=FALSE` ist nur ein Hinweis: Die Adresse des Organisators muss Mail
+annehmen, sonst kommt jede Zusage als Fehler zurück.
