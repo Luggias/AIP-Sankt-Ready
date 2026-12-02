@@ -836,3 +836,29 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   Jetzt «No need to answer the calendar invitation.» (auch in der DESCRIPTION, eine Quelle). Die doppelte
   Storno-Anleitung in der Buchungsmail («cancel it on Sankt Ready», später «cancel on the session page») bleibt:
   nicht widersprüchlich, und CS 1 wollte den Halbsatz.
+- **Zweite Review von CS 1 auf #47** (Prompt: > yes please go ahead with 1): Freigabe, sobald zwei Kleinigkeiten
+  drin sind. Die Setup-Mail hatte mit dem neuen Satz Zeilen von 110 und 142 Zeichen, der Rest der Mail ist von
+  Hand umbrochen, `booked_mail` mit `textwrap.fill` bei 72. Und die PR-Beschreibung zitierte noch den alten Satz.
+  - Umgesetzt: `_wrap` aus `booked_mail` auf Modulebene, alle Absätze der Setup-Mail damit umbrochen (auch die,
+    die mit einem langen Doppelnamen schon über 100 Zeichen kamen), der Link bleibt auf eigener Zeile.
+  - **Unabhängige Reviews:** Security ohne Befund (Namen sind gefiltert, ein Umbruch kann keine Zeile der App
+    oder keinen Link vortäuschen). Code-Review ohne Fehler, aber: Die Mails «Einladungen wieder an» und «aus»
+    hatten Zeilen von etwa 260 und 200 Zeichen; jetzt auch umbrochen. Mein Test prüfte nur die Zeilenlänge und
+    hätte ein `_wrap`, das Wörter verliert, durchgelassen. Jetzt vergleicht er mit derselben Mail ohne Umbruch:
+    gleiche Wörter, gleiche Absätze, Link auf eigener Zeile, mit `first` in allen Fassungen.
+  - **Gegenproben rot:** ohne Umbruch in der Setup-Mail, in jeder der zwei Mails zu Einladungen, Umbruch an
+    Bindestrichen, ein Wort fehlt, ein Absatz zu viel.
+  - **Fehler beim Prüfen:** Zwei meiner Gegenproben prüften nichts. Ein `sed` über zwei Zeilen änderte die
+    Datei nicht, und ein Absatz, den ich vor `textwrap.fill` einfügte, machte `fill` wieder zu einem Leerzeichen.
+    Beide «grün» hiessen also nicht «Test zu schwach». **Gelernt:** Bei jeder Gegenprobe zuerst prüfen, dass die
+    Ausgabe sich wirklich ändert, sonst sagt ein grüner Test nichts.
+  - Der Test in `test_calendar_feed.py` suchte den Satz im rohen Mailtext; mit dem Umbruch nun ohne
+    Zeilenumbrüche, wie die anderen Tests.
+  - **Nicht hier gelöst, an CS 1 gemeldet:** Die Setup-Mail im Entwurf nennt die Frist nach FR-12 nicht, obwohl
+    `agree_by` übergeben wird. Die Erinnerung vor der Frist geht trotzdem raus.
+- **Zweite Runde der unabhängigen Reviews auf diese Änderung:** Beide fanden eine Vim-Swap-Datei
+  (`app/services/.email.py.swp`), die mein `git add -A app` mitgenommen hatte, mit Benutzername, Rechnername und
+  Pfad. Noch nicht gepusht: aus dem Commit genommen, die Datei selbst liegt noch (Vim war offen), und `.*.sw?`
+  steht jetzt in `.gitignore`. **Gelernt:** Dateien einzeln hinzufügen statt mit `-A` auf einen Ordner.
+  - Code-Review: Mein Test war beim Link schwächer geworden. Fehlte der Link in der Mail an die andere Person ganz,
+    blieb er grün. Jetzt geprüft; Gegenprobe (Link weg) rot.

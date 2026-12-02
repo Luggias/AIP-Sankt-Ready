@@ -560,6 +560,11 @@ def you_cancelled_mail(to: str, partner: str, start: datetime, calendar: Calenda
     )
 
 
+# A paragraph at 72 characters, not at hyphens or inside words: double names and "45-minute" stay
+# whole (review of #33). Links get their own line and are not wrapped.
+_wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
+
+
 def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
     """FR-36: invitations by e-mail are on again; the entry of a session booked in the meantime
     (review of PR #14 by CS 2, third round)."""
@@ -570,9 +575,11 @@ def calendar_entry_mail(to: str, partner: str, start: datetime, calendar: Calend
         calendar=calendar,
         text=(
             "Hello,\n\n"
-            "you get your sessions as calendar invitations by e-mail again. This is the entry "
-            f"for your session with {partner} on {_when(start)} (Zurich time). {NO_ANSWER}\n\n"
-            "Sankt Ready"
+            + _wrap(
+                "you get your sessions as calendar invitations by e-mail again. This is the entry "
+                f"for your session with {partner} on {_when(start)} (Zurich time). {NO_ANSWER}"
+            )
+            + "\n\nSankt Ready"
         ),
     )
 
@@ -589,10 +596,12 @@ def calendar_entry_removed_mail(
         calendar=calendar,
         text=(
             "Hello,\n\n"
-            f"your session with {partner} on {_when(start)} (Zurich time) still takes place. "
-            "You now get your sessions through your Sankt Ready calendar feed, so the entry "
-            "from the invitation is removed from your calendar.\n\n"
-            "Sankt Ready"
+            + _wrap(
+                f"your session with {partner} on {_when(start)} (Zurich time) still takes place. "
+                "You now get your sessions through your Sankt Ready calendar feed, so the entry "
+                "from the invitation is removed from your calendar."
+            )
+            + "\n\nSankt Ready"
         ),
     )
 
@@ -601,11 +610,6 @@ def _where_in_calendar(calendar: CalendarPart | None) -> str:
     if calendar:
         return f"The session is in the calendar invitation of this e-mail. {NO_ANSWER}"
     return "The session is in your Sankt Ready calendar feed."
-
-
-# A paragraph at 72 characters, not at hyphens or inside words: double names and "45-minute" stay
-# whole (review of #33). Links get their own line and are not wrapped.
-_wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
 
 
 def booked_mail(

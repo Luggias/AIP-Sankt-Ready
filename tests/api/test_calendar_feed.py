@@ -177,7 +177,8 @@ def test_stopping_the_feed_invites_to_the_sessions_booked_meanwhile(booked, outb
         == ["In your calendar: mock interview with Anna Muster"] * 2
     )  # both sessions: the first one was moved to the feed when he turned them off
     assert all(m.calendar.method == "REQUEST" for m in mails)
-    assert all(NO_ANSWER in m.text for m in mails)  # what an answer to it does (2.12.2026)
+    # what an answer to it does (2.12.2026); the text is wrapped at 72, wherever
+    assert all(NO_ANSWER in " ".join(m.text.split()) for m in mails)
     assert outbox.mails == mails  # nothing to Anna
 
     outbox.mails.clear()
