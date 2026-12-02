@@ -710,6 +710,43 @@ raus», 5. «Finde ich okay».
 
 **Was ich geprüft oder korrigiert habe:** Am 25.11.2026 lokal selbst durchgeklickt: Die Frist erscheint in Übersicht und Setup-Seite, bleibt bei Zustimmung nur einer Person und verschwindet, sobald beide zugestimmt haben; eine Buchung weniger als 24 h vor Beginn zeigt keine Frist. Die Ansicht aus dem Ausland (Zeitzone New York) zeigt zusätzlich die Zeit in St. Gallen. Gegenprobe zum Test: Ohne die neue Bedingung im Tick-Job schlägt `test_fr12_no_cancellation_without_a_reminder` fehl. Die CI von PR #8 ist grün.
 
+---
+
+## 2026-11-25: Review von PR #11 (BWL 2) nach dem Merge von #8
+
+**Prompt:** «Haben wir #11 schon code-reviewed und hab ich auch schon drübergeschaut?», danach «Yes, review first».
+
+**Was zurückkam:**
+- Feststellung: #11 hatte keine automatische Review und keine dokumentierte eigene Prüfung, nur meine Freigabe vom
+  24.11. (vor Session 2). Probe-Merge: Konflikt mit `main` in `domain/booking_rules.py`.
+- Automatische Review: 4 Befunde, 2 wichtig (Regel aus Session 2 fehlt in `setup_status`; Tests ohne `format` und
+  `booked_at`), 2 klein (Stornieren nach dem Beginn billiger als No-show; Fristen doppelt in `app/services/rules.py`).
+- Ein Kommentar auf PR #11 mit den drei nötigen Anpassungen, der Frage zu Stornos nach dem Beginn und dem, was CS 1
+  übernimmt. Protokoll `docs/reviews/2026-11-25-pr11-booking-rules.md`.
+
+**Was ich geprüft oder korrigiert habe:** Am 25.11.2026 den Code von #11 und die fünf wichtigen Stellen selbst gelesen (`setup_status`, `cancellation_points`, `can_book`, Konstanten, Testplan): passt von meiner Seite, bis auf die zwei wichtigen Befunde. Entschieden: Stornieren nach dem Beginn verbietet die API, BWL 2 ändert dafür nichts; genau 24 h vor Beginn gibt 0 Punkte. Beides im Kommentar auf #11 ergänzt.
+
+## 2026-11-25: Review von PR #1 (BWL 1) und PR #12 (BWL 3)
+
+**Prompt:** «Lass uns #1 und #12 automatisch reviewen und ich geb dir noch meine Punkte. Danach Docs, mein KI-Log
+nachführen und Kommentare für die PRs hinterlassen, damit die BWLer wieder weiterarbeiten können.»
+
+**Was zurückkam:**
+- #1: 6 Befunde, 4 wichtig. Format noch über `Profile.formats` statt `Slot.format`; eigenes `Criteria` ohne die
+  Entscheide aus Session 2; eigene `types.py` und naive Zeiten in den Tests; `.gitignore` blendet alle KI-Logs aus.
+  Klein: `pytest.ini`, `_average` bricht bei fehlendem Score-Schlüssel ab.
+- #12: 5 Befunde, 4 wichtig. Sperre 4 Kalendermonate statt 120 Tage; eigene `types.py`; persönliche `CLAUDE.md` im
+  Hauptverzeichnis; `.gitignore` blendet KI-Logs aus. Klein: Punkte während einer Sperre verfallen.
+- Protokolle `docs/reviews/2026-11-25-pr1-matching.md` und `docs/reviews/2026-11-25-pr12-ratings.md`, je ein
+  Kommentar auf #1 und #12, Merge-Reihenfolge im Plan nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:** Den Code beider PRs selbst gelesen. Bei #1 dieselben Punkte gefunden
+(Format und Umbenennungen in `Criteria`, KI-Logs in `.gitignore`, eigene `types.py`). Bei #12 zusätzlich drei
+eigene Punkte, die die automatische Review nicht hatte: Die Hinweise zu Zeitzonen sind veraltet, weil projektweit
+geregelt; bewerten soll man ab dem Beginn der Session, nicht erst nach dem geplanten Ende (Interviews enden oft
+früher); der No-show-Punkt soll zum Slot-Datum zählen, nicht zum Zeitpunkt der Bewertung. Die Nachfrage, ob der
+Punkt erst mit der Bewertung entsteht, hat das bestätigt; deshalb bekommt `point_from_rating` die Buchung.
+
 ## 2026-11-25: Stornieren (FR-10, Branch `cs1/cancel`)
 
 **Prompt:** «Yes, build FR-10», nach der Frage, was neben dem Warten auf BWL 1–3 noch offen ist.
@@ -1749,6 +1786,225 @@ schlägt fehl.
 **Was ich geprüft oder korrigiert habe:**
 - Gegen ein frisches Postgres 16: ein Kopf `b3e8d1f4a6c2`, `alembic check` sauber, die Kette rauf, zurück bis
   `6ce774e61946` und wieder rauf; ganze Suite 991 grün.
+
+## 2026-12-01: Outlook-Test misst Rechenzeit statt Wanduhr (Branch `claude/quirky-napier-8ab95d`, gemeldet von CS 2 auf #39)
+
+**Prompt (gekürzt):** `test_outlook_series_are_read_quickly_with_the_right_times` unter Last robust machen, ohne
+zu verlieren, was er schützt. CS 2 sah auf #39 mit drei Testläufen gleichzeitig 5 bis 8 s statt unter 4 s; allein
+lief er durch. Zuerst herausfinden, was der Test schützt, alt und neu messen, dann eine Lösung wählen, bei der eine
+echte Regression rot bleibt, mit Gegenprobe.
+
+**Was zurückkam:**
+- **Was er schützt:** Der Test kam in der vierten Runde von #14 (Windows-Namen von Outlook als die Zone, für die
+  sie stehen) und bekam in der fünften die zwei anderen Namen (Regeln einer bekannten Zone, `KNOWN_RULES`). Den
+  Start der Regeln 1970 schützt er nicht: Alle drei Zeitzonen haben die Regeln von Europe/Zurich und kommen gar
+  nicht bis dorthin. Den schützt der Test daneben (`..._starts_in_1970`) am vorbereiteten Text.
+- **Gemessen** (Laptop, im Prozess, Rechenzeit, 40 Wochenserien seit 2010): heute 0,9 s für alle drei Namen. Ohne
+  `KNOWN_RULES`, mit Start 1970: «W. Europe Standard Time» 0,9 s (der Windows-Name reicht), die zwei anderen 9,6 s.
+  Code vor der vierten Runde (Regeln ab 1601): 46 s.
+- **Warum er unter Last scheitert:** Der Kalender wird in einem eigenen Prozess gelesen, der mit `nice 10` läuft
+  (`_fence`). Sind alle Kerne belegt, bekommt er kaum Rechenzeit: Mit 16 Rechenschleifen auf 14 Kernen scheiterten
+  alle drei Fälle (4 bis 7 s), einer sogar an den 8 s im Prozess selbst. Drei Suiten gleichzeitig reichten auf
+  meinem Laptop (14 Kerne) dafür nicht.
+- **Neu:** Der Test liest den Kalender (10 Serien statt 40) wie in der App im eigenen Prozess und prüft dort nur
+  noch die Zeiten. Das Tempo misst er im Testprozess als Rechenzeit des Threads (`thread_time`), im Vergleich mit
+  denselben Serien in `Europe/Zurich` (wie bei Google und Apple): höchstens das Dreifache, abwechselnd gemessen,
+  jeweils das Kleinste von drei. Heute Faktor 1,0 (mit allen Kernen belegt 0,94 bis 1,10), ohne `KNOWN_RULES`
+  10,5, mit Regeln ab 1601 etwa 50. Rechenzeit hängt nicht an der Priorität, der Vergleich nicht am Tempo des
+  Rechners (CI, Azure).
+- **Gegenprobe** (Code kurz geändert, danach zurückgesetzt): Ohne `KNOWN_RULES` scheitern «Customized Time Zone»
+  und der übersetzte Name (2,44 s gegen 3 × 0,23 s), der Prozess der App las sie noch in der Frist; «W. Europe
+  Standard Time» bleibt grün, weil der Windows-Name allein schon reicht. Code vor der vierten Runde: alle drei rot,
+  schon im eigenen Prozess («takes too long»). Nur den Start 1970 zurückgenommen: dieser Test grün, der daneben rot.
+- **Unter Last:** 8 Läufe des Tests mit 16 Rechenschleifen auf 14 Kernen grün (vorher 2 von 2 rot). Die ganze
+  Suite dreimal gleichzeitig, vier Runden, zwei davon mit 8 Rechenschleifen dazu: der Test in allen 12 Läufen grün.
+  Einmal scheiterte dabei ein anderer Test mit Wanduhr (`test_an_hourly_event_since_year_1_is_refused_at_once`,
+  3,8 s statt unter 1 s); in `tests/test_busy.py` messen noch fünf weitere so, offen. `uv run pytest -q` 856 grün,
+  ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Der Auftrag nahm an, der Test schütze den Start 1970; die Gegenprobe
+«wieder ab 1601» liess ihn aber grün. Erst die Messung zeigte, warum: `KNOWN_RULES` erkennt alle drei Zeitzonen,
+bevor `_from_1970` drankommt. Dabei kam auch heraus: Der Start 1970 allein ist für 40 Serien zu langsam (9,6 s
+Rechenzeit, mehr als die 8 s zum Lesen). Das betrifft nur Zeitzonen, die nicht in `KNOWN_RULES` stehen; offen.
+
+**Gelernt:** Eine Wanduhr im Test misst die Maschine mit, hier sogar einen Prozess mit absichtlich tiefer
+Priorität. Rechenzeit im Vergleich mit einem bekannten Fall misst nur die eigene Arbeit.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben. Messungen, Gegenproben und Läufe unter Last hat der
+Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
+
+## 2026-12-01: Die übrigen Zeitmessungen in `tests/test_busy.py` unter Last (Branch `claude/quirky-napier-8ab95d`)
+
+**Prompt (gekürzt):** Die übrigen Prüfungen mit Wanduhr in `tests/test_busy.py` unter Last robust machen, ohne zu
+verlieren, was sie schützen (offen aus dem Eintrag davor: einmal scheiterte
+`test_an_hourly_event_since_year_1_is_refused_at_once` mit 3,8 s statt unter 1 s). Je mit Gegenprobe.
+
+**Was zurückkam:**
+- **Gemessen** (je 6 bis 10 Läufe, mit 16 Rechenschleifen auf 14 Kernen und mit drei Suiten und 8 Rechenschleifen
+  gleichzeitig): Alle sechs blieben weit unter ihrer Grenze. Die drei, die nur auf eigene Fristen warten (Platz für
+  die Seiten 1,0 s, tröpfelnde Header 1,0 s, Watchdog 0,5 s), lagen immer auf 0,01 s an ihrer Frist; sie starten
+  keinen Prozess und bleiben, wie sie sind. Die 3,8 s kamen also vom Start des eigenen Prozesses, als der ganze
+  Rechner überlastet war (Last 52).
+- **«Sofort abgelehnt»** (Stunde seit dem Jahr 1, Zeitzone stündlich seit 1500): Die Ablehnung braucht 0,1 ms
+  Rechenzeit. Der Test liest den Kalender weiter im eigenen Prozess (Meldung «repeat too often») und misst dazu im
+  Testprozess die Rechenzeit, das Kleinste von drei: unter 10 ms. `processor_seconds` aus dem Outlook-Test misst
+  dafür auch eine Ablehnung und steht jetzt oben in der Datei.
+- **Harte Grenze** (30. Februar): bleibt bei der Wanduhr, weil das Beenden nach `HARD_SECONDS` wirklich Zeit ist.
+  Grenze 6 s statt 3 s: 1,5 s Warten und Beenden, dazu bis 4 s für den Start des Prozesses unter Last. Damit eine
+  Regression trotzdem klar darüber liegt, sind es 10 solche Termine statt 5: Wird der Prozess abgewartet, dauert
+  es 11 bis 15 s.
+- **Gegenproben** (Code kurz geändert, danach zurückgesetzt):
+  - Die Schätzung zählt die Wiederholungen einzeln bis zum Limit (gleiche Meldung, nur nicht sofort): beide rot,
+    89 ms statt unter 10 ms.
+  - Ohne Schätzung (Stand vor der zweiten Runde): beide rot, die Stunde seit dem Jahr 1 mit «takes too long» nach
+    11,7 s, die Zeitzone gar nicht abgelehnt.
+  - Prozess abwarten statt beenden (`join()` statt `join(0.5)`): rot mit 14,7 s. `HARD_SECONDS` nicht verwendet
+    (fest 11 s): rot mit 11,6 s.
+- **Unter Last:** `tests/test_busy.py` 6-mal mit 16 Rechenschleifen auf 14 Kernen grün. Die ganze Suite dreimal
+  gleichzeitig, drei Runden, zwei davon mit 8 Rechenschleifen dazu: alle 9 Läufe grün. `uv run pytest -q` 856
+  grün, ruff sauber.
+
+**Fehler / Debugging (vom Agent gefunden):** Die erste Grenze für «sofort» (0,1 s Rechenzeit) war zu grosszügig:
+Einzeln bis 100 000 zählen braucht mit dateutil nur 0,1 s, die Gegenprobe lag genau auf der Kante (0,1008 s).
+Darum 10 ms. Und die Regel mit dem 30. Februar läuft nicht ewig: Die Bibliothek sucht bis ins Jahr 9999 und gibt
+dann auf, etwa 1,5 s pro Termin. Mit 5 Terminen war «abwarten» nur 7,3 s, knapp über 6, und mit 11 s Warten war
+der Prozess nach 8 s von selbst fertig (rot nur, weil kein Fehler kam). Mit 10 Terminen liegen beide klar darüber.
+
+**Gelernt:** Eine Wanduhr ist richtig, wo die Frist selbst Wanduhr ist (Warten, Beenden, Watchdog), und falsch, wo
+sie Arbeit misst. Und eine Gegenprobe muss deutlich über der Grenze landen, sonst misst sie nur den Rechner.
+
+**Was ich geprüft oder korrigiert habe:** Den Auftrag gegeben, hier statt in einer eigenen Session. Messungen,
+Gegenproben und Läufe unter Last hat der Agent gemacht; selbst nachgestellt habe ich sie noch nicht.
+
+## 2026-12-01: Zeittests und liegen gebliebene Review-Protokolle in einem PR (Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Öffne den PR zusammen mit all den Docs, die noch auf einem Branch rumliegen.
+
+**Was zurückkam:**
+- Der Branch der Zeittests (`claude/quirky-napier-8ab95d`, die zwei Einträge oben) als `cs1/test-timing-review-logs`,
+  mit `main` nach #35: Konflikt nur im AI-Log, `tests/test_busy.py` ging ohne Konflikt zusammen.
+- Gesucht, was sonst auf einem Branch liegt und nicht auf `main` ist: nur `cs1/review-pr11` vom 25. bis 29.11.,
+  nie als PR geöffnet. Darin die Protokolle meiner ersten Reviews von #1 (BWL 1), #11 (BWL 2) und #12 (BWL 3),
+  zwei Einträge im AI-Log und die Merge-Reihenfolge im Plan. In den Worktrees lag nichts Ungespeichertes.
+- Nachgeführt, was seither geschah: #1, #11 und #12 sind seit dem 29.11. gemergt (Plan, Nachträge in den
+  Protokollen); im Index `docs/reviews/README.md` die drei Zeilen dazu, #35, #37, #38 und #39 als gemergt, und
+  der Satz zu den PRs der BWL-Mitglieder.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die zwei Merges und die Nachträge je als eigener Commit.
+- Ohne Postgres 960 grün; der Pre-commit-Hook mit TypeScript und oxlint lief durch, nachdem `npm ci` die Pakete
+  im neuen Worktree installiert hatte.
+
+**Fehler / Debugging:** Der erste Commit des Merges scheiterte am Hook, weil im neuen Worktree
+`frontend/node_modules` fehlte. Der Agent wollte ihn zuerst mit `--no-verify` umgehen, das wurde zu Recht
+blockiert; danach `npm ci` und der Commit mit allen Prüfungen.
+
+## 2026-12-02: Review von CS 2 zu #45 (Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Auto-fix mit der Review von CS 2: nichts Blockierendes, Freigabe sobald Punkt 1 drin ist.
+
+**Was zurückkam:** alle Punkte im PR.
+- **Outlook-Test (1):** zusätzlich eine Grenze in Rechenzeit, unter 1 s (heute 0,2 bis 0,3 s). Das Verhältnis zu
+  Zürich merkt nicht, wenn beide gleich langsamer werden.
+- **Windows-Namen (2):** `_windows_zones` war ungetestet, weil «W. Europe Standard Time» auch über `KNOWN_RULES`
+  erkannt wird. CS 2 schlug Tokyo vor; das hat keine Sommerzeit und wäre auch ohne die Zuordnung schnell und richtig.
+  Neuer Test mit «AUS Eastern Standard Time» (Sydney, Regeln ab 1601, nicht in `KNOWN_RULES`): dieselben Zeiten
+  und dieselbe Rechenzeit wie die Serie in Australia/Sydney.
+- **Kommentar zur harten Grenze (3):** die Zeiten als die meines Laptops und von CS 2 genannt; «8 s» ist
+  `PARSE_SECONDS`, beendet wird der Prozess nach `HARD_SECONDS` (11 s).
+- **B4 aus dem Protokoll zu #11:** `rules.py` nimmt die Fristen von FR-12 aus `domain.booking_rules`, mit Test.
+- **Doku:** Plan (Überschrift, «damals noch Entwurf», was aus der Ersatzlogik wurde), Protokoll zu #11 (B4
+  erledigt), Index mit #41, #43, #44 und #45.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenprobe (Code kurz geändert, danach zurückgesetzt): ohne die Zuordnung der Windows-Namen braucht Sydney
+  2,2 s gegen 3 × 0,21 s, rot; die Fristen als eigene Kopie, rot. Liest jede Zone gleich etwa fünfmal langsamer,
+  bleibt das Verhältnis grün und die neue Grenze schlägt an (1,04 s). Eine Verdopplung findet sie nicht, wie
+  vorher die 4 s auf der Wanduhr.
+
+## 2026-12-02: Eigene Zeitzonen über 8 s (#45, Branch `cs1/test-timing-review-logs`)
+
+**Prompt (gekürzt):** Den offenen Fund aus der Review von #45 hier lösen statt als Issue (CS 2 hatte ein Issue
+vorgeschlagen): Zeitzonen, die weder einen Windows-Namen haben noch in `KNOWN_RULES` stehen, brauchten für 40
+Serien 9,6 s.
+
+**Was zurückkam:**
+- **Ursache, gemessen mit cProfile:** Die Bibliothek baut eine solche Zone mit dateutil. Dessen `utcoffset` geht
+  bei jedem Aufruf die Wechsel seit 1970 der Reihe nach durch: 5,2 Millionen Aufrufe, 136 Millionen Schritte.
+  Australia/Sydney ruft gleich oft auf, aber in C.
+- **Lösung:** Eine Zeitzone in der Form von Outlook (ein `STANDARD` und ein `DAYLIGHT`, jedes Jahr am n-ten oder
+  letzten Wochentag eines Monats) wird als POSIX-Regel in eine Zone von `zoneinfo` übersetzt
+  (`_zone_of_rules`, eine kleine TZif-Datei ohne eigene Wechsel). Eingehängt ist das über die öffentliche
+  Schnittstelle der Bibliothek für eigene Anbieter (`tzp.use`), als Unterklasse ihres zoneinfo-Anbieters.
+  Andere Formen liest weiter die Bibliothek.
+- **Ergebnis:** 40 Serien 0,89 s statt 9,2 s, mit denselben Zeiten wie in Australia/Sydney (0,85 s).
+- **Tests:**
+  - Eigene Zone so schnell wie eine benannte: Verhältnis und 1 s.
+  - Vergleich mit der Lesart der Bibliothek für sechs Formen: Süd-Halbkugel, halbe Stunden, letzter Sonntag,
+    Samstag, Sekunden.
+  - Zwölf Formen, die bei der Bibliothek bleiben, und Offsets, die nicht zusammenpassen.
+- **Windows-Namen:** Der Test mit Sydney aus der letzten Runde fand das Fehlen der Zuordnung nur über die Zeit,
+  und die ist jetzt auch ohne sie kurz. Er prüft jetzt Fiji: Ein Outlook von vor 2022 schreibt noch Sommerzeit,
+  tzdata hat keine mehr. Über den Windows-Namen kommen die Zeiten von Pacific/Fiji (20:00 UTC), über die eigenen
+  Regeln wären es 19:00.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Einbau im Scratchpad: sieben Formen über 60 Jahre in Viertelstunden, in beide Richtungen, null
+  Abweichungen ausser in der Stunde, die es beim Wechsel zur Sommerzeit nicht gibt. Dort liest die neue Zone wie
+  Australia/Sydney, die Bibliothek eine Stunde anders; das steht jetzt in `docs/calendar.md`.
+- Gegenproben (Code kurz geändert, danach zurückgesetzt): alle 15 rot.
+  - ohne den neuen Anbieter: 2,24 s gegen 3 × 0,21 s;
+  - ohne die Zuordnung der Windows-Namen;
+  - der letzte Wochentag als vierter, das Vorzeichen des Offsets nicht gedreht, Sommer und Winter vertauscht,
+    die Uhrzeit des Wechsels weggelassen;
+  - UNTIL, zwei STANDARD, zwei DAYLIGHT, ein anderes FREQ oder INTERVAL, ein Start in UTC, -2SU, 5SU oder
+    Offsets, die nicht zusammenpassen, angenommen.
+- Ohne Postgres 982 grün.
+- Der Vergleichstest prüft nur rund um die Wechsel jede Viertelstunde, sonst alle drei Stunden: 0,12 s statt
+  1,1 s pro Form.
+
+**Fehler / Debugging (vom Agent gefunden):** Zwei Gegenproben blieben zuerst grün und zeigten Code, den kein
+Test brauchte:
+- Eine zusätzliche Prüfung auf genau zwei Teile ist herausgenommen; «genau ein STANDARD und ein DAYLIGHT» deckt
+  sie ab.
+- Ein eigenes `__reduce__` zum Kopieren der Zone ist ebenfalls herausgenommen. Nichts kopiert sie tief, und täte
+  es eine künftige Version der Bibliothek, schlügen die Tests mit eigenen Zonen an.
+
+Für zwei weitere Gegenproben fehlte ein Testfall: Der Fall «monthly» scheiterte schon am fehlenden BYMONTH, und
+für Offsets, die nicht zusammenpassen, gab es keinen.
+
+Dazu ein Fehler im Skript: Eine Gegenprobe lief zuerst ins Leere, weil der Filter `-k` den neuen Test nicht
+auswählte.
+
+## 2026-12-02: Zweite Review von CS 2 zu #45 (`_zone_of_rules`)
+
+**Prompt (gekürzt):** Auto-fix mit dem Kommentar von CS 2 auf `3ee59f5`. Die Freigabe bleibt; vier kleine
+Vorschläge, dazu zwei Punkte aus der ersten Freigabe.
+
+**Was zurückkam:** alles im PR, auch der Punkt «nur zur Info».
+- **Gleicher Monat:** Liegen beide Wechsel am selben Tag, nimmt POSIX das ganze Jahr Sommerzeit, die Bibliothek
+  Normalzeit (nachgestellt: +11 gegen +10). Zonen mit beiden Wechseln im selben Monat liest jetzt die Bibliothek.
+- **Die fehlende Stunde:** eigener Test mit Sydney am 4.10.2026, 02:00 bis 02:45. Die neue Zone liest wie
+  Australia/Sydney (+10 bei fold 0), die Bibliothek +11.
+- **Rückfall:** Lehnt zoneinfo eine Regel ab (`ValueError`), liest die Bibliothek die Zone, statt dass der ganze
+  Kalender als «kein Kalender» endet.
+- **`INTERVAL=0`:** nachgestellt. Eine Zeitzone, deren STANDARD nie weiterkommt, liess die Bibliothek ohne Ende
+  rechnen; erst `HARD_SECONDS` beendete den Prozess. Die Schätzung machte 0 still zu 1, jetzt gilt die Regel als
+  kaputt und wird vor dem Lesen abgelehnt, in Zeitzonen wie in Terminen.
+- **`setup_status`:** Mein Satz «bleibt eigen, mit `REMIND_AT_LEAST`» war falsch. `rules.setup_status` gibt seit
+  #11 das Ergebnis von BWL 2 zurück, die Ersatzlogik darunter läuft nicht mehr, und `REMIND_AT_LEAST` brauchen nur
+  der Tick und die Seite des Setups. Korrigiert in `rules.py`, im Plan und im Docstring von
+  `tests/api/test_setup_deadline.py`, der noch «until BWL 2's setup_status is filled in» sagte.
+- **PR-Beschreibung:** war schon nachgeführt (982 Tests, eigene Zeitzonen); CS 2 hatte eine ältere Fassung
+  gelesen. Jetzt mit dieser Runde.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: gleicher Monat angenommen; ohne Rückfall; `INTERVAL` wie vorher still zu 1 gemacht.
+- Die ganze Suite ohne Postgres grün.
+
+**Fehler / Debugging (vom Agent gefunden):** Die erste Gegenprobe zu `INTERVAL=0` nahm nur die neue Prüfung
+heraus und blieb grün: Die Schätzung teilte dann durch 0 und lehnte so trotzdem ab. Richtig ist der Vergleich mit
+der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 
 ## 2026-12-02: Review von PR #47 und Antworten auf Einladungen (#46, Branch `cs1/noreply-mx`)
 
