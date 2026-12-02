@@ -400,7 +400,7 @@ def session_reminder_mail(
 # nothing in the app (CS 2, 2.12.2026). The same sentence in the calendar entry (calendar.py) and in
 # the text of every mail with an invitation or update: Outlook shows the text rather than the entry.
 NO_ANSWER = (
-    "No need to answer this invitation. Declining it does not cancel the session; "
+    "No need to answer the calendar invitation. Declining it does not cancel the session; "
     "cancel it on Sankt Ready."
 )
 

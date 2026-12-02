@@ -831,3 +831,8 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   hatte ich übersehen, obwohl Plan und Testplan das Update nennen. **Gelernt:** Bei «in allen Mails mit X» die
   Aufrufer von X auflisten (hier `invitation()`: Buchung, Setup, Einladungen wieder an), nicht die Mails, an die
   man sich erinnert.
+- **Unabhängige Reviews dieser Änderung:** Security ohne Befund. Code-Review: In der Setup-Mail stand «No need to
+  answer this invitation» direkt nach «Please check it and agree»; man könnte lesen, man müsse nicht zustimmen.
+  Jetzt «No need to answer the calendar invitation.» (auch in der DESCRIPTION, eine Quelle). Die doppelte
+  Storno-Anleitung in der Buchungsmail («cancel it on Sankt Ready», später «cancel on the session page») bleibt:
+  nicht widersprüchlich, und CS 1 wollte den Halbsatz.
