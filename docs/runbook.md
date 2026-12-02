@@ -136,7 +136,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
 | `MAIL_BACKEND` | Klartext | `brevo` |
 | `SMTP_USER`, `SMTP_PASSWORD` | Secrets (noch nicht gesetzt) | Brevo-SMTP-Relay für Kalender-Einladungen, die Outlook selbst einträgt; dann `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true` (`docs/calendar.md`) |
-| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest; auch Organisator der Kalender-Einladungen, dorthin gehen die Zusagen aus Outlook (Regel zum Wegsortieren). Leer: Zusagen an `noreply` kommen nach einem Tag als unzustellbar zurück |
+| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
 | `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
 | `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |
@@ -396,6 +396,11 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
    - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
+     **Folge (1.12.2026):** Outlook schickt die Zusage auf eine Kalender-Einladung trotz `RSVP=FALSE` an den
+     Organisator `noreply@sanktready.ch`, versucht ohne MX den A-Eintrag (die App) auf Port 25 und meldet nach
+     einem Tag «unzustellbar». Offen (CS 1): Empfang auf `sanktready.ch`, der diese Antworten annimmt und
+     verwirft oder weiterleitet. Werden sie weitergeleitet, enthalten sie Name, Adresse und Daten der Session;
+     das Postfach gehört dann unter NFR-5 oben.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

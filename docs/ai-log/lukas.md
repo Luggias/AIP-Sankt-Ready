@@ -790,3 +790,21 @@ erneut zustellt.
 **Gelernt:** Ohne MX liefern Mailserver an den A-Eintrag der Domain; «kein MX» heisst nicht «keine Mail», nur
 ein Null-MX (RFC 7505) sagt das. Und `RSVP=FALSE` ist nur ein Hinweis: Die Adresse des Organisators muss Mail
 annehmen, sonst kommt jede Zusage als Fehler zurück.
+- **Nach den unabhängigen Reviews umgestellt** (Prompt: > yess please switch to D): Die Code-Review wies darauf
+  hin, dass der Organisator dann eine andere Adresse als der Absender ist (RFC 6047 erwartet sonst `SENT-BY`),
+  und dass die Einträge, die schon in Kalendern stehen, `noreply` als Organisator haben: Ein Update oder eine
+  Absage mit einem anderen Organisator könnte ein Kalender ablehnen, dann bliebe eine abgesagte Session stehen.
+  Wie Outlook, Gmail und Apple das handhaben, konnte weder die Review noch ich belegen. Deshalb Weg D: `noreply`
+  bleibt Organisator, `sanktready.ch` soll die Antworten annehmen (DNS, CS 1, Issue). Die Änderung am
+  Organisator ist zurückgenommen, der Branch heisst jetzt `cs2/invite-replies`.
+- **Behalten und neu:** Einladung und Update sagen unter dem Link zum Setup «Declining here does not cancel the
+  session; cancel it on Sankt Ready.» (Absage und eigener Feed nicht, dort gibt es nichts abzulehnen). Test dazu,
+  drei Gegenproben rot (Hinweis nie, auch in der Absage, immer). Der Kommentar bei `RSVP=FALSE` sagt jetzt, dass
+  es nur ein Hinweis ist. Runbook: die Folge von «kein MX» und dass weitergeleitete Antworten unter NFR-5 gehören
+  (Hinweis der Security-Review: Name, Adresse und Daten der Session).
+- **Fehler von mir:** Mein erster Test ohne Antwortadresse hing an der lokalen `.env` (die Review hat sie gesetzt,
+  er wurde rot); mit der Rücknahme entfallen. Beim neuen Test hätte ein Vergleich im rohen Feed immer bestanden,
+  weil iCalendar das `;` im Hinweis als `\;` schreibt; der Test liest den Feed jetzt geparst.
+- **Gelernt:** Eine Lösung im Code, die eine Annahme über fremde Clients braucht (Organisator ≠ Absender), ist
+  schlechter als eine in der Infrastruktur, die das Verhalten gleich lässt. Und ein `not in` auf Rohtext prüft
+  nichts, wenn das Format den Text escaped.

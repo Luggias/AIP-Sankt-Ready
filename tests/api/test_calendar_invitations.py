@@ -171,45 +171,46 @@ def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
         assert found["sequence"] == 2  # after the invitation (0) and the setup change (1)
 
 
-def test_answers_to_an_invitation_go_to_the_reply_address(
-    client: TestClient, outbox: Outbox, monkeypatch
-):
-    """Outlook answers "Accept" to the organiser despite RSVP=FALSE; noreply receives no mail and
-    the answer bounced a day later (CS 2, 1.12.2026). With a reply address, it is the organiser
-    of the invitation, the update and the cancellation alike."""
-    monkeypatch.setattr(get_settings(), "mail_reply_to", "team@example.org")
-    anna = client
-    sign_up(anna, outbox)
-    ben = TestClient(app)
-    sign_up(ben, outbox, BEN, name="Ben Beispiel")
-    start = (datetime.now(UTC) + timedelta(days=3)).replace(
-        hour=13, minute=0, second=0, microsecond=0
-    )
-    slot = anna.post(
-        "/api/slots",
-        json={
-            "start": start.isoformat(),
-            "format": "technical",
-            "duration_minutes": 60,
-            "online": True,
-        },
-    ).json()
-    booking_id = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()["id"]
+DECLINE = "Declining here does not cancel the session; cancel it on Sankt Ready."
+
+
+def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Outbox):
+    """Outlook offers to accept or decline and answers noreply, which receives no mail; declining
+    changes nothing in the app (CS 2, 2.12.2026). So the invitation and its update say where to
+    cancel, under the link to the setup; the cancellation and the own feed have nothing to
+    decline."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, ben, booking_id, _ = booked
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
     ben.post(f"/api/bookings/{booking_id}/cancel")
-    methods = set()
-    for mail in [mail for mail in outbox.mails if mail.calendar]:
-        calendar, found = event(mail)
-        methods.add(calendar["method"])
-        assert str(found["organizer"]) == "mailto:team@example.org"
-        assert found["attendee"].params["rsvp"] == "FALSE"
-    assert methods == {"REQUEST", "CANCEL"}
-
-
-def test_without_a_reply_address_noreply_stays_the_organiser(booked, outbox: Outbox):
+    sequences = {}
     for mail in outbox.mails:
-        _, found = event(mail)
-        assert str(found["organizer"]) == f"mailto:{get_settings().mail_from}"
+        if mail.calendar:
+            _, found = event(mail)
+            lines = str(found["description"]).split("\n")
+            assert lines[0].startswith("Setup on Sankt Ready: ")
+            sequences[found["sequence"]] = DECLINE in lines
+    assert sequences == {0: True, 1: True, 2: False}  # invitation, update, cancellation
+
+    item = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=True,
+        location="",
+        focus="",
+        preparation="",
+        sequence=0,
+    )
+    [in_feed] = Calendar.from_ical(calendar.feed([item])).walk("VEVENT")
+    assert str(in_feed["description"]).startswith("Setup on Sankt Ready: ")
+    assert DECLINE not in str(in_feed["description"])
+    [invited] = Calendar.from_ical(calendar.invitation(item, ANNA).ics).walk("VEVENT")
+    assert DECLINE in str(invited["description"])  # the same entry as an invitation
 
 
 def test_fr37_the_tick_job_removes_the_entries_when_it_cancels(booked, db: Session, outbox: Outbox):
