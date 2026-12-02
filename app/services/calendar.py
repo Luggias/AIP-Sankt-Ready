@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
 from app.schemas import looks_like_link
-from app.services.email import CalendarPart, quoted, visible_name, visible_text
+from app.services.email import NO_ANSWER, CalendarPart, quoted, visible_name, visible_text
 from domain.types import Format
 
 FEED_PAST = timedelta(days=14)
@@ -201,10 +201,7 @@ def _description(item: SessionEntry, answerable: bool) -> str:
     where = "Meeting link" if item.online else "Place"
     lines = [f"Setup on Sankt Ready: {session_link(item.booking_id)}"]
     if answerable:
-        lines.append(
-            "No need to answer this invitation. Declining it does not cancel the session; "
-            "cancel it on Sankt Ready."
-        )
+        lines.append(NO_ANSWER)
     lines.append(f"Format: {FORMAT_LABELS[item.format]}")
     own_call = item.location == call_link(item.booking_id)  # the app's video call (ADR-0006)
     if own_call or not item.location:

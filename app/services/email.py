@@ -396,6 +396,14 @@ def session_reminder_mail(
     )
 
 
+# Outlook offers to accept or decline and answers noreply, which takes no mail; declining changes
+# nothing in the app (CS 2, 2.12.2026). The same sentence in the calendar entry (calendar.py) and in
+# the text of every mail with an invitation or update: Outlook shows the text rather than the entry.
+NO_ANSWER = (
+    "No need to answer this invitation. Declining it does not cancel the session; "
+    "cancel it on Sankt Ready."
+)
+
 # Sankt Ready cannot remove a Teams meeting from a calendar (no Graph rights, calendar spike).
 TEAMS_MEETING_STAYS = (
     "The Teams meeting for this session stays in your calendar. If you created it, cancel it in "
@@ -589,11 +597,6 @@ def calendar_entry_removed_mail(
     )
 
 
-# Outlook offers to accept or decline and answers noreply, which takes no mail; declining changes
-# nothing in the app (CS 2, 2.12.2026). In the text too: Outlook shows it, not the DESCRIPTION.
-NO_ANSWER = "You need not answer the invitation; declining it does not cancel the session."
-
-
 def _where_in_calendar(calendar: CalendarPart | None) -> str:
     if calendar:
         return f"The session is in the calendar invitation of this e-mail. {NO_ANSWER}"
@@ -693,6 +696,8 @@ def setup_changed_mail(
             f"you {done} your session with {partner} on {_when(start)}\n"
             f"(Zurich time). {then} Your calendar entry is updated.\n"
         )
+        if calendar:  # the update is an invitation again, with Accept and Decline (review of #47)
+            body += f"{NO_ANSWER}\n"
     else:
         if draft:
             subject = f"{partner} started the setup of your mock interview"
@@ -714,7 +719,7 @@ def setup_changed_mail(
                     "cancelled automatically, without points for anyone.\n"
                 )
         if calendar:
-            body += "\nYour calendar entry is updated.\n"
+            body += f"\nYour calendar entry is updated. {NO_ANSWER}\n"
     return Mail(
         to=to,
         subject=subject,

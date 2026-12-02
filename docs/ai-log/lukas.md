@@ -818,3 +818,16 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   - Der Test hielt pro SEQUENCE nur die letzte Mail fest; jetzt jede Mail an beide einzeln.
   - In Plan und KI-Log stand «Issue», bevor es eines gab; jetzt «Issue folgt», die Nummer kommt nach dem Posten.
 - **Issue für CS 1 eröffnet:** #46 (Empfang auf `sanktready.ch`), Nummer in Plan und Runbook nachgetragen.
+- **Review von CS 1 auf #47** (Prompt: > thierry just reviewed sth): vier Punkte, alle umgesetzt.
+  - Die Mail zum Update sagte nichts, obwohl das Update wieder eine Einladung mit «Annehmen» ist. Jetzt in beiden
+    Fassungen von `setup_changed_mail` (wer geändert hat, die andere Person), wenn ein Kalenderteil dabei ist.
+  - Die Mail, wenn Einladungen wieder an sind, sagte nicht, wo man storniert. Gelöst mit einem einzigen Satz für
+    DESCRIPTION und Mailtext, `email.NO_ANSWER` («… cancel it on Sankt Ready.»); `calendar.py` nimmt ihn von dort.
+    Vorher standen zwei Texte nebeneinander, und der Test kopierte einen davon.
+  - Die Konstante steht jetzt vor ihrer ersten Verwendung, bei `TEAMS_MEETING_STAYS`.
+  - Der Test prüft bei jeder Mail mit Kalenderteil die DESCRIPTION und den Mailtext. Gegenproben rot: Satz fehlt
+    in der eigenen Update-Mail, in der der anderen Person, DESCRIPTION mit eigenem Text.
+- **Fehler von mir:** Mein Grund für den Mailtext war «Outlook zeigt eher den Mailtext», aber die Update-Mail
+  hatte ich übersehen, obwohl Plan und Testplan das Update nennen. **Gelernt:** Bei «in allen Mails mit X» die
+  Aufrufer von X auflisten (hier `invitation()`: Buchung, Setup, Einladungen wieder an), nicht die Mails, an die
+  man sich erinnert.
