@@ -603,6 +603,11 @@ def _where_in_calendar(calendar: CalendarPart | None) -> str:
     return "The session is in your Sankt Ready calendar feed."
 
 
+# A paragraph at 72 characters, not at hyphens or inside words: double names and "45-minute" stay
+# whole (review of #33). Links get their own line and are not wrapped.
+_wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
+
+
 def booked_mail(
     to: str,
     partner: str,
@@ -651,17 +656,15 @@ def booked_mail(
     after.append(
         f"If you cannot come, cancel on the session page, so that your partner knows. {cost}"
     )
-    # not at hyphens or inside words: double names and "45-minute" stay whole (review of #33)
-    wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
     return Mail(
         to=to,
         subject=subject,
         calendar=calendar,
         text=(
             "Hello,\n\n"
-            + "\n\n".join(map(wrap, paragraphs))
+            + "\n\n".join(map(_wrap, paragraphs))
             + f"\n\n{link}\n\n"  # not wrapped: a link must stay in one piece
-            + "\n\n".join(map(wrap, after))
+            + "\n\n".join(map(_wrap, after))
             + "\n\nSankt Ready"
         ),
     )
@@ -693,33 +696,35 @@ def setup_changed_mail(
             else f"{partner} now has to agree to it."
         )
         body = (
-            f"you {done} your session with {partner} on {_when(start)}\n"
-            f"(Zurich time). {then} Your calendar entry is updated.\n"
+            f"you {done} your session with {partner} on {_when(start)} (Zurich time). {then} "
+            "Your calendar entry is updated."
         )
         if calendar:  # the update is an invitation again, with Accept and Decline (review of #47)
-            body += f"{NO_ANSWER}\n"
+            body += f" {NO_ANSWER}"
+        body = _wrap(body) + "\n"
     else:
         if draft:
             subject = f"{partner} started the setup of your mock interview"
-            body = (
-                f"{partner} started the setup of your session on {_when(start)} (Zurich time).\n"
-                "It still needs a meeting link or a place. Add it, or wait for "
-                f"{partner}:\n\n{link}\n"
+            body = _wrap(
+                f"{partner} started the setup of your session on {_when(start)} (Zurich time). "
+                f"It still needs a meeting link or a place. Add it, or wait for {partner}:"
             )
+            body += f"\n\n{link}\n"  # not wrapped: a link must stay in one piece
         else:
             subject = f"{partner} {done} your mock interview"
-            body = (
-                f"{partner} {done} your session on {_when(start)} (Zurich time).\n"
-                "Please check it and agree, or change it:\n\n"
-                f"{link}\n"
+            body = _wrap(
+                f"{partner} {done} your session on {_when(start)} (Zurich time). "
+                "Please check it and agree, or change it:"
             )
+            body += f"\n\n{link}\n"
             if agree_by is not None:
-                body += (
-                    f"\nPlease agree by {_when(agree_by)} (Zurich time). Otherwise the session is\n"
-                    "cancelled automatically, without points for anyone.\n"
+                body += "\n" + _wrap(
+                    f"Please agree by {_when(agree_by)} (Zurich time). Otherwise the session is "
+                    "cancelled automatically, without points for anyone."
                 )
+                body += "\n"
         if calendar:
-            body += f"\nYour calendar entry is updated. {NO_ANSWER}\n"
+            body += "\n" + _wrap(f"Your calendar entry is updated. {NO_ANSWER}") + "\n"
     return Mail(
         to=to,
         subject=subject,

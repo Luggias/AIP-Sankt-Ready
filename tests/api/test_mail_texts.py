@@ -10,7 +10,13 @@ from sqlalchemy.orm import Session
 import app.models as m
 from app.main import app
 from app.services import jobs, rate_limit
-from app.services.email import booked_mail, booking_cancelled_mail, setup_reminder_mail
+from app.services.email import (
+    CalendarPart,
+    booked_mail,
+    booking_cancelled_mail,
+    setup_changed_mail,
+    setup_reminder_mail,
+)
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import quarter_hour
 
@@ -296,3 +302,30 @@ def test_35_a_name_from_before_the_rule_shows_as_your_partner():
         "<b>A</b> B",
     ):
         assert visible_name(old) == "your partner"
+
+
+def test_fr11_the_setup_mail_is_wrapped_like_the_booking_mail():
+    """Review of #47 by CS 1: the hint on the calendar invitation made lines of 110 and 142
+    characters. Every version of the setup mail is wrapped at 72 like booked_mail, also with a
+    long double name; only the link keeps its own, unwrapped line."""
+    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    link = "https://sanktready.ch/sessions/12"
+    for name in ("Anna", "Anna-Maria Müller-Lüdenscheidt"):
+        for calendar in (CalendarPart("REQUEST", "x"), None):
+            for by_me in (True, False):
+                for draft in (False, True):
+                    for agree_by in (None, start - timedelta(days=1)):
+                        mail = setup_changed_mail(
+                            "a@b.ch",
+                            name,
+                            start,
+                            link,
+                            by_me,
+                            calendar,
+                            draft=draft,
+                            agree_by=agree_by,
+                        )
+                        lines = mail.text.splitlines()
+                        assert all(len(line) <= 72 for line in lines), mail.text
+                        assert "Müller-\n" not in mail.text  # not at the hyphen (review of #33)
+                        assert link in lines or by_me, mail.text
