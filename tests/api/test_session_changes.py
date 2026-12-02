@@ -1,0 +1,540 @@
+"""#54 (weekly of 2.12.2026): propose a new time or to cancel, and end a session early (CS 1).
+
+Accepting a new time moves the session, both calendar entries and the deadline of FR-12;
+declining or no answer leaves it as it is; overlaps are refused. A cancellation both agree to
+gives no point, also shortly before the start. Ended early, the call gives no token any more, and
+the session is past for both. Runs the stand-ins of BWL 2's rules (app/services/rules.py).
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from icalendar import Calendar
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.api import session_changes, setup
+from app.config import get_settings
+from app.main import app
+from app.services import email, jobs, rate_limit, rules
+from domain import booking_rules
+from domain.types import Booking, Format, Slot
+from tests.api.conftest import Outbox, sign_up
+from tests.api.test_setup_deadline import quarter_hour
+
+ANNA = "anna.muster@student.unisg.ch"
+BEN = "ben.beispiel@student.unisg.ch"
+CARLA = "carla.test@student.unisg.ch"
+CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
+GOOD = {"punctuality": 5, "engagement": 4, "preparation": 3, "performance": 2, "feedback": "Ok"}
+
+
+def at_13(days: int) -> datetime:
+    """13:00 UTC in ``days`` days: far from midnight, so a day more or less stays a whole day."""
+    return (datetime.now(UTC) + timedelta(days=days)).replace(
+        hour=13, minute=0, second=0, microsecond=0
+    )
+
+
+def publish(client: TestClient, start: datetime, minutes: int = 60) -> int:
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": minutes}
+    response = client.post("/api/slots", json=body | {"online": True})
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+@pytest.fixture
+def booked(client: TestClient, outbox: Outbox):
+    """Anna's slot in three days at 13:00 UTC, booked by Ben; both have its calendar entry."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = at_13(3)
+    booking = ben.post("/api/bookings", json={"slot_id": publish(client, start)}).json()
+    outbox.mails.clear()
+    return client, ben, booking["id"], start
+
+
+def url(booking_id: int, path: str = "") -> str:
+    return f"/api/bookings/{booking_id}/proposal{path}"
+
+
+def propose(client: TestClient, booking_id: int, start: datetime | None = None, kind="time"):
+    body = {"kind": kind} | ({"start": start.isoformat()} if start else {})
+    return client.post(url(booking_id), json=body)
+
+
+def accept(client: TestClient, booking_id: int, proposal: dict):
+    return client.post(url(booking_id, "/accept"), json={"created_at": proposal["created_at"]})
+
+
+def drop(client: TestClient, booking_id: int, proposal: dict):
+    return client.delete(url(booking_id), params={"created_at": proposal["created_at"]})
+
+
+def setup_of(client: TestClient, booking_id: int) -> dict:
+    return client.get(f"/api/bookings/{booking_id}/setup").json()
+
+
+def event(mail):
+    [found] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
+    return found
+
+
+def at(monkeypatch: pytest.MonkeyPatch, now: datetime) -> None:
+    """Let the routes of #54 and the session page see ``now`` as the current time."""
+    monkeypatch.setattr(session_changes, "utcnow", lambda: now)
+    monkeypatch.setattr(setup, "utcnow", lambda: now)
+
+
+# --- a new time --------------------------------------------------------------------------------
+
+
+def test_accepting_a_new_time_moves_the_session_and_both_calendar_entries(
+    booked, db: Session, outbox: Outbox
+):
+    anna, ben, booking_id, start = booked
+    later = start + timedelta(days=1, hours=2)
+    response = propose(ben, booking_id, later)
+    assert response.status_code == 200, response.text
+    mine = response.json()["proposal"]
+    assert (mine["kind"], mine["by_me"]) == ("time", True)
+    assert datetime.fromisoformat(mine["start"]) == later
+    assert datetime.fromisoformat(mine["expires_at"]) == start  # the earlier of the two
+
+    seen = setup_of(anna, booking_id)["proposal"]
+    assert (seen["by_me"], seen["created_at"]) == (False, mine["created_at"])
+    [asked] = outbox.mails  # only the partner, without a calendar part: nothing changed yet
+    assert asked.to == ANNA
+    assert asked.subject == "Ben Beispiel proposes a new time for your mock interview"
+    assert f"/sessions/{booking_id}" in asked.text
+    assert asked.calendar is None
+    outbox.mails.clear()
+
+    moved = accept(anna, booking_id, seen)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["cancelled"] is False
+    page = moved.json()["setup"]
+    assert datetime.fromisoformat(page["start"]) == later
+    assert page["proposal"] is None
+
+    booking = db.get(m.Booking, booking_id)
+    db.refresh(booking)
+    assert db.get(m.Slot, booking.slot_id).start == later
+    assert db.scalar(select(m.SessionProposal)) is None
+    to_ben, to_anna = outbox.mails  # the one who proposed first
+    assert (to_ben.to, to_anna.to) == (BEN, ANNA)
+    assert to_ben.subject == "Anna Muster accepted the new time"
+    assert to_anna.subject == "Your mock interview was moved"
+    for mail in (to_ben, to_anna):  # FR-37: the same entry, at the new time, in a newer version
+        assert mail.calendar.method == "REQUEST"
+        found = event(mail)
+        assert found["uid"] == f"booking-{booking_id}@localhost"
+        assert found.decoded("dtstart") == later
+        assert found.decoded("dtend") == later + timedelta(minutes=60)
+        assert found["sequence"] == 1
+    [upcoming] = ben.get("/api/overview").json()["upcoming"]
+    assert datetime.fromisoformat(upcoming["start"]) == later
+
+
+def test_the_fr12_deadline_and_the_reminders_count_from_the_new_start(
+    booked, db: Session, outbox: Outbox
+):
+    """Reminded for the old start, moved two days later: the old deadline passes without a
+    cancellation, the new one reminds again and then cancels. The deadline's mails paid ahead
+    for the old start are given back (session_mail.give_back_deadline_at)."""
+    anna, ben, booking_id, start = booked
+    assert jobs.setup_deadlines(db, start - timedelta(hours=47), outbox)["setup_reminders"] == 1
+    db.execute(update(m.Booking).values(reminded_at=start - timedelta(hours=20)))  # FR-9's as well
+    db.commit()
+    paid = rate_limit.session_mails_total.left("all")
+    outbox.mails.clear()
+
+    later = start + timedelta(days=2)
+    proposal = propose(ben, booking_id, later).json()["proposal"]
+    assert accept(anna, booking_id, proposal).status_code == 200
+    assert len(outbox.mails) == 3  # the proposal, then the two updated entries
+    assert rate_limit.session_mails_total.left("all") == paid - 3 + 2  # 2 given back
+
+    booking = db.get(m.Booking, booking_id)
+    db.refresh(booking)
+    assert (booking.setup_reminded_at, booking.reminded_at) == (None, None)
+    assert datetime.fromisoformat(setup_of(anna, booking_id)["agree_by"]) == later - timedelta(
+        hours=24
+    )
+    outbox.mails.clear()
+
+    old_deadline = jobs.setup_deadlines(db, start - timedelta(hours=23), outbox)
+    assert old_deadline["setup_cancellations"] == 0
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
+    assert jobs.setup_deadlines(db, later - timedelta(hours=47), outbox)["setup_reminders"] == 1
+    assert email._when(later) in outbox.mails[0].text  # the reminder names the new time
+    assert jobs.setup_deadlines(db, later - timedelta(hours=23), outbox)["setup_cancellations"] == 1
+
+
+def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    anna, ben, booking_id, start = booked
+    slot_id = db.get(m.Booking, booking_id).slot_id
+
+    proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    outbox.mails.clear()
+    declined = drop(anna, booking_id, proposal)
+    assert declined.status_code == 200
+    assert declined.json()["proposal"] is None
+    assert setup_of(ben, booking_id)["proposal"] is None
+    assert outbox.mails == []  # no mail: the session simply stays
+    assert accept(anna, booking_id, proposal).status_code == 409
+
+    proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    assert drop(ben, booking_id, proposal).json()["proposal"] is None  # withdrawn
+
+    # Earlier than now: it lapses at its own start, before the session's
+    earlier = start - timedelta(days=1)
+    proposal = propose(ben, booking_id, earlier).json()["proposal"]
+    assert datetime.fromisoformat(proposal["expires_at"]) == earlier
+    at(monkeypatch, earlier + timedelta(minutes=1))
+    assert setup_of(anna, booking_id)["proposal"] is None
+    lapsed = accept(anna, booking_id, proposal)
+    assert (lapsed.status_code, lapsed.json()["detail"]) == (409, session_changes.GONE)
+
+    db.expire_all()
+    assert db.get(m.Slot, slot_id).start == start
+    assert db.get(m.Booking, booking_id).calendar_sequence == 0
+
+
+def test_a_new_proposal_replaces_the_old_and_only_the_version_seen_is_accepted(booked, db: Session):
+    anna, ben, booking_id, start = booked
+    old = propose(anna, booking_id, kind="cancel").json()["proposal"]
+    new = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    assert len(db.scalars(select(m.SessionProposal)).all()) == 1
+    assert setup_of(anna, booking_id)["proposal"]["kind"] == "time"
+
+    stale = accept(anna, booking_id, old)
+    assert (stale.status_code, stale.json()["detail"]) == (409, session_changes.CHANGED)
+    assert drop(anna, booking_id, old).status_code == 409  # nor declined
+    own = accept(ben, booking_id, new)
+    assert (own.status_code, own.json()["detail"]) == (
+        409,
+        "Your partner has to accept your proposal.",
+    )
+    assert accept(anna, booking_id, new).status_code == 200
+
+
+def test_overlaps_with_other_slots_or_sessions_of_both_are_refused(
+    booked, db: Session, outbox: Outbox
+):
+    anna, ben, booking_id, start = booked
+    anna_free = start + timedelta(days=1)
+    publish(anna, anna_free)
+    refused = propose(ben, booking_id, anna_free)
+    assert (refused.status_code, refused.json()["detail"]) == (409, session_changes.PARTNER_BUSY)
+    own = propose(anna, booking_id, anna_free + timedelta(minutes=30))
+    assert (own.status_code, own.json()["detail"]) == (409, "This overlaps with one of your slots.")
+
+    # Ben booked a session with Carla, and has a free slot of his own: both count
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Test")
+    with_carla = start + timedelta(days=2)
+    carla_slot = publish(carla, with_carla)
+    assert ben.post("/api/bookings", json={"slot_id": carla_slot}).status_code == 201
+    assert propose(anna, booking_id, with_carla).json()["detail"] == session_changes.PARTNER_BUSY
+    ben_free = start + timedelta(days=4)
+    publish(ben, ben_free)
+    assert propose(anna, booking_id, ben_free).json()["detail"] == session_changes.PARTNER_BUSY
+
+    # Half an hour later overlaps only the session itself: allowed
+    assert propose(ben, booking_id, start + timedelta(minutes=30)).status_code == 200
+
+    # Free when proposed, taken before it is accepted: checked again
+    free = start + timedelta(days=5)
+    proposal = propose(ben, booking_id, free).json()["proposal"]
+    publish(anna, free + timedelta(minutes=15))
+    late = accept(anna, booking_id, proposal)
+    assert (late.status_code, late.json()["detail"]) == (
+        409,
+        "This overlaps with one of your slots.",
+    )
+    db.expire_all()
+    assert db.get(m.Slot, db.get(m.Booking, booking_id).slot_id).start == start
+
+
+@pytest.mark.parametrize(
+    ("change", "detail"),
+    [
+        (timedelta(days=-4), "Choose a time in the future."),
+        (timedelta(days=91), "Choose a time within the next 90 days."),
+        (timedelta(days=1, minutes=10), "Choose a start on the quarter hour."),
+        (timedelta(0), "The session already starts then. Choose another time."),
+    ],
+)
+def test_a_new_time_follows_the_rules_of_publishing(booked, change, detail):
+    anna, _, booking_id, start = booked
+    response = propose(anna, booking_id, start + change)
+    assert (response.status_code, response.json()["detail"]) == (422, detail)
+
+
+def test_what_a_proposal_needs(booked, client: TestClient, outbox: Outbox, monkeypatch):
+    anna, ben, booking_id, start = booked
+    assert propose(anna, booking_id).json()["detail"] == "Choose the new start."
+    with_start = propose(anna, booking_id, start + timedelta(days=1), kind="cancel")
+    assert with_start.json()["detail"] == "A proposal to cancel has no start."
+    assert propose(anna, booking_id, kind="later").status_code == 422
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Test")
+    assert propose(carla, booking_id, kind="cancel").status_code == 404  # not her session
+    assert TestClient(app).post(url(booking_id), json={"kind": "cancel"}).status_code == 401
+
+    at(monkeypatch, start)
+    started = propose(anna, booking_id, start + timedelta(days=1))
+    assert (started.status_code, started.json()["detail"]) == (
+        409,
+        "This session has already started.",
+    )
+
+
+def test_a_suspended_student_cannot_propose_and_a_suspension_stops_the_move(
+    booked, db: Session, monkeypatch
+):
+    anna, ben, booking_id, start = booked
+    ben_id = db.get(m.Booking, booking_id).booker_id
+    proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    monkeypatch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
+    refused = propose(ben, booking_id, kind="cancel")
+    assert (refused.status_code, refused.json()["detail"]) == (
+        403,
+        "You are suspended and cannot propose changes.",
+    )
+    stopped = accept(anna, booking_id, proposal)  # BWL 2's can_move: nobody suspended
+    assert (stopped.status_code, stopped.json()["detail"]) == (
+        409,
+        "This session cannot move to that time.",
+    )
+
+
+# --- cancelling together -----------------------------------------------------------------------
+
+
+def test_an_agreed_cancellation_gives_no_point_also_2_hours_before(
+    client: TestClient, db: Session, outbox: Outbox
+):
+    anna = client
+    sign_up(anna, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(hours=2))
+    booking_id = ben.post("/api/bookings", json={"slot_id": publish(anna, start)}).json()["id"]
+    outbox.mails.clear()
+
+    proposal = propose(ben, booking_id, kind="cancel").json()["proposal"]
+    assert datetime.fromisoformat(proposal["expires_at"]) == start
+    [asked] = outbox.mails
+    assert asked.subject == "Ben Beispiel proposes to cancel your mock interview"
+    assert "without points for either of you" in asked.text
+    outbox.mails.clear()
+
+    response = accept(anna, booking_id, setup_of(anna, booking_id)["proposal"])
+    assert response.status_code == 200, response.text
+    assert response.json() == {"cancelled": True, "setup": None}
+    booking = db.get(m.Booking, booking_id)
+    db.refresh(booking)
+    assert booking.status == m.BookingStatus.CANCELLED
+    assert booking.cancel_reason == m.CancelReason.AGREED
+    assert booking.cancelled_by == booking.booker_id  # who proposed it
+    assert list(db.scalars(select(m.Point))) == []
+    assert ben.get(f"/api/bookings/{booking_id}/setup").status_code == 404
+
+    to_ben, to_anna = outbox.mails
+    assert (to_ben.to, to_anna.to) == (BEN, ANNA)
+    assert "Anna Muster agreed to cancel your session" in to_ben.text
+    assert "Nobody gets points" in to_ben.text
+    assert to_anna.subject == "You cancelled your mock interview"
+    assert "Your slot is open again" in to_anna.text  # the booker proposed it
+    assert to_ben.calendar.method == to_anna.calendar.method == "CANCEL"  # FR-37
+    assert event(to_ben)["sequence"] == event(to_anna)["sequence"] == 1  # newer than the booking
+    [slot] = anna.get("/api/slots/mine").json()
+    assert slot["booked"] is False
+
+
+def test_an_agreed_cancellation_proposed_by_the_owner_withdraws_the_slot(
+    booked, db: Session, outbox: Outbox
+):
+    anna, ben, booking_id, _ = booked
+    propose(anna, booking_id, kind="cancel")
+    outbox.mails.clear()
+    assert accept(ben, booking_id, setup_of(ben, booking_id)["proposal"]).json()["cancelled"]
+    assert anna.get("/api/slots/mine").json() == []
+    to_anna, to_ben = outbox.mails
+    assert "Ben Beispiel agreed to cancel" in to_anna.text
+    assert "book another slot" in to_anna.text and "book another slot" in to_ben.text
+
+
+def test_without_agreement_nothing_happens_and_the_normal_cancellation_stays(
+    booked, db: Session, outbox: Outbox
+):
+    anna, ben, booking_id, _ = booked
+    proposal = propose(ben, booking_id, kind="cancel").json()["proposal"]
+    assert drop(anna, booking_id, proposal).status_code == 200
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
+    assert list(db.scalars(select(m.Point))) == []
+    assert ben.post(f"/api/bookings/{booking_id}/cancel").json() == {"points": 0}  # FR-10
+
+
+def test_a_point_bwl2_gives_for_an_agreed_cancellation_goes_to_who_proposed_it(
+    booked, db: Session, monkeypatch
+):
+    anna, ben, booking_id, _ = booked
+    monkeypatch.setattr(rules, "cancellation_points", lambda *a, **k: 1)
+    propose(anna, booking_id, kind="cancel")
+    assert accept(ben, booking_id, setup_of(ben, booking_id)["proposal"]).status_code == 200
+    [point] = db.scalars(select(m.Point))
+    assert point.student_id == db.get(m.Slot, db.get(m.Booking, booking_id).slot_id).owner_id
+
+
+def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outbox):
+    """Each proposal mails the partner, like a setup change (invitation_mails_by_pair, 10 a day,
+    one of them the booking's mail): the 10th and 11th are saved but send nothing."""
+    anna, ben, booking_id, start = booked
+    for day in range(1, 12):
+        response = propose(ben, booking_id, start + timedelta(days=day))
+        assert response.status_code == 200
+    assert len(outbox.mails) == 9
+    proposal = setup_of(anna, booking_id)["proposal"]
+    assert datetime.fromisoformat(proposal["start"]) == start + timedelta(days=11)
+
+
+# --- ending early ------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def started(booked, db: Session, monkeypatch):
+    """The session with the video call in the app, both agreed; started 5 minutes ago."""
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "test-sdk-key")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "test-sdk-secret-0123456789")
+    anna, ben, booking_id, _ = booked
+    version = anna.put(f"/api/bookings/{booking_id}/setup", json=CALL).json()["version"]
+    ben.post(f"/api/bookings/{booking_id}/setup/agree", json={"version": version})
+    slot_id = db.get(m.Booking, booking_id).slot_id
+    start = datetime.now(UTC) - timedelta(minutes=5)
+    db.execute(update(m.Slot).values(start=start).where(m.Slot.id == slot_id))
+    db.commit()
+    return anna, ben, booking_id, start
+
+
+def token(client: TestClient, booking_id: int):
+    return client.post(f"/api/bookings/{booking_id}/call-token", json={"accept_notice": True})
+
+
+def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, outbox: Outbox):
+    anna, ben, booking_id, start = started
+    assert token(anna, booking_id).status_code == 200
+    sequence = db.get(m.Booking, booking_id).calendar_sequence
+    outbox.mails.clear()
+
+    response = ben.post(f"/api/bookings/{booking_id}/end")
+    assert response.status_code == 200, response.text
+    ended = response.json()["ended_at"]
+    assert ended is not None
+    assert setup_of(anna, booking_id)["ended_at"] == ended
+    again = anna.post(f"/api/bookings/{booking_id}/end")  # both at the same moment: no error
+    assert (again.status_code, again.json()["ended_at"]) == (200, ended)
+
+    refused = token(anna, booking_id)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "The call has ended.")
+    for client in (anna, ben):
+        overview = client.get("/api/overview").json()
+        assert overview["upcoming"] == []
+        [past] = overview["past"]
+        assert past["rating"] == "open"
+        # FR-26 as planned: the no-show report from 15 minutes after the start
+        assert datetime.fromisoformat(past["no_show_from"]) == start + timedelta(minutes=15)
+    assert ben.post(f"/api/bookings/{booking_id}/rating", json=GOOD).status_code == 201
+
+    db.expire_all()  # the slot, the calendar entries and the mails stay as they were
+    booking = db.get(m.Booking, booking_id)
+    assert booking.calendar_sequence == sequence
+    assert db.get(m.Slot, booking.slot_id).start == start
+    assert outbox.mails == []
+
+
+def test_a_session_can_only_be_ended_between_its_start_and_its_planned_end(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    anna, _, booking_id, start = booked
+    early = anna.post(f"/api/bookings/{booking_id}/end")
+    assert (early.status_code, early.json()["detail"]) == (409, "The session has not started yet.")
+    at(monkeypatch, start + timedelta(minutes=60))
+    over = anna.post(f"/api/bookings/{booking_id}/end")
+    assert (over.status_code, over.json()["detail"]) == (409, "The session is already over.")
+    at(monkeypatch, start + timedelta(minutes=59))
+    assert anna.post(f"/api/bookings/{booking_id}/end").status_code == 200
+
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Test")
+    assert carla.post(f"/api/bookings/{booking_id}/end").status_code == 404
+    assert db.get(m.Booking, booking_id).ended_at is not None
+
+
+# --- BWL 2's rules, until #57 is on main -------------------------------------------------------
+
+
+def _booking(start: datetime) -> Booking:
+    slot = Slot(1, 10, start, timedelta(minutes=60), Format.TECHNICAL, True, True)
+    return Booking(1, slot, 20, frozenset(), start - timedelta(days=3))
+
+
+def test_the_stand_in_of_can_move(monkeypatch):
+    monkeypatch.delattr(booking_rules, "can_move", raising=False)
+    now = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    booking = _booking(now + timedelta(days=1))
+    later = now + timedelta(days=2)
+    assert rules.can_move(booking, later, set(), now)
+    assert not rules.can_move(booking, now - timedelta(hours=1), set(), now)  # in the past
+    assert not rules.can_move(booking, booking.slot.start, set(), now)  # the same start
+    assert not rules.can_move(booking, later, {20}, now)  # the booker suspended
+    assert not rules.can_move(booking, later, {10}, now)  # the owner suspended
+    assert not rules.can_move(booking, later, set(), booking.slot.start)  # started
+
+
+def test_bwl2s_can_move_decides_once_it_is_there(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        booking_rules,
+        "can_move",
+        lambda *args: calls.append(args) or False,
+        raising=False,
+    )
+    now = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    booking = _booking(now + timedelta(days=1))
+    assert not rules.can_move(booking, now + timedelta(days=2), set(), now)
+    assert len(calls) == 1
+
+
+def test_an_agreed_cancellation_gives_0_until_bwl2s_rule_knows_it(monkeypatch):
+    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    late = start - timedelta(hours=1)
+    monkeypatch.setattr(booking_rules, "cancellation_points", lambda cancelled_at, start: 1)
+    assert rules.cancellation_points(late, start) == 1
+    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
+
+    seen = []
+
+    def with_argument(cancelled_at, start, *, agreed_by_both=False):
+        seen.append(agreed_by_both)
+        return 0 if agreed_by_both else 1
+
+    monkeypatch.setattr(booking_rules, "cancellation_points", with_argument)
+    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
+    assert rules.cancellation_points(late, start) == 1
+    assert seen == [True, False]
+
+    def unfinished(cancelled_at, start, *, agreed_by_both=False):
+        raise NotImplementedError
+
+    monkeypatch.setattr(booking_rules, "cancellation_points", unfinished)
+    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
+    assert rules.cancellation_points(late, start) == 1

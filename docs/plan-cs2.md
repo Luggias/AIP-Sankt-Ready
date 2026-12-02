@@ -182,6 +182,11 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [x] FR-36 (CS 1): Einladungen mit `.ics` in #14 (gemergt); Texte geprüft (siehe oben)
+- [ ] #54 (CS 1, Branch `cs1/session-proposals`): drei neue Mails in `app/services/email.py`,
+  `proposal_mail` (neue Zeit oder Absage vorgeschlagen), `session_moved_mail` (neue Zeit angenommen, mit
+  Einladung) und `cancel_agreed_mail` (Absage im Einvernehmen, ohne Punkt); Texte prüfen. Nach einer neuen
+  Zeit kommen die Erinnerungen von FR-9 und FR-12 ab dem neuen Beginn nochmals (`reminded_at` und
+  `setup_reminded_at` zurückgesetzt)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
   Spalte `calendar_settings.source_failing_mailed_at`, seit #50 `calendar_sources.failing_mailed_at` pro
   Kalender): einmal pro Ausfall, die nächste erst nach

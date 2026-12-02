@@ -718,6 +718,102 @@ def setup_changed_mail(
     )
 
 
+def proposal_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    *,
+    new_start: datetime | None,
+    expires: datetime,
+) -> Mail:
+    """#54: the partner proposes a new start (``new_start``) or, without one, to cancel. Nothing
+    changes until the student accepts; without an answer it lapses at ``expires``."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if new_start is not None:
+        subject = f"{partner} proposes a new time for your mock interview"
+        body = (
+            f"{partner} proposes to move your session on {_when(start)} (Zurich time)\n"
+            f"to {_when(new_start)}, with the same length and format.\n"
+            "Accept or decline it here:\n\n"
+            f"{link}\n\n"
+            f"Without an answer by {_when(expires)} (Zurich time), the session stays as it is.\n"
+        )
+    else:
+        subject = f"{partner} proposes to cancel your mock interview"
+        body = (
+            f"{partner} proposes to cancel your session on {_when(start)} (Zurich time).\n"
+            "If you agree, it is cancelled without points for either of you.\n"
+            "Accept or decline it here:\n\n"
+            f"{link}\n\n"
+            "Without your agreement the session stays.\n"
+        )
+    return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
+def session_moved_mail(
+    to: str,
+    partner: str,
+    old_start: datetime,
+    new_start: datetime,
+    link: str,
+    by_me: bool,
+    calendar: CalendarPart | None,
+) -> Mail:
+    """#54, FR-37: a proposed new time was accepted; both get the updated calendar entry. The
+    one who proposed it learns that it was accepted."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if by_me:
+        subject = "Your mock interview was moved"
+        body = (
+            f"you accepted the new time of your session with {partner}: it now starts on\n"
+            f"{_when(new_start)} instead of {_when(old_start)} (Zurich time).\n"
+        )
+    else:
+        subject = f"{partner} accepted the new time"
+        body = (
+            f"{partner} accepted your proposal: your session now starts on\n"
+            f"{_when(new_start)} instead of {_when(old_start)} (Zurich time).\n\n"
+            f"{link}\n"
+        )
+    if calendar:
+        body += "\nYour calendar entry is updated.\n"
+    return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
+def cancel_agreed_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    by_me: bool,
+    calendar: CalendarPart | None,
+    *,
+    slot_open: bool = False,
+    teams: bool = False,
+) -> Mail:
+    """#54, FR-10, FR-37: both agreed to cancel the session, so nobody gets a point. ``by_me``:
+    the mail to the one who agreed last, only to remove their entry. ``slot_open``: the mail goes
+    to the owner of the slot, which can be booked again. ``teams``: as in booking_cancelled_mail."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if by_me:
+        subject = "You cancelled your mock interview"
+        body = f"you agreed to cancel your session with {partner} on {_when(start)}\n(Zurich time)."
+    else:
+        subject = "Your mock interview was cancelled"
+        body = f"{partner} agreed to cancel your session on {_when(start)} (Zurich time)."
+    body += "\nNobody gets points for this.\n"
+    if calendar:
+        body += "The entry is removed from your calendar.\n"
+    body += (
+        "Your slot is open again, so someone else can book it.\n"
+        if slot_open
+        else "You can book another slot at any time.\n"
+    )
+    if teams:
+        body += TEAMS_MEETING_STAYS
+    return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
 def calendar_failing_mail(to: str, name: str, since: datetime, reason: str, link: str) -> Mail:
     """Package H (idea of CS 2 for #24): a connected calendar has not been read for 24 h, once
     per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data.

@@ -19,6 +19,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 
@@ -210,6 +211,81 @@ def test_50_the_link_from_before_becomes_the_first_calendar_with_its_busy_times(
             busy = db.execute(text("SELECT student_id, starts FROM busy_times")).all()
         assert back == [(anna, link, "Too slow.", 1.5), (ben, None, None, None)]
         assert busy == [(anna, start)]
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
+    """#54: a cancellation both agreed to is stored as such, a session has one proposal at most,
+    and an ended session keeps when. Down again, an agreed cancellation is one by a student (the
+    one who proposed it stays in cancelled_by), and the proposals and ends are dropped."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "3e5fadf1234b")
+        start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            slot = db.scalar(
+                text(
+                    "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
+                    "VALUES (:anna, :start, 60, 'technical', true) RETURNING id"
+                ),
+                {"anna": anna, "start": start},
+            )
+            booking = db.scalar(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active') RETURNING id"
+                ),
+                {"slot": slot, "ben": ben},
+            )
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO session_proposals (booking_id, proposer_id, kind, start) "
+                    "VALUES (:booking, :ben, 'time', :later)"
+                ),
+                {"booking": booking, "ben": ben, "later": start + timedelta(days=1)},
+            )
+            db.execute(
+                text(
+                    "UPDATE bookings SET status = 'cancelled', cancelled_by = :ben, "
+                    "cancelled_at = now(), cancel_reason = 'agreed', ended_at = now() "
+                    "WHERE id = :booking"
+                ),
+                {"booking": booking, "ben": ben},
+            )
+        for wrong in (
+            "INSERT INTO session_proposals (booking_id, proposer_id, kind) "
+            "VALUES (:booking, :ben, 'cancel')",  # a second one for the session
+            "UPDATE session_proposals SET kind = 'later'",
+            "UPDATE bookings SET cancel_reason = 'whatever'",
+        ):
+            with pytest.raises(IntegrityError), in_schema.begin() as db:
+                db.execute(text(wrong), {"booking": booking, "ben": ben})
+
+        command.downgrade(config, "3e5fadf1234b")
+        with in_schema.connect() as db:
+            row = db.execute(text("SELECT cancel_reason, cancelled_by FROM bookings")).one()
+            tables = db.scalars(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema()"
+                )
+            ).all()
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings'"
+                )
+            ).all()
+        assert tuple(row) == ("by_student", ben)
+        assert "session_proposals" not in tables
+        assert "ended_at" not in columns
 
 
 @contextmanager

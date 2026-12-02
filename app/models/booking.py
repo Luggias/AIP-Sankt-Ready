@@ -1,4 +1,5 @@
-"""Slots, bookings and the session setup. FR-4, FR-7, FR-10, FR-11, FR-12, NFR-3."""
+"""Slots, bookings and the session setup. FR-4, FR-7, FR-10, FR-11, FR-12, NFR-3; proposals of a
+new time or a cancellation, and ending a session early (#54)."""
 
 import enum
 from datetime import datetime
@@ -43,6 +44,7 @@ class CancelReason(enum.Enum):
     BY_STUDENT = "by_student"  # FR-10: points via booking_rules.cancellation_points
     SETUP_TIMEOUT = "setup_timeout"  # FR-12: no points
     SUSPENSION = "suspension"  # FR-29: no points for the other student
+    AGREED = "agreed"  # #54: both agreed to cancel, no points (booking_rules, agreed_by_both)
 
 
 class Booking(Base):
@@ -95,6 +97,9 @@ class Booking(Base):
     # ADR-0006: the name of the Zoom session, random so nobody can guess it. Created with the
     # first token and kept, so both students always land in the same session.
     call_topic: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # #54: one of the two ended the session early, for both: no call token after it, and the
+    # session counts as over on the pages. Calendar entries, the slot and FR-26 stay as planned.
+    ended_at: Mapped[datetime | None] = tz_datetime(nullable=True)
 
 
 class BookingSetup(Base):
@@ -149,4 +154,27 @@ class PendingNotice(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     kind: Mapped[NoticeKind] = mapped_column(str_enum(NoticeKind, "notice_kind"))
+    created_at: Mapped[datetime] = created_at()
+
+
+class ProposalKind(enum.Enum):
+    TIME = "time"  # move the session to ``start``
+    CANCEL = "cancel"  # cancel it without points once both agree
+
+
+class SessionProposal(Base):
+    """#54 (weekly of 2.12.2026): a new time or a cancellation one student proposed and the other
+    has not answered yet. At most one per session: a new one, by either, replaces it. It expires
+    at the start of the session, a new time also at its own start, whichever comes first
+    (app/api/session_changes.py); declined or withdrawn, the row is deleted."""
+
+    __tablename__ = "session_proposals"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    proposer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[ProposalKind] = mapped_column(str_enum(ProposalKind, "proposal_kind"))
+    start: Mapped[datetime | None] = tz_datetime(nullable=True)  # the new start, for TIME
+    # Sent back when accepting, so nobody accepts a proposal that was replaced in the meantime.
     created_at: Mapped[datetime] = created_at()

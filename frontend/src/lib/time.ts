@@ -65,6 +65,12 @@ export function localDate(offsetDays = 0, zone = VIEWER_ZONE) {
   return `${p.year}-${p.month}-${p.day}`
 }
 
+/** An instant as a form's day and time in the zone: { date: "2026-12-10", time: "14:00" }. */
+export function toLocalParts(iso: string, zone = VIEWER_ZONE) {
+  const p = parts(zone, Date.parse(iso))
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }
+}
+
 /** Short name of a zone for labels: "Lisbon" from "Europe/Lisbon". */
 export const zoneLabel = (zone = VIEWER_ZONE) => zone.split("/").pop()!.replaceAll("_", " ")
 

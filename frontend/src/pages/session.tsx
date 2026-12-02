@@ -15,9 +15,31 @@ import {
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage, useMe } from "@/lib/auth"
+import { DatePicker, TimeInput } from "@/components/date-time"
 import { CALL_LABEL, callPhase, useNow } from "@/lib/call"
-import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
-import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
+import {
+  type Setup,
+  type SetupFields,
+  teamsMeetingUrl,
+  useAcceptProposal,
+  useAgreeSetup,
+  useCancelSession,
+  useDropProposal,
+  useEndSession,
+  usePropose,
+  useSaveSetup,
+  useSetup,
+} from "@/lib/slots"
+import {
+  formatDay,
+  formatMoment,
+  formatTimeRange,
+  HOME_ZONE,
+  isAbroad,
+  localDate,
+  toLocalParts,
+  toUtcIso,
+} from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
 
@@ -25,7 +47,8 @@ const firstName = (name: string) => name.split(" ")[0]
  * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
  * counts as their agreement once there is a link or a place); the other agrees to exactly the
  * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
- * shown. Until the start, either can cancel the session here (FR-10).
+ * shown. Until the start, either can cancel the session here (FR-10), or propose a new time or to
+ * cancel without points (#54); during the session, either can end it for both (#54).
  */
 export function SessionPage() {
   const id = useParams().id ?? ""
@@ -65,7 +88,8 @@ export function SessionPage() {
   return (
     <AppShell title={`Session with ${firstName(data.partner.name)}`}>
       <div className="grid max-w-3xl gap-10">
-        {data.online && data.video_call && <OpenCall setup={data} />}
+        {data.ended_at && <Ended setup={data} />}
+        {data.online && data.video_call && !data.ended_at && <OpenCall setup={data} />}
         <section aria-label="When and with whom" className="grid gap-1">
           <p className="text-sm text-muted-foreground">{formatDay(data.start)}</p>
           <SessionTime
@@ -84,13 +108,17 @@ export function SessionPage() {
           {data.online && data.video_call && <JoinCall setup={data} />}
           {!data.online && data.location && <p className="text-sm">{data.location}</p>}
           <PersonSummary prefix="With" person={data.partner} />
+          <EndSession setup={data} />
         </section>
+        {data.proposal && <ProposalStatus setup={data} />}
         <Status setup={data} dirty={dirty} />
         {data.editable ? (
           <SetupForm setup={data} onDirty={setDirty} />
         ) : (
           <Summary setup={data} />
         )}
+        {/* keyed by the start: after a move, the form starts from the new time */}
+        {data.editable && <ChangeSession key={data.start} setup={data} />}
         {data.editable && <CancelSession setup={data} />}
         <Link to="/overview" className="justify-self-start text-sm underline underline-offset-4">
           Back to the overview
@@ -460,6 +488,227 @@ function CancelSession({ setup }: { setup: Setup }) {
   )
 }
 
+/** #54: the time of a proposal as the page shows sessions, with the St. Gallen time when abroad. */
+function proposedTime(start: string, minutes: number) {
+  const here = `${formatDay(start)}, ${formatTimeRange(start, minutes)}`
+  return isAbroad ? `${here} (${formatTimeRange(start, minutes, HOME_ZONE)} in St. Gallen)` : here
+}
+
+/**
+ * #54: the open proposal. The partner's can be accepted or declined, one's own withdrawn; nothing
+ * changes until it is accepted. Accepting a cancellation asks first, since it cannot be undone.
+ */
+function ProposalStatus({ setup }: { setup: Setup }) {
+  const proposal = setup.proposal!
+  const accept = useAcceptProposal(setup.booking_id, setup.teams_meeting)
+  const drop = useDropProposal(setup.booking_id)
+  const [open, setOpen] = useState(false)
+  const partner = firstName(setup.partner.name)
+  const busy = accept.isPending || drop.isPending
+  const what =
+    proposal.kind === "time"
+      ? `to move the session to ${proposedTime(proposal.start!, setup.duration_minutes)}`
+      : "to cancel the session, without a blacklist point for either of you"
+  const error = (accept.isError && errorMessage(accept.error)) || (drop.isError && errorMessage(drop.error))
+
+  function change(next: boolean) {
+    if (accept.isPending) return
+    if (next) accept.reset()
+    setOpen(next)
+  }
+
+  return (
+    <div role="status" className="grid gap-3 rounded-2xl bg-accent px-5 py-4 text-sm text-accent-foreground">
+      <p className="font-medium">{proposal.by_me ? `You proposed ${what}.` : `${partner} proposes ${what}.`}</p>
+      <p>
+        {proposal.by_me ? `Waiting for ${partner}. ` : "Nothing changes unless you accept. "}
+        Open until {formatMoment(proposal.expires_at)}.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {proposal.by_me ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => drop.mutate(proposal.created_at)}>
+            {drop.isPending ? "Withdrawing…" : "Withdraw"}
+          </Button>
+        ) : (
+          <>
+            {proposal.kind === "time" ? (
+              <Button size="sm" disabled={busy} onClick={() => accept.mutate(proposal.created_at)}>
+                {accept.isPending ? "Accepting…" : "Accept new time"}
+              </Button>
+            ) : (
+              <AlertDialog open={open} onOpenChange={change}>
+                <AlertDialogTrigger asChild>
+                  <Button size="sm" disabled={busy}>
+                    Agree to cancel
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogTitle>
+                    Cancel your session with {partner} on {formatDay(setup.start)},{" "}
+                    {formatTimeRange(setup.start, setup.duration_minutes)}?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription>
+                    You both agree, so nobody gets a blacklist point.
+                    {setup.role === "owner" && " Your slot becomes free for others again."}
+                  </AlertDialogDescription>
+                  <FormError>{accept.isError && errorMessage(accept.error)}</FormError>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <AlertDialogCancel asChild>
+                      <Button variant="ghost" disabled={accept.isPending}>
+                        Keep the session
+                      </Button>
+                    </AlertDialogCancel>
+                    <Button
+                      variant="destructive"
+                      disabled={accept.isPending}
+                      onClick={() => accept.mutate(proposal.created_at)}
+                    >
+                      {accept.isPending ? "Cancelling…" : "Yes, cancel the session"}
+                    </Button>
+                  </div>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => drop.mutate(proposal.created_at)}>
+              {drop.isPending ? "Declining…" : "Decline"}
+            </Button>
+          </>
+        )}
+      </div>
+      {!open && <FormError>{error}</FormError>}
+    </div>
+  )
+}
+
+/**
+ * #54: propose a new time (same length and format) or to cancel without points. The partner accepts
+ * or declines on this page and gets a mail; until then nothing changes. A new proposal replaces the
+ * open one. The server checks the time again (future, 90 days, no overlap for either of the two).
+ */
+function ChangeSession({ setup }: { setup: Setup }) {
+  const propose = usePropose(setup.booking_id)
+  const partner = firstName(setup.partner.name)
+  const current = toLocalParts(setup.start)
+  const [chosenDate, setDate] = useState(current.date)
+  const today = localDate(0)
+  const date = chosenDate < today ? today : chosenDate // a page left open overnight, as in slots.tsx
+  const [time, setTime] = useState(current.time)
+  const [sent, setSent] = useState<"time" | "cancel" | null>(null)
+  const replaces = setup.proposal
+    ? setup.proposal.by_me
+      ? " It replaces your open proposal."
+      : ` It replaces ${partner}’s proposal.`
+    : ""
+
+  function send(body: { kind: "time" | "cancel"; start?: string }) {
+    setSent(null)
+    propose.mutate(body, { onSuccess: () => setSent(body.kind) })
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    send({ kind: "time", start: toUtcIso(date, time) })
+  }
+
+  return (
+    <section aria-labelledby="change" className="grid gap-6 border-t pt-8 text-sm">
+      <div className="grid gap-1">
+        <h2 id="change" className="text-base font-medium">
+          Move or cancel together
+        </h2>
+        <p className="text-muted-foreground">
+          {partner} gets an e-mail and accepts or declines here. Until then nothing changes.{replaces}
+        </p>
+      </div>
+      <form onSubmit={submit} className="grid max-w-md gap-3" aria-label="Propose a new time">
+        <div className="grid grid-cols-[1fr_8rem] gap-3">
+          <DatePicker label="New day" value={date} onChange={setDate} min={today} max={localDate(90)} />
+          <TimeInput label="New start" value={time} onChange={setTime} />
+        </div>
+        <p className="text-muted-foreground">
+          Same length and format ({setup.duration_minutes} min).
+          {isAbroad && " Times are in your time zone."}
+        </p>
+        <Button type="submit" variant="outline" size="sm" className="justify-self-start" disabled={propose.isPending}>
+          Propose new time
+        </Button>
+      </form>
+      <div className="grid justify-items-start gap-2">
+        <p className="text-muted-foreground">
+          If {partner} agrees to cancel, nobody gets a blacklist point, also shortly before the start.
+        </p>
+        <Button variant="outline" size="sm" disabled={propose.isPending} onClick={() => send({ kind: "cancel" })}>
+          Propose to cancel
+        </Button>
+      </div>
+      <FormError>{propose.isError && errorMessage(propose.error)}</FormError>
+      {sent && (
+        <p role="status" className="text-success">
+          {sent === "time" ? "New time proposed." : "Cancellation proposed."} {partner} gets an e-mail.
+        </p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * #54: either of the two ends the session for both, from its start until its planned end. The call
+ * then closes for both, and the page goes on to the rating. A pop-up asks first.
+ */
+function EndSession({ setup }: { setup: Setup }) {
+  const now = useNow()
+  const end = useEndSession(setup.booking_id)
+  const [open, setOpen] = useState(false)
+  const start = Date.parse(setup.start)
+  if (setup.ended_at || now < start || now >= start + setup.duration_minutes * 60_000) return null
+
+  function change(next: boolean) {
+    if (end.isPending) return
+    if (next) end.reset()
+    setOpen(next)
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={change}>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size="sm" className="mt-3 justify-self-start">
+          End session for both
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogTitle>End the session for both of you?</AlertDialogTitle>
+        <AlertDialogDescription>
+          {setup.video_call ? "The video call closes for both. " : ""}Then you rate{" "}
+          {firstName(setup.partner.name)}. This cannot be undone.
+        </AlertDialogDescription>
+        <FormError>{end.isError && errorMessage(end.error)}</FormError>
+        <div className="flex flex-wrap justify-end gap-2">
+          <AlertDialogCancel asChild>
+            <Button variant="ghost" disabled={end.isPending}>
+              Keep going
+            </Button>
+          </AlertDialogCancel>
+          <Button disabled={end.isPending} onClick={() => end.mutate()}>
+            {end.isPending ? "Ending…" : "Yes, end it"}
+          </Button>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+/** #54: one of the two ended the session early: on to the rating. */
+function Ended({ setup }: { setup: Setup }) {
+  return (
+    <div role="status" className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
+      <p>This session was ended at {formatMoment(setup.ended_at!)}.</p>
+      <Button asChild size="sm">
+        <Link to={`/sessions/${setup.booking_id}/rate`}>Rate {firstName(setup.partner.name)}</Link>
+      </Button>
+    </div>
+  )
+}
+
 /** After the start: the agreed setup, read only. */
 function Summary({ setup }: { setup: Setup }) {
   const rows: [string, string][] = [
@@ -499,7 +748,7 @@ function OpenCall({ setup }: { setup: Setup }) {
 function JoinCall({ setup }: { setup: Setup }) {
   const now = useNow()
   const phase = callPhase(setup.call_opens_at, setup.call_closes_at, now)
-  if (phase === "ended") return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
+  if (phase === "ended" || setup.ended_at) return <p className="text-sm">{CALL_LABEL}: the call has ended.</p>
   // No Zoom keys on the server, or suspended: the token would be refused (review of #34 by CS 2)
   if (!setup.call_available) return <p className="text-sm">{CALL_LABEL}: not available right now.</p>
   if (phase === "before") {

@@ -1846,3 +1846,57 @@ schlägt fehl.
   gefunden: Ein grosser Outlook-Kalender (40 Wochenserien seit 2010 und 2000 Termine) braucht auf 0,25 vCPU
   über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
   geändert.
+
+## 2026-12-02: Issue #54, Session verschieben, gemeinsam absagen, früher beenden (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Fang mit #54 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `session_proposals` (ein offener Vorschlag pro Session, Art «time» oder «cancel», neue
+  Zeit, wer, wann), `bookings.ended_at` und der Grund `agreed` für Absagen. Migration `5b8e2c7d9f14`; zurück
+  werden Absagen im Einvernehmen zu `by_student`.
+- API in `app/api/session_changes.py`: Vorschlag machen, ablehnen oder zurückziehen, annehmen, und
+  `POST /api/bookings/{id}/end`. Annehmen gilt nur für die Version, die man gesehen hat (`created_at`). Eine
+  neue Zeit prüft der Server wie beim Veröffentlichen (Zukunft, 90 Tage, Viertelstunde), dazu
+  Überschneidungen mit Slots und Sessions beider, Sperren und `can_move`, beim Annehmen nochmals unter den
+  Sperren beider Personen. Angenommen wandert `slots.start`, die Kalender bekommen eine neue SEQUENCE, die
+  Erinnerungen von FR-9 und FR-12 kommen ab dem neuen Beginn nochmals, und vorausbezahlte Absagen von FR-12
+  gehen für die alte Frist zurück. Eine Absage im Einvernehmen gibt keinen Punkt, auch unter 24 h; hat die
+  Person mit dem Slot sie vorgeschlagen, wird der Slot zurückgezogen wie in FR-10.
+- `app/services/rules.py`: `can_move` und `cancellation_points(agreed_by_both=…)` mit Platzhaltern, bis
+  BWL 2 sie im eigenen Modul hat; ihre Funktion zählt, sobald sie da ist.
+- Mails: Vorschlag, neue Zeit (mit Einladung) und Absage im Einvernehmen (mit Kalender-Absage), alle über
+  `session_mail.send` und damit innerhalb der Limits von #32 und der Reviews von PR #35.
+- Videocall: Nach dem Ende gibt `/call` kein Token mehr («The call has ended.»). Im Call beendet der Host
+  die Session für alle über das SDK, sonst verlässt man sie; die andere Seite merkt es über eine Abfrage alle
+  5 s, und beide landen auf der Seite zum Bewerten.
+- Frontend: auf der Session-Seite «Move or cancel together» (Tag und Beginn, «Propose new time»,
+  «Propose to cancel»), der offene Vorschlag mit Annehmen, Ablehnen oder Zurückziehen, «End session for
+  both» und der Hinweis, wann die Session beendet wurde; im Call derselbe Knopf mit Rückfrage an Ort und Stelle.
+- Doku: `docs/calendar.md` (neue Zeit, Absage im Einvernehmen, früheres Ende, Mail-Limits),
+  `docs/threat-model.md` (neue Zeile mit dem Rest, der akzeptiert ist), `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die drei neuen Mails zum Prüfen.
+
+**Was ich geprüft oder korrigiert habe:**
+- 18 neue Testfunktionen in `tests/api/test_session_changes.py` und ein Test der Migration hin und zurück.
+- Beim Testen gefunden und korrigiert: Die Mails zur neuen Zeit gingen zuerst an die Person mit dem Slot,
+  nicht an die, die vorgeschlagen hat. Der Test zu den Limits erwartete 10 Mails für Vorschläge, es waren 9,
+  weil die Mail der Buchung auf dieselben 10 pro Paar zählt; der Test erwartet jetzt 9 und sagt warum.
+- Gegenproben mit 22 Mutanten (Überschneidungen, zweite Prüfung beim Annehmen, Erinnerungen, Frist,
+  SEQUENCE, Punkte, Version, Ablauf, Token nach dem Ende, Übersicht, Sperre, 90 Tage): Eine fiel zuerst keinem
+  Test auf, die Absage im Einvernehmen ohne neue SEQUENCE an die Kalender. Der Test prüft sie jetzt, danach
+  schlägt bei jeder Mutante ein Test fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1040 grün, `alembic check` sauber; auf SQLite
+  1006 grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit Testkonten in einer eigenen Datenbank: neue Zeit vorgeschlagen und angenommen, Absage
+  vorgeschlagen und zugestimmt, Session früher beendet, Call-Seite nach dem Ende. Dabei gefunden und
+  korrigiert: Nach einer Verschiebung zeigte das Formular noch Tag und Zeit von vorher (jetzt neu pro
+  Beginn), und eine Zeile der Mail zur Absage im Einvernehmen war zu lang.
+- Im laufenden Zoom-Call (03.12.2026, lokal mit den Zoom-Schlüsseln aus `.env`, zwei Testkonten in zwei
+  Tabs auf `localhost` und `127.0.0.1`, ohne Kamera und Mikrofon): Beendet die Person mit dem Slot, schliesst
+  Zoom die Session für beide, und beide sind nach höchstens 3 s auf der Seite zum Bewerten. Beendet die
+  andere Person, ist sie nach 1 s dort und der Host nach höchstens 8 s, über die Abfrage alle 5 s. Danach
+  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
+  Erinnerung und keine Frist von FR-12 (Frage von BWL 2 in #57). Wer die Session kurz nach dem Beginn
+  beendet, kann die andere Person danach fälschlich als No-Show melden; FR-26 bleibt laut Issue unverändert,
+  das ging schon vorher (Threat Model, A12).

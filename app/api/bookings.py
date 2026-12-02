@@ -318,7 +318,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             if booking.id in received
             else None,
         )
-        ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
+        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
+        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link

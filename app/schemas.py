@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -417,6 +417,31 @@ class SetupIn(BaseModel):
         return self
 
 
+class ProposalIn(BaseModel):
+    """#54: propose a new start (``time``, with ``start``) or to cancel (``cancel``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["time", "cancel"]
+    start: AwareDatetime | None = None
+
+
+class ProposalOut(BaseModel):
+    """#54: the open proposal of a session, as one of the two sees it."""
+
+    kind: Literal["time", "cancel"]
+    start: datetime | None  # the new start, for ``time``
+    by_me: bool
+    created_at: datetime  # send back when accepting or declining (like the setup's version)
+    expires_at: datetime  # the earlier of the current and the new start
+
+
+class ProposalAnswerIn(BaseModel):
+    """#54: accept exactly the proposal the student saw."""
+
+    created_at: AwareDatetime
+
+
 class SetupOut(BaseModel):
     booking_id: int
     start: datetime
@@ -453,6 +478,15 @@ class SetupOut(BaseModel):
     agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
     free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
+    proposal: ProposalOut | None = None  # #54: the open proposal, if any
+    ended_at: datetime | None = None  # #54: one of the two ended the session early
+
+
+class AcceptOut(BaseModel):
+    """#54: an accepted proposal moved the session (``setup``: its page again) or cancelled it."""
+
+    cancelled: bool
+    setup: SetupOut | None = None
 
 
 class CancelOut(BaseModel):
