@@ -1,7 +1,7 @@
 """FR-12 deadline in the tick job (CS 1): remind 48 h before the start, cancel 24 h before, unless
 both agreed to the setup. Bookings made less than 24 h before the start have no deadline
-(Session 2, 24.11.2026). Runs the stand-in in app/services/rules.py until BWL 2's setup_status is
-filled in.
+(Session 2, 24.11.2026). Runs BWL 2's setup_status (domain/booking_rules.py, merged with #11)
+through app/services/rules.py; the stand-in there no longer runs.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -565,3 +565,13 @@ def test_35_a_booking_cancelled_by_a_suspension_gives_back_the_cancellations_pai
     assert jobs.suspension_cancellations(db, now, outbox, until)["suspension_cancellations"] == 1
     # the notices within 48 hours of the start do not count on the 120 (_notice_mail)
     assert rate_limit.session_mails_total.left("all") == before + 2
+
+
+def test_the_deadlines_of_fr12_are_those_of_bwl_2s_module():
+    """B4 of the review of #11 by CS 1 (review of #45 by CS 2): the app kept its own copy of the
+    48 and 24 hours next to SETUP_REMIND and SETUP_CANCEL in domain/booking_rules.py."""
+    from app.services import rules
+    from domain import booking_rules
+
+    assert rules.REMIND_BEFORE is booking_rules.SETUP_REMIND
+    assert rules.CANCEL_BEFORE is booking_rules.SETUP_CANCEL

@@ -272,11 +272,13 @@ Offen (Stand 25.11.2026):
 - **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
 - **Videocall (ADR-0006):** Zooms DPA ablegen und die Zertifizierung unter dem Data Privacy Framework prüfen; Zählung der Minuten im Zoom-Dashboard nachsehen; nach dem Deploy ein Call länger als 30 Minuten auf `sanktready.ch`.
-- **Merge-Reihenfolge auf `main`** (Stand 25.11.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Als Nächstes:
-  1. #8 (Paket E mit Format pro Slot und FR-12): fertig, braucht die Freigabe einer anderen Person (Ruleset auf `main`).
-  2. #11 (BWL 2, `booking_rules`): von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach ersetzt sie die Ersatzlogik in `app/services/rules.py`.
-  3. #7 (CV-Upload, CS 2): nach der Umstellung auf Bedrock und ohne `formats`.
-  4. #1 (BWL 1, `matching`) und #12 (BWL 3, `ratings_blacklist`, noch Entwurf): beide mit Konflikten zu `main`, nach ihren Anpassungen an `domain/types.py`.
+- ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:
+  1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
+  2. #11 (BWL 2, `booking_rules`), **gemergt 29.11.2026**: von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach sollte sie die Ersatzlogik in `app/services/rules.py` ersetzen: `rules.setup_status` ruft seit dem Merge `booking_rules.setup_status` auf, die Ersatzlogik darunter läuft nicht mehr. Die Fristen kamen erst in #45 aus dem Modul statt aus einer Kopie (B4 im Protokoll). Eigen bleibt nur `REMIND_AT_LEAST` aus den Reviews von #14, im Tick (`jobs.py`) und auf der Seite des Setups (`api/setup.py`); Review von #45 durch CS 2.
+  3. #7 (CV-Upload, CS 2), **gemergt 25.11.2026**: nach der Umstellung auf Bedrock und ohne `formats`.
+  4. #1 (BWL 1, `matching`) und #12 (BWL 3, `ratings_blacklist`, damals noch Entwurf), **beide gemergt 29.11.2026**: beide mit Konflikten zu `main`, nach ihren Anpassungen an `domain/types.py`.
+     - #1: Review 25.11.2026 (`docs/reviews/2026-11-25-pr1-matching.md`), Kommentar an BWL 1. Damals offen, umgesetzt: Format über `Slot.format`, `Criteria` von `main`, eigene `types.py` und `pytest.ini` raus, KI-Logs nicht mehr ignorieren.
+     - #12: Review 25.11.2026 (`docs/reviews/2026-11-25-pr12-ratings.md`), Kommentar an BWL 3. Damals offen, umgesetzt: 120 Tage statt 4 Monate, eigene `types.py`, `.gitignore` und persönliche `CLAUDE.md` raus. Entschieden (CS 1): Bewerten ab Beginn der Session; der No-show-Punkt gilt ab Beginn des Slots, `point_from_rating(rating, booking)`.
 
 ## 9. Quellen
 
