@@ -1780,3 +1780,28 @@ Metanet-Panel «Forward Email (US)», dann «Drop instead of forward», «Only n
 
 **Gelernt:** Ein MX leitet nicht weiter, er nennt nur den Server, der annimmt; ohne MX versuchen Mailserver den
 A-Eintrag. Und «verwerfen» heisst trotzdem, dass der fremde Server die ganze Mail zuerst empfängt.
+
+## 2026-12-02: Weekly, Entscheide und Issues #49 bis #55
+
+**Prompt (gekürzt):** Die Entscheide der Gruppe zu drei Punkten meiner Liste für die Sitzung, dazu 18 Punkte aus dem
+Weekly: «Strukturiere das bitte in zusammenhängende und ready-to-implement Issues (weniger besser als mehr, eine
+Person sollte independently an einem Issue arbeiten können), frag mich alles, was noch unklar ist».
+
+**Was zurückkam:**
+- Der Code zu jedem Punkt auf `main` gelesen, dann elf Fragen in drei Runden: Schnitt, Navigation, Punkte beim
+  Löschen eines Kontos, früher beenden, Upload, Performance ohne Score, Inhalt des Hovers, Empfehlungen, Anzahl
+  Kalender, Ort der Entscheide und Punkt 5 (Slots blockieren), den ich nicht erwähnt hatte.
+- Sieben Issues (#49 bis #55), je mit Verhalten, betroffenen Dateien, «Fertig, wenn» und Überschneidungen.
+- Entscheide im Threat Model und in `docs/calendar.md`: Der Container bleibt bei 0,5 GiB; Slots blockieren und
+  Registrierung mit erfundenen Adressen sind akzeptiert, ohne Turnstile; die Lösung zu #46 ist bestätigt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorgeschlagen war, Calendar und Ratings ins Account-Menü zu nehmen. Entschieden habe ich: Ratings in die
+  Hauptleiste, Calendar ins Account-Menü.
+- Die übrigen Vorschläge übernommen: höchstens 3 Kalender, PDFs in Postgres, ein Kriterium als Pflicht,
+  Empfehlungen nach festen Regeln, Punkte bleiben nach dem Löschen, solange sie zählen.
+
+**Fehler / Debugging (vom Agent gefunden):** Drei Sätze im Entwurf stimmten nicht mit dem Code und wurden vor dem
+Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, nicht nur gekürzt. Der Tick liest
+die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
+(`role="checkbox"`).
