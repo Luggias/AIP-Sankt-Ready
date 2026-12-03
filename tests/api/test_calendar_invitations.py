@@ -226,8 +226,8 @@ DECLINE = email.NO_ANSWER  # one sentence for the entry and the mail text (revie
 
 
 def test_the_decline_sentence_says_what_outlook_does():
-    """Tested in Outlook for Mac (3.12.2026): declining removes the entry and its reminder; Google
-    and Apple keep it, so the sentence names Outlook (review of #47)."""
+    """Tested in Outlook for Mac (3.12.2026): declining removes the entry and its reminder. Only
+    Outlook was tested, so the sentence names it (review of #47)."""
     assert "In Outlook, declining it removes the entry and its reminder" in DECLINE
     assert "does not cancel the session; cancel it on Sankt Ready" in DECLINE
 

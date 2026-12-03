@@ -399,10 +399,10 @@ def session_reminder_mail(
 # Outlook offers to accept or decline and sends the answer to noreply, where nobody reads it;
 # declining changes nothing in the app (CS 2, 2.12.2026). But Outlook removes a declined entry from
 # the calendar, without asking, into "Deleted items" (tested by CS 2 in Outlook for Mac, 3.12.2026;
-# review of #47 by CS 1): the session stays, without entry and reminder. Only "In Outlook": Google
-# and Apple keep a declined entry (independent review). The same sentence in the
-# calendar entry (calendar.py) and in the text of every mail with an invitation or update: Outlook
-# shows the text rather than the entry.
+# review of #47 by CS 1): the session stays, without entry and reminder. "In Outlook": only there
+# tested; most HSG students use it (decision Lukas, 3.12.2026). Google and Apple not tested. The
+# same sentence in the calendar entry (calendar.py) and in the text of every mail with an
+# invitation or update: Outlook shows the text rather than the entry.
 NO_ANSWER = (
     "No need to answer the calendar invitation. In Outlook, declining it removes the entry and "
     "its reminder but does not cancel the session; cancel it on Sankt Ready."

@@ -897,3 +897,11 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
     Bitte um Zustimmung im Entwurf.
   - Offen für einen eigenen kleinen PR: Die Erinnerung von FR-12 48 h vorher sagt bei einem Entwurf noch «Please
     check it and agree».
+- **Zweite Code-Review dieser Runde:** Mein Satz im Kommentar «Google und Apple behalten einen abgelehnten
+  Eintrag» stammte aus der ersten Review und war nie geprüft; die zweite behauptete das Gegenteil (Apple blendet
+  abgelehnte Einträge aus). Ich hatte Lukas «In Outlook, …» mit dieser ungeprüften Begründung empfohlen und das
+  offengelegt. Er bleibt bei «In Outlook» (meistgenutzt an der HSG); der Kommentar sagt jetzt nur, was getestet
+  ist. **Gelernt:** Eine Behauptung eines Review-Agenten ist eine Hypothese, keine Quelle; vor dem Einbau in eine
+  Empfehlung als ungeprüft kennzeichnen. Dazu: «Please agree by» in keiner Entwurfs-Mail (Test), Doku «jede Mail»
+  statt «beide Mails» (wer ohne Kalendereintrag ändert, bekommt keine). Die Texte von Buchungsmail und
+  Erinnerung von FR-12 im Entwurf bleiben (Entscheid Lukas).
