@@ -142,7 +142,7 @@ def test_fr12_a_draft_names_the_deadline_without_asking_to_agree(booked, outbox:
             in text
         ), mail.text
         assert "cancelled automatically, without points for anyone" in text
-    assert "please check it and agree" not in to_ben.text.lower()
+    assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
 
 
 def test_fr12_the_one_who_changed_the_setup_learns_the_deadline_too(booked, outbox: Outbox):
@@ -221,6 +221,13 @@ def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
 
 
 DECLINE = email.NO_ANSWER  # one sentence for the entry and the mail text (review of #47 by CS 1)
+
+
+def test_the_decline_sentence_says_what_outlook_does():
+    """Tested in Outlook for Mac (3.12.2026): declining removes the entry and its reminder; Google
+    and Apple keep it, so the sentence names Outlook (review of #47)."""
+    assert "In Outlook, declining it removes the entry and its reminder" in DECLINE
+    assert "does not cancel the session; cancel it on Sankt Ready" in DECLINE
 
 
 def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Outbox):
