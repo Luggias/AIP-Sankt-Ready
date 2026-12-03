@@ -461,3 +461,16 @@ def test_m29_track_none_languages_set_uses_profile_tracks():  # FR-5, #56 [per f
     assert ids(search(crit(Track.IB, ("de",)), [b], slots)) == [2]  # IB is in the profile
     assert ids(search(crit(Track.LAW, ("de",)), [b], slots)) == []  # Law is not
     assert ids(search(crit(Track.IB, ("en",)), [b], slots)) == []  # slot is only German
+
+
+def test_m30_slot_track_decides_even_if_no_longer_in_profile():  # FR-5, #56 [review CS 1]
+    # The slot decides, not the profile: e.g. IB was removed from the profile after publishing
+    b = profile(2, tracks=(Track.CONSULTING,))
+    slots = [slot(20, 2, track=Track.IB, languages=("de",))]
+    assert ids(search(crit(Track.IB), [b], slots)) == [2]
+
+
+def test_m31_slot_languages_decide_even_if_not_in_profile():  # FR-5, #56 [review CS 1]
+    b = profile(2, languages=("de",))
+    slots = [slot(20, 2, track=Track.CONSULTING, languages=("en",))]
+    assert ids(search(crit(languages=("en",)), [b], slots)) == [2]

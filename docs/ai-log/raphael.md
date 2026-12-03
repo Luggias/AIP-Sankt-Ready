@@ -194,7 +194,8 @@ ganze Testsuite 993 passed, 31 skipped (Datenbanktests ohne `TEST_DATABASE_URL`)
 - Vor dem Code im Issue nachgefragt, was gilt, wenn bei einem alten Slot nur eines der beiden
   Felder gesetzt ist; die Rückfallregel gilt pro Feld.
 - Tests zuerst (M-24 bis M-29), rot committet (`f28b943`). Der Pre-Commit-Hook lässt rote Tests
-  nicht durch, darum dieser eine Commit mit `--no-verify`, nicht gepusht.
+  nicht durch, darum dieser eine Commit mit `--no-verify`. Er wurde nicht allein gepusht, ist aber
+  Teil von PR #65 (korrigiert nach dem Review von CS 1; hier stand zuerst «nicht gepusht»).
 - Ersten Diff von `types.py` abgelehnt: Kommentar 105 Zeichen statt höchstens 100 (Ruff E501).
 - Mutationstest auf die neue Logik: 8 von 8 eingebauten Fehlern erkannt.
 
