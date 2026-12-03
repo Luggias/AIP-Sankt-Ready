@@ -2127,3 +2127,21 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 - Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
   Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
   weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Zeittest zu den gehaltenen Verbindungen, rot auf der CI von #60 (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Der Check «backend» von #60 schlug fehl.
+
+**Was zurückkam:**
+- Gefunden: `test_requests_that_hold_their_connection_still_count` (aus #35) zeigt zuerst das alte Verhalten,
+  4 Anfragen halten alle 4 Verbindungen und zählen auf demselben Pool, alle laufen nach 2 s ab. Auf der CI kam
+  `[False, False, False, True]`: Die erste Anfrage, die ablief, gab ihre Verbindung zurück, und eine, die etwas
+  später zu warten begann, bekam sie noch rechtzeitig. Kein Fehler in der App und nichts aus #50.
+- `tests/db/test_rate_counts.py`: Jede Anfrage hält ihre Verbindung, bis alle vier gezählt haben (zweite
+  Barriere, mit Timeout). Was der Test schützt, bleibt gleich.
+
+**Was ich geprüft oder korrigiert habe:**
+- Den Fehler der CI nachgestellt: Eine Anfrage beginnt 0,5 s später zu warten. Ohne die Korrektur kommt
+  genau `[False, False, False, True]`, mit ihr ist der Test grün.
+- Die Datei 5-mal hintereinander gegen eine eigene, frisch migrierte Postgres-Datenbank: jedes Mal 7 grün.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1042 grün.
