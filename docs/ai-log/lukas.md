@@ -883,3 +883,17 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   - **Fehler von mir:** Lukas bat um «viele Rückfragen an mich selbst»; ich verstand Fragen, die ich mir stelle und
     selbst beantworte, und schrieb eine Liste davon. Gemeint waren Fragen an ihn. **Gelernt:** Bei einem
     mehrdeutigen Wunsch zur Arbeitsweise nachfragen, statt die bequemere Lesart zu nehmen.
+- **Unabhängige Reviews dieser Runde:** Security ohne Befund. Code-Review ohne Fehler, aber fünf Punkte; Lukas hat
+  entschieden (Prompt: > ok, go ahead):
+  - `NO_ANSWER` behauptete mehr als getestet: Google und Apple behalten einen abgelehnten Eintrag. Jetzt «In
+    Outlook, declining it removes the entry and its reminder …»; die Erinnerung ist der eigentliche Verlust.
+  - «complete and settled» war unklar: Wer kurz vor der Frist den Link einträgt, könnte meinen, das reiche. Jetzt
+    «completed and agreed by both of you by …». Der alte Test verbot jedes «agree» in der Mail an die andere
+    Person; er prüft jetzt nur, dass niemand zum Zustimmen aufgefordert wird.
+  - Wer ein vollständiges Setup ändert, las nur «… now has to agree to it», ohne Datum. Jetzt mit Frist, wie im
+    Entwurf.
+  - Mein Test prüfte den Satz, nicht das Datum. Jetzt mit Datum (24 h vor Beginn) und einem Test, dass eine
+    Buchung unter 24 h keine Frist nennt. Gegenproben rot: falsches Datum, anderer Wortlaut, Frist ohne FR-12,
+    Bitte um Zustimmung im Entwurf.
+  - Offen für einen eigenen kleinen PR: Die Erinnerung von FR-12 48 h vorher sagt bei einem Entwurf noch «Please
+    check it and agree».

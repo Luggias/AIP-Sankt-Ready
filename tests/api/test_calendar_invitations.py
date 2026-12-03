@@ -120,23 +120,57 @@ def test_fr11_a_draft_asks_the_partner_to_complete_it_not_to_agree(booked, outbo
     to_anna, to_ben = outbox.mails
     assert to_ben.subject == "Anna Muster started the setup of your mock interview"
     assert "still needs a meeting link or a place" in to_ben.text
-    assert "agree" not in to_ben.text.lower()
+    # no request to agree; the FR-12 deadline names agreeing only as a condition (review of #47)
+    assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
+    assert "agree, or change it" not in " ".join(to_ben.text.split()).lower()
     assert "before Ben Beispiel can agree" in to_anna.text
 
 
 def test_fr12_a_draft_names_the_deadline_without_asking_to_agree(booked, outbox: Outbox):
     """Review of #47 by CS 1: FR-12 also cancels a session whose setup stayed a draft, so both
-    mails of a draft name the deadline (booked three days ahead: it applies), the partner's still
-    without asking to agree."""
+    mails of a draft name the deadline (booked three days ahead: it applies, 24 h before the
+    start), the partner's as a condition, not as a request to agree now."""
     anna, _, booking_id, start = booked
     outbox.mails.clear()
     anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "focus": "Brain teasers"})
     to_anna, to_ben = outbox.mails
+    deadline = email._when(start - timedelta(hours=24))
     for mail in (to_anna, to_ben):
         text = " ".join(mail.text.split())
-        assert "If the setup is not complete and settled by" in text, mail.text
+        assert (
+            f"If the setup is not completed and agreed by both of you by {deadline} (Zurich time)"
+            in text
+        ), mail.text
         assert "cancelled automatically, without points for anyone" in text
-    assert "agree" not in to_ben.text.lower()
+    assert "please check it and agree" not in to_ben.text.lower()
+
+
+def test_fr12_the_one_who_changed_the_setup_learns_the_deadline_too(booked, outbox: Outbox):
+    """Independent review of #47: a complete change the partner leaves open is cancelled like a
+    draft, so the author's mail names the date as well, not only "now has to agree"."""
+    anna, _, booking_id, start = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    to_anna = next(mail for mail in outbox.mails if mail.to == ANNA)
+    deadline = email._when(start - timedelta(hours=24))
+    assert f"If Ben Beispiel has not agreed by {deadline} (Zurich time)" in " ".join(
+        to_anna.text.split()
+    ), to_anna.text
+
+
+def test_fr12_no_deadline_in_a_draft_booked_shortly_before(client: TestClient, outbox: Outbox):
+    """FR-12 has no deadline for a booking made less than 24 h ahead, so a draft names none."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(hours=20))
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    outbox.mails.clear()
+    client.put(f"/api/bookings/{booking['id']}/setup", json={"online": True, "focus": "Cases"})
+    assert outbox.mails
+    assert all("cancelled automatically" not in " ".join(m.text.split()) for m in outbox.mails)
 
 
 def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(

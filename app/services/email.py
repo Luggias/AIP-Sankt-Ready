@@ -399,12 +399,13 @@ def session_reminder_mail(
 # Outlook offers to accept or decline and sends the answer to noreply, where nobody reads it;
 # declining changes nothing in the app (CS 2, 2.12.2026). But Outlook removes a declined entry from
 # the calendar, without asking, into "Deleted items" (tested by CS 2 in Outlook for Mac, 3.12.2026;
-# review of #47 by CS 1): the session stays, without entry and reminder. The same sentence in the
+# review of #47 by CS 1): the session stays, without entry and reminder. Only "In Outlook": Google
+# and Apple keep a declined entry (independent review). The same sentence in the
 # calendar entry (calendar.py) and in the text of every mail with an invitation or update: Outlook
 # shows the text rather than the entry.
 NO_ANSWER = (
-    "No need to answer the calendar invitation. Declining it removes the entry from your "
-    "calendar but does not cancel the session; cancel it on Sankt Ready."
+    "No need to answer the calendar invitation. In Outlook, declining it removes the entry and "
+    "its reminder but does not cancel the session; cancel it on Sankt Ready."
 )
 
 # Sankt Ready cannot remove a Teams meeting from a calendar (no Graph rights, calendar spike).
@@ -678,10 +679,12 @@ def booked_mail(
 
 
 def _draft_deadline(agree_by: datetime) -> str:
-    """FR-12 for a draft: the deadline without asking to agree, which a draft cannot be yet."""
+    """FR-12 for a draft: the deadline, as a condition rather than a request to agree now, which
+    a draft cannot be yet. "Agreed by both": completing it alone is not enough (independent
+    review)."""
     return (
-        f"If the setup is not complete and settled by {_when(agree_by)} (Zurich time), the "
-        "session is cancelled automatically, without points for anyone."
+        f"If the setup is not completed and agreed by both of you by {_when(agree_by)} (Zurich "
+        "time), the session is cancelled automatically, without points for anyone."
     )
 
 
@@ -700,7 +703,8 @@ def setup_changed_mail(
     """FR-11, FR-12, FR-37: the setup was proposed (``first``) or changed; both get the updated
     calendar entry. The partner is asked to check and agree (the spot CS 2 had marked in
     save_setup), with the FR-12 deadline while it applies. A ``draft`` (no link or place yet)
-    cannot be agreed to, so the partner is asked to complete it instead."""
+    cannot be agreed to, so the partner is asked to complete it instead. Both mails name the
+    deadline, also for a draft (review of #47 by CS 1)."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
     done = "proposed a setup for" if first else "changed the setup of"
     if by_me:
@@ -714,8 +718,13 @@ def setup_changed_mail(
             f"you {done} your session with {partner} on {_when(start)} (Zurich time). {then} "
             "Your calendar entry is updated."
         )
-        if draft and agree_by is not None:
-            body += f" {_draft_deadline(agree_by)}"
+        if agree_by is not None:  # FR-12 cancels a change the partner leaves open too
+            body += (
+                f" {_draft_deadline(agree_by)}"
+                if draft
+                else f" If {partner} has not agreed by {_when(agree_by)} (Zurich time), the "
+                "session is cancelled automatically, without points for anyone."
+            )
         if calendar:  # the update is an invitation again, with Accept and Decline (review of #47)
             body += f" {NO_ANSWER}"
         body = _wrap(body) + "\n"
