@@ -862,3 +862,24 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   steht jetzt in `.gitignore`. **Gelernt:** Dateien einzeln hinzufügen statt mit `-A` auf einen Ordner.
   - Code-Review: Mein Test war beim Link schwächer geworden. Fehlte der Link in der Mail an die andere Person ganz,
     blieb er grün. Jetzt geprüft; Gegenprobe (Link weg) rot.
+- **Dritte Review von CS 1 auf #47** (Prompt: > bitte studiere den aktuellen stand des projekts …, dann > ja bitte):
+  Im Code kein Fehler, aber fünf Punkte. Umgesetzt:
+  - **Entwurf ohne Frist:** Die Setup-Mail im Entwurf nennt jetzt an beide die Frist nach FR-12, ohne zum
+    Zustimmen aufzufordern («If the setup is not complete and settled by …»). Neuer Test, zwei Gegenproben rot
+    (Satz fehlt in der Mail an die eine oder die andere Person). Den Fehler hatte ich selbst gefunden und nur an
+    CS 1 gemeldet; CS 1 wollte ihn hier gelöst, weil der PR genau diese Zeilen neu umbricht. **Gelernt:** Was ich
+    in einem PR an Zeilen anfasse, gehört mir; «war schon vorher so» ist kein Grund, es weiterzureichen.
+  - **Kommentare zu `noreply`:** «takes no mail» stimmt mit #48 (Forward Email nimmt an und verwirft) nicht mehr.
+    Jetzt «where nobody reads it», was vor und nach #48 stimmt.
+  - **Ablehnen entfernt den Eintrag:** CS 1 vermutete es; ich habe an einer vergangenen Einladung in Outlook für
+    Mac abgelehnt: Der Eintrag verschwand ohne Rückfrage nach «Gelöschte Elemente», wiederherstellen geht. Unser
+    Satz «Declining it does not cancel the session» liess das harmlos klingen. Jetzt (Variante A von dreien,
+    Entscheid Lukas): «… Declining it removes the entry from your calendar but does not cancel the session;
+    cancel it on Sankt Ready.» Ein Knopf «Eintrag erneut senden» ist nicht nötig (Entscheid Lukas).
+  - Docstring des Umbruch-Tests: Die Klammer zu Wörtern über 72 Zeichen stimmte nicht, gestrichen.
+  - Der Konflikt mit #48 im Runbook folgt nach dessen Merge.
+  - **Feature-Vorschlag an CS 1:** Antworten auf Einladungen per Webhook von Forward Email auswerten statt
+    verwerfen, bei «Abgelehnt» eine Mail an die Person (Issue #66, Thierry zugewiesen, nach der Präsentation).
+  - **Fehler von mir:** Lukas bat um «viele Rückfragen an mich selbst»; ich verstand Fragen, die ich mir stelle und
+    selbst beantworte, und schrieb eine Liste davon. Gemeint waren Fragen an ihn. **Gelernt:** Bei einem
+    mehrdeutigen Wunsch zur Arbeitsweise nachfragen, statt die bequemere Lesart zu nehmen.
