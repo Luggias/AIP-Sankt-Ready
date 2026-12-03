@@ -703,8 +703,9 @@ def setup_changed_mail(
     """FR-11, FR-12, FR-37: the setup was proposed (``first``) or changed; both get the updated
     calendar entry. The partner is asked to check and agree (the spot CS 2 had marked in
     save_setup), with the FR-12 deadline while it applies. A ``draft`` (no link or place yet)
-    cannot be agreed to, so the partner is asked to complete it instead. Both mails name the
-    deadline, also for a draft (review of #47 by CS 1)."""
+    cannot be agreed to, so the partner is asked to complete it instead. Every mail names the
+    deadline, also for a draft (review of #47 by CS 1); the author gets one only with a calendar
+    entry to update (setup._tell_both), the pages show the deadline to both."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
     done = "proposed a setup for" if first else "changed the setup of"
     if by_me:

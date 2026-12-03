@@ -122,6 +122,7 @@ def test_fr11_a_draft_asks_the_partner_to_complete_it_not_to_agree(booked, outbo
     assert "still needs a meeting link or a place" in to_ben.text
     # no request to agree; the FR-12 deadline names agreeing only as a condition (review of #47)
     assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
+    assert "please agree by" not in " ".join(to_ben.text.split()).lower()
     assert "agree, or change it" not in " ".join(to_ben.text.split()).lower()
     assert "before Ben Beispiel can agree" in to_anna.text
 
@@ -143,6 +144,7 @@ def test_fr12_a_draft_names_the_deadline_without_asking_to_agree(booked, outbox:
         ), mail.text
         assert "cancelled automatically, without points for anyone" in text
     assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
+    assert "please agree by" not in " ".join(to_ben.text.split()).lower()
 
 
 def test_fr12_the_one_who_changed_the_setup_learns_the_deadline_too(booked, outbox: Outbox):
