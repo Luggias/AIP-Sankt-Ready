@@ -11,8 +11,12 @@ import threading
 import zlib
 from contextlib import contextmanager
 from datetime import UTC, datetime, time, timedelta
+from time import thread_time
+from zoneinfo import ZoneInfo
 
 import pytest
+from icalendar import Calendar
+from icalendar.timezone.zoneinfo import ZONEINFO
 
 from app.services import busy, ics_parse
 from app.services.busy import Window, normalise_url, parse_busy, proposals
@@ -27,6 +31,20 @@ def ics(*events: str) -> bytes:
         f"BEGIN:VEVENT\r\nUID:{i}@test\r\n{e}END:VEVENT\r\n" for i, e in enumerate(events)
     )
     return f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:test\r\n{body}END:VCALENDAR\r\n".encode()
+
+
+def processor_seconds(calendar: bytes, refused: str | None = None) -> float:
+    """Processor time of reading ``calendar`` in this thread; with ``refused``, the message it is
+    refused with. Not the wall time of the process of its own: that one has to start first and
+    runs at a lower priority (nice 10), so with every core busy one second of reading there became
+    4 to 8, and a refusal of a millisecond 3.8 s (three test suites at once, CS 2 on PR #39)."""
+    started = thread_time()
+    if refused is None:
+        ics_parse.parse(calendar, NOW, END, ics_parse.limits())
+    else:
+        with pytest.raises(busy.SourceError, match=refused):
+            ics_parse.parse(calendar, NOW, END, ics_parse.limits())
+    return thread_time() - started
 
 
 def test_fr32_only_start_and_end_of_busy_events():
@@ -380,15 +398,13 @@ def test_events_after_the_four_weeks_do_not_stop_earlier_all_day_events():
 def test_an_hourly_event_since_year_1_is_refused_at_once():
     """The library computes every repetition from DTSTART on, before the first one in the four
     weeks comes out: 17 million for this one event (17 s, measured by CS 2). The estimate from the
-    rule refuses it before anything is expanded."""
-    started = busy.clock.monotonic()
+    rule refuses it before anything is expanded: 0.1 ms of processor time, where counting the
+    repetitions one by one up to MAX_OCCURRENCES would take 0.1 s."""
+    hourly = ics("DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY\r\n")
     with pytest.raises(busy.SourceError, match="repeat too often"):
-        parse_busy(
-            ics("DTSTART:00010101T080000\r\nDTEND:00010101T090000\r\nRRULE:FREQ=HOURLY\r\n"),
-            NOW,
-            END,
-        )
-    assert busy.clock.monotonic() - started < 1
+        parse_busy(hourly, NOW, END)
+    # The smallest of three: the first call or a garbage collection may fall into one
+    assert min(processor_seconds(hourly, refused="repeat too often") for _ in range(3)) < 0.01
 
 
 def test_every_minute_through_by_rules_is_refused():
@@ -461,16 +477,13 @@ def test_a_time_zone_that_repeats_hourly_since_1500_is_refused_at_once():
     """The rules of a time zone are expanded when a time in it is converted, from their DTSTART
     on; they count towards the limit like the rules of events (blocker of the third round)."""
     evil = zone("Evil", "+0100", "FREQ=HOURLY").replace("16010101", "15000101")
-    started = busy.clock.monotonic()
+    calendar = ics_in_zone(
+        evil, "DTSTART;TZID=Evil:20261202T140000\r\nDTEND;TZID=Evil:20261202T150000\r\n"
+    )
     with pytest.raises(busy.SourceError, match="repeat too often"):
-        parse_busy(
-            ics_in_zone(
-                evil, "DTSTART;TZID=Evil:20261202T140000\r\nDTEND;TZID=Evil:20261202T150000\r\n"
-            ),
-            NOW,
-            END,
-        )
-    assert busy.clock.monotonic() - started < 1
+        parse_busy(calendar, NOW, END)
+    # As at once as the event since year 1 above
+    assert min(processor_seconds(calendar, refused="repeat too often") for _ in range(3)) < 0.01
 
 
 def test_a_time_zone_that_repeats_every_minute_is_refused():
@@ -563,8 +576,20 @@ def test_a_rule_that_never_matches_is_stopped_by_the_hard_limit(monkeypatch):
     )
     started = busy.clock.monotonic()
     with pytest.raises(busy.SourceError, match="too long"):
-        parse_busy(ics(*[never] * 5), NOW, END)
-    assert busy.clock.monotonic() - started < 3
+        parse_busy(ics(*[never] * 10), NOW, END)  # each one searches until the year 9999
+    # Ending it is wall time: 1.5 s (HARD_SECONDS and half a second to end it), plus the start of
+    # the process, which took up to 4 s with every core busy. Waited for instead of ended, the ten
+    # take far longer than 6 s (11 to 15 s on the laptop of CS 1, 21.6 s at CS 2, review of #45).
+    assert busy.clock.monotonic() - started < 6
+
+
+def weekly_series(count: int, since: int, tzid: str) -> list[str]:
+    """Weekly series at 08:00 since 5 January of ``since``, on the five weekdays in turn."""
+    return [
+        f"DTSTART;TZID={tzid}:{since}0105T080000\r\nDTEND;TZID={tzid}:{since}0105T083000\r\n"
+        f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
+        for i in range(count)
+    ]
 
 
 def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time") -> bytes:
@@ -577,12 +602,7 @@ def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time"
         "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
         "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=3\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
     )
-    events = [
-        f"DTSTART;TZID={tzid}:{since}0105T080000\r\nDTEND;TZID={tzid}:{since}0105T083000\r\n"
-        f"RRULE:FREQ=WEEKLY;BYDAY={['MO', 'TU', 'WE', 'TH', 'FR'][i % 5]}\r\n"
-        for i in range(count)
-    ]
-    return ics_in_zone(zone_text, *events)
+    return ics_in_zone(zone_text, *weekly_series(count, since, tzid))
 
 
 @pytest.mark.parametrize(
@@ -596,21 +616,305 @@ def outlook_series(count: int, since: int, name: str = "W. Europe Standard Time"
 )
 def test_outlook_series_are_read_quickly_with_the_right_times(name):
     """Outlook's own time zone made every series expensive: 40 weekly series since 2010 were
-    refused after 5 seconds. The Windows name is read as Europe/Berlin instead, another name with
-    the same rules as Europe/Zurich."""
-    parse_busy(ics(), NOW, END)  # the fork server starts once; not part of the time (fifth round)
-    started = busy.clock.monotonic()
-    found = parse_busy(outlook_series(40, 2010, name), NOW, END)
-    # Locally about 1 s, on a CI runner 2.4 s; the old code was refused after 5 s.
-    assert busy.clock.monotonic() - started < 4
+    refused after 5 seconds. Its rules are those of Europe/Zurich, so it is read as that zone
+    (KNOWN_RULES); a Windows name would also be read as the zone it stands for (Europe/Berlin).
+
+    So the series cost as much processor time as the same series in Europe/Zurich (Google,
+    Apple): measured factor 1.0, 0.94 to 1.10 with every core busy. Read by the rules from 1970
+    (KNOWN_RULES left out) they cost 10 times as much, by the rules from 1601 (the code before
+    the fourth round) 50 times: 40 series took 46 s instead of 0.9 s."""
+    # 10, not 40: with every core busy, 40 reached PARSE_SECONDS (8 s, where reading stops; the
+    # process itself is ended after HARD_SECONDS, 11 s)
+    calendar = outlook_series(10, 2010, name)
+    found = parse_busy(calendar, NOW, END)  # in a process of its own, as in the app
     # 08:00 in Zurich is 07:00 UTC in winter; Tuesday 1 December at 08:00 is already past (NOW)
     assert found[0] == (utc(2026, 12, 2, 7), utc(2026, 12, 2, 7, 30))
-    assert len(found) == 40 * 4  # each weekday 8 times in four weeks, 40 series over 5 days
+    assert len(found) == 10 * 4  # each series once a week, four weeks
+    same_in_zurich = ics(*weekly_series(10, 2010, "Europe/Zurich"))
+    # Alternately, the smallest of three: another process may slow either down for a moment
+    runs = [(processor_seconds(calendar), processor_seconds(same_in_zurich)) for _ in range(3)]
+    assert min(outlook for outlook, _ in runs) < 3 * min(zurich for _, zurich in runs)
+    # And on its own, in processor time, which does not depend on the load (review of #45 by CS 2):
+    # the ratio does not see both getting slower alike. 0.2 to 0.3 s today; on the 0.25 vCPU of
+    # Azure 40 such series take 4.5 s already (ics_parse.PARSE_SECONDS).
+    assert min(outlook for outlook, _ in runs) < 1.0
+
+
+SYDNEY_FROM_1601 = (
+    "BEGIN:VTIMEZONE\r\nTZID:AUS Eastern Standard Time\r\n"
+    "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1000\r\nTZOFFSETTO:+1100\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+)
+
+
+def test_a_time_zone_of_its_own_is_read_as_fast_as_a_named_one():
+    """Review of #45 by CS 2: a zone that is neither a Windows name nor in KNOWN_RULES (here
+    Sydney's rules under the name Outlook shows) was read by the library's own conversion, which
+    goes through the changes since 1970 for every comparison: 40 weekly series took 9.6 s, more
+    than PARSE_SECONDS. In Outlook's shape it is made from its rules as a zoneinfo zone
+    (ics_parse._zone_of_rules), with the cost and the times of the same series in
+    Australia/Sydney. Without that, it cost ten times as much (counter-check)."""
+    name = "(UTC+10:00) Canberra, Melbourne, Sydney"
+    zone = SYDNEY_FROM_1601.replace("AUS Eastern Standard Time", name)
+    calendar = ics_in_zone(zone, *weekly_series(10, 2010, f'"{name}"'))
+    same_in_sydney = ics(*weekly_series(10, 2010, "Australia/Sydney"))
+    found = parse_busy(calendar, NOW, END)
+    assert found == parse_busy(same_in_sydney, NOW, END)
+    # 08:00 in Sydney in summer (+11) is 21:00 UTC the day before
+    assert found[0] == (utc(2026, 12, 1, 21), utc(2026, 12, 1, 21, 30))
+    runs = [(processor_seconds(calendar), processor_seconds(same_in_sydney)) for _ in range(3)]
+    assert min(own for own, _ in runs) < 3 * min(sydney for _, sydney in runs)
+    assert min(own for own, _ in runs) < 1.0
+
+
+# An Outlook from before 2022 still gives Fiji summer time from November to January; tzdata has
+# had none for Fiji since then.
+FIJI_BEFORE_2022 = (
+    "BEGIN:VTIMEZONE\r\nTZID:Fiji Standard Time\r\n"
+    "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1300\r\nTZOFFSETTO:+1200\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=3SU;BYMONTH=1\r\nEND:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+1200\r\nTZOFFSETTO:+1300\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=2SU;BYMONTH=11\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+)
+
+
+def test_a_windows_name_is_read_as_the_zone_it_stands_for():
+    """Review of #45 by CS 2: the lookup of the Windows names (ics_parse._windows_zones) was
+    untested, since "W. Europe Standard Time" is found by its rules (KNOWN_RULES) as well. By its
+    Windows name a zone is read as tzdata has it, not as the calendar defines it: Fiji without
+    the summer time an older Outlook still writes, which put every busy time in December an hour
+    early. Without the lookup, the times are those of its own rules (counter-check)."""
+    found = parse_busy(
+        ics_in_zone(FIJI_BEFORE_2022, *weekly_series(10, 2010, "Fiji Standard Time")), NOW, END
+    )
+    assert found == parse_busy(ics(*weekly_series(10, 2010, "Pacific/Fiji")), NOW, END)
+    # 08:00 in Fiji (+12) is 20:00 UTC the day before; by its own rules (+13) it would be 19:00
+    assert found[0] == (utc(2026, 12, 1, 20), utc(2026, 12, 1, 20, 30))
+    own_rules = FIJI_BEFORE_2022.replace("Fiji Standard Time", "Customized Time Zone")
+    by_own_rules = parse_busy(
+        ics_in_zone(own_rules, *weekly_series(10, 2010, "Customized Time Zone")), NOW, END
+    )
+    assert by_own_rules[0] == (utc(2026, 12, 1, 19), utc(2026, 12, 1, 19, 30))
+
+
+def vtimezone(
+    standard: tuple[str, str, str],
+    daylight: tuple[str, str, str],
+    more: str = "",
+    winter_from: str | None = None,
+):
+    """A VTIMEZONE as the library reads it, from (offset, RRULE, local time of the change) of its
+    STANDARD and DAYLIGHT; each changes from the other's offset, unless ``winter_from``."""
+    (winter, winter_rule, winter_at), (summer, summer_rule, summer_at) = standard, daylight
+    text = (
+        "BEGIN:VCALENDAR\r\nBEGIN:VTIMEZONE\r\nTZID:Rules of its own\r\n"
+        f"BEGIN:STANDARD\r\nDTSTART:19700101T{winter_at}\r\n"
+        f"TZOFFSETFROM:{winter_from or summer}\r\n"
+        f"TZOFFSETTO:{winter}\r\nRRULE:{winter_rule}\r\nEND:STANDARD\r\n"
+        f"BEGIN:DAYLIGHT\r\nDTSTART:19700101T{summer_at}\r\nTZOFFSETFROM:{winter}\r\n"
+        f"TZOFFSETTO:{summer}\r\nRRULE:{summer_rule}\r\nEND:DAYLIGHT\r\n"
+        f"{more}END:VTIMEZONE\r\nEND:VCALENDAR\r\n"
+    )
+    return Calendar.from_ical(text).walk("VTIMEZONE")[0]
+
+
+YEARLY = "FREQ=YEARLY;INTERVAL=1;"
+SYDNEY_RULES = (
+    ("+1000", YEARLY + "BYDAY=1SU;BYMONTH=4", "030000"),
+    ("+1100", YEARLY + "BYDAY=1SU;BYMONTH=10", "020000"),
+)
+
+
+@pytest.mark.parametrize(
+    ("standard", "daylight"),
+    [
+        SYDNEY_RULES,
+        (
+            ("-0330", YEARLY + "BYDAY=1SU;BYMONTH=11", "020000"),
+            ("-0230", YEARLY + "BYDAY=2SU;BYMONTH=3", "020000"),
+        ),
+        (
+            ("+1030", "FREQ=YEARLY;BYDAY=1SU;BYMONTH=4", "020000"),
+            ("+1100", "FREQ=YEARLY;BYDAY=1SU;BYMONTH=10", "020000"),
+        ),
+        (
+            ("+0000", YEARLY + "BYDAY=-1SU;BYMONTH=10", "020000"),
+            ("+0100", YEARLY + "BYDAY=-1SU;BYMONTH=3", "010000"),
+        ),
+        (
+            ("-0400", YEARLY + "BYDAY=4SA;BYMONTH=4", "230000"),
+            ("-0300", YEARLY + "BYDAY=+1SA;BYMONTH=9", "233000"),
+        ),
+        (
+            ("+0530", YEARLY + "BYDAY=3WE;BYMONTH=2", "011530"),
+            ("+0630", YEARLY + "BYDAY=-1FR;BYMONTH=8", "004500"),
+        ),
+    ],
+    ids=["Sydney", "Newfoundland", "half an hour", "last Sunday", "Saturday", "seconds"],
+)
+def test_a_zone_made_from_its_rules_has_the_times_the_library_reads(standard, daylight):
+    """The zone of _zone_of_rules against the library's own reading of the same VTIMEZONE for a
+    year, in local time (both readings of the hour that comes twice) and from UTC: every 15
+    minutes from the day before a change to the day after it, every 3 hours in between. Not in
+    the hour skipped in spring: there the zone reads a time as before the change, as a named zone
+    does (Australia/Sydney), the library's own reading as after it."""
+    component = vtimezone(standard, daylight)
+    made, read = ics_parse._zone_of_rules(component), ZONEINFO().create_timezone(component)
+    assert isinstance(made, ics_parse.ZoneInfo)
+    days = [datetime(2026, 1, 1) + timedelta(days=n) for n in range(366)]
+    offsets = [day.replace(tzinfo=made).utcoffset() for day in days]
+    near = {n + k for n in range(365) if offsets[n] != offsets[n + 1] for k in (-1, 0, 1)}
+    assert len(near) == 6  # two changes, each with the day before and after
+    for n, day in enumerate(days[:-1]):
+        for quarter in range(0, 96, 1 if n in near else 12):
+            moment = day + timedelta(minutes=15 * quarter)
+            exists = moment.replace(tzinfo=made).astimezone(UTC).astimezone(made)
+            if exists.replace(tzinfo=None) == moment:
+                for fold in (0, 1):
+                    assert (
+                        moment.replace(tzinfo=made, fold=fold).utcoffset()
+                        == moment.replace(tzinfo=read, fold=fold).utcoffset()
+                    ), moment
+            instant = moment.replace(tzinfo=UTC)
+            local = instant.astimezone(made).replace(tzinfo=None)
+            assert local == instant.astimezone(read).replace(tzinfo=None), instant
+
+
+LAST_SUNDAY_OF_OCTOBER = YEARLY + "BYDAY=-1SU;BYMONTH=10"
+
+
+@pytest.mark.parametrize(
+    ("standard_rule", "at", "more"),
+    [
+        (YEARLY + "BYMONTHDAY=21;BYMONTH=9", "030000", ""),  # a date, not a weekday (Iran)
+        (YEARLY + "BYDAY=-2SU;BYMONTH=10", "030000", ""),  # POSIX knows only the last
+        (YEARLY + "BYDAY=5SU;BYMONTH=10", "030000", ""),  # not every October has a fifth
+        (LAST_SUNDAY_OF_OCTOBER + ";UNTIL=20300101T000000Z", "030000", ""),
+        (LAST_SUNDAY_OF_OCTOBER + ";COUNT=99", "030000", ""),
+        (YEARLY + "BYDAY=-1SU;BYMONTH=10,11", "030000", ""),
+        (LAST_SUNDAY_OF_OCTOBER + ";BYHOUR=3", "030000", ""),
+        ("FREQ=YEARLY;INTERVAL=2;BYDAY=-1SU;BYMONTH=10", "030000", ""),
+        ("FREQ=DAILY;BYDAY=-1SU;BYMONTH=10", "030000", ""),  # yearly only
+        (LAST_SUNDAY_OF_OCTOBER, "030000Z", ""),  # the change in UTC, not in local time
+        # The same day as the change to summer time: POSIX would take summer time all year, the
+        # library standard time (review of #45 by CS 2)
+        (YEARLY + "BYDAY=-1SU;BYMONTH=3", "030000", ""),
+        (
+            LAST_SUNDAY_OF_OCTOBER,
+            "030000",
+            "BEGIN:STANDARD\r\nDTSTART:19500101T000000\r\nTZOFFSETFROM:+0100\r\n"
+            "TZOFFSETTO:+0100\r\nEND:STANDARD\r\n",
+        ),
+        (
+            LAST_SUNDAY_OF_OCTOBER,
+            "030000",
+            "BEGIN:DAYLIGHT\r\nDTSTART:19500402T020000\r\nTZOFFSETFROM:+0100\r\n"
+            "TZOFFSETTO:+0200\r\nRRULE:FREQ=YEARLY;BYDAY=1SU;BYMONTH=4;UNTIL=19600101T000000Z\r\n"
+            "END:DAYLIGHT\r\n",
+        ),
+    ],
+    ids=[
+        "date",
+        "-2SU",
+        "5SU",
+        "UNTIL",
+        "COUNT",
+        "two months",
+        "BYHOUR",
+        "every two years",
+        "daily",
+        "in UTC",
+        "same month",
+        "second STANDARD",
+        "second DAYLIGHT",
+    ],
+)
+def test_a_zone_in_another_shape_is_left_to_the_library(standard_rule, at, more):
+    """Only Outlook's shape is made by _zone_of_rules; anything else POSIX cannot say, or says
+    differently, is read by the library as before (from 1970, prepare)."""
+    component = vtimezone(
+        ("+0100", standard_rule, at), ("+0200", YEARLY + "BYDAY=-1SU;BYMONTH=3", "020000"), more
+    )
+    assert ics_parse._zone_of_rules(component) is None
+
+
+def test_a_zone_whose_offsets_do_not_meet_is_left_to_the_library():
+    """The STANDARD changes from +0300, but the DAYLIGHT to +0200: no zone POSIX can write."""
+    component = vtimezone(
+        ("+0100", LAST_SUNDAY_OF_OCTOBER, "030000"),
+        ("+0200", YEARLY + "BYDAY=-1SU;BYMONTH=3", "020000"),
+        winter_from="+0300",
+    )
+    assert ics_parse._zone_of_rules(component) is None
+
+
+def test_in_the_hour_skipped_in_spring_a_zone_of_its_own_reads_like_a_named_one():
+    """Review of #45 by CS 2: the comparison above leaves this hour out. In it the zone of
+    _zone_of_rules reads a time as before the change, like Australia/Sydney; the library's own
+    reading took it as after the change."""
+    component = vtimezone(*SYDNEY_RULES)
+    made, read = ics_parse._zone_of_rules(component), ZONEINFO().create_timezone(component)
+    for minutes in (0, 15, 30, 45):
+        skipped = datetime(2026, 10, 4, 2, minutes)  # 02:00 becomes 03:00 in Sydney that day
+        for fold in (0, 1):
+            assert (
+                skipped.replace(tzinfo=made, fold=fold).utcoffset()
+                == skipped.replace(tzinfo=ZoneInfo("Australia/Sydney"), fold=fold).utcoffset()
+            )
+        assert skipped.replace(tzinfo=made).utcoffset() == timedelta(hours=10)
+        assert skipped.replace(tzinfo=read).utcoffset() == timedelta(hours=11)
+
+
+def test_a_zone_that_zoneinfo_refuses_is_left_to_the_library(monkeypatch):
+    """Review of #45 by CS 2: should zoneinfo ever refuse a rule (no such rule is known today),
+    the library reads the zone, instead of the whole calendar failing as no calendar."""
+
+    def refused(name: str, rule: str):
+        raise ValueError("Malformed transition rule in TZ string")
+
+    monkeypatch.setattr(ics_parse, "_rule_zone", refused)
+    zone = ics_parse._Zones().create_timezone(vtimezone(*SYDNEY_RULES))
+    assert not isinstance(zone, ZoneInfo)
+    assert datetime(2026, 12, 2, 8, tzinfo=zone).utcoffset() == timedelta(hours=11)
+
+
+NEVER_MOVES_ON = (
+    "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n"
+    "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+0200\r\nTZOFFSETTO:+0100\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=0;BYDAY=1SU;BYMONTH=4\r\nEND:STANDARD\r\n"
+    "BEGIN:DAYLIGHT\r\nDTSTART:16010101T020000\r\nTZOFFSETFROM:+0100\r\nTZOFFSETTO:+0200\r\n"
+    "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=1SU;BYMONTH=10\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n"
+)
+
+
+@pytest.mark.parametrize(
+    "calendar",
+    [
+        ics_in_zone(
+            NEVER_MOVES_ON,
+            "DTSTART;TZID=Customized Time Zone:20261202T080000\r\n"
+            "DTEND;TZID=Customized Time Zone:20261202T090000\r\n",
+        ),
+        ics(
+            "DTSTART:20261202T080000Z\r\nDTEND:20261202T090000Z\r\nRRULE:FREQ=DAILY;INTERVAL=0\r\n"
+        ),
+    ],
+    ids=["time zone", "event"],
+)
+def test_a_rule_that_never_moves_on_is_refused(calendar):
+    """Review of #45 by CS 2: INTERVAL=0 in a time zone made the library search forever; only
+    HARD_SECONDS ended it, and the process was taken for 11 s. Such a rule is broken and refused
+    before anything is read, in a time zone as in an event."""
+    with pytest.raises(busy.SourceError, match="does not lead to a calendar"):
+        parse_busy(calendar, NOW, END)
 
 
 def test_another_time_zone_with_rules_since_1601_starts_in_1970():
-    """Rules no zone in KNOWN_RULES has (here Australia's, offsets of Sydney): expanded from 1970
-    instead of 1601, with the same times today."""
+    """Rules no zone in KNOWN_RULES has (here Australia's, offsets of Sydney): moved to 1970
+    instead of 1601, with the same times today. The library expands them only where they are not
+    in Outlook's shape; this zone is made by _zone_of_rules (see above)."""
     zone = (
         "BEGIN:VTIMEZONE\r\nTZID:Customized Time Zone\r\n"
         "BEGIN:STANDARD\r\nDTSTART:16010101T030000\r\nTZOFFSETFROM:+1100\r\nTZOFFSETTO:+1000\r\n"

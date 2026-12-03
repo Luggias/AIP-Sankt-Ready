@@ -10,7 +10,9 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app import repositories
 from app.main import app
+from domain.types import Track
 from tests.api.conftest import Outbox, sign_up
 
 SEARCH = {"track": "consulting", "format": "case_study", "languages": "de"}
@@ -127,6 +129,27 @@ def test_49_slots_from_before_are_found_by_the_profile(
     for criteria in ({}, {"track": "law"}, {"languages": "en"}):
         assert found(anna, **criteria) == [("Eva Egli", old)]
     assert found(anna, track="private_equity") == []
+
+
+def test_56_the_domain_slot_carries_track_and_languages(
+    client: TestClient, outbox: Outbox, db: Session
+):
+    """Review of #65: to_domain_slot passes the slot's track and languages on to BWL 1's
+    find_partners, otherwise every slot would count as one from before #49. The track as a Track
+    (a text never equals one), the languages as a frozenset (the frozen Slot stays hashable); a
+    slot from before #49 gets None and an empty set."""
+    eva = student(outbox, "Eva Egli", tracks=["law", "consulting"])
+    new = publish(eva, 2, track="law", languages=["en"])["id"]
+    old = publish(eva, 3, track="consulting")["id"]
+    db.execute(update(m.Slot).where(m.Slot.id == old).values(track=None, languages=[]))
+    db.commit()
+    db.expire_all()
+    slots = [repositories.to_domain_slot(db.get(m.Slot, i), booked=False) for i in (new, old)]
+    assert [(s.track, s.languages) for s in slots] == [
+        (Track.LAW, frozenset({"en"})),
+        (None, frozenset()),
+    ]
+    assert len(set(slots)) == 2  # hashable
 
 
 def test_49_overview_and_session_show_the_slots_track_and_languages(

@@ -14,7 +14,8 @@ query too.
 
 Since #49 the track and languages of each slot decide, not those of the profile: a slot fits when
 it is for the searched track and shares a language with the search (rules.slot_fits). Until BWL 1's
-find_partners compares them itself (#56), the slots are narrowed here before it runs.
+find_partners compares them itself (#56), the slots are narrowed here before it runs;
+to_domain_slot already passes track and languages on to it (review of #65).
 """
 
 from datetime import timedelta
