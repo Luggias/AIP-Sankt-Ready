@@ -175,3 +175,35 @@ Firmennamen mit `normalize_firm()`, bevor sie mein Modul aufruft.
 **Gelernt:** Dokumentation veraltet, wenn sich der Code ändert: Nach dem Regelwechsel am 27.11.
 beschrieben Docstring, Testkommentare und sogar mein KI-Log noch die alte Regel. Reviewer, die Code
 und Log zusammen lesen, finden solche Widersprüche; grüne Tests finden sie nicht.
+
+---
+
+## 2026-12-03: Track und Sprachen pro Slot (#56, FR-5)
+
+**Werkzeug:** Claude Code (Opus 5.5), Claude (Chat)
+**Prompt (gekürzt):**
+> Issue #56: `Slot` bekommt `track` und `languages` mit Standardwerten; `find_partners` prüft beide
+> am Slot, pro Feld mit Rückfall auf das Profil für alte Slots; die Prüfung am Profil fällt weg.
+> Plan zuerst, keinen Test ändern, nichts committen.
+
+**Was zurückkam:** Neue Hilfsfunktion `_slot_fits`, `_meets_criteria` ohne Track und Sprachen,
+zwei Felder in `domain/types.py`. 29 Tests grün, Coverage von `matching.py` 100 %, Ruff sauber,
+ganze Testsuite 993 passed, 31 skipped (Datenbanktests ohne `TEST_DATABASE_URL`).
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Code im Issue nachgefragt, was gilt, wenn bei einem alten Slot nur eines der beiden
+  Felder gesetzt ist; die Rückfallregel gilt pro Feld.
+- Tests zuerst (M-24 bis M-29), rot committet (`f28b943`). Der Pre-Commit-Hook lässt rote Tests
+  nicht durch, darum dieser eine Commit mit `--no-verify`, nicht gepusht.
+- Ersten Diff von `types.py` abgelehnt: Kommentar 105 Zeichen statt höchstens 100 (Ruff E501).
+- Mutationstest auf die neue Logik: 8 von 8 eingebauten Fehlern erkannt.
+
+**Fehler / Debugging:** `python -m pytest` fand pytest nicht: `.venv` war im neuen Terminal nicht
+aktiviert (`source .venv/bin/activate`).
+
+**Hinweis an CS 1:** `app/repositories.py` (`to_domain_slot`) übergibt Track und Sprachen aus der
+Datenbank noch nicht an `Slot`. Ohne diese Zuordnung gelten alle Slots aus der Datenbank als alt,
+sobald der Übergangsfilter in `rules.py` wegfällt. Gefunden vom Agent, nicht von mir geändert.
+
+**Gelernt:** Der Agent hat eine Lücke ausserhalb seiner Aufgabe gemeldet statt fremden Code zu
+ändern; die Grenze im Prompt hat gewirkt.
