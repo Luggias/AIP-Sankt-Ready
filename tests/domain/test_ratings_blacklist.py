@@ -21,6 +21,7 @@ from domain.ratings_blacklist import (
     SUB_SCORE_REQUIRED,
     SUB_SCORES,
     Status,
+    _is_performance,
     mutual_no_shows,
     performance_of,
     point_from_rating,
@@ -1189,12 +1190,20 @@ def test_fr16_performance_with_one_decimal_is_valid(value):
 
 @pytest.mark.parametrize(
     "value",
-    [3.75, 5.5, 5.1, 0.9, 0.0, 3.05, float("nan"), float("inf"), float("-inf"), 1e400, "3.5"],
+    [3.75, 5.5, 5.1, 0.9, 0.0, 3.05, float("nan"), float("inf"), float("-inf"), 1e308, "3.5"],
 )
 def test_fr16_performance_outside_the_rule_is_invalid(value):
     """3.75 kann aus dem Sheet nicht entstehen (eine Stelle), 5.5 und 0.9 liegen
     ausserhalb; NaN, unendlich und Text sind kaputte Eingaben."""
     assert validate_rating(rating(perf=value), BOOKING, []) == [PERFORMANCE_INVALID]
+
+
+@pytest.mark.parametrize("value", [10**400, -(10**400)])
+def test_fr16_performance_check_does_not_crash_on_a_huge_number(value):
+    """Code-Review: Die Bereichsprüfung kommt vor jeder Umwandlung in einen float.
+    Direkt getestet, damit die Korrektur auch ohne die Übergangsregel für ganze
+    Zahlen in validate_rating (fällt mit #53 weg) abgesichert bleibt."""
+    assert _is_performance(value) is False
 
 
 @pytest.mark.parametrize("value", [6, 0, -1, True, 10**400, -(10**400)])

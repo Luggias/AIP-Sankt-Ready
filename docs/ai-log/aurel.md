@@ -1301,8 +1301,36 @@ fünf Kleinigkeiten; Rundung, Schalter, Privatsphäre und `types.py` hat er als 
 5. Veralteten Kommentar in `validate_rating` korrigiert.
 6. `docs/test-plan.md` nachgeführt (148 Testfunktionen, #58).
 
-Gegenprobe mit 4 eingebauten Fehlern: 3 gefunden; der vierte (float-Umwandlung vor der Bereichsprüfung) ist
-gleichwertig, weil ganze Zahlen ausserhalb 1–5 jetzt schon vorher mit der alten Meldung abgelehnt werden.
+Gegenprobe mit 4 eingebauten Fehlern: 3 gefunden; der vierte (float-Umwandlung vor der Bereichsprüfung) blieb
+zuerst unentdeckt, weil ganze Zahlen ausserhalb 1–5 schon vorher mit der alten Meldung abgelehnt werden.
+`/code-review` empfahl darum einen direkten Test von `_is_performance(10**400)`, damit die Korrektur auch
+ohne diese Übergangsregel abgesichert bleibt; ergänzt, jetzt wird auch der vierte gefunden. Ausserdem ist `1e400` in Python einfach unendlich
+(doppelter Testfall), ersetzt durch `1e308`.
+
+Fehlermeldung vorher (Test über die API):
+```
+E       OverflowError: int too large to convert to float
+domain/ratings_blacklist.py:534: OverflowError
+```
+
+Kern des Diffs:
+```diff
+-    if not math.isfinite(value) or not 1 <= value <= 5:
++    # the range first: it also refuses NaN, +-inf and a huge int without converting it
++    if not 1 <= value <= 5:
+         return False
+     return value * 10 == round(value * 10)
+ ...
+-    elif rating.performance is None or not all(
+-        _is_score(getattr(rating, f)) for f in PUBLIC_SCORES
+-    ):
++    elif (
++        rating.performance is None
++        or (isinstance(rating.performance, int) and not _is_score(rating.performance))
++        or not all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
++    ):
+         errors.append("All four scores must be whole numbers from 1 to 5.")
+```
 
 **Was ich geprüft oder korrigiert habe:**
 - Vor dem Umsetzen nach neuen Kommentaren geschaut; vor dem Push das Ergebnis zeigen lassen.
