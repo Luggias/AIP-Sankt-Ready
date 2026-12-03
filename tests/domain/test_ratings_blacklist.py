@@ -12,14 +12,17 @@ import pytest
 
 from domain.ratings_blacklist import (
     NO_SHOW_NEEDS_AGREED_SETUP,
+    PERFORMANCE_INVALID,
     SUB_COMMENT_MAX,
     SUB_CRITERIA,
     SUB_FEEDBACK,
     SUB_GENERAL,
     SUB_SCALE,
+    SUB_SCORE_REQUIRED,
     SUB_SCORES,
     Status,
     mutual_no_shows,
+    performance_of,
     point_from_rating,
     ratings_with_scores,
     scores,
@@ -1117,3 +1120,162 @@ def test_fr13_empty_track_counts_as_no_track():
     assert validate_sub_feedback(False, "", {"model_setup": OK}, slot_format=Format.CASE) == [
         "Choose the track the feedback is for."
     ]
+
+
+# --- Issue #58: Performance als Mittelwert des Feedback-Sheets (FR-13, FR-16) ---
+
+# Ben bewertet Annas Consulting-Case: vier Scores, ein Kriterium nur mit Kommentar.
+SHEET = {
+    "structuring": {"score": 4, "comment": "Clear structure."},
+    "math": {"score": 3},
+    "synthesis": {"score": 4},
+    "communication": {"score": 3},
+    "creativity": {"comment": "Good ideas."},
+}
+
+
+def test_fr13_performance_is_the_mean_of_the_sheet_scores():
+    """#58 (Weekly 2.12.): (4 + 3 + 4 + 3) / 4 = 3.5. Alle vergebenen Scores
+    zählen gleich, auch Communication; ein Kriterium nur mit Kommentar zählt nicht."""
+    assert performance_of(SHEET) == 3.5
+
+
+def test_fr13_performance_of_one_score():
+    assert performance_of({"math": {"score": 2}}) == 2.0
+
+
+@pytest.mark.parametrize(
+    "given, expected",
+    [
+        ((4, 3, 3, 3), 3.3),  # 3.25: Pythons round() gäbe 3.2
+        ((3, 2, 2, 2), 2.3),  # 2.25: round() gäbe 2.2
+        ((3, 3, 3, 2), 2.8),  # 2.75
+        ((4, 3, 3), 3.3),  # 3.333...
+        ((4, 4, 3), 3.7),  # 3.666...
+        ((4, 3, 3, 3, 3, 3, 3, 3), 3.1),  # 3.125
+        ((4, 4, 4, 3, 3, 3, 3, 3), 3.4),  # 3.375
+    ],
+)
+def test_fr13_performance_is_rounded_half_up_to_one_decimal(given, expected):
+    """#58: kaufmännisch auf eine Stelle (3.25 -> 3.3), Entscheid BWL 3 nach dem
+    Vorschlag von CS 1."""
+    keys = SUB_FEEDBACK[Format.CASE][Track.CONSULTING]
+    points = {k: {"score": s} for k, s in zip(keys, given, strict=False)}
+    assert performance_of(points) == expected
+
+
+@pytest.mark.parametrize(
+    "points",
+    [None, {}, {"creativity": {"comment": "Good ideas."}}, {"math": {"score": None}}],
+)
+def test_fr13_performance_without_any_score_is_none(points):
+    assert performance_of(points) is None
+
+
+def test_fr13_performance_of_a_sheet_is_valid_in_validate_rating():
+    """Was performance_of liefert, nimmt validate_rating an."""
+    keys = SUB_FEEDBACK[Format.CASE][Track.CONSULTING]
+    for given in [(4, 3, 3, 3), (1,), (5, 5), (2, 3, 3), (1, 2, 2, 2, 2, 2, 2, 2)]:
+        points = {k: {"score": s} for k, s in zip(keys, given, strict=False)}
+        assert validate_rating(rating(perf=performance_of(points)), BOOKING, []) == [], given
+
+
+@pytest.mark.parametrize("value", [3.7, 1.0, 5.0, 3.0, 4, 1.1, 2.3])
+def test_fr16_performance_with_one_decimal_is_valid(value):
+    """#58: Die Performance ist eine Zahl von 1.0 bis 5.0 mit höchstens einer
+    Nachkommastelle. Alte Bewertungen mit ganzen Zahlen (4) bleiben gültig."""
+    assert validate_rating(rating(perf=value), BOOKING, []) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [3.75, 5.5, 5.1, 0.9, 0.0, 6, 3.05, True, float("nan"), float("inf"), "3.5"],
+)
+def test_fr16_performance_outside_the_rule_is_invalid(value):
+    """3.75 kann aus dem Sheet nicht entstehen (eine Stelle), 5.5 und 0.9 liegen
+    ausserhalb; True, NaN, unendlich und Text sind kaputte Eingaben."""
+    assert validate_rating(rating(perf=value), BOOKING, []) == [PERFORMANCE_INVALID]
+
+
+def test_fr13_every_value_performance_of_can_give_is_valid():
+    """Alle 41 Werte von 1.0 bis 5.0 in Zehnteln, genau so, wie performance_of
+    sie als float liefert."""
+    for tenths in range(10, 51):
+        assert validate_rating(rating(perf=tenths / 10), BOOKING, []) == [], tenths
+
+
+def test_fr13_missing_performance_keeps_the_old_message():
+    """Übergang: Bis die App das Feld für die Performance entfernt (#53), prüfen ihre
+    Tests diesen Wortlaut; die neue Meldung gilt nur für einen falschen Wert."""
+    assert validate_rating(rating(perf=None), BOOKING, []) == [
+        "All four scores must be whole numbers from 1 to 5."
+    ]
+
+
+def test_fr13_public_scores_stay_whole_numbers():
+    """Nur die Performance wird eine Dezimalzahl; die drei öffentlichen Scores
+    bleiben ganze Zahlen 1-5."""
+    assert validate_rating(rating(e=3.5, perf=3.5), BOOKING, []) != []
+
+
+def test_fr26_no_show_with_a_decimal_performance_is_invalid():
+    bad = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True, performance=3.5)
+    assert validate_rating(bad, BOOKING, []) != []
+
+
+def test_fr15_decimal_performance_does_not_change_the_public_scores():
+    """FR-16: Die Performance ist privat und zählt nicht zu den öffentlichen Scores."""
+    plain = [rating(p=5), rating(p=4), rating(p=3)]
+    decimal = [rating(p=5, perf=3.5), rating(p=4, perf=1.3), rating(p=3, perf=4.8)]
+    assert scores(decimal) == scores(plain)
+    assert ratings_with_scores(decimal) == 3
+
+
+@pytest.mark.parametrize("points", [None, {}, {"creativity": {"comment": "Good ideas."}}])
+def test_fr13_sheet_needs_at_least_one_score(points):
+    """#58 (Weekly 2.12.): Ohne No-Show braucht mindestens ein Kriterium einen
+    Score, sonst gibt es keine Performance. Nur Kommentare reichen nicht."""
+    errors = validate_sub_feedback(
+        False, Track.CONSULTING, points, slot_format=Format.CASE, require_score=True
+    )
+    assert errors == [SUB_SCORE_REQUIRED]
+
+
+def test_fr13_sheet_with_one_score_is_valid():
+    errors = validate_sub_feedback(
+        False, Track.CONSULTING, SHEET, slot_format=Format.CASE, require_score=True
+    )
+    assert errors == []
+
+
+def test_fr26_no_show_needs_no_score_in_the_sheet():
+    """Bei einem No-Show bleibt das Sheet leer, wie bisher."""
+    assert validate_sub_feedback(True, None, {}, slot_format=Format.CASE, require_score=True) == []
+
+
+def test_fr13_an_invalid_score_gives_one_message_not_two():
+    """Ein Score 7 ist falsch, aber gegeben: nur die Meldung zum Score."""
+    errors = validate_sub_feedback(
+        False, Track.IB, {"model_setup": {"score": 7}}, slot_format=Format.CASE, require_score=True
+    )
+    assert errors == ["Each feedback point has a score from 1 to 5."]
+
+
+@pytest.mark.parametrize("fmt, track", [("interview", Track.IB), (Format.CASE, "banking")])
+def test_fr13_missing_score_is_reported_before_track_and_format_are_read(fmt, track):
+    assert validate_sub_feedback(False, track, {}, slot_format=fmt, require_score=True) == [
+        SUB_SCORE_REQUIRED
+    ]
+
+
+def test_fr13_score_is_not_required_by_default_for_the_transition():
+    """Übergang (Entscheid BWL 3): Das heutige Formular und die API-Tests der App
+    schicken Bewertungen ohne Sheet. Ohne require_score bleibt die alte Regel, damit
+    main grün bleibt; CS 2 schaltet die Pflicht in #53 ein."""
+    assert validate_sub_feedback(False, None, {}, slot_format=Format.CASE) == []
+
+
+def test_fr13_require_score_must_be_named():
+    """Ein Schalter nur mit Namen, damit niemand ihn aus Versehen setzt."""
+    with pytest.raises(TypeError):
+        validate_sub_feedback(False, Track.IB, {}, Format.CASE, True)
