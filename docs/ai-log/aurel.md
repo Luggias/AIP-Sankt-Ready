@@ -478,7 +478,14 @@ sie einen No-Show-Punkt hat. Die Meldende (A) behält ihren Freifall.
 
 **Fehler / Debugging:** –
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** `/code-review` vor dem Push ist sehr hilfreich. Obwohl alle Tests grün waren und die Coverage
+bei 100 % lag, fand es echte Fehler: `point_from_rating` hätte bei einer falschen Buchung einen Punkt mit
+Daten zweier verschiedener Sessions erzeugt (#3), und eine leere Rückmeldung aus der Datenbank hätte
+`validate_rating` abstürzen lassen (#6). Die Tests prüfen nur, woran ich beim Schreiben gedacht habe; das
+Code-Review schaut unabhängig auf den Code und findet auch Fälle, an die ich nicht gedacht habe. Nicht jeder
+Befund ist berechtigt (#1, #5, #7 habe ich begründet nicht übernommen), darum bewerte ich jeden selbst. Seither
+lasse ich es vor jedem Push laufen, und es hat in fast jeder Runde noch etwas gefunden, das ich ausbessern
+konnte.
 
 ---
 
@@ -1173,3 +1180,163 @@ Feedbackbogen mit Score, Ankern und Kommentar gemacht, der für die bewertete Pe
 Umgekehrt habe ich in seiner Änderung beim Durchsehen einen Fehler gefunden (Windows-Zeilenumbrüche wurden
 abgelehnt). So verbessert man eine Idee gemeinsam Schritt für Schritt, statt dass jede Person allein eine fertige
 Lösung liefert. Die offene Frage zu Law gebe ich deshalb bewusst an die Gruppe weiter.
+
+---
+---
+
+# Issue #58: Performance als Mittelwert des Feedback-Sheets (FR-13, FR-16)
+
+Ab hier arbeite ich an Issue #58 (von CS 1, 02.12.2026, Domain-Teil von #53), Branch
+`bwl3/performance-mean`.
+
+## 2026-12-03: Start von Issue #58, das Problem und die Entscheide
+
+**Werkzeug:** Claude Code (Opus 5.5)
+**Prompt (gekürzt):**
+> ja, gehe Issue #58 mit mir durch … erkläre mir kurz, wie das öffentliche Rating aufgebaut ist; wie
+> kann es dazu kommen, dass Zahlen mit Nachkommastellen eingetragen werden? … ja passt, setze es so um
+
+**Problem:** Im Weekly vom 2.12. wurde entschieden, dass die Performance nicht mehr separat eingegeben
+wird, sondern der Mittelwert der Scores im Feedback-Sheet ist (FR-13, #36). Ohne No-Show muss dafür
+mindestens ein Kriterium einen Score haben. Heute verlangt `validate_rating` die Performance als ganze
+Zahl 1–5, und im Sheet ist jedes Kriterium frei. CS 2 baut die App in #53 und braucht meinen Teil
+vorher.
+
+**Wie die Bewertung aufgebaut ist (zum Verständnis):**
+- **Öffentliche Scores** (Punctuality, Engagement, Preparation): ganze Zahlen 1–5, angeklickt;
+  `scores()` zeigt den Durchschnitt über alle erhaltenen Bewertungen. Daran ändert #58 nichts.
+- **Teilfeedback** (Kriterien des Sheets): pro Kriterium ein ganzer Score 1–5 und/oder ein Kommentar.
+- **Performance**: neu von `performance_of()` aus den Scores des Sheets **einer** Bewertung berechnet,
+  z. B. (4 + 3 + 4 + 3) / 4 = 3.5. Darum braucht das Feld eine Dezimalzahl; eingegeben wird sie nie.
+
+**Entscheide (BWL 3, nach den Vorschlägen von CS 1 im Issue):**
+- Alle vergebenen Scores zählen gleich, auch Presence und Communication.
+- Kaufmännisch auf eine Stelle gerundet (3.25 → 3.3). Python rundet mit `round` anders (3.25 → 3.2),
+  darum mit `Decimal` aus der Standardbibliothek.
+- `Rating.performance` wird in `domain/types.py` (CS 1) zu `float | None`; die eine Zeile ändere ich im
+  PR und hebe sie für CS 1 hervor.
+- Meldung ohne Score: «Give at least one point of the feedback sheet a score.»
+- `validate_rating` prüft die Performance als 1.0–5.0 mit höchstens einer Nachkommastelle. Ob sie wirklich
+  der Mittelwert ist, kann das Modul nicht prüfen (`Rating` kennt das Sheet nicht); die App setzt sie
+  immer mit `performance_of`, nie aus der Anfrage.
+
+**Was ich geprüft oder korrigiert habe:** _(selbst ergänzen)_
+
+**Fehler / Debugging:** –
+
+**Gelernt:** _(selbst ergänzen)_
+
+## 2026-12-03: `performance_of`, Pflicht-Score mit Schalter, Performance als Dezimalzahl (FR-13, FR-16, Issue #58)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff
+**Prompt (gekürzt):**
+> mache einen Schalter; markiere aber Lukas dann im Issue oder PR und sag ihm explizit, dass ein Schalter
+> drin ist; er kann diesen dann gerne entfernen, aber es benötigt ihn für die CI
+
+**Ausgangslage:** Vor dem Schreiben der Tests zeigte sich: Die App ruft `validate_sub_feedback` bei jeder
+Bewertung auf, und das heutige Formular sowie die API-Tests von CS 2 schicken Bewertungen ohne Sheet (die
+Performance ist dort noch ein eigenes Feld). Mit dem Pflicht-Score sofort wären sie alle abgelehnt worden,
+die CI dieses PRs wäre rot, und er könnte nicht vor #53 gemergt werden.
+
+**Was zurückkam** (Tests zuerst, alle rot):
+- `performance_of(points)`: Mittelwert der vergebenen Scores, kaufmännisch auf eine Stelle; ohne Score `None`.
+- `validate_sub_feedback(..., require_score=False)`: Mit `require_score=True` braucht ohne No-Show mindestens
+  ein Kriterium einen Score (`SUB_SCORE_REQUIRED`); nur Kommentare reichen nicht. Standardmässig aus.
+- `validate_rating`: Performance 1.0–5.0 mit höchstens einer Nachkommastelle (`PERFORMANCE_INVALID`), alte
+  ganze Zahlen gültig; die drei öffentlichen Scores bleiben ganze Zahlen. Fehlt die Performance, bleibt die
+  alte Meldung, weil die API-Tests der App diesen Wortlaut prüfen.
+- `domain/types.py` (CS 1): `performance: float | None`.
+- Hinweis für den Einbau im Modulkopf: Performance immer mit `performance_of` setzen, nie aus der Anfrage;
+  den Schalter in #53 einschalten.
+- Gegenprobe mit 11 eingebauten Fehlern; zwei blieben zuerst unentdeckt (siehe unten), danach alle gefunden.
+
+**Fehler / Debugging:**
+- Zuerst mit `Decimal` gerundet. Ein Test der Gruppe (`tests/domain/test_types.py`) erlaubt in `domain/` nur
+  bestimmte Module, `decimal` gehört nicht dazu. Statt die Liste von CS 1 zu ändern, rechnet `performance_of`
+  jetzt mit ganzen Zahlen in Zehnteln: 13 / 4 → 33 → 3.3. Das ist exakt, weil alle Scores ganze Zahlen sind.
+- Die Annahme «1.1 × 10 ergibt als float 11.000000000000002» war falsch: Die Gegenprobe zeigte, dass der
+  exakte Vergleich für alle 41 Werte von 1.0 bis 5.0 aufgeht. Die Toleranz ist wieder entfernt; ein Test
+  prüft jetzt alle 41 Werte.
+- Ein Test prüfte bei fehlender Performance nur «irgendein Fehler»; jetzt prüft er die genaue Meldung.
+- `/code-review` vor dem Push: Die Datenbankspalte der App ist noch eine Ganzzahl und würde 3.5 still als 4
+  speichern; das ist Teil von #53, steht jetzt aber deutlich im Hinweis für den Einbau (erst die Spalte, dann
+  `performance_of`, zugleich den Schalter einschalten). Übernommen: `performance_of` zählt nur gültige Scores
+  und stürzt bei Text nicht ab; zwei Tests prüfen die genaue Meldung; der Test zum Schalter prüft jetzt
+  wirklich, dass er nur mit Namen geht. Nicht übernommen: eine Toleranz beim Vergleich (unnötig, siehe oben)
+  und eine neue Meldung für die öffentlichen Scores (bleibt für den Übergang).
+- Zweite Review-Runde: Kaputte Scores still zu überspringen hätte einen falschen Mittelwert aus dem Rest
+  ergeben. Jetzt gibt `performance_of` dann `None` (keine Performance), Test zuerst angepasst. Im Hinweis
+  für den Einbau stehen auch Modell und Ausgabe-Schema der App, die auf float umgestellt werden müssen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden: einen Schalter für den Übergang statt sofortiger Pflicht; CS 2 wird im PR ausdrücklich darauf
+  hingewiesen und kann ihn in #53 entfernen.
+- Bewertung: _(selbst ergänzen)_
+
+**Gelernt:** Eine neue Regel kann richtig sein und trotzdem andere Teile kaputt machen, wenn sie zu früh
+gilt. Hier verlangt das Modul neu mindestens einen Score im Feedback-Sheet, aber das Formular der App kennt
+das Sheet noch nicht als Pflicht. Ohne Schalter wären alle Tests der App rot geworden, und mein PR hätte nicht
+gemergt werden können. Mit dem Schalter ist die Regel schon fertig, aber noch aus; CS 2 schaltet sie ein,
+sobald die App so weit ist, und kann den Schalter danach entfernen. So bleibt `main` die ganze Zeit grün.
+
+## 2026-12-03: Review von CS 1 zu PR #64 eingebaut (FR-13, FR-16, Issue #58)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> prüfe zuerst, ob es neue Kommentare gibt; falls nicht, gehe so vor, aber zeig es mir vor dem Push
+
+**Ausgangslage:** CS 1 fand mit `/code-review` (Stufe xhigh) und eigenen Gegenproben einen echten Fehler und
+fünf Kleinigkeiten; Rundung, Schalter, Privatsphäre und `types.py` hat er als in Ordnung bestätigt.
+
+**Was zurückkam** (Tests zuerst, alle rot):
+1. **Absturz bei einer riesigen Zahl:** `math.isfinite` wandelt eine ganze Zahl in einen float um und gibt bei
+   `10**400` einen `OverflowError`; die App antwortete mit 500 statt 422 (über die API nachgestellt und
+   bestätigt). Jetzt prüft `_is_performance` zuerst den Bereich 1–5, das lehnt auch NaN und unendlich ab;
+   `math` ist weg.
+2. **Meldung für ganze Zahlen:** Bis #53 nimmt die App nur ganze Zahlen an. Eine ganze Zahl ausserhalb 1–5
+   bekommt darum weiter die alte Meldung; die neue («…with at most one decimal») gilt nur für Dezimalzahlen.
+3. **API-Test** in `tests/api/test_ratings.py`: Performance 6, 0 und `10**400` geben 422 mit der alten Meldung.
+4. **`performance_of`:** Ein Eintrag, der kein dict ist, oder ein Sheet, das kein dict ist, gibt `None` statt
+   eines falschen Mittelwerts oder eines Absturzes.
+5. Veralteten Kommentar in `validate_rating` korrigiert.
+6. `docs/test-plan.md` nachgeführt (148 Testfunktionen, #58).
+
+Gegenprobe mit 4 eingebauten Fehlern: 3 gefunden; der vierte (float-Umwandlung vor der Bereichsprüfung) blieb
+zuerst unentdeckt, weil ganze Zahlen ausserhalb 1–5 schon vorher mit der alten Meldung abgelehnt werden.
+`/code-review` empfahl darum einen direkten Test von `_is_performance(10**400)`, damit die Korrektur auch
+ohne diese Übergangsregel abgesichert bleibt; ergänzt, jetzt wird auch der vierte gefunden. Ausserdem ist `1e400` in Python einfach unendlich
+(doppelter Testfall), ersetzt durch `1e308`.
+
+Fehlermeldung vorher (Test über die API):
+```
+E       OverflowError: int too large to convert to float
+domain/ratings_blacklist.py:534: OverflowError
+```
+
+Kern des Diffs:
+```diff
+-    if not math.isfinite(value) or not 1 <= value <= 5:
++    # the range first: it also refuses NaN, +-inf and a huge int without converting it
++    if not 1 <= value <= 5:
+         return False
+     return value * 10 == round(value * 10)
+ ...
+-    elif rating.performance is None or not all(
+-        _is_score(getattr(rating, f)) for f in PUBLIC_SCORES
+-    ):
++    elif (
++        rating.performance is None
++        or (isinstance(rating.performance, int) and not _is_score(rating.performance))
++        or not all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
++    ):
+         errors.append("All four scores must be whole numbers from 1 to 5.")
+```
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Umsetzen nach neuen Kommentaren geschaut; vor dem Push das Ergebnis zeigen lassen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Ein Anker im Ersetzungsskript stimmte nicht mit dem Text überein; das Skript brach ab,
+ohne etwas zu schreiben, und lief danach mit dem richtigen Text.
+
+**Gelernt:** _(selbst ergänzen)_
