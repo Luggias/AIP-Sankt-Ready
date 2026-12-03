@@ -1257,6 +1257,9 @@ die CI dieses PRs wäre rot, und er könnte nicht vor #53 gemergt werden.
   und stürzt bei Text nicht ab; zwei Tests prüfen die genaue Meldung; der Test zum Schalter prüft jetzt
   wirklich, dass er nur mit Namen geht. Nicht übernommen: eine Toleranz beim Vergleich (unnötig, siehe oben)
   und eine neue Meldung für die öffentlichen Scores (bleibt für den Übergang).
+- Zweite Review-Runde: Kaputte Scores still zu überspringen hätte einen falschen Mittelwert aus dem Rest
+  ergeben. Jetzt gibt `performance_of` dann `None` (keine Performance), Test zuerst angepasst. Im Hinweis
+  für den Einbau stehen auch Modell und Ausgabe-Schema der App, die auf float umgestellt werden müssen.
 
 **Was ich geprüft oder korrigiert habe:**
 - Entschieden: einen Schalter für den Übergang statt sofortiger Pflicht; CS 2 wird im PR ausdrücklich darauf

@@ -1281,13 +1281,14 @@ def test_fr13_score_is_not_required_by_default_for_the_transition():
 
 def test_fr13_require_score_must_be_named():
     """Ein Schalter nur mit Namen, damit niemand ihn aus Versehen setzt."""
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="positional argument"):
         validate_sub_feedback(False, Track.IB, {}, True, slot_format=Format.CASE)
 
 
 @pytest.mark.parametrize("bad", [True, "4", 7, 0])
-def test_fr13_performance_counts_only_valid_scores(bad):
-    """Code-Review: Ein kaputter Score (True, Text, ausserhalb 1-5) zählt nicht
-    und lässt die Berechnung nicht abstürzen; validate_sub_feedback meldet ihn."""
-    assert performance_of({"math": {"score": bad}, "synthesis": {"score": 5}}) == 5.0
+def test_fr13_a_broken_score_gives_no_performance(bad):
+    """Code-Review: Ein kaputter Score (True, Text, ausserhalb 1-5) gibt keine
+    Performance statt eines falschen Mittelwerts aus dem Rest und keinen Absturz;
+    validate_sub_feedback meldet ihn."""
+    assert performance_of({"math": {"score": bad}, "synthesis": {"score": 5}}) is None
     assert performance_of({"math": {"score": bad}}) is None

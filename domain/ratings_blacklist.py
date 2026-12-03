@@ -45,11 +45,13 @@ Notes for the integration (CS 2):
 - performance (issue #58, done in #53 by CS 2): set it with performance_of(sub_feedback),
   never from the request; validate_rating cannot check that it is the mean (Rating has
   no sheet). First change the column to a decimal with one place (it is a SmallInteger
-  today and would silently store 3.5 as 4) and read it back as a float (domain/ takes int
-  or float, not Decimal). In the same step drop the performance field of the form and
-  pass require_score=True to validate_sub_feedback: only then does [] guarantee a score,
-  so that performance_of never gives None for a rating without a no-show. The switch is
-  off by default only so that main stays green until #53; afterwards it can go.
+  today, the database would round or cut off the decimal without an error), the model
+  (Mapped) and the output schema (ReceivedRatingOut) to float, and read it back as a
+  float (domain/ takes int or float, not Decimal). In the same step drop the performance
+  field of the form and pass require_score=True to validate_sub_feedback: only then does
+  [] guarantee a score, so that performance_of never gives None for a rating without a
+  no-show. The switch is off by default only so that main stays green until #53;
+  afterwards it can go.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -537,14 +539,17 @@ def _is_performance(value) -> bool:
 def performance_of(points: dict[str, dict] | None) -> float | None:
     """FR-13, FR-16, issue #58: the performance of a rating, the mean of the scores given in
     the feedback sheet, rounded half up to one decimal (3.25 -> 3.3); None if no criterion
-    has a score. Every score counts the same, the general impression too. `points` has the
-    form of validate_sub_feedback; call it after that check returned []."""
+    has a score or a score is broken. Every score counts the same, the general impression
+    too. `points` has the form of validate_sub_feedback; call it after that check returned
+    []."""
     given = [
-        e["score"]
+        e.get("score")
         for e in (points or {}).values()
-        if isinstance(e, dict) and _is_score(e.get("score"))  # a broken score does not count
+        if isinstance(e, dict) and e.get("score") is not None
     ]
-    if not given:
+    # a broken score (True, text, outside 1-5) gives no performance, not a wrong mean of the
+    # rest; validate_sub_feedback reports it
+    if not given or not all(_is_score(s) for s in given):
         return None
     # Not round(): round(3.25, 1) is 3.2 in Python (half to even, binary floats). The scores
     # are whole numbers, so half up works exactly in whole tenths: 13 / 4 -> 33 -> 3.3.
