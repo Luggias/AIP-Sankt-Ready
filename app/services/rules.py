@@ -112,8 +112,10 @@ def slot_fits(track: Track | None, languages: list[str], criteria: Criteria) -> 
     check of the profile in find_partners, as before.
 
     Until BWL 1's find_partners compares the slot itself (#56), the search keeps only the slots
-    that fit before calling it; find_partners then still checks the profile, which a fitting slot
-    always passes (its track and languages are the profile's, api/slots.py)."""
+    that fit before calling it. Until then find_partners also still checks the profile, so a slot
+    whose track or language was later taken out of the profile stays hidden; with #56 the slot
+    alone decides, also then (decision CS 1, 03.12.2026, review of #65). to_domain_slot already
+    passes track and languages on, so this filter can go once #56 is on main."""
     if track is not None and track is not criteria.track:
         return False
     return not languages or not criteria.languages.isdisjoint(languages)
@@ -180,8 +182,12 @@ def _meets(p: Profile, c: Criteria) -> bool:
     )
 
 
-REMIND_BEFORE = timedelta(hours=48)
-CANCEL_BEFORE = timedelta(hours=24)
+# FR-12: the deadlines of BWL 2's module, not a copy of them (B4 of the review of #11 by CS 1, done
+# in #45 after the review by CS 2). setup_status below is BWL 2's since #11; its stand-in no longer
+# runs. The app's own is REMIND_AT_LEAST from the reviews of #14, used by the tick (jobs.py) and
+# the setup page (api/setup.py), not by setup_status.
+REMIND_BEFORE = booking_rules.SETUP_REMIND
+CANCEL_BEFORE = booking_rules.SETUP_CANCEL
 # The reminder of FR-12 goes out at least this long before the deadline; later it is not sent, and
 # without a reminder the deadline does not apply (review of PR #14 by CS 2, eighth round: a
 # reminder held back by the mail limits came 10 minutes before the cancellation). Harmless: without
