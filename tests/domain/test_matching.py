@@ -10,6 +10,7 @@ from domain.types import DURATIONS, Format, Gpa, Profile, Slot, Track
 # A fixed "now", so the tests give the same result on every day.
 NOW = utc(2026, 12, 1, 12)
 TOMORROW = NOW + timedelta(days=1)
+IN_2_DAYS = NOW + timedelta(days=2)
 IN_3_DAYS = NOW + timedelta(days=3)
 YESTERDAY = NOW - timedelta(days=1)
 
@@ -37,9 +38,17 @@ def profile(
     )
 
 
-def slot(slot_id, owner_id, start=TOMORROW, booked=False, format=Format.CASE):
+def slot(
+    slot_id, owner_id, start=TOMORROW, booked=False, format=Format.CASE, track=None, languages=None
+):
     """An online slot; unless stated otherwise: a Case slot tomorrow, free,
-    with a duration allowed for its format (FR-4)."""
+    with a duration allowed for its format (FR-4). Without track and
+    languages it is a slot from before #49: the profile decides."""
+    topic = {}  # #56: only passed when a test sets them
+    if track is not None:
+        topic["track"] = track
+    if languages is not None:
+        topic["languages"] = frozenset(languages)
     return Slot(
         slot_id=slot_id,
         owner_id=owner_id,
@@ -48,6 +57,7 @@ def slot(slot_id, owner_id, start=TOMORROW, booked=False, format=Format.CASE):
         format=format,
         online=True,
         booked=booked,
+        **topic,
     )
 
 
@@ -377,3 +387,77 @@ def test_m22_filter_by_firm_matches_spelling_variants():  # FR-5 (Session 2)
 
     assert ids(search(by_firm("mckinsey"), [b, c, d], slots)) == [2]
     assert ids(search(by_firm("MCKINSEY & CO."), [b, c, d], slots)) == [2]
+
+
+# --- #56: track and languages of the slot (weekly 2.12.2026) --------------------------
+def crit(track=Track.CONSULTING, languages=("de",)):
+    """A Case search for one track and some languages."""
+    return Criteria(track=track, format=Format.CASE, languages=frozenset(languages))
+
+
+def test_m24_track_of_the_slot_decides():  # FR-5, #56
+    # B prepares for Consulting and IB, but her slot is a Consulting slot
+    b = profile(2, tracks=(Track.CONSULTING, Track.IB))
+    slots = [slot(20, 2, track=Track.CONSULTING, languages=("de",))]
+    assert ids(search(crit(Track.IB), [b], slots)) == []
+    assert ids(search(crit(Track.CONSULTING), [b], slots)) == [2]
+
+
+def test_m25_languages_of_the_slot_decide():  # FR-5, #56
+    # B speaks German and English, but her slot is only in German
+    b = profile(2, languages=("de", "en"))
+    slots = [slot(20, 2, track=Track.CONSULTING, languages=("de",))]
+    assert ids(search(crit(languages=("en",)), [b], slots)) == []
+    assert ids(search(crit(languages=("en", "de")), [b], slots)) == [2]  # one shared is enough
+
+
+def test_m26_only_fitting_slots_count_and_decide_the_order():  # FR-5, FR-6, #56
+    # B: an IB slot tomorrow and a Consulting slot in 3 days; C: a Consulting slot in 2 days.
+    # Searching Consulting: B appears with only her Consulting slot, and its start (not the
+    # earlier IB slot) decides the order, so C comes first.
+    b = profile(2, tracks=(Track.CONSULTING, Track.IB))
+    c = profile(3)
+    slots = [
+        slot(20, 2, start=TOMORROW, track=Track.IB, languages=("de",)),
+        slot(21, 2, start=IN_3_DAYS, track=Track.CONSULTING, languages=("de",)),
+        slot(30, 3, start=IN_2_DAYS, track=Track.CONSULTING, languages=("de",)),
+    ]
+    result = search(crit(Track.CONSULTING), [b, c], slots)
+    assert ids(result) == [3, 2]
+    assert [s.slot_id for s in result[1].free_slots] == [21]
+
+
+def test_m27_old_slot_behaves_as_before():  # FR-5, #56 (slot from before #49)
+    # No track and no languages: every track and language of the profile fits
+    b = profile(2, tracks=(Track.CONSULTING, Track.IB), languages=("de", "en"))
+    old = Slot(
+        slot_id=20,
+        owner_id=2,
+        start=TOMORROW,
+        duration=timedelta(minutes=DURATIONS[Format.CASE][0]),
+        format=Format.CASE,
+        online=True,
+        booked=False,
+        track=None,
+        languages=frozenset(),
+    )
+    assert ids(search(crit(Track.IB, ("en",)), [b], [old])) == [2]
+    assert ids(search(crit(Track.CONSULTING, ("de",)), [b], [old])) == [2]
+    assert ids(search(crit(Track.LAW, ("de",)), [b], [old])) == []  # not in the profile
+    assert ids(search(crit(Track.IB, ("fr",)), [b], [old])) == []  # not in the profile
+
+
+def test_m28_track_set_languages_empty_uses_profile_languages():  # FR-5, #56 [per field]
+    b = profile(2, tracks=(Track.CONSULTING, Track.IB), languages=("de", "en"))
+    slots = [slot(20, 2, track=Track.CONSULTING, languages=())]
+    assert ids(search(crit(Track.CONSULTING, ("en",)), [b], slots)) == [2]  # profile has en
+    assert ids(search(crit(Track.CONSULTING, ("fr",)), [b], slots)) == []  # profile has no fr
+    assert ids(search(crit(Track.IB, ("de",)), [b], slots)) == []  # slot is Consulting
+
+
+def test_m29_track_none_languages_set_uses_profile_tracks():  # FR-5, #56 [per field]
+    b = profile(2, tracks=(Track.CONSULTING, Track.IB), languages=("de", "en"))
+    slots = [slot(20, 2, languages=("de",))]  # track=None
+    assert ids(search(crit(Track.IB, ("de",)), [b], slots)) == [2]  # IB is in the profile
+    assert ids(search(crit(Track.LAW, ("de",)), [b], slots)) == []  # Law is not
+    assert ids(search(crit(Track.IB, ("en",)), [b], slots)) == []  # slot is only German
