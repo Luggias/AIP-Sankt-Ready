@@ -76,6 +76,8 @@ class Slot:  # FR-4
     format: Format
     online: bool
     booked: bool
+    track: Track | None = None  # None: slot from before #49, fits every track of the profile
+    languages: frozenset[str] = frozenset()  # empty: from before #49, the profile's languages count
 
 
 @dataclass(frozen=True)
