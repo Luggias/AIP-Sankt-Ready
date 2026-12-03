@@ -56,7 +56,6 @@ Notes for the integration (CS 2):
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
 
-import math
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -494,7 +493,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         errors.append("This session has already been rated by this student.")
 
     # FR-26: no-show -> no scores and no written feedback (decided by BWL 3;
-    # whitespace only counts as empty); FR-13: otherwise all four scores 1-5
+    # whitespace only counts as empty); FR-13: otherwise punctuality, engagement and
+    # preparation whole numbers 1-5, performance 1.0-5.0 with one decimal (issue #58)
     values = [getattr(rating, f) for f in SCORE_FIELDS]
     if rating.no_show:
         # feedback may be None when mapped from a NULL column; counts as empty
@@ -508,10 +508,13 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
             errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
     # Issue #58: performance is the mean of the feedback sheet (performance_of), a number
     # 1.0-5.0 with one decimal; old ratings have whole numbers. The three public scores
-    # stay whole numbers. The text of the first message stays until the app drops the
-    # performance field (#53, CS 2), so the app's tests keep their wording.
-    elif rating.performance is None or not all(
-        _is_score(getattr(rating, f)) for f in PUBLIC_SCORES
+    # stay whole numbers. Until #53 (CS 2) the app takes a whole number only, so a missing
+    # or whole performance outside 1-5 keeps the old message; the new one would promise
+    # decimals the form does not have yet (review of #64 by CS 1).
+    elif (
+        rating.performance is None
+        or (isinstance(rating.performance, int) and not _is_score(rating.performance))
+        or not all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
     ):
         errors.append("All four scores must be whole numbers from 1 to 5.")
     elif not _is_performance(rating.performance):
@@ -531,7 +534,9 @@ def _is_performance(value) -> bool:
     # value 1.0-5.0 that performance_of can give (tenths / 10), this holds exactly as a float.
     if isinstance(value, bool) or not isinstance(value, int | float):
         return False
-    if not math.isfinite(value) or not 1 <= value <= 5:
+    # the range first: it also refuses NaN, +-inf and a huge int without converting it to a
+    # float (math.isfinite(10**400) raised OverflowError, a 500; review of #64 by CS 1)
+    if not 1 <= value <= 5:
         return False
     return value * 10 == round(value * 10)
 
@@ -541,12 +546,12 @@ def performance_of(points: dict[str, dict] | None) -> float | None:
     the feedback sheet, rounded half up to one decimal (3.25 -> 3.3); None if no criterion
     has a score or a score is broken. Every score counts the same, the general impression
     too. `points` has the form of validate_sub_feedback; call it after that check returned
-    []."""
-    given = [
-        e.get("score")
-        for e in (points or {}).values()
-        if isinstance(e, dict) and e.get("score") is not None
-    ]
+    []. A sheet or an entry that is not a dict gives None too (review of #64 by CS 1)."""
+    if points is None:
+        return None
+    if not isinstance(points, dict) or not all(isinstance(e, dict) for e in points.values()):
+        return None
+    given = [e.get("score") for e in points.values() if e.get("score") is not None]
     # a broken score (True, text, outside 1-5) gives no performance, not a wrong mean of the
     # rest; validate_sub_feedback reports it
     if not given or not all(_is_score(s) for s in given):

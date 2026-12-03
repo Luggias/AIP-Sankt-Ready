@@ -1278,3 +1278,37 @@ gilt. Hier verlangt das Modul neu mindestens einen Score im Feedback-Sheet, aber
 das Sheet noch nicht als Pflicht. Ohne Schalter wären alle Tests der App rot geworden, und mein PR hätte nicht
 gemergt werden können. Mit dem Schalter ist die Regel schon fertig, aber noch aus; CS 2 schaltet sie ein,
 sobald die App so weit ist, und kann den Schalter danach entfernen. So bleibt `main` die ganze Zeit grün.
+
+## 2026-12-03: Review von CS 1 zu PR #64 eingebaut (FR-13, FR-16, Issue #58)
+
+**Werkzeug:** Claude Code (Opus 5.5), uv, ruff, `/code-review` (Stufe high)
+**Prompt (gekürzt):**
+> prüfe zuerst, ob es neue Kommentare gibt; falls nicht, gehe so vor, aber zeig es mir vor dem Push
+
+**Ausgangslage:** CS 1 fand mit `/code-review` (Stufe xhigh) und eigenen Gegenproben einen echten Fehler und
+fünf Kleinigkeiten; Rundung, Schalter, Privatsphäre und `types.py` hat er als in Ordnung bestätigt.
+
+**Was zurückkam** (Tests zuerst, alle rot):
+1. **Absturz bei einer riesigen Zahl:** `math.isfinite` wandelt eine ganze Zahl in einen float um und gibt bei
+   `10**400` einen `OverflowError`; die App antwortete mit 500 statt 422 (über die API nachgestellt und
+   bestätigt). Jetzt prüft `_is_performance` zuerst den Bereich 1–5, das lehnt auch NaN und unendlich ab;
+   `math` ist weg.
+2. **Meldung für ganze Zahlen:** Bis #53 nimmt die App nur ganze Zahlen an. Eine ganze Zahl ausserhalb 1–5
+   bekommt darum weiter die alte Meldung; die neue («…with at most one decimal») gilt nur für Dezimalzahlen.
+3. **API-Test** in `tests/api/test_ratings.py`: Performance 6, 0 und `10**400` geben 422 mit der alten Meldung.
+4. **`performance_of`:** Ein Eintrag, der kein dict ist, oder ein Sheet, das kein dict ist, gibt `None` statt
+   eines falschen Mittelwerts oder eines Absturzes.
+5. Veralteten Kommentar in `validate_rating` korrigiert.
+6. `docs/test-plan.md` nachgeführt (148 Testfunktionen, #58).
+
+Gegenprobe mit 4 eingebauten Fehlern: 3 gefunden; der vierte (float-Umwandlung vor der Bereichsprüfung) ist
+gleichwertig, weil ganze Zahlen ausserhalb 1–5 jetzt schon vorher mit der alten Meldung abgelehnt werden.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vor dem Umsetzen nach neuen Kommentaren geschaut; vor dem Push das Ergebnis zeigen lassen.
+- Bewertung: _(selbst ergänzen)_
+
+**Fehler / Debugging:** Ein Anker im Ersetzungsskript stimmte nicht mit dem Text überein; das Skript brach ab,
+ohne etwas zu schreiben, und lief danach mit dem richtigen Text.
+
+**Gelernt:** _(selbst ergänzen)_

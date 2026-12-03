@@ -1189,12 +1189,23 @@ def test_fr16_performance_with_one_decimal_is_valid(value):
 
 @pytest.mark.parametrize(
     "value",
-    [3.75, 5.5, 5.1, 0.9, 0.0, 6, 3.05, True, float("nan"), float("inf"), "3.5"],
+    [3.75, 5.5, 5.1, 0.9, 0.0, 3.05, float("nan"), float("inf"), float("-inf"), 1e400, "3.5"],
 )
 def test_fr16_performance_outside_the_rule_is_invalid(value):
     """3.75 kann aus dem Sheet nicht entstehen (eine Stelle), 5.5 und 0.9 liegen
-    ausserhalb; True, NaN, unendlich und Text sind kaputte Eingaben."""
+    ausserhalb; NaN, unendlich und Text sind kaputte Eingaben."""
     assert validate_rating(rating(perf=value), BOOKING, []) == [PERFORMANCE_INVALID]
+
+
+@pytest.mark.parametrize("value", [6, 0, -1, True, 10**400, -(10**400)])
+def test_fr16_whole_number_outside_1_to_5_keeps_the_old_message(value):
+    """Review CS 1 (#64): Bis #53 nimmt die App nur ganze Zahlen an; eine neue
+    Meldung mit «one decimal» würde etwas versprechen, das noch nicht geht. Eine
+    riesige Zahl (10**400) darf nicht abstürzen: math.isfinite wandelt sie in einen
+    float um und gibt OverflowError, die App antwortete mit 500 statt 422."""
+    assert validate_rating(rating(perf=value), BOOKING, []) == [
+        "All four scores must be whole numbers from 1 to 5."
+    ]
 
 
 def test_fr13_every_value_performance_of_can_give_is_valid():
@@ -1292,3 +1303,14 @@ def test_fr13_a_broken_score_gives_no_performance(bad):
     validate_sub_feedback meldet ihn."""
     assert performance_of({"math": {"score": bad}, "synthesis": {"score": 5}}) is None
     assert performance_of({"math": {"score": bad}}) is None
+
+
+@pytest.mark.parametrize(
+    "points",
+    [{"math": 5, "synthesis": {"score": 1}}, ["math"], "math", 5, {"math": None}],
+)
+def test_fr13_a_broken_sheet_gives_no_performance(points):
+    """Review CS 1 (#64): Ein Eintrag, der kein dict ist, fällt nicht still weg
+    (sonst 1.0 statt eines Fehlers), und ein Sheet, das kein dict ist, stürzt
+    nicht ab; validate_sub_feedback meldet beides."""
+    assert performance_of(points) is None
