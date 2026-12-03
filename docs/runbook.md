@@ -20,8 +20,17 @@ Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung, laut Forward Email alles nur im
-  Speicher. Dabei sehen deren Server Name und Adresse der Person, den Betreff und die Daten der Session aus
-  dem `.ics`. Weder die App noch jemand von uns erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  Speicher. Weder die App noch jemand von uns erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
+    Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
+    und Ende, Ort oder Meeting-Link, der Link zur Session und in der Beschreibung Fokus und Vorbereitung, so
+    wie die beiden sie geschrieben haben. Ob Outlook die Beschreibung mitschickt oder die Einladung anhängt,
+    haben wir nicht gesehen, weil die Antworten nirgends ankommen; wir rechnen darum mit allem.
+  - **Grundlage für die USA** (Stand 3.12.2026): Forward Email nennt für sich keine Zertifizierung unter dem
+    Swiss-US Data Privacy Framework; seine GDPR-Seite nennt noch das alte Privacy Shield, als zertifiziert
+    nur Unterauftragnehmer wie Cloudflare und Google. Sein DPA (`forwardemail.net/en/dpa`) enthält die
+    Standardvertragsklauseln der EU mit dem Zusatz für das Schweizer DSG und gilt laut Forward Email mit den
+    Terms. Wir nutzen den Gratis-Plan ohne Konto und haben weder Terms noch DPA ausdrücklich angenommen.
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
@@ -406,13 +415,21 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - Kein SPF: Brevo braucht keins.
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
      an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
-     Email Mail an `noreply@` an und verwirft sie (`!`: Antwort 250, nichts wird zugestellt); andere Adressen
-     lehnt es sofort ab (`550 5.1.1 … does not exist`). Gratis-Plan, nur über DNS, ohne Konto; die Regel steht
-     öffentlich im TXT-Eintrag. Laut FAQ nimmt Forward Email nur Mails an, die SPF oder DKIM bestehen, wie die
-     von Outlook. DKIM, DMARC und der Brevo-TXT bleiben, der Versand über Brevo ändert sich nicht. Zurück: die
-     beiden MX und den TXT löschen.
+     Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
+     `noreply@` verwirft es (`!`: Antwort 250, nichts wird zugestellt), andere Adressen lehnt es in derselben
+     Verbindung mit `550 5.1.1 … does not exist` ab. Den Bounce schreibt also der Server des Absenders, nicht
+     Forward Email, und gefälschte Absender bekommen von Forward Email nichts (kein Backscatter; im Quellcode
+     von Forward Email, `helpers/on-data.js` und `helpers/get-forwarding-addresses.js`, Stand 3.12.2026).
+     Auch `postmaster@` und `abuse@` bekommen 550, obwohl RFC 5321 (4.5.1) `postmaster@` verlangt, sobald die
+     Domain Mail annimmt: bewusst akzeptiert, denn eine Weiterleitung stünde öffentlich im TXT-Eintrag, und
+     ein Postfach gehörte unter NFR-5.
+     Gratis-Plan, nur über DNS, ohne Konto; die Regel steht öffentlich im TXT-Eintrag. Laut FAQ nimmt Forward
+     Email nur Mails an, die SPF oder DKIM bestehen, wie die von Outlook. DKIM, DMARC und der Brevo-TXT bleiben,
+     der Versand über Brevo ändert sich nicht. Zurück: die beiden MX und den TXT löschen. Antworten auswerten
+     statt verwerfen: #66.
      Getestet am 2.12.2026: Eine Mail an `noreply@` kam nicht zurück; eine an `test-46@` kam nach wenigen Minuten
-     mit `550 5.1.1` zurück, also erreicht die Mail Forward Email und nicht mehr die App.
+     mit `550 5.1.1 … does not exist` zurück, also erreicht die Mail Forward Email und nicht mehr die App. Am
+     3.12.2026 nachgeprüft (Review CS 2): Beim `RCPT TO` antwortet Forward Email für jede Adresse mit 250.
      Verworfen: Brevo Inbound (braucht eine andere Domain als der Absender), Metanet (Weiterleitung nur mit
      Business Mail, kostet), ein eigener Empfang in Azure (das Environment hat kein VNet, also kein Port 25),
      Null-MX (sofort ein Fehler statt nach einem Tag).

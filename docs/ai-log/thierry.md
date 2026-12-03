@@ -2061,3 +2061,31 @@ Person sollte independently an einem Issue arbeiten können), frag mich alles, w
 Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, nicht nur gekürzt. Der Tick liest
 die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
 (`role="checkbox"`).
+
+## 2026-12-03: Review CS 2 zu #48 (Forward Email)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
+ab» stimmt nicht (`RCPT TO` gibt für jede Adresse 250), dazu drei Fragen: was eine Antwort enthält, die Grundlage
+für die USA, `postmaster@`.
+
+**Was zurückkam:**
+- Im öffentlichen Quellcode von Forward Email nachgelesen, wo die 550 entsteht: in
+  `helpers/get-forwarding-addresses.js` («does not exist»), als Antwort auf `DATA` in derselben Verbindung
+  (`helpers/on-data.js`). Im Weg für eingehende Mail gibt es keinen eigenen Bounce, und `postmaster@` hat keine
+  Ausnahme.
+- Die GDPR-Seite und das DPA von Forward Email gelesen: kein DPF für Forward Email selbst genannt, das DPA hat die
+  Standardvertragsklauseln mit Zusatz für das DSG und gilt laut der Seite mit den Terms.
+- Runbook (NFR-5: Inhalt einer Antwort, Grundlage; MX-Punkt: Ablauf, kein Backscatter, `postmaster@`), Threat
+  Model (Abschnitt 3 und 6), `plan-cs2.md` neben der Brevo-DPA.
+
+**Was ich geprüft oder korrigiert habe:**
+- «sofort» war mein Fehler: Ich hatte den Bounce nach Minuten selbst gesehen und trotzdem «sofort» geschrieben.
+- Was Outlook in einer Antwort mitschickt, liess sich nicht prüfen, weil die Antworten nirgends ankommen. Darum
+  steht im Runbook alles aus der Einladung (`_event` und `_description` in `app/services/calendar.py`) als
+  schlimmster Fall, nicht eine Vermutung über Outlook.
+- Die offizielle DPF-Liste lädt nur in einem sichtbaren Browser; geprüft ist darum nur, was Forward Email selbst
+  angibt, und so steht es in der Doku.
+
+**Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
+Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
+Absender).

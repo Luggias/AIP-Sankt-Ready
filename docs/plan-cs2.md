@@ -190,6 +190,10 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Kalender (`source_failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
+- [x] Forward Email für NFR-5 (#46, CS 1, aus der Review von #48, 3.12.2026): keine Zertifizierung unter dem
+  Swiss-US Data Privacy Framework genannt; das DPA (`forwardemail.net/en/dpa`) mit den Standardvertragsklauseln
+  und dem Zusatz für das DSG gilt laut Forward Email mit den Terms. Gratis-Plan ohne Konto, also nichts
+  ausdrücklich angenommen. Im Runbook unter NFR-5 und im Threat Model (Abschnitt 6) als Restrisiko
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`
