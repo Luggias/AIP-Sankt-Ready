@@ -42,12 +42,14 @@ Notes for the integration (CS 2):
   (an API endpoint; the page cannot import Python), so the page and the check cannot drift
   apart. Show SUB_SCALE once as a legend and the anchors of each criterion next to its
   scores. A session in personal fit needs no track: its criteria are the same for all.
-- performance (issue #58): set it with performance_of(sub_feedback) after
-  validate_sub_feedback returned [], never from the request; validate_rating cannot
-  check that it is the mean (Rating has no sheet). Store it as a decimal with one place
-  and read it back as a float (domain/ takes int or float, not Decimal). Pass
-  require_score=True to validate_sub_feedback once the form has no performance field
-  (#53); the switch is off by default only so that main stays green until then.
+- performance (issue #58, done in #53 by CS 2): set it with performance_of(sub_feedback),
+  never from the request; validate_rating cannot check that it is the mean (Rating has
+  no sheet). First change the column to a decimal with one place (it is a SmallInteger
+  today and would silently store 3.5 as 4) and read it back as a float (domain/ takes int
+  or float, not Decimal). In the same step drop the performance field of the form and
+  pass require_score=True to validate_sub_feedback: only then does [] guarantee a score,
+  so that performance_of never gives None for a rating without a no-show. The switch is
+  off by default only so that main stays green until #53; afterwards it can go.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -540,7 +542,7 @@ def performance_of(points: dict[str, dict] | None) -> float | None:
     given = [
         e["score"]
         for e in (points or {}).values()
-        if isinstance(e, dict) and e.get("score") is not None
+        if isinstance(e, dict) and _is_score(e.get("score"))  # a broken score does not count
     ]
     if not given:
         return None

@@ -1251,6 +1251,12 @@ die CI dieses PRs wäre rot, und er könnte nicht vor #53 gemergt werden.
   exakte Vergleich für alle 41 Werte von 1.0 bis 5.0 aufgeht. Die Toleranz ist wieder entfernt; ein Test
   prüft jetzt alle 41 Werte.
 - Ein Test prüfte bei fehlender Performance nur «irgendein Fehler»; jetzt prüft er die genaue Meldung.
+- `/code-review` vor dem Push: Die Datenbankspalte der App ist noch eine Ganzzahl und würde 3.5 still als 4
+  speichern; das ist Teil von #53, steht jetzt aber deutlich im Hinweis für den Einbau (erst die Spalte, dann
+  `performance_of`, zugleich den Schalter einschalten). Übernommen: `performance_of` zählt nur gültige Scores
+  und stürzt bei Text nicht ab; zwei Tests prüfen die genaue Meldung; der Test zum Schalter prüft jetzt
+  wirklich, dass er nur mit Namen geht. Nicht übernommen: eine Toleranz beim Vergleich (unnötig, siehe oben)
+  und eine neue Meldung für die öffentlichen Scores (bleibt für den Übergang).
 
 **Was ich geprüft oder korrigiert habe:**
 - Entschieden: einen Schalter für den Übergang statt sofortiger Pflicht; CS 2 wird im PR ausdrücklich darauf

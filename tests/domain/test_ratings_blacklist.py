@@ -1215,12 +1215,16 @@ def test_fr13_missing_performance_keeps_the_old_message():
 def test_fr13_public_scores_stay_whole_numbers():
     """Nur die Performance wird eine Dezimalzahl; die drei öffentlichen Scores
     bleiben ganze Zahlen 1-5."""
-    assert validate_rating(rating(e=3.5, perf=3.5), BOOKING, []) != []
+    assert validate_rating(rating(e=3.5, perf=3.5), BOOKING, []) == [
+        "All four scores must be whole numbers from 1 to 5."
+    ]
 
 
 def test_fr26_no_show_with_a_decimal_performance_is_invalid():
     bad = Rating(100, BOOKER, OWNER, END + timedelta(days=1), no_show=True, performance=3.5)
-    assert validate_rating(bad, BOOKING, []) != []
+    assert validate_rating(bad, BOOKING, []) == [
+        "A no-show rating must not contain scores or written feedback."
+    ]
 
 
 def test_fr15_decimal_performance_does_not_change_the_public_scores():
@@ -1278,4 +1282,12 @@ def test_fr13_score_is_not_required_by_default_for_the_transition():
 def test_fr13_require_score_must_be_named():
     """Ein Schalter nur mit Namen, damit niemand ihn aus Versehen setzt."""
     with pytest.raises(TypeError):
-        validate_sub_feedback(False, Track.IB, {}, Format.CASE, True)
+        validate_sub_feedback(False, Track.IB, {}, True, slot_format=Format.CASE)
+
+
+@pytest.mark.parametrize("bad", [True, "4", 7, 0])
+def test_fr13_performance_counts_only_valid_scores(bad):
+    """Code-Review: Ein kaputter Score (True, Text, ausserhalb 1-5) zählt nicht
+    und lässt die Berechnung nicht abstürzen; validate_sub_feedback meldet ihn."""
+    assert performance_of({"math": {"score": bad}, "synthesis": {"score": 5}}) == 5.0
+    assert performance_of({"math": {"score": bad}}) is None
