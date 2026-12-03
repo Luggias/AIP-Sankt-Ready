@@ -2102,3 +2102,28 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
   gefunden: Ein grosser Outlook-Kalender (40 Wochenserien seit 2010 und 2000 Termine) braucht auf 0,25 vCPU
   über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
   geändert.
+
+## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
+
+**Prompt (gekürzt):** map track and languages in to_domain_slot in #59
+
+**Was zurückkam:**
+- `domain/types.py`: `Slot.track` und `Slot.languages` mit Standardwerten, Zeichen für Zeichen wie in #65 (BWL 1),
+  damit `to_domain_slot` sie schon jetzt setzen kann. Weil beide Seiten dasselbe ändern, mergen #59 und #65 in
+  jeder Reihenfolge sauber.
+- `app/repositories.py`: `to_domain_slot` gibt den Track als `Track` und die Sprachen als `frozenset` weiter;
+  Slots von vorher bekommen `None` und eine leere Menge.
+- Test `test_56_the_domain_slot_carries_track_and_languages` in `tests/api/test_slot_topic.py`.
+- Docstrings von `rules.slot_fits` und `app/api/search.py`; `docs/plan-cs1.md` (Zuordnung erledigt, offener
+  Punkt nach #56 präzisiert) und `docs/test-plan.md` (11 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden in der Review von #65: Ein Slot bleibt auffindbar, auch wenn sein Track oder seine Sprache später
+  aus dem Profil genommen wird; ab #56 entscheidet allein der Slot. Bis #65 auf `main` ist, prüft
+  `find_partners` noch das Profil; das steht jetzt im Docstring von `slot_fits`.
+- Gegenproben, alle rot: ohne Zuordnung, Track als Text, Sprachen als Liste.
+- Ganze Suite auf SQLite: 998 grün, 32 übersprungen; ruff sauber. Nicht gegen das lokale Postgres, weil dort
+  Entwicklungsdaten liegen; das macht die CI.
+- Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
+  Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
+  weg, sobald #65 auf `main` ist.
