@@ -313,9 +313,8 @@ def test_fr11_fr36_the_mails_with_a_calendar_entry_are_wrapped_like_the_booking_
     """Review of #47 by CS 1: the hint on the calendar invitation made lines of 110 and 142
     characters in the setup mail, and the independent review found the same in the mails when
     invitations are turned on or off. They are wrapped at 72 like booked_mail, also with a long
-    double name (one word longer than 72, like booked_mail, stays whole). Wrapping changes only
-    line breaks inside a paragraph: the same words, the same paragraphs, and the link on its own
-    line, which the mail to the partner always has."""
+    double name. Wrapping changes only line breaks inside a paragraph: the same words, the same
+    paragraphs, and the link on its own line, which the mail to the partner always has."""
     start = datetime(2026, 12, 10, 9, tzinfo=UTC)
     link = "https://sanktready.ch/sessions/12"
     cal = CalendarPart("REQUEST", "x")

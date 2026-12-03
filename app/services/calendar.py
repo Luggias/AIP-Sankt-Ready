@@ -249,7 +249,7 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
         organizer.params["cn"] = vText("Sankt Ready")
         event.add("organizer", organizer)
         guest = vCalAddress(f"mailto:{attendee}")
-        # A hint only: Outlook sends "Accepted" to noreply anyway, which takes no mail (1.12.2026)
+        # A hint only: Outlook sends "Accepted" to noreply anyway, where nobody reads it (1.12.2026)
         guest.params["rsvp"] = vText("FALSE")
         guest.params["partstat"] = vText("ACCEPTED")
         event.add("attendee", guest)

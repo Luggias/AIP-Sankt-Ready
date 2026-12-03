@@ -396,9 +396,10 @@ def session_reminder_mail(
     )
 
 
-# Outlook offers to accept or decline and answers noreply, which takes no mail; declining changes
-# nothing in the app (CS 2, 2.12.2026). The same sentence in the calendar entry (calendar.py) and in
-# the text of every mail with an invitation or update: Outlook shows the text rather than the entry.
+# Outlook offers to accept or decline and sends the answer to noreply, where nobody reads it;
+# declining changes nothing in the app (CS 2, 2.12.2026). The same sentence in the calendar entry
+# (calendar.py) and in the text of every mail with an invitation or update: Outlook shows the text
+# rather than the entry.
 NO_ANSWER = (
     "No need to answer the calendar invitation. Declining it does not cancel the session; "
     "cancel it on Sankt Ready."
@@ -674,6 +675,14 @@ def booked_mail(
     )
 
 
+def _draft_deadline(agree_by: datetime) -> str:
+    """FR-12 for a draft: the deadline without asking to agree, which a draft cannot be yet."""
+    return (
+        f"If the setup is not complete and settled by {_when(agree_by)} (Zurich time), the "
+        "session is cancelled automatically, without points for anyone."
+    )
+
+
 def setup_changed_mail(
     to: str,
     partner: str,
@@ -703,6 +712,8 @@ def setup_changed_mail(
             f"you {done} your session with {partner} on {_when(start)} (Zurich time). {then} "
             "Your calendar entry is updated."
         )
+        if draft and agree_by is not None:
+            body += f" {_draft_deadline(agree_by)}"
         if calendar:  # the update is an invitation again, with Accept and Decline (review of #47)
             body += f" {NO_ANSWER}"
         body = _wrap(body) + "\n"
@@ -714,6 +725,8 @@ def setup_changed_mail(
                 f"It still needs a meeting link or a place. Add it, or wait for {partner}:"
             )
             body += f"\n\n{link}\n"  # not wrapped: a link must stay in one piece
+            if agree_by is not None:  # FR-12 runs for a draft too (review of #47 by CS 1)
+                body += "\n" + _wrap(_draft_deadline(agree_by)) + "\n"
         else:
             subject = f"{partner} {done} your mock interview"
             body = _wrap(

@@ -124,6 +124,21 @@ def test_fr11_a_draft_asks_the_partner_to_complete_it_not_to_agree(booked, outbo
     assert "before Ben Beispiel can agree" in to_anna.text
 
 
+def test_fr12_a_draft_names_the_deadline_without_asking_to_agree(booked, outbox: Outbox):
+    """Review of #47 by CS 1: FR-12 also cancels a session whose setup stayed a draft, so both
+    mails of a draft name the deadline (booked three days ahead: it applies), the partner's still
+    without asking to agree."""
+    anna, _, booking_id, start = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "focus": "Brain teasers"})
+    to_anna, to_ben = outbox.mails
+    for mail in (to_anna, to_ben):
+        text = " ".join(mail.text.split())
+        assert "If the setup is not complete and settled by" in text, mail.text
+        assert "cancelled automatically, without points for anyone" in text
+    assert "agree" not in to_ben.text.lower()
+
+
 def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(
     client: TestClient, outbox: Outbox
 ):
@@ -175,10 +190,10 @@ DECLINE = email.NO_ANSWER  # one sentence for the entry and the mail text (revie
 
 
 def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Outbox):
-    """Outlook offers to accept or decline and answers noreply, which receives no mail; declining
-    changes nothing in the app (CS 2, 2.12.2026). So the invitation and its update say where to
-    cancel, under the link to the setup; the cancellation and the own feed have nothing to
-    decline."""
+    """Outlook offers to accept or decline and sends the answer to noreply, where nobody reads it;
+    declining changes nothing in the app (CS 2, 2.12.2026). So the invitation and its update say
+    where to cancel, under the link to the setup; the cancellation and the own feed have nothing
+    to decline."""
     from app.services import calendar
     from domain.types import Format
 
