@@ -478,7 +478,14 @@ sie einen No-Show-Punkt hat. Die Meldende (A) behält ihren Freifall.
 
 **Fehler / Debugging:** –
 
-**Gelernt:** _(selbst ergänzen)_
+**Gelernt:** `/code-review` vor dem Push ist sehr hilfreich. Obwohl alle Tests grün waren und die Coverage
+bei 100 % lag, fand es echte Fehler: `point_from_rating` hätte bei einer falschen Buchung einen Punkt mit
+Daten zweier verschiedener Sessions erzeugt (#3), und eine leere Rückmeldung aus der Datenbank hätte
+`validate_rating` abstürzen lassen (#6). Die Tests prüfen nur, woran ich beim Schreiben gedacht habe; das
+Code-Review schaut unabhängig auf den Code und findet auch Fälle, an die ich nicht gedacht habe. Nicht jeder
+Befund ist berechtigt (#1, #5, #7 habe ich begründet nicht übernommen), darum bewerte ich jeden selbst. Seither
+lasse ich es vor jedem Push laufen, und es hat in fast jeder Runde noch etwas gefunden, das ich ausbessern
+konnte.
 
 ---
 
