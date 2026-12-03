@@ -5,9 +5,10 @@ CS 2, four rounds):
 
 - Rules repeating every second or minute are refused, and so is a calendar whose rules would
   repeat more than MAX_OCCURRENCES times from their start (estimated from the rule before anything
-  is expanded). This holds for events and for the time zones a calendar defines (VTIMEZONE), whose
-  rules are expanded when a time is converted. Recurring events are then expanded one by one in
-  time order; reading stops after MAX_BUSY busy times, MAX_EVENTS events or PARSE_SECONDS.
+  is expanded), or never move on (INTERVAL=0, review of #45 by CS 2). This holds for events and
+  for the time zones a calendar defines (VTIMEZONE), whose rules are expanded when a time is
+  converted. Recurring events are then expanded one by one in time order; reading stops after
+  MAX_BUSY busy times, MAX_EVENTS events or PARSE_SECONDS.
 - Those checks only catch what they know. A rule that never matches (30 February, BYYEARDAY=366,
   ...) passed them, and the library searched day by day until the year 9999, without returning
   between two results, so the time limit never got a turn. Each calendar is therefore read in a
@@ -19,7 +20,8 @@ CS 2, four rounds):
   1601), which the library expands for every repetition of a series: 40 weekly series since 2010
   took over 5 seconds. The Windows names are looked up as the zones they stand for
   (WINDOWS_TO_OLSON, part of the library) before anything is read, so the calendar's own
-  definition is not used; with them the same calendar takes well under a second.
+  definition is not used; with them the same calendar takes well under a second. That definition
+  may also be out of date: an Outlook from before 2022 still gives Fiji summer time.
 
 Memory and the container (fifth round): the app runs in 0.5 GiB with uvicorn in the same
 container, and a 5 MB calendar could take over 1 GB to read (a CATEGORIES line of nothing but
@@ -38,14 +40,24 @@ commas). So:
   as that zone, like a Windows name. Any other rule of a time zone that starts before 1970 and runs
   on starts in 1970 instead: the times since then are the same, and there are 56 years to expand
   instead of 425.
+- That was still slow for the other zones (review of #45 by CS 2): the library converts a time in
+  such a zone by going through its changes from the start, for each comparison, and 40 weekly
+  series in Sydney's rules took 9.6 s, more than PARSE_SECONDS. A zone in Outlook's shape (one
+  STANDARD and one DAYLIGHT, each on the nth or last weekday of a month every year) is therefore
+  made from its rules as a zoneinfo zone (_zone_of_rules), which costs as much as a named zone.
+  Its rules then hold for every year, also before its start; busy times are never that old. In
+  the hour skipped in spring it reads a time as before the change, as a named zone does; the
+  library's own reading took it as after it.
 
 Only the standard library and icalendar are imported, so starting the process is cheap.
 """
 
+import io
 import multiprocessing
 import multiprocessing.forkserver
 import os
 import re
+import struct
 import sys
 import threading
 import time as clock
@@ -58,6 +70,7 @@ import recurring_ical_events
 from icalendar import Calendar
 from icalendar.timezone import tzp
 from icalendar.timezone.windows_to_olson import WINDOWS_TO_OLSON
+from icalendar.timezone.zoneinfo import ZONEINFO
 
 ZURICH = ZoneInfo("Europe/Zurich")
 
@@ -186,6 +199,90 @@ def limits() -> Limits:
     return Limits(MAX_BUSY, MAX_EVENTS, MAX_OCCURRENCES, PARSE_SECONDS)
 
 
+WEEKDAYS = {"SU": 0, "MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6}  # as POSIX counts
+# The nth weekday of the month, 1 to 4, or the last (-1): what a POSIX rule can say (M.w.d).
+_NTH_WEEKDAY = re.compile(r"\+?([1-4]|-1)(SU|MO|TU|WE|TH|FR|SA)")
+
+
+def _rule_zone(name: str, rule: str) -> ZoneInfo:
+    """A zoneinfo zone whose POSIX ``rule`` holds for every time: a TZif file (RFC 8536,
+    version 2) without changes of its own, one kind of time and the rule at its end. zoneinfo
+    cannot copy it deeply or pickle it; the events are copied flat, and only UTC leaves."""
+    # How many UT and standard flags, leap seconds, changes, kinds of time, letters of names
+    counts = struct.pack(">6l", 0, 0, 0, 0, 1, 1)
+    block = struct.pack(">lBB", 0, 0, 0) + b"\0"  # the kind of time, unused with the rule
+    head = b"TZif2" + bytes(15) + counts
+    data = head + block + head + block + f"\n{rule}\n".encode()  # version 1, then 2 and the rule
+    return ZoneInfo.from_file(io.BytesIO(data), key=name)
+
+
+def _posix_offset(offset: timedelta) -> str:
+    """POSIX counts the hours west of UTC: +10:00 is -10."""
+    seconds = -int(offset.total_seconds())
+    hours, rest = divmod(abs(seconds), 3600)
+    return f"{'-' if seconds < 0 else ''}{hours}:{rest // 60:02}:{rest % 60:02}"
+
+
+def _posix_change(part) -> str | None:
+    """The yearly change of a STANDARD or DAYLIGHT as POSIX writes it (M10.1.0/02:00:00, the
+    first Sunday of October at 02:00 before the change), or None if it says more than that.
+    Offsets and times are what icalendar accepts (under 24 hours), which POSIX can write."""
+    rule, start = part.get("RRULE"), getattr(part.get("DTSTART"), "dt", None)
+    if not hasattr(rule, "keys") or not isinstance(start, datetime) or start.tzinfo:
+        return None  # no rule, more than one, a date without a time, or not in local time
+    if "RDATE" in part or set(rule) - {"FREQ", "INTERVAL", "BYMONTH", "BYDAY"}:
+        return None  # an end (UNTIL, COUNT), another day (BYMONTHDAY, ...), extra dates
+    if [str(f).upper() for f in rule.get("FREQ", [])] != ["YEARLY"]:
+        return None
+    if [int(i) for i in rule.get("INTERVAL", [1])] != [1]:
+        return None
+    months, days = rule.get("BYMONTH", []), rule.get("BYDAY", [])
+    if len(months) != 1 or len(days) != 1 or not str(months[0]).isdigit():
+        return None  # vMonth: 5L would be a leap month (RFC 7529)
+    day = _NTH_WEEKDAY.fullmatch(str(days[0]).upper())
+    if day is None or not 1 <= int(str(months[0])) <= 12:
+        return None
+    week = 5 if day[1] == "-1" else int(day[1])  # 5: the last in the month
+    return f"M{int(str(months[0]))}.{week}.{WEEKDAYS[day[2]]}/{start:%H:%M:%S}"
+
+
+def _zone_of_rules(component) -> ZoneInfo | None:
+    """A VTIMEZONE in Outlook's shape as a zoneinfo zone (see the top), else None: exactly one
+    STANDARD and one DAYLIGHT, each from the other's offset to its own, on the nth or last
+    weekday of a month every year."""
+    standard = [p for p in component.subcomponents if p.name == "STANDARD"]
+    daylight = [p for p in component.subcomponents if p.name == "DAYLIGHT"]
+    if len(standard) != 1 or len(daylight) != 1:
+        return None
+    (winter,), (summer,) = standard, daylight
+    try:
+        offsets = [p[key].td for p in (winter, summer) for key in ("TZOFFSETFROM", "TZOFFSETTO")]
+    except (KeyError, AttributeError):
+        return None
+    winter_from, winter_to, summer_from, summer_to = offsets
+    to_summer, to_winter = _posix_change(summer), _posix_change(winter)
+    if winter_from != summer_to or summer_from != winter_to or not to_summer or not to_winter:
+        return None
+    if to_summer.split(".")[0] == to_winter.split(".")[0]:
+        # Both changes in one month: on the same day POSIX takes summer time all year, the library
+        # standard time; no zone does that (review of #45 by CS 2)
+        return None
+    rule = f"STD{_posix_offset(winter_to)}DST{_posix_offset(summer_to)},{to_summer},{to_winter}"
+    return _rule_zone(str(component.get("TZID", "")), rule)
+
+
+class _Zones(ZONEINFO):
+    """icalendar's zones from zoneinfo, with the time zones of a calendar in Outlook's shape made
+    by _zone_of_rules; any other one as the library makes it."""
+
+    def create_timezone(self, tz):
+        try:
+            made = _zone_of_rules(tz)
+        except ValueError:  # a rule zoneinfo refuses: the library's reading, not a broken calendar
+            made = None  # (review of #45 by CS 2; no such rule is known today)
+        return made or super().create_timezone(tz)
+
+
 def _windows_zones() -> None:
     """Look up every Windows name once: the library caches it as the zone it stands for, and a
     VTIMEZONE of the same name is then not used (see the top)."""
@@ -193,7 +290,10 @@ def _windows_zones() -> None:
         tzp.timezone(name)
 
 
-_windows_zones()  # at import, so the processes inherit it from the fork server
+# At import, so the processes inherit both from the fork server. The provider first: a new one
+# starts with an empty cache.
+tzp.use(_Zones())
+_windows_zones()
 # A fork server: started once, it has imported this module (and the main module, which each
 # process would otherwise import again: uvicorn and click) and forks a fresh process per calendar
 # (fork from the web server itself is unsafe while other threads hold locks).
@@ -562,7 +662,9 @@ def _estimated_occurrences(calendar: Calendar, end: datetime) -> int:
         horizon = end + ZONE_HORIZON if part.name in ZONE_PARTS else end
         for rule in _rules(part):
             freq = str((rule.get("FREQ") or ["DAILY"])[0]).upper()
-            interval = max(int((rule.get("INTERVAL") or [1])[0] or 1), 1)
+            interval = int((rule.get("INTERVAL") or [1])[0])
+            if interval < 1:  # never moves on: the library searched forever in a time zone
+                raise ValueError("INTERVAL below 1")  # (review of #45 by CS 2): a broken rule
             period = PERIOD_SECONDS.get(freq, 1) * interval
             until = horizon
             if rule.get("UNTIL"):
