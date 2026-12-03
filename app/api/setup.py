@@ -35,7 +35,12 @@ from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
 from app.schemas import AgreeIn, SetupIn, SetupOut
 from app.services import calendar, rules, session_mail, video_call
-from app.services.email import EmailSender, get_email_sender, setup_changed_mail
+from app.services.email import (
+    EmailSender,
+    entry_again_mail,
+    get_email_sender,
+    setup_changed_mail,
+)
 
 router = APIRouter(tags=["setup"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
@@ -111,6 +116,7 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, utcnow()),
         editable=slot.start > utcnow(),
         free_cancel_until=_free_cancel_until(slot),
+        entry_declined=calendar.declined(booking, user_id),
     )
 
 
@@ -181,6 +187,8 @@ def save_setup(
     # Decided here, under the lock, not after the commit (fifth round): who gets the entry
     sequence = booking.calendar_sequence
     entries = [s for s in students if calendar.has_entry(booking, s)]
+    # #66: the update brings a declined entry back
+    again = calendar.take_back_declines(booking, entries) if changed else []
     # Nothing changed: same version, agreements stay (review of PR #8: saving twice must not
     # make the partner's agreement fail).
     db.flush()
@@ -200,6 +208,7 @@ def save_setup(
             draft=not complete(setup),
             entries=entries,
             new=claimed,
+            again=again,
             sequence=sequence,
         )
     return _out(db, booking, slot, user.id)
@@ -216,12 +225,14 @@ def _tell_both(
     draft: bool,
     entries: list[int],
     new: list[int],
+    again: list[int],
     sequence: int,
 ) -> None:
     """FR-37: both get the updated calendar entry; the partner is asked to check and agree (the
     mail CS 2 had planned at this spot, review of PR #8), by the FR-12 deadline while it applies.
     CS 2 may reword setup_changed_mail. ``entries``: who gets the calendar entry (has one, or
-    ``new``: marked in save_setup, claim_entries), decided under the lock."""
+    ``new``: marked in save_setup, claim_entries), decided under the lock. ``again``: who had
+    declined it (#66); if their mail is not sent, the decline stands."""
     link = calendar.session_link(booking.id)
     # After a change only the author has agreed, so the deadline applies if it is still ahead.
     deadline = agree_by(booking, slot, both_agreed=False, now=utcnow())
@@ -254,6 +265,8 @@ def _tell_both(
         )
         if student in new and not sent:
             calendar.release_entry(db, booking.id, student, sequence)
+        if student in again and not sent:
+            calendar.restore_decline(db, booking.id, student, sequence)
 
 
 @router.post("/bookings/{booking_id}/setup/agree")
@@ -274,4 +287,37 @@ def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> S
     if db.get(SetupAgreement, (booking.id, user.id)) is None:
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
         db.commit()
+    return _out(db, booking, slot, user.id)
+
+
+@router.post("/bookings/{booking_id}/calendar-entry")
+def send_entry_again(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) -> SetupOut:
+    """#66: the student declined the invitation in their calendar (app/services/replies.py) and
+    wants the entry back. Only after a decline, so each mail needs a new signed reply first; with a
+    higher SEQUENCE, so the calendar takes it as the newest version. On the limits of the
+    student's own mails, like turning invitations on again (session_mail.send, ``resend``); if it
+    is not sent, the decline stands and the student is told to try later."""
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
+    _not_started(slot)
+    if not calendar.declined(booking, user.id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Your calendar entry was not declined; nothing to send."
+        )
+    booking.calendar_sequence += 1
+    sequence = booking.calendar_sequence
+    calendar.take_back_declines(booking, [user.id])
+    db.commit()
+    to = calendar.email_of(db, user.id)
+    item = calendar.entry(db, booking, slot, user.id)
+    mail = entry_again_mail(to, item.partner, slot.start, calendar.invitation(item, to))
+    release(db)  # nothing held while it is counted and sent (db.release)
+    sent = session_mail.send(
+        mailer, mail, sender=user.id, kind="resend", booking_id=booking.id, own=True
+    )
+    if not sent:
+        calendar.restore_decline(db, booking.id, user.id, sequence)
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "The entry could not be sent right now. Try again tomorrow.",
+        )
     return _out(db, booking, slot, user.id)

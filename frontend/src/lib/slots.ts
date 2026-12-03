@@ -120,6 +120,7 @@ export interface Setup extends SetupFields {
   call_opens_at: string // 10 minutes before the start
   call_closes_at: string // 30 minutes after the planned end
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
+  entry_declined: boolean // #66: this student declined the calendar invitation; offer to send it again
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -234,6 +235,10 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/** #66: the calendar entry again, after the student declined it in their calendar. */
+export const useSendEntryAgain = (bookingId: number) =>
+  useSetupChange(bookingId, () => api<Setup>(`/bookings/${bookingId}/calendar-entry`, { method: "POST" }))
 
 /**
  * Microsoft Teams opens its form for a new meeting, filled in with the time, a title and the

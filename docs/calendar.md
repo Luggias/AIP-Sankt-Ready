@@ -52,6 +52,41 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 - **Erinnerung im Eintrag** (Idee von CS 2, Review PR #14): Einladung und Feed enthalten einen Alarm 30 Minuten
   vor Beginn (`VALARM`), ohne zusätzliche Mail. Nicht jeder Kalender übernimmt den Alarm aus einer Einladung,
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
+- **Antworten auf Einladungen** (#66, nach #46 und #48): Outlook, Gmail und Apple schicken «Angenommen» oder
+  «Abgelehnt» an den Organisator `noreply@`, auch mit `RSVP=FALSE`. Forward Email gibt diese Mails per Webhook an
+  `POST /api/calendar/replies` weiter (Runbook, DNS). Ausgewertet wird nur **«Abgelehnt»** (`PARTSTAT=DECLINED`):
+  Outlook entfernt dann Eintrag und Erinnerung, und die Person hält die Session vielleicht für abgesagt. Sie
+  bekommt eine Mail «Your mock interview with … still takes place» (absagen nur auf Sankt Ready, mit dem Preis
+  nach FR-10), und die Session-Seite zeigt den Hinweis mit dem Knopf **«Send the entry again»**
+  (`POST /api/bookings/{id}/calendar-entry`: der Eintrag mit höherer `SEQUENCE`, auf den Limits der eigenen
+  Mails wie das Einschalten der Einladungen). «Angenommen», «Vielleicht» und alles andere wird verworfen wie
+  bisher. Eine Antwort storniert nie: Ein Klick im Kalender ist keine Absage nach FR-10.
+  - **Markierung:** `owner_declined`, `booker_declined` pro Buchung. `owner_invited`/`booker_invited` bleiben
+    wahr, anders als im Issue vorgeschlagen: Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno
+    muss ihn weiter entfernen (in Outlook findet die Absage nichts, das schadet nicht). Eine gefälschte Antwort
+    könnte so auch keinen Eintrag für immer im Kalender lassen. Die nächste Änderung des Setups schickt den
+    Eintrag ohnehin an alle mit Eintrag; sie nimmt die Markierung zurück, ebenso «Send the entry again» und das
+    Ab- oder Einschalten der Einladungen (`calendar.set_entry`). Geht die Mail nicht raus, bleibt die
+    Markierung, solange keine neuere Version rausging (`calendar.restore_decline`, wie `release_entry`).
+  - **Echtheit:** Die URL steht öffentlich im TXT-Eintrag, und Forward Email signiert Webhooks nur im bezahlten
+    Plan. Die App prüft darum die Mail selbst (`app/services/replies.py`): UID einer aktiven, noch nicht
+    begonnenen Buchung dieser App, `SEQUENCE` nicht höher als die letzte gesendete, genau ein `ATTENDEE` mit der
+    Adresse einer der beiden Personen, die den Eintrag per Mail hat, `From` dieselbe Adresse, und eine gültige
+    **DKIM-Signatur** der Domain dieser Adresse oder einer übergeordneten (`student.unisg.ch` signiert als sich
+    selbst, Schlüssel `selector1`/`selector2`, 1024 Bit), die `From` und den ganzen Text abdeckt (kein `l=`).
+    Den Schlüssel fragt die App erst nach allen anderen Prüfungen im DNS ab, nur für diese Domain und für
+    höchstens 3 Signaturen. Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie,
+    nur ihr Setup.
+  - **Antwort immer 200**, auch bei Fehlern und Verworfenem: Sonst stellt Forward Email die Mail zurück, und
+    nach Tagen käme sie als unzustellbar zurück (#46). Die Antwort verrät nichts über das Ergebnis.
+  - **Limits:** höchstens 300 Aufrufe pro Stunde werden gelesen (`calendar_replies`), höchstens 1 MB pro Aufruf.
+    Die Mail nach einer Ablehnung kommt einmal pro erhaltenem Eintrag und zählt auf `mails_total`,
+    `session_mails_total`, `student_session_mails_total`, `session_mails_by_sender` und eigene 10 pro Tag
+    (`decline_mails_total`). Über dem Limit bleibt die Markierung ohne Mail; die Seite zeigt sie trotzdem.
+  - **NFR-5:** Gespeichert wird nur die Markierung, geloggt nur das Ergebnis («Calendar reply: declined» als
+    Warnung, alles andere als Info), nie eine Adresse oder etwas aus der Antwort.
+  - **Nicht geparst mit icalendar:** Gelesen werden vier Eigenschaften einer Komponente mit einem kleinen Parser
+    für Content Lines (RFC 5545, 3.1), linear in der Länge, ohne Wiederholungen aufzulösen.
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
   keine Kalenderdaten.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
@@ -410,7 +445,11 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
 1. **Brevo-SMTP-Relay für Outlook:** Ein SMTP-Schlüssel in Brevo (Konto CS 1), als Secrets `SMTP_USER`,
    `SMTP_PASSWORD` in Azure, dazu `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
    `SMTP_STARTTLS=true`. Bis dahin kommen Einladungen in Outlook nur als Anhang an.
-2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail.
+2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail. Für
+   #66 dazu: «Abgelehnt» in Outlook (HSG) nach dem Wechsel des TXT-Eintrags (Runbook); die Tests bilden die
+   Antworten von Outlook, Gmail und Apple nach, echte haben wir noch nicht gesehen. Zählen kann nur eine
+   Antwort, die über den Mailserver der HSG geht (Outlook, oder Apple Mail mit dem HSG-Konto): Alle Adressen
+   sind `@student.unisg.ch`, und Gmail mit «Senden als» signiert als `gmail.com`.
 3. **FR-8 (CS 2):** Die Mail nach der Buchung ist jetzt die Mail mit der Einladung (`booked_mail`). CS 2 kann
    sie zur Bestätigung von FR-8 umschreiben; die Stelle in `book()` war mit CS 2 abgesprochen (Review PR #5).
 4. ~~**FR-29 (Sperre):**~~ erledigt (29.11.2026): Stornos wegen einer Sperre schicken die Absage für den Kalender mit, wie jedes andere Storno (`jobs.suspension_cancellations`, Test in `tests/api/test_suspension.py`).

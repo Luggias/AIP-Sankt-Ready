@@ -10,7 +10,7 @@ Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und verwirft sie (#46) |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und gibt sie per Webhook an die App (#46, #66) |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
@@ -19,13 +19,15 @@ Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 - Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
-  Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung, laut Forward Email alles nur im
-  Speicher. Weder die App noch jemand von uns erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  Server in den USA), laut Forward Email nur im Speicher, und gibt sie seit #66 per Webhook an die App
+  (`POST /api/calendar/replies`, in Polen). Die App wertet nur «Abgelehnt» aus (`docs/calendar.md`) und speichert
+  davon nur eine Markierung an der Buchung, nichts aus der Antwort; im Log steht nur das Ergebnis. Kein Postfach,
+  niemand von uns liest die Antworten. Abwägung im Threat Model, Abschnitt 6.
   - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
     Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
     und Ende, Ort oder Meeting-Link, der Link zur Session und in der Beschreibung Fokus und Vorbereitung, so
     wie die beiden sie geschrieben haben. Ob Outlook die Beschreibung mitschickt oder die Einladung anhängt,
-    haben wir nicht gesehen, weil die Antworten nirgends ankommen; wir rechnen darum mit allem.
+    haben wir noch nicht gesehen; wir rechnen darum mit allem.
   - **Grundlage für die USA** (Stand 3.12.2026): Forward Email nennt für sich keine Zertifizierung unter dem
     Swiss-US Data Privacy Framework; seine GDPR-Seite nennt noch das alte Privacy Shield, als zertifiziert
     nur Unterauftragnehmer wie Cloudflare und Google. Sein DPA (`forwardemail.net/en/dpa`) enthält die
@@ -62,7 +64,8 @@ flowchart LR
   app -- "HTTPS API" --> brevo[Brevo<br/>EU]
   user -. "Videocall mit Token der App<br/>(ADR-0006)" .-> zoom[Zoom Video SDK<br/>Medien DE/NL]
   brevo --> inbox([HSG-Postfach])
-  inbox -. "Antwort auf Einladung<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, verwirft]
+  inbox -. "Antwort auf Einladung<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, nur im Speicher]
+  fe -. "Webhook HTTPS<br/>(#66)" .-> ingress
   gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
   ghcr -- "Pull mit Token" --> app
   gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
@@ -406,7 +409,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
-   | TXT | `@` | `forward-email=/^noreply$/:!` | Forward Email: `noreply@` annehmen (250) und verwerfen |
+   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66; erst nach dessen Deploy setzen, unten) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -416,7 +419,8 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
      an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
      Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
-     `noreply@` verwirft es (`!`: Antwort 250, nichts wird zugestellt), andere Adressen lehnt es in derselben
+     `noreply@` verwirft es mit dem TXT von #48 (`!`: Antwort 250, nichts wird zugestellt; seit #66 Webhook,
+     unten), andere Adressen lehnt es in derselben
      Verbindung mit `550 5.1.1 … does not exist` ab. Den Bounce schreibt also der Server des Absenders, nicht
      Forward Email, und gefälschte Absender bekommen von Forward Email nichts (kein Backscatter; im Quellcode
      von Forward Email, `helpers/on-data.js` und `helpers/get-forwarding-addresses.js`, Stand 3.12.2026).
@@ -425,14 +429,23 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      ein Postfach gehörte unter NFR-5.
      Gratis-Plan, nur über DNS, ohne Konto; die Regel steht öffentlich im TXT-Eintrag. Laut FAQ nimmt Forward
      Email nur Mails an, die SPF oder DKIM bestehen, wie die von Outlook. DKIM, DMARC und der Brevo-TXT bleiben,
-     der Versand über Brevo ändert sich nicht. Zurück: die beiden MX und den TXT löschen. Antworten auswerten
-     statt verwerfen: #66.
+     der Versand über Brevo ändert sich nicht. Zurück: die beiden MX und den TXT löschen.
      Getestet am 2.12.2026: Eine Mail an `noreply@` kam nicht zurück; eine an `test-46@` kam nach wenigen Minuten
      mit `550 5.1.1 … does not exist` zurück, also erreicht die Mail Forward Email und nicht mehr die App. Am
      3.12.2026 nachgeprüft (Review CS 2): Beim `RCPT TO` antwortet Forward Email für jede Adresse mit 250.
      Verworfen: Brevo Inbound (braucht eine andere Domain als der Absender), Metanet (Weiterleitung nur mit
      Business Mail, kostet), ein eigener Empfang in Azure (das Environment hat kein VNet, also kein Port 25),
      Null-MX (sofort ein Fehler statt nach einem Tag).
+   - **Webhook statt verwerfen** (#66): Vorher stand im TXT `forward-email=/^noreply$/:!` (annehmen und verwerfen,
+     #48). Der neue Wert gibt die Mail an `noreply@` als JSON an die App (`raw`: die ganze Mail; mit
+     `?attachments=false` ohne die Anhänge als Zahlenlisten, die App liest das `.ics` aus `raw`). Laut FAQ von
+     Forward Email geht das im Gratis-Plan über den TXT-Eintrag; der Schlüssel für die Signatur des Webhooks
+     nur im bezahlten Plan, darum prüft die App die DKIM-Signatur der Mail selbst. Antwortet die App nicht mit
+     200, stellt Forward Email die Mail zurück (421) und versucht es tagelang; die App antwortet darum immer
+     200. **Reihenfolge:** erst deployen, dann den TXT ändern. **Prüfen:** in Outlook (HSG) eine Einladung
+     ablehnen; nach wenigen Minuten kommt die Mail «… still takes place», und im Log steht
+     `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). **Zurück:** den
+     alten TXT-Wert setzen; die App braucht dafür nichts.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

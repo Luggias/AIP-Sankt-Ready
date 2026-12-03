@@ -2089,3 +2089,45 @@ für die USA, `postmaster@`.
 **Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
 Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
 Absender).
+
+## 2026-12-03: Antworten auf Einladungen auswerten (#66, Branch `cs1/calendar-replies`)
+
+**Werkzeug:** Claude Code (Claude Opus 5.5)
+**Prompt (gekürzt):**
+> Implementier Issue 66 auf neuem branch
+
+**Was zurückkam:**
+- Branch `cs1/calendar-replies` auf `cs1/noreply-mx` (#48, noch offen), weil das Runbook zu Forward Email nur dort
+  steht. Nach dem Merge von #48 bleibt im PR nur #66.
+- `POST /api/calendar/replies` (öffentlich, Webhook von Forward Email), `app/services/replies.py` (Parser für
+  `METHOD:REPLY`, DKIM mit `dkimpy`, Prüfungen in der Reihenfolge billig vor DNS), Markierung `owner_declined`,
+  `booker_declined` (Migration `e4a7c9d2f1b6`), Mail «… still takes place», Knopf «Send the entry again» auf der
+  Session-Seite (`POST /api/bookings/{id}/calendar-entry`), Limits `calendar_replies` und `decline_mails_total`.
+- Doku: `docs/calendar.md`, Runbook (neuer TXT-Wert, erst nach dem Deploy setzen; NFR-5; Bild), Threat Model,
+  Testplan.
+
+**Abweichungen vom Issue (vom Agent vorgeschlagen, zu bestätigen):**
+- `has_entry` bleibt wahr. Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno muss ihn weiter
+  entfernen; mit `has_entry` falsch bliebe er nach einem Storno für immer im Kalender, auch nach einer
+  gefälschten Antwort. Die nächste Änderung schickt den Eintrag ohnehin an alle mit Eintrag.
+- Echtheit ohne Signatur des Webhooks: Den Schlüssel gibt es laut FAQ von Forward Email nur im bezahlten Plan.
+  Die App prüft stattdessen die DKIM-Signatur der Mail selbst (`raw` im Webhook). `student.unisg.ch` signiert mit
+  eigener Domain (`selector1`, 1024 Bit, im DNS nachgesehen).
+- Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie, nur ihr Setup.
+
+**Geprüft (vom Agent):**
+- 72 neue Tests mit echten DKIM-Signaturen; der Schlüssel entsteht im Test (kein privater Schlüssel im Repo,
+  gitleaks). Gegenproben: jede Prüfung einzeln abgeschaltet, je ein Test rot. Eine Prüfung (`has_entry`) fing
+  zuerst nur die zweite Prüfung unter der Sperre; der Test verlangt jetzt auch «kein DNS-Abruf».
+- Ganze Suite grün, `alembic check` und `tests/db` auf Postgres, Frontend `tsc` und `oxlint`.
+- Im Browser auf einer eigenen lokalen Datenbank: Hinweis auf der Session-Seite, Klick auf «Send the entry again»
+  schickt den Eintrag (REQUEST) und blendet den Hinweis aus; der Webhook antwortet 200 auf Unsinn.
+- Nicht geprüft: echte Antworten von Outlook, Gmail und Apple (erst nach dem Wechsel des TXT-Eintrags).
+
+**Fehler / Debugging (vom Agent gefunden):** Ein Test mit einem kaputten `DKIM-Signature`-Header schlug fehl:
+`parse_tag_value` wirft `InvalidTagSpec`, das nicht von `DKIMException` erbt. Im Endpoint hätte der äussere Fang
+das mit 200 abgefangen, aber eine gültige Signatur danach wäre nicht mehr geprüft worden. Jetzt gefangen, mit
+Test, dass eine gültige Signatur nach einer kaputten zählt.
+
+**Gelernt:** Wenn der Absender eines Webhooks nicht unterschreiben kann, kann es manchmal die Nachricht selbst:
+Die DKIM-Signatur der Mail beweist, dass sie vom Mailserver der Person kommt, egal wer sie an die URL schickt.

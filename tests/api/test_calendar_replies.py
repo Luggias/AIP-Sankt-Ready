@@ -1,0 +1,762 @@
+"""#66: replies to calendar invitations, posted by Forward Email to the webhook. A signed «declined»
+of a student with the entry marks the booking and tells them that the session still takes place;
+the session page then offers to send the entry again. Everything else is dropped, always with 200.
+
+The DKIM signatures are real (dkimpy), with an RSA key made here: the tests put its TXT record in
+place of the DNS lookup (replies.dns_txt) and record which names were looked up.
+"""
+
+import base64
+import json
+import logging
+import math
+import random
+from datetime import UTC, datetime, timedelta
+from email import policy
+from email.message import EmailMessage
+
+import dkim
+import pytest
+from fastapi.testclient import TestClient
+from icalendar import Calendar
+from sqlalchemy.orm import Session
+
+from app.main import app
+from app.models import Booking
+from app.services import calendar, rate_limit, replies
+from tests.api.conftest import Outbox, sign_up
+from tests.api.test_setup_deadline import LINK
+
+ANNA = "anna.muster@student.unisg.ch"
+BEN = "ben.beispiel@student.unisg.ch"
+CARA = "cara.chef@student.unisg.ch"
+HOOK = "/api/calendar/replies"
+
+
+# --- An RSA key for DKIM, without a library for it (none is installed) ---------------------------
+
+
+def _probably_prime(n: int, rng: random.Random) -> bool:
+    if any(n % p == 0 for p in (3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37)):
+        return False
+    d, r = n - 1, 0
+    while d % 2 == 0:
+        d, r = d // 2, r + 1
+    for _ in range(20):  # Miller-Rabin
+        x = pow(rng.randrange(2, n - 2), d, n)
+        if x in (1, n - 1):
+            continue
+        for _ in range(r - 1):
+            x = pow(x, 2, n)
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def _prime(rng: random.Random) -> int:
+    while True:  # the two top bits set: the product has all 1024 bits (dkimpy's minimum)
+        n = rng.getrandbits(512) | (3 << 510) | 1
+        if _probably_prime(n, rng):
+            return n
+
+
+def _der(tag: int, body: bytes) -> bytes:
+    if len(body) < 0x80:
+        return bytes([tag, len(body)]) + body
+    size = len(body).to_bytes((len(body).bit_length() + 7) // 8, "big")
+    return bytes([tag, 0x80 | len(size)]) + size + body
+
+
+def _integers(*values: int) -> bytes:
+    body = b"".join(_der(0x02, v.to_bytes(v.bit_length() // 8 + 1, "big")) for v in values)
+    return _der(0x30, body)
+
+
+@pytest.fixture(scope="module")
+def key() -> tuple[bytes, bytes]:
+    """(private key as PEM, TXT record of the public key)."""
+    rng, e = random.Random(66), 65537
+    while True:
+        p, q = _prime(rng), _prime(rng)
+        if p != q and math.gcd(e, (p - 1) * (q - 1)) == 1:
+            break
+    n, d = p * q, pow(e, -1, (p - 1) * (q - 1))
+    private = _integers(0, n, e, d, p, q, d % (p - 1), d % (q - 1), pow(q, -1, p))
+    pem = (
+        b"-----BEGIN RSA PRIVATE KEY-----\n"
+        + base64.encodebytes(private)
+        + b"-----END RSA PRIVATE KEY-----\n"
+    )
+    return pem, b"v=DKIM1; k=rsa; p=" + base64.b64encode(_integers(n, e))
+
+
+@pytest.fixture
+def lookups(monkeypatch: pytest.MonkeyPatch, key) -> list[bytes]:
+    """The DNS of the tests: the key under selector1 of student.unisg.ch and unisg.ch, and of
+    evil.example; every name looked up is recorded."""
+    names: list[bytes] = []
+    published = {
+        f"selector1._domainkey.{domain}.".encode()
+        for domain in ("student.unisg.ch", "unisg.ch", "evil.example")
+    }
+
+    def fake(name: bytes, timeout: int = 5) -> bytes | None:
+        names.append(name)
+        return key[1] if name in published else None
+
+    monkeypatch.setattr(replies, "dns_txt", fake)
+    return names
+
+
+# --- Replies as Outlook, Gmail and Apple send them ---------------------------------------------
+
+
+def outlook_ics(
+    uid: str, attendee: str = BEN, partstat: str = "DECLINED", sequence: int | None = 0
+) -> str:
+    """Shaped like Exchange Online's answer (with its time zone and X- properties)."""
+    lines = [
+        "BEGIN:VCALENDAR",
+        "METHOD:REPLY",
+        "PRODID:Microsoft Exchange Server 2010",
+        "VERSION:2.0",
+        "BEGIN:VTIMEZONE",
+        "TZID:W. Europe Standard Time",
+        "BEGIN:STANDARD",
+        "DTSTART:16010101T030000",
+        "TZOFFSETFROM:+0200",
+        "TZOFFSETTO:+0100",
+        "RRULE:FREQ=YEARLY;INTERVAL=1;BYDAY=-1SU;BYMONTH=10",
+        "END:STANDARD",
+        "END:VTIMEZONE",
+        "BEGIN:VEVENT",
+        f"ATTENDEE;PARTSTAT={partstat};CN=Ben Beispiel:mailto:{attendee}",
+        "COMMENT;LANGUAGE=de-CH:\\n",
+        "SUMMARY;LANGUAGE=de-CH:Abgelehnt: Mock interview with Anna Muster (Technical)",
+        "DTSTART;TZID=W. Europe Standard Time:20261206T140000",
+        f"UID:{uid}",
+        "DTSTAMP:20261203T120000Z",
+        *([f"SEQUENCE:{sequence}"] if sequence is not None else []),
+        "X-MICROSOFT-CDO-REPLYTIME:20261203T120000Z",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def gmail_ics(uid: str, attendee: str = BEN) -> str:
+    """Google's answer: the ORGANIZER, a long ATTENDEE line folded at 75 octets."""
+    attendee_line = (
+        "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED;CN=Ben Beispiel;"
+        f"X-NUM-GUESTS=0:mailto:{attendee}"
+    )
+    folded = "\r\n ".join(attendee_line[i : i + 74] for i in range(0, len(attendee_line), 74))
+    lines = [
+        "BEGIN:VCALENDAR",
+        "PRODID:-//Google Inc//Google Calendar 70.9054//EN",
+        "VERSION:2.0",
+        "CALSCALE:GREGORIAN",
+        "METHOD:REPLY",
+        "BEGIN:VEVENT",
+        "DTSTART:20261206T130000Z",
+        "ORGANIZER;CN=Sankt Ready:mailto:noreply@sanktready.ch",
+        f"UID:{uid}",
+        folded,
+        "SEQUENCE:0",
+        "STATUS:CONFIRMED",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def apple_ics(uid: str, attendee: str = BEN) -> str:
+    """Apple's answer: quoted parameters with ':' and ';' inside, an alarm inside the event."""
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Apple Inc.//macOS 15.1//EN",
+        "METHOD:REPLY",
+        "BEGIN:VEVENT",
+        f'ATTENDEE;CN="Beispiel; Ben: HSG";EMAIL="{attendee}";PARTSTAT=DECLINED;'
+        f"ROLE=REQ-PARTICIPANT:mailto:{attendee}",
+        "DTSTAMP:20261203T120000Z",
+        f"UID:{uid}",
+        "SEQUENCE:0",
+        "BEGIN:VALARM",
+        "ATTENDEE:mailto:someone@else.example",
+        "UID:not-the-event",
+        "END:VALARM",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return "\r\n".join(lines) + "\r\n"
+
+
+def message(ics: str, sender: str = BEN, attach: bool = False) -> bytes:
+    """A reply as Outlook sends it: text and ``text/calendar; method=REPLY`` as alternatives, in
+    base64; ``attach``: also as an ``application/ics`` file, as Gmail does."""
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["From"] = f"Ben Beispiel <{sender}>"
+    mail["To"] = "Sankt Ready <noreply@sanktready.ch>"
+    mail["Subject"] = "Abgelehnt: Mock interview with Anna Muster (Technical)"
+    mail["Date"] = "Thu, 03 Dec 2026 12:00:00 +0000"
+    mail["Message-ID"] = "<reply-66@student.unisg.ch>"
+    mail.set_content("Ben Beispiel declined.\n")
+    mail.add_alternative(
+        ics.encode(), maintype="text", subtype="calendar", params={"method": "REPLY"}
+    )
+    if attach:
+        mail.add_attachment(
+            ics.encode(), maintype="application", subtype="ics", filename="invite.ics"
+        )
+    return mail.as_bytes()
+
+
+def signed(raw: bytes, key, domain: str = "student.unisg.ch", **options) -> bytes:
+    headers = options.pop("include_headers", [b"from", b"to", b"subject", b"date", b"message-id"])
+    signature = dkim.sign(
+        raw, b"selector1", domain.encode(), key[0], include_headers=headers, **options
+    )
+    return signature + raw
+
+
+def hook(raw: bytes) -> dict:
+    """The JSON of Forward Email's webhook (with ?attachments=false), shortened."""
+    return {"raw": raw.decode(), "text": "Ben Beispiel declined.\n", "recipients": ["noreply@x"]}
+
+
+# --- Parser ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [outlook_ics, gmail_ics, apple_ics])
+def test_66_the_replies_of_outlook_gmail_and_apple_are_read(make):
+    reply = replies.parse_reply(make("booking-7@localhost"))
+    assert reply == replies.Reply("booking-7@localhost", 0, BEN, "DECLINED")
+
+
+def test_66_a_missing_sequence_is_0_and_partstat_is_upper_case():
+    reply = replies.parse_reply(outlook_ics("u", partstat="accepted", sequence=None))
+    assert (reply.sequence, reply.partstat) == (0, "ACCEPTED")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda ics: ics.replace("METHOD:REPLY", "METHOD:REQUEST"),  # an invitation, no reply
+        lambda ics: ics.replace("METHOD:REPLY\r\n", ""),
+        lambda ics: ics.replace("BEGIN:VEVENT", "BEGIN:VEVENT\r\nATTENDEE:mailto:x@y.ch"),
+        lambda ics: ics.replace(f"ATTENDEE;PARTSTAT=DECLINED;CN=Ben Beispiel:mailto:{BEN}", ""),
+        lambda ics: ics.replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\nEND:X"),
+        lambda ics: ics.replace("UID:booking-7@localhost", ""),
+        lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:-1"),
+        lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:²"),  # a digit, but not 0-9
+        lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:1234567890"),
+        lambda ics: ics.replace(f"mailto:{BEN}", BEN),
+        lambda ics: ics.replace(f"mailto:{BEN}", "mailto:nobody"),
+    ],
+)
+def test_66_what_is_not_one_reply_with_one_attendee_is_none(change):
+    ics = change(outlook_ics("booking-7@localhost"))
+    assert replies.parse_reply(ics) is None
+
+
+def test_66_the_parser_takes_linear_time_on_a_long_line():
+    """No regular expression that backtracks: 60 000 quotes and semicolons in one line."""
+    started = datetime.now(UTC)
+    assert replies.parse_reply("ATTENDEE;" + '";' * 30_000) is None
+    assert datetime.now(UTC) - started < timedelta(seconds=1)
+
+
+# --- DKIM ------------------------------------------------------------------------------------
+
+
+def test_66_a_signature_of_the_students_domain_or_its_parent_counts(key, lookups):
+    raw = message(outlook_ics("u"))
+    assert replies.signed_by(signed(raw, key), BEN)
+    assert replies.signed_by(signed(raw, key, "unisg.ch"), BEN)  # relaxed, as in DMARC
+    assert lookups == [
+        b"selector1._domainkey.student.unisg.ch.",
+        b"selector1._domainkey.unisg.ch.",
+    ]
+
+
+def test_66_a_signature_of_another_domain_is_not_even_looked_up(key, lookups):
+    """Otherwise anyone could make the app query a domain of their choosing (evil.example
+    publishes a valid key in these tests)."""
+    raw = message(outlook_ics("u"))
+    assert not replies.signed_by(signed(raw, key, "evil.example"), BEN)
+    assert not replies.signed_by(signed(raw, key, "ch"), BEN)  # no dot: a top-level domain
+    assert lookups == []
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda raw, key: raw,  # unsigned
+        lambda raw, key: signed(raw, key).replace(b"declined", b"accepted"),  # body changed
+        lambda raw, key: signed(raw, key).replace(b"Abgelehnt", b"Angenommen"),  # subject
+        lambda raw, key: signed(raw, key, include_headers=[b"from"]).replace(
+            b"Ben Beispiel <", b"Ben <"
+        ),  # From changed
+        lambda raw, key: signed(raw, key).replace(b"s=selector1", b"s=selector9"),  # no key
+    ],
+)
+def test_66_a_signature_that_does_not_verify_does_not_count(key, lookups, make):
+    assert not replies.signed_by(make(message(outlook_ics("u")), key), BEN)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda raw, key: signed(raw, key, length=True),  # l=: content could be added after it
+        lambda raw, key: signed(raw, key, include_headers=[b"from", b"to"]).replace(
+            b"h=from :", b"h="
+        ),  # From not signed
+        lambda raw, key: signed(raw, key, "other.unisg.ch"),  # a sibling, not a parent
+    ],
+)
+def test_66_a_signature_that_could_not_count_is_not_looked_up(key, lookups, make):
+    assert not replies.signed_by(make(message(outlook_ics("u")), key), BEN)
+    assert lookups == []
+
+
+def test_66_at_most_three_signatures_are_looked_up(key, lookups):
+    raw = message(outlook_ics("u"))
+    headers = [b"from", b"subject"]
+    unknown = [
+        dkim.sign(raw, f"gone{i}".encode(), b"student.unisg.ch", key[0], include_headers=headers)
+        for i in range(5)
+    ]
+    assert not replies.signed_by(b"".join(unknown) + raw, BEN)
+    assert len(lookups) == replies.MAX_SIGNATURES
+
+
+# --- The webhook -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def booked(client: TestClient, outbox: Outbox):
+    """Anna publishes a slot in three days, Ben books it: both have the entry by mail."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = (datetime.now(UTC) + timedelta(days=3)).replace(
+        hour=13, minute=0, second=0, microsecond=0
+    )
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    outbox.mails.clear()
+    return client, ben, booking["id"], start
+
+
+def decline(booking_id: int, key, **changes) -> dict:
+    """Ben's signed decline of the entry, as Outlook sends it."""
+    ics = outlook_ics(calendar.uid(booking_id), **changes)
+    return hook(signed(message(ics), key))
+
+
+def marks(db: Session, booking_id: int) -> tuple[bool, bool, bool]:
+    """(Ben declined, Anna declined, Ben has the entry)."""
+    db.expire_all()
+    booking = db.get(Booking, booking_id)
+    return booking.booker_declined, booking.owner_declined, booking.booker_invited
+
+
+def test_66_a_signed_decline_tells_the_student_that_the_session_still_takes_place(
+    booked, key, lookups, db: Session, outbox: Outbox, caplog
+):
+    anna, ben, booking_id, start = booked
+    caplog.set_level(logging.INFO)
+    response = ben.post(HOOK, json=decline(booking_id, key))
+    assert (response.status_code, response.json()) == (200, {})
+    [mail] = outbox.mails
+    assert mail.to == BEN and mail.calendar is None
+    assert mail.subject == "Your mock interview with Anna Muster still takes place"
+    text = " ".join(mail.text.split())
+    assert "you declined the calendar invitation for your session with Anna Muster" in text
+    assert "declining it in your calendar does not cancel it" in text
+    assert "Cancelling is free until" in text and '"Send the entry again"' in text
+    assert f"\n\n{calendar.session_link(booking_id)}\n\n" in mail.text  # the link on its own line
+    assert all(len(line) <= 72 for line in mail.text.splitlines())
+    # the mark: on the page of Ben only, and the entry still counts as sent (Gmail keeps it)
+    assert marks(db, booking_id) == (True, False, True)
+    assert ben.get(f"/api/bookings/{booking_id}/setup").json()["entry_declined"] is True
+    assert anna.get(f"/api/bookings/{booking_id}/setup").json()["entry_declined"] is False
+    # NFR-5: only the outcome in the log, no address, nothing of the reply
+    [record] = [r for r in caplog.records if r.getMessage().startswith("Calendar reply")]
+    assert (record.getMessage(), record.levelno) == ("Calendar reply: declined", logging.WARNING)
+    assert not any("@" in r.getMessage() for r in caplog.records)
+
+
+def test_66_a_gmail_style_reply_with_the_ics_attached_counts_once(
+    booked, key, lookups, db: Session, outbox: Outbox
+):
+    _, ben, booking_id, _ = booked
+    raw = message(gmail_ics(calendar.uid(booking_id)), attach=True)
+    ben.post(HOOK, json=hook(signed(raw, key)))
+    assert [m.to for m in outbox.mails] == [BEN]
+
+
+def test_66_the_same_decline_again_sends_no_second_mail(
+    booked, key, lookups, db: Session, outbox: Outbox, caplog
+):
+    _, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    caplog.set_level(logging.INFO)
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert len(outbox.mails) == 1
+    assert "Calendar reply: declined before" in caplog.messages
+
+
+@pytest.mark.parametrize("partstat", ["ACCEPTED", "TENTATIVE", "NEEDS-ACTION"])
+def test_66_accepted_and_tentative_are_dropped_as_before(
+    booked, key, lookups, db: Session, outbox: Outbox, partstat
+):
+    _, ben, booking_id, _ = booked
+    assert ben.post(HOOK, json=decline(booking_id, key, partstat=partstat)).status_code == 200
+    assert outbox.mails == [] and marks(db, booking_id) == (False, False, True)
+    assert lookups == []  # dropped before DKIM: no DNS for the common answer
+
+
+def _forged(booking_id: int, key) -> dict[str, dict | bytes | str]:
+    uid = calendar.uid(booking_id)
+    return {
+        "unsigned": hook(message(outlook_ics(uid))),
+        "signed by another domain": hook(signed(message(outlook_ics(uid)), key, "evil.example")),
+        "other sender": hook(signed(message(outlook_ics(uid), sender=CARA), key)),
+        "not a participant": hook(
+            signed(message(outlook_ics(uid, attendee=CARA), sender=CARA), key)
+        ),
+        "partner's address": hook(signed(message(outlook_ics(uid, attendee=ANNA)), key)),
+        "later version": decline(booking_id, key, sequence=1),
+        "other host": hook(signed(message(outlook_ics(f"booking-{booking_id}@evil.example")), key)),
+        "no booking": hook(signed(message(outlook_ics(calendar.uid(booking_id + 1))), key)),
+        "no raw": {"text": "declined"},
+        "raw not text": {"raw": ["declined"]},
+        "not JSON": b"declined",
+        "deep JSON": b"[" * 100_000,
+        "not an object": b"[]",
+    }
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unsigned",
+        "signed by another domain",
+        "other sender",
+        "not a participant",
+        "partner's address",
+        "later version",
+        "other host",
+        "no booking",
+        "no raw",
+        "raw not text",
+        "not JSON",
+        "deep JSON",
+        "not an object",
+    ],
+)
+def test_66_a_forged_or_foreign_reply_changes_nothing_and_still_gets_200(
+    booked, key, lookups, db: Session, outbox: Outbox, case
+):
+    """The URL is public; only a reply signed by the student's own domain counts. The answer is
+    the same for all: it tells nothing (and Forward Email must not defer the mail, #46)."""
+    client = TestClient(app)  # no login needed, and none used
+    body = _forged(booked[2], key)[case]
+    if isinstance(body, bytes):
+        response = client.post(HOOK, content=body)
+    else:
+        response = client.post(HOOK, json=body)
+    assert (response.status_code, response.json()) == (200, {})
+    assert outbox.mails == [] and marks(db, booked[2]) == (False, False, True)
+
+
+def test_66_a_reply_of_a_student_without_the_entry_is_dropped(
+    booked, key, lookups, db: Session, outbox: Outbox
+):
+    """Ben subscribed to his feed and turned invitations off: the entry was removed, so a decline
+    of the old one says nothing."""
+    _, ben, booking_id, _ = booked
+    ben.post("/api/calendar/feed")
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    outbox.mails.clear()
+    ben.post(HOOK, json=decline(booking_id, key, sequence=0))
+    assert outbox.mails == [] and marks(db, booking_id) == (False, False, False)
+    assert lookups == []  # dropped before DKIM, not only when marking
+
+
+def test_66_a_reply_after_a_cancellation_or_the_start_is_dropped(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    anna, ben, booking_id, start = booked
+    from app.api import calendar as calendar_api
+
+    monkeypatch.setattr(calendar_api, "utcnow", lambda: start + timedelta(minutes=1))
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert outbox.mails == []
+    monkeypatch.undo()
+    ben.post(f"/api/bookings/{booking_id}/cancel")
+    outbox.mails.clear()
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False
+
+
+def test_66_a_reply_to_an_older_version_counts(booked, key, lookups, db: Session, outbox: Outbox):
+    """The time of a session never changes, only its setup: declining any version means the
+    entry is gone. Higher than the last version sent is forged ("later version" above)."""
+    anna, ben, booking_id, _ = booked
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    outbox.mails.clear()
+    ben.post(HOOK, json=decline(booking_id, key, sequence=0))
+    assert [m.to for m in outbox.mails] == [BEN]
+
+
+def test_66_every_call_is_answered_200_also_when_reading_fails(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """Any other answer makes Forward Email defer the mail, and after days the student would get
+    it back as undeliverable (#46)."""
+
+    def broken(ics: str):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(replies, "parse_reply", broken)
+    response = booked[1].post(HOOK, json=decline(booked[2], key))
+    assert (response.status_code, response.json()) == (200, {})
+    assert "Reading a calendar reply failed" in caplog.messages
+
+
+def test_66_too_many_calls_or_a_body_too_large_are_not_read(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    _, ben, booking_id, _ = booked
+    big = decline(booking_id, key) | {"html": "x" * replies.MAX_BODY}
+    assert ben.post(HOOK, json=big).status_code == 200
+    monkeypatch.setattr(rate_limit.calendar_replies, "limit", 2)  # this call and the one above
+    assert ben.post(HOOK, json={}).status_code == 200
+    assert ben.post(HOOK, json=decline(booking_id, key)).status_code == 200
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False
+
+
+def test_66_over_its_limits_the_decline_is_marked_without_a_mail(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    _, ben, booking_id, _ = booked
+    monkeypatch.setattr(rate_limit.decline_mails_total, "limit", 0)
+    assert ben.post(HOOK, json=decline(booking_id, key)).status_code == 200
+    assert outbox.mails == []
+    assert marks(db, booking_id)[0] is True  # the page shows it all the same
+
+
+def test_66_a_failed_mail_leaves_the_mark(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    def down(mail):
+        raise ConnectionError("Brevo is down")
+
+    monkeypatch.setattr(outbox, "send", down)
+    assert booked[1].post(HOOK, json=decline(booked[2], key)).status_code == 200
+    assert marks(db, booked[2])[0] is True
+
+
+def test_66_a_cancellation_after_a_decline_still_removes_the_entry(
+    booked, key, lookups, outbox: Outbox
+):
+    """Gmail and Apple keep a declined entry: the removal must still go to Ben."""
+    anna, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    outbox.mails.clear()
+    anna.post(f"/api/bookings/{booking_id}/cancel")
+    [to_ben] = [m for m in outbox.mails if m.to == BEN]
+    assert to_ben.calendar is not None and to_ben.calendar.method == "CANCEL"
+
+
+# --- Send the entry again ------------------------------------------------------------------
+
+
+def test_66_send_the_entry_again_brings_a_newer_version(
+    booked, key, lookups, db: Session, outbox: Outbox
+):
+    _, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    outbox.mails.clear()
+    response = ben.post(f"/api/bookings/{booking_id}/calendar-entry")
+    assert response.status_code == 200 and response.json()["entry_declined"] is False
+    [mail] = outbox.mails
+    assert mail.to == BEN
+    assert mail.subject == "In your calendar again: mock interview with Anna Muster"
+    found = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")[0]
+    assert mail.calendar.method == "REQUEST" and found["sequence"] == 1  # newer than declined
+    assert marks(db, booking_id) == (False, False, True)
+    # once only: each mail needs a new decline first
+    again = ben.post(f"/api/bookings/{booking_id}/calendar-entry")
+    assert again.status_code == 409 and len(outbox.mails) == 1
+    # and a decline of the new entry counts again
+    ben.post(HOOK, json=decline(booking_id, key, sequence=1))
+    assert outbox.mails[-1].subject == "Your mock interview with Anna Muster still takes place"
+
+
+def test_66_send_the_entry_again_only_for_ones_own_decline(booked, key, lookups, outbox: Outbox):
+    anna, ben, booking_id, _ = booked
+    assert ben.post(f"/api/bookings/{booking_id}/calendar-entry").status_code == 409
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert anna.post(f"/api/bookings/{booking_id}/calendar-entry").status_code == 409
+    cara = TestClient(app)
+    sign_up(cara, outbox, CARA, name="Cara Chef")
+    assert cara.post(f"/api/bookings/{booking_id}/calendar-entry").status_code == 404
+
+
+def test_66_send_the_entry_again_over_the_limit_keeps_the_decline(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    _, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    outbox.mails.clear()
+    monkeypatch.setattr(rate_limit.calendar_resends_by_student, "limit", 0)
+    response = ben.post(f"/api/bookings/{booking_id}/calendar-entry")
+    assert response.status_code == 429 and outbox.mails == []
+    assert marks(db, booking_id)[0] is True
+
+
+def test_66_a_setup_change_brings_the_entry_back_and_takes_the_decline_back(
+    booked, key, lookups, db: Session, outbox: Outbox
+):
+    anna, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    [to_ben] = [m for m in outbox.mails if m.to == BEN]
+    assert to_ben.calendar is not None and to_ben.calendar.method == "REQUEST"
+    assert marks(db, booking_id)[0] is False
+
+
+def test_66_if_the_change_does_not_reach_the_student_the_decline_stands(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    anna, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    sent = outbox.send
+
+    def not_to_ben(mail):
+        if mail.to == BEN:
+            raise ConnectionError("Brevo is down")
+        sent(mail)
+
+    monkeypatch.setattr(outbox, "send", not_to_ben)
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    assert marks(db, booking_id)[0] is True
+
+
+def test_66_turning_invitations_off_takes_the_decline_back(
+    booked, key, lookups, db: Session, outbox: Outbox
+):
+    """The entry is removed, so nothing is left to send again (calendar.set_entry)."""
+    _, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    ben.post("/api/calendar/feed")
+    ben.put("/api/calendar/invitations", json={"invitations": False})
+    assert marks(db, booking_id) == (False, False, False)
+    assert ben.get(f"/api/bookings/{booking_id}/setup").json()["entry_declined"] is False
+
+
+def test_66_the_webhook_body_is_the_json_of_forward_email():
+    """The shape the tests post is the one the FAQ of Forward Email documents: ``raw`` is the
+    whole message as a string (other fields are not read)."""
+    raw = message(outlook_ics("u"))
+    assert replies.raw_message(json.dumps(hook(raw)).encode()) == raw
+
+
+# --- Edges of reading ------------------------------------------------------------------------
+
+
+def test_66_calendar_parts_are_read_within_their_limits():
+    mail = EmailMessage(policy=policy.SMTP)
+    mail.set_content("text")
+    ics = outlook_ics("u")
+    mail.add_attachment(b"x" * (replies.MAX_ICS + 1), maintype="text", subtype="calendar")
+    mail.add_attachment(
+        ics.encode(), maintype="text", subtype="calendar", params={"charset": "no-such-charset"}
+    )
+    for _ in range(replies.MAX_PARTS + 2):
+        mail.add_attachment(ics.encode(), maintype="application", subtype="ics")
+    texts = replies.calendar_texts(mail)
+    assert texts == [ics] * replies.MAX_PARTS  # too large: skipped; unknown charset: as UTF-8
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        f"From: {BEN}\r\nFrom: {BEN}\r\n",  # two From headers
+        f"From: {BEN}, {CARA}\r\n",  # two addresses
+        "From: Ben Beispiel\r\n",  # no address
+        "",  # none
+    ],
+)
+def test_66_the_sender_is_one_address_in_one_from_header(headers):
+    from email import message_from_bytes
+
+    parsed = message_from_bytes(f"{headers}Subject: x\r\n\r\nbody".encode(), policy=policy.default)
+    assert replies.sender(parsed) is None
+
+
+def test_66_a_broken_message_or_signature_header_is_not_signed(key, lookups):
+    assert not replies.signed_by(b"no header line\r\n\r\nbody", BEN)
+    raw = message(outlook_ics("u"))
+    assert not replies.signed_by(b"DKIM-Signature: v=1; =broken\r\n" + raw, BEN)
+    assert lookups == []
+    # a broken one does not hide a valid one after it
+    assert replies.signed_by(b"DKIM-Signature: v=1; =broken\r\n" + signed(raw, key), BEN)
+
+
+def test_66_the_dns_lookup_is_dkimpys(monkeypatch: pytest.MonkeyPatch):
+    seen = []
+    monkeypatch.setattr(replies, "get_txt", lambda name, timeout: seen.append((name, timeout)))
+    replies.dns_txt(b"selector1._domainkey.student.unisg.ch.")
+    assert seen == [(b"selector1._domainkey.student.unisg.ch.", replies.DNS_SECONDS)]
+
+
+def test_66_a_mail_without_a_reply_is_dropped(booked, key, lookups, db: Session, outbox: Outbox):
+    _, ben, booking_id, _ = booked
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["From"] = BEN
+    mail.set_content("Thanks for the invitation!")
+    ben.post(HOOK, json=hook(signed(mail.as_bytes(), key)))
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False
+
+
+def test_66_two_replies_at_the_same_moment_send_one_mail(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, caplog
+):
+    """Both pass the checks before the lock; the second finds the mark under it."""
+    _, ben, booking_id, _ = booked
+    check = replies.signed_by
+
+    def other_reply_first(raw: bytes, address: str) -> bool:
+        monkeypatch.setattr(replies, "signed_by", check)
+        ben.post(HOOK, json=decline(booking_id, key))  # the other one, while this one waits
+        return check(raw, address)
+
+    monkeypatch.setattr(replies, "signed_by", other_reply_first)
+    caplog.set_level(logging.INFO)
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert len(outbox.mails) == 1
+    assert "Calendar reply: changed meanwhile" in caplog.messages
+
+
+def test_66_a_decline_is_not_restored_after_a_later_version(booked, key, lookups, db: Session):
+    """restore_decline, like release_entry: a later version may have brought the entry back."""
+    _, ben, booking_id, _ = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    booking = db.get(Booking, booking_id)
+    calendar.set_declined(booking, booking.booker_id, False)
+    booking.calendar_sequence = 5
+    db.commit()
+    calendar.restore_decline(db, booking_id, booking.booker_id, sequence=4)
+    assert marks(db, booking_id)[0] is False
+    calendar.restore_decline(db, booking_id, booking.booker_id, sequence=5)
+    assert marks(db, booking_id)[0] is True

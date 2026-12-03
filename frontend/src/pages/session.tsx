@@ -16,7 +16,16 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { errorMessage, useMe } from "@/lib/auth"
 import { CALL_LABEL, callPhase, useNow } from "@/lib/call"
-import { type Setup, type SetupFields, teamsMeetingUrl, useAgreeSetup, useCancelSession, useSaveSetup, useSetup } from "@/lib/slots"
+import {
+  type Setup,
+  type SetupFields,
+  teamsMeetingUrl,
+  useAgreeSetup,
+  useCancelSession,
+  useSaveSetup,
+  useSendEntryAgain,
+  useSetup,
+} from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
@@ -79,6 +88,7 @@ export function SessionPage() {
           <PersonSummary prefix="With" person={data.partner} />
         </section>
         <Status setup={data} dirty={dirty} />
+        {data.editable && data.entry_declined && <DeclinedEntry setup={data} />}
         {data.editable ? (
           <SetupForm setup={data} onDirty={setDirty} />
         ) : (
@@ -123,6 +133,26 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
           <FormError>{agree.isError && errorMessage(agree.error)}</FormError>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * #66: the student declined the calendar invitation (Outlook then removes the entry and its
+ * reminder). The session still takes place; the entry can come again, once per decline.
+ */
+function DeclinedEntry({ setup }: { setup: Setup }) {
+  const again = useSendEntryAgain(setup.booking_id)
+  return (
+    <div role="status" className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
+      <p>
+        You declined the calendar invitation, so the session may no longer be in your calendar. It still takes
+        place: to call it off, cancel it below.
+      </p>
+      <Button size="sm" variant="outline" disabled={again.isPending} onClick={() => again.mutate(undefined)}>
+        {again.isPending ? "Sending…" : "Send the entry again"}
+      </Button>
+      <FormError>{again.isError && errorMessage(again.error)}</FormError>
     </div>
   )
 }

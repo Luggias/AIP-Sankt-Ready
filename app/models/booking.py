@@ -78,6 +78,16 @@ class Booking(Base):
     booker_invited: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # #66: the student declined the invitation in their calendar (a signed reply, app/services/
+    # replies.py), so the entry is probably gone there. Only while they have one (``*_invited``,
+    # which stays true: Gmail and Apple keep a declined entry, and a cancellation must remove it).
+    # The next entry sent to them takes the mark back (calendar.set_entry, setup._tell_both).
+    owner_declined: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    booker_declined: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     # FR-9: when both were reminded of the session (24 h before); sent once (package H).
     reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)

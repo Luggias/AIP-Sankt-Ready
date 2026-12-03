@@ -435,6 +435,8 @@ class SetupOut(BaseModel):
     agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
     free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
+    # #66: this student declined the invitation in their calendar; the page offers to send it again
+    entry_declined: bool = False
 
 
 class CancelOut(BaseModel):

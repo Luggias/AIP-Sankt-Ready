@@ -13,12 +13,14 @@ dependencies = [
     "pydantic-settings>=2.6",
     "argon2-cffi>=25.1.0",
     "httpx>=0.28.1",
-    "httpcore>=1.0.9",  # the calendar fetch with one deadline (app/services/busy.py)
+    "httpcore>=1.0.9", # the calendar fetch with one deadline (app/services/busy.py)
     "certifi>=2024.2.2",
     "icalendar>=6",
     "recurring-ical-events>=3",
     "anthropic>=2.12.0",
     "httpx2>=2.0",
+    "dkimpy>=1.1",
+    "dnspython>=2.6",
 ]
 
 [dependency-groups]

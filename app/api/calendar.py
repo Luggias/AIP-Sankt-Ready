@@ -6,11 +6,12 @@ The feed link works without login, because calendar programs cannot log in. It h
 so a link that got out can be stopped. How the calendar works overall: app/services/calendar.py.
 """
 
+import logging
 import threading
 from datetime import datetime, time, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from app.auth import CurrentUser, public
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
-from app.services import busy, calendar, ics_parse, rate_limit, session_mail
+from app.services import busy, calendar, ics_parse, rate_limit, replies, session_mail
 from app.services.email import (
     EmailSender,
     calendar_entry_mail,
@@ -28,6 +29,7 @@ from app.services.email import (
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["calendar"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
@@ -382,3 +384,44 @@ def feed(token: Token, db: DbSession) -> Response:
             "Content-Disposition": 'inline; filename="sankt-ready.ics"',
         },
     )
+
+
+async def _reply_body(request: Request) -> bytes | None:
+    """The body of a webhook call, or None if it is not read: over the calls an hour
+    (rate_limit.calendar_replies, counted before reading) or over replies.MAX_BODY."""
+    if not rate_limit.calendar_replies.try_hit("all"):
+        return None
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > replies.MAX_BODY:
+        return None
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > replies.MAX_BODY:
+            return None
+    return bytes(body)
+
+
+@router.post("/calendar/replies")
+@public
+def calendar_reply(
+    body: Annotated[bytes | None, Depends(_reply_body)], db: DbSession, mailer: Mailer
+) -> dict[str, str]:
+    """#66: Forward Email posts every mail to noreply@ here (webhook, runbook), above all the
+    answers to calendar invitations. Public: the URL stands in the TXT record of the domain, so
+    the reply itself must prove where it comes from (app/services/replies.py). Always 200, also
+    when the call is dropped or fails, otherwise Forward Email defers the mail and the sender's
+    server bounces it after days (#46); the answer says nothing about what became of it."""
+    if body is None:
+        outcome = "not read"
+    else:
+        try:
+            outcome = replies.handle(db, mailer, body, utcnow())
+        except Exception:
+            db.rollback()
+            log.exception("Reading a calendar reply failed")
+            outcome = "failed"
+    # only the outcome, nothing of the reply (NFR-5); a decline is rare and worth seeing
+    level = logging.WARNING if outcome.startswith("declined") else logging.INFO
+    log.log(level, "Calendar reply: %s", outcome)
+    return {}
