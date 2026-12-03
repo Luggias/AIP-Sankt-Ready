@@ -2074,3 +2074,23 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 - Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
   Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
   weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Ja, in #59 entfernen (nach dem Merge von `main` mit #64 und #65).
+
+**Was zurückkam:**
+- `app/api/search.py`: Die Suche filtert die Slots nicht mehr vor `find_partners`; BWL 1 vergleicht Track und
+  Sprachen des Slots dort selbst (#56), mit dem Profil als Rückfall pro Feld für Slots von vorher.
+- `app/services/rules.py`: `slot_fits` entfernt.
+- Neuer Test `test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile`: Eva nimmt Track und
+  Sprache eines veröffentlichten Slots aus ihrem Profil; der Slot bleibt auffindbar, und ihr Profil bringt ihn
+  nicht für einen anderen Track hoch (Entscheid CS 1 aus der Review von #65).
+- `docs/plan-cs1.md` (Punkt «Nach #56» abgehakt), `docs/test-plan.md` (12 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: `to_domain_slot` ohne Track, ohne Sprachen, und `find_partners`, das zusätzlich das
+  Profil prüft. Ohne den Filter hängt die Suche jetzt nur noch an der Zuordnung und am Modul von BWL 1.
+- Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
+- Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
+  `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.

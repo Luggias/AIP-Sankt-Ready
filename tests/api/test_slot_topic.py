@@ -1,6 +1,6 @@
 """#49 (weekly of 2.12.2026): a slot is for one track of its owner's profile and for some of the
-profile's languages; the search compares these instead of the profile's (CS 1; BWL 1's part of the
-rule in domain/matching.py follows in #56)."""
+profile's languages; the search compares these instead of the profile's (CS 1; BWL 1 compares them
+in domain/matching.py, #56, PR #65)."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -13,7 +13,7 @@ import app.models as m
 from app import repositories
 from app.main import app
 from domain.types import Track
-from tests.api.conftest import Outbox, sign_up
+from tests.api.conftest import PROFILE, Outbox, sign_up
 
 SEARCH = {"track": "consulting", "format": "case_study", "languages": "de"}
 
@@ -129,6 +129,21 @@ def test_49_slots_from_before_are_found_by_the_profile(
     for criteria in ({}, {"track": "law"}, {"languages": "en"}):
         assert found(anna, **criteria) == [("Eva Egli", old)]
     assert found(anna, track="private_equity") == []
+
+
+def test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile(
+    anna: TestClient, outbox: Outbox
+):
+    """Decision CS 1 (review of #65): only the slot decides. Eva publishes a law slot in English,
+    then takes law and English out of her profile. The slot is still found for law in English,
+    and her profile does not bring it up for consulting in German."""
+    eva = student(outbox, "Eva Egli", tracks=["law", "consulting"])
+    law = publish(eva, 2, track="law", languages=["en"])["id"]
+    changed = PROFILE | {"name": "Eva Egli", "tracks": ["consulting"], "languages": ["de"]}
+    response = eva.put("/api/me/profile", json=changed)
+    assert response.status_code == 200, response.text
+    assert found(anna, track="law", languages="en") == [("Eva Egli", law)]
+    assert found(anna) == []
 
 
 def test_56_the_domain_slot_carries_track_and_languages(
