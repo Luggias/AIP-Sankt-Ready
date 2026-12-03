@@ -1,4 +1,5 @@
-"""Tests of domain/booking_rules.py (BWL 2): FR-7, FR-10, FR-12, part of FR-29.
+"""Tests of domain/booking_rules.py (BWL 2): FR-7, FR-10, FR-12, part of FR-29;
+cancellation agreed by both and moving a session (#57, weekly of 2.12.2026).
 
 Written before the code (plan, section 3). Every expected value comes from the FR, not from
 what the code returns. Times are local St. Gallen times via ``zurich(...)``.
@@ -9,7 +10,13 @@ from datetime import timedelta
 
 import pytest
 
-from domain.booking_rules import SetupStatus, can_book, cancellation_points, setup_status
+from domain.booking_rules import (
+    SetupStatus,
+    can_book,
+    can_move,
+    cancellation_points,
+    setup_status,
+)
 from domain.testing import zurich
 from domain.types import Booking, Format, Slot
 
@@ -144,3 +151,72 @@ def test_fr12_booked_exactly_24h_before_still_has_the_deadline():
 def test_fr12_short_notice_booking_can_still_be_confirmed():
     booking = make_booking({OWNER, BOOKER}, booked_at=START - timedelta(hours=5))
     assert setup_status(booking, START - timedelta(hours=1)) is SetupStatus.CONFIRMED
+
+
+# ── FR-10, #57: cancellation agreed by both gives no point ───────────────────────────────
+
+
+def test_fr10_cancellation_agreed_by_both_gives_no_point_even_shortly_before():
+    """Weekly 2.12.: both agree to cancel, 1 h before the start: 0 points, not 1."""
+    assert cancellation_points(START - timedelta(hours=1), START, agreed_by_both=True) == 0
+
+
+def test_fr10_cancellation_agreed_by_both_early_gives_no_point():
+    assert cancellation_points(NOW, START, agreed_by_both=True) == 0
+
+
+def test_fr10_without_agreement_the_24h_rule_stays():
+    """Without the new argument (or with False) everything is as before, boundary included."""
+    late = START - timedelta(hours=23, minutes=59)
+    exactly_24h = START - timedelta(hours=24)
+    assert cancellation_points(late, START) == 1
+    assert cancellation_points(late, START, agreed_by_both=False) == 1
+    assert cancellation_points(exactly_24h, START) == 0
+    assert cancellation_points(exactly_24h, START, agreed_by_both=False) == 0
+
+
+# ── #57: can_move, proposing a new time ──────────────────────────────────────────────────
+
+NEW_START = START + timedelta(days=1)  # 11.12.2026 14:00
+
+
+def test_move_to_a_later_future_time_is_allowed():
+    assert can_move(make_booking(set()), NEW_START, suspended=set(), now=NOW) is True
+
+
+def test_move_to_an_earlier_future_time_is_allowed():
+    earlier = START - timedelta(days=2)  # 8.12., still after NOW (1.12.)
+    assert can_move(make_booking(set()), earlier, suspended=set(), now=NOW) is True
+
+
+def test_move_after_the_start_is_not_allowed():
+    """The session has started (or is over): it can no longer move."""
+    booking = make_booking(set())
+    assert can_move(booking, NEW_START, set(), now=START + timedelta(minutes=30)) is False
+
+
+def test_move_at_the_exact_start_is_not_allowed():
+    """The rule is now < start: at the start itself the session has begun."""
+    assert can_move(make_booking(set()), NEW_START, set(), now=START) is False
+
+
+def test_move_to_a_time_in_the_past_is_not_allowed():
+    assert can_move(make_booking(set()), NOW - timedelta(hours=1), set(), now=NOW) is False
+
+
+def test_move_to_now_is_not_allowed():
+    """The new start must lie in the future; now itself is not the future."""
+    assert can_move(make_booking(set()), NOW, set(), now=NOW) is False
+
+
+def test_move_to_the_same_start_is_not_allowed():
+    assert can_move(make_booking(set()), START, set(), now=NOW) is False
+
+
+@pytest.mark.parametrize("who", [OWNER, BOOKER])
+def test_fr29_move_not_allowed_if_a_participant_is_suspended(who):
+    assert can_move(make_booking(set()), NEW_START, suspended={who}, now=NOW) is False
+
+
+def test_fr29_suspension_of_a_third_student_does_not_matter():
+    assert can_move(make_booking(set()), NEW_START, suspended={OTHER}, now=NOW) is True
