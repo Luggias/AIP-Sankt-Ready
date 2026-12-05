@@ -764,3 +764,144 @@ etwas ablehnen soll, muss zuerst rot werden können; sonst prüft er die Fixture
   Neu: Der NFR-2-Test (eine dritte Person ruft jede GET-Route auf) legt das Geheimnis jetzt auch in einen
   Kommentar des Bogens und prüft, dass es gespeichert wurde und nur Anna es sieht; der Docstring der Migration
   beschreibt den Bogen statt der drei Stufen. Die Migration hänge ich um, sobald #35 oder #39 zuerst gemerged ist.
+
+## 2026-12-02: Zusagen auf Kalender-Einladungen an die Antwortadresse (Branch `cs2/invite-organizer`)
+
+**Prompt (gekürzt):** > ich habe außerdem folgende Nachricht auf meine Zusage auf die Kalendereinladung erhalten:
+[Unzustellbarkeitsbericht von Outlook, `550 5.4.317 Message expired, cannot connect to remote server`, an
+`noreply@sanktready.ch`] / > yes A sounds good. the production things has to be checked by thierry.
+
+**Was zurückkam:** Die Ursache aus dem Bericht und dem Code: Die Einladung nennt `noreply@sanktready.ch` als
+Organisator, Outlook schickt die Zusage dorthin. `sanktready.ch` hat keinen MX (`dig`, so im Runbook gewollt),
+also versucht Outlook den A-Eintrag (die App) auf Port 25 und gibt nach einem Tag auf. Vier Wege: Antwortadresse
+als Organisator (A), Null-MX (B), `METHOD:PUBLISH` (C), eigenes Postfach (D). Ich habe A gewählt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Einladung setzt schon `RSVP=FALSE` mit dem Kommentar «answers would go to noreply»; der Bericht zeigt, dass
+  Outlook bei «Annehmen» trotzdem antwortet.
+- Umgesetzt: Organisator ist `MAIL_REPLY_TO`, wenn gesetzt, sonst wie bisher `MAIL_FROM`. Zwei Tests (mit
+  Antwortadresse bei Einladung, Update und Absage; ohne bleibt `noreply`), Gegenprobe mit der alten Zeile rot.
+- Ob `MAIL_REPLY_TO` in Produktion gesetzt ist und wohin die Zusagen dann gehen, prüft CS 1 (DNS und Secrets
+  sind seine).
+
+**Fehler/Debugging:** keiner im Code; der Bericht kam erst einen Tag nach der Zusage, weil Outlook so lange
+erneut zustellt.
+
+**Gelernt:** Ohne MX liefern Mailserver an den A-Eintrag der Domain; «kein MX» heisst nicht «keine Mail», nur
+ein Null-MX (RFC 7505) sagt das. Und `RSVP=FALSE` ist nur ein Hinweis: Die Adresse des Organisators muss Mail
+annehmen, sonst kommt jede Zusage als Fehler zurück.
+- **Nach den unabhängigen Reviews umgestellt** (Prompt: > yess please switch to D): Die Code-Review wies darauf
+  hin, dass der Organisator dann eine andere Adresse als der Absender ist (RFC 6047 erwartet sonst `SENT-BY`),
+  und dass die Einträge, die schon in Kalendern stehen, `noreply` als Organisator haben: Ein Update oder eine
+  Absage mit einem anderen Organisator könnte ein Kalender ablehnen, dann bliebe eine abgesagte Session stehen.
+  Wie Outlook, Gmail und Apple das handhaben, konnte weder die Review noch ich belegen. Deshalb Weg D: `noreply`
+  bleibt Organisator, `sanktready.ch` soll die Antworten annehmen (DNS, CS 1, Issue folgt). Die Änderung am
+  Organisator ist zurückgenommen, der Branch heisst jetzt `cs2/invite-replies`.
+- **Behalten und neu:** Einladung und Update sagen unter dem Link zum Setup «Declining here does not cancel the
+  session; cancel it on Sankt Ready.» (Absage und eigener Feed nicht, dort gibt es nichts abzulehnen). Test dazu,
+  drei Gegenproben rot (Hinweis nie, auch in der Absage, immer). Der Kommentar bei `RSVP=FALSE` sagt jetzt, dass
+  es nur ein Hinweis ist. Runbook: die Folge von «kein MX» und dass weitergeleitete Antworten unter NFR-5 gehören
+  (Hinweis der Security-Review: Name, Adresse und Daten der Session).
+- **Fehler von mir:** Mein erster Test ohne Antwortadresse hing an der lokalen `.env` (die Review hat sie gesetzt,
+  er wurde rot); mit der Rücknahme entfallen. Beim neuen Test hätte ein Vergleich im rohen Feed immer bestanden,
+  weil iCalendar das `;` im Hinweis als `\;` schreibt; der Test liest den Feed jetzt geparst.
+- **Gelernt:** Eine Lösung im Code, die eine Annahme über fremde Clients braucht (Organisator ≠ Absender), ist
+  schlechter als eine in der Infrastruktur, die das Verhalten gleich lässt. Und ein `not in` auf Rohtext prüft
+  nichts, wenn das Format den Text escaped.
+- **Zweite Runde der unabhängigen Reviews:** Security ohne Befund (die Reihenfolge aus #32 bleibt: der Hinweis ist
+  eine eigene Zeile der App nach dem Link zum Setup, vor dem zitierten Text der Studierenden). Code-Review, umgesetzt:
+  - Der Hinweis betraf nur «Ablehnen», die Fehlermail kam aber von «Annehmen». Jetzt: «No need to answer this
+    invitation. Declining it does not cancel the session; cancel it on Sankt Ready.»
+  - Outlook zeigt bei Einladungen eher den Text der Mail als die DESCRIPTION (nicht an einem echten Client
+    geprüft). Darum steht ein Satz dazu auch in der Buchungsmail und in der Mail, wenn Einladungen wieder an sind
+    (`email.NO_ANSWER`); zwei Gegenproben rot.
+  - Der Test hielt pro SEQUENCE nur die letzte Mail fest; jetzt jede Mail an beide einzeln.
+  - In Plan und KI-Log stand «Issue», bevor es eines gab; jetzt «Issue folgt», die Nummer kommt nach dem Posten.
+- **Issue für CS 1 eröffnet:** #46 (Empfang auf `sanktready.ch`), Nummer in Plan und Runbook nachgetragen.
+- **Review von CS 1 auf #47** (Prompt: > thierry just reviewed sth): vier Punkte, alle umgesetzt.
+  - Die Mail zum Update sagte nichts, obwohl das Update wieder eine Einladung mit «Annehmen» ist. Jetzt in beiden
+    Fassungen von `setup_changed_mail` (wer geändert hat, die andere Person), wenn ein Kalenderteil dabei ist.
+  - Die Mail, wenn Einladungen wieder an sind, sagte nicht, wo man storniert. Gelöst mit einem einzigen Satz für
+    DESCRIPTION und Mailtext, `email.NO_ANSWER` («… cancel it on Sankt Ready.»); `calendar.py` nimmt ihn von dort.
+    Vorher standen zwei Texte nebeneinander, und der Test kopierte einen davon.
+  - Die Konstante steht jetzt vor ihrer ersten Verwendung, bei `TEAMS_MEETING_STAYS`.
+  - Der Test prüft bei jeder Mail mit Kalenderteil die DESCRIPTION und den Mailtext. Gegenproben rot: Satz fehlt
+    in der eigenen Update-Mail, in der der anderen Person, DESCRIPTION mit eigenem Text.
+- **Fehler von mir:** Mein Grund für den Mailtext war «Outlook zeigt eher den Mailtext», aber die Update-Mail
+  hatte ich übersehen, obwohl Plan und Testplan das Update nennen. **Gelernt:** Bei «in allen Mails mit X» die
+  Aufrufer von X auflisten (hier `invitation()`: Buchung, Setup, Einladungen wieder an), nicht die Mails, an die
+  man sich erinnert.
+- **Unabhängige Reviews dieser Änderung:** Security ohne Befund. Code-Review: In der Setup-Mail stand «No need to
+  answer this invitation» direkt nach «Please check it and agree»; man könnte lesen, man müsse nicht zustimmen.
+  Jetzt «No need to answer the calendar invitation.» (auch in der DESCRIPTION, eine Quelle). Die doppelte
+  Storno-Anleitung in der Buchungsmail («cancel it on Sankt Ready», später «cancel on the session page») bleibt:
+  nicht widersprüchlich, und CS 1 wollte den Halbsatz.
+- **Zweite Review von CS 1 auf #47** (Prompt: > yes please go ahead with 1): Freigabe, sobald zwei Kleinigkeiten
+  drin sind. Die Setup-Mail hatte mit dem neuen Satz Zeilen von 110 und 142 Zeichen, der Rest der Mail ist von
+  Hand umbrochen, `booked_mail` mit `textwrap.fill` bei 72. Und die PR-Beschreibung zitierte noch den alten Satz.
+  - Umgesetzt: `_wrap` aus `booked_mail` auf Modulebene, alle Absätze der Setup-Mail damit umbrochen (auch die,
+    die mit einem langen Doppelnamen schon über 100 Zeichen kamen), der Link bleibt auf eigener Zeile.
+  - **Unabhängige Reviews:** Security ohne Befund (Namen sind gefiltert, ein Umbruch kann keine Zeile der App
+    oder keinen Link vortäuschen). Code-Review ohne Fehler, aber: Die Mails «Einladungen wieder an» und «aus»
+    hatten Zeilen von etwa 260 und 200 Zeichen; jetzt auch umbrochen. Mein Test prüfte nur die Zeilenlänge und
+    hätte ein `_wrap`, das Wörter verliert, durchgelassen. Jetzt vergleicht er mit derselben Mail ohne Umbruch:
+    gleiche Wörter, gleiche Absätze, Link auf eigener Zeile, mit `first` in allen Fassungen.
+  - **Gegenproben rot:** ohne Umbruch in der Setup-Mail, in jeder der zwei Mails zu Einladungen, Umbruch an
+    Bindestrichen, ein Wort fehlt, ein Absatz zu viel.
+  - **Fehler beim Prüfen:** Zwei meiner Gegenproben prüften nichts. Ein `sed` über zwei Zeilen änderte die
+    Datei nicht, und ein Absatz, den ich vor `textwrap.fill` einfügte, machte `fill` wieder zu einem Leerzeichen.
+    Beide «grün» hiessen also nicht «Test zu schwach». **Gelernt:** Bei jeder Gegenprobe zuerst prüfen, dass die
+    Ausgabe sich wirklich ändert, sonst sagt ein grüner Test nichts.
+  - Der Test in `test_calendar_feed.py` suchte den Satz im rohen Mailtext; mit dem Umbruch nun ohne
+    Zeilenumbrüche, wie die anderen Tests.
+  - **Nicht hier gelöst, an CS 1 gemeldet:** Die Setup-Mail im Entwurf nennt die Frist nach FR-12 nicht, obwohl
+    `agree_by` übergeben wird. Die Erinnerung vor der Frist geht trotzdem raus.
+- **Zweite Runde der unabhängigen Reviews auf diese Änderung:** Beide fanden eine Vim-Swap-Datei
+  (`app/services/.email.py.swp`), die mein `git add -A app` mitgenommen hatte, mit Benutzername, Rechnername und
+  Pfad. Noch nicht gepusht: aus dem Commit genommen, die Datei selbst liegt noch (Vim war offen), und `.*.sw?`
+  steht jetzt in `.gitignore`. **Gelernt:** Dateien einzeln hinzufügen statt mit `-A` auf einen Ordner.
+  - Code-Review: Mein Test war beim Link schwächer geworden. Fehlte der Link in der Mail an die andere Person ganz,
+    blieb er grün. Jetzt geprüft; Gegenprobe (Link weg) rot.
+- **Dritte Review von CS 1 auf #47** (Prompt: > bitte studiere den aktuellen stand des projekts …, dann > ja bitte):
+  Im Code kein Fehler, aber fünf Punkte. Umgesetzt:
+  - **Entwurf ohne Frist:** Die Setup-Mail im Entwurf nennt jetzt an beide die Frist nach FR-12, ohne zum
+    Zustimmen aufzufordern («If the setup is not complete and settled by …»). Neuer Test, zwei Gegenproben rot
+    (Satz fehlt in der Mail an die eine oder die andere Person). Den Fehler hatte ich selbst gefunden und nur an
+    CS 1 gemeldet; CS 1 wollte ihn hier gelöst, weil der PR genau diese Zeilen neu umbricht. **Gelernt:** Was ich
+    in einem PR an Zeilen anfasse, gehört mir; «war schon vorher so» ist kein Grund, es weiterzureichen.
+  - **Kommentare zu `noreply`:** «takes no mail» stimmt mit #48 (Forward Email nimmt an und verwirft) nicht mehr.
+    Jetzt «where nobody reads it», was vor und nach #48 stimmt.
+  - **Ablehnen entfernt den Eintrag:** CS 1 vermutete es; ich habe an einer vergangenen Einladung in Outlook für
+    Mac abgelehnt: Der Eintrag verschwand ohne Rückfrage nach «Gelöschte Elemente», wiederherstellen geht. Unser
+    Satz «Declining it does not cancel the session» liess das harmlos klingen. Jetzt (Variante A von dreien,
+    Entscheid Lukas): «… Declining it removes the entry from your calendar but does not cancel the session;
+    cancel it on Sankt Ready.» Ein Knopf «Eintrag erneut senden» ist nicht nötig (Entscheid Lukas).
+  - Docstring des Umbruch-Tests: Die Klammer zu Wörtern über 72 Zeichen stimmte nicht, gestrichen.
+  - Der Konflikt mit #48 im Runbook folgt nach dessen Merge.
+  - **Feature-Vorschlag an CS 1:** Antworten auf Einladungen per Webhook von Forward Email auswerten statt
+    verwerfen, bei «Abgelehnt» eine Mail an die Person (Issue #66, Thierry zugewiesen, nach der Präsentation).
+  - **Fehler von mir:** Lukas bat um «viele Rückfragen an mich selbst»; ich verstand Fragen, die ich mir stelle und
+    selbst beantworte, und schrieb eine Liste davon. Gemeint waren Fragen an ihn. **Gelernt:** Bei einem
+    mehrdeutigen Wunsch zur Arbeitsweise nachfragen, statt die bequemere Lesart zu nehmen.
+- **Unabhängige Reviews dieser Runde:** Security ohne Befund. Code-Review ohne Fehler, aber fünf Punkte; Lukas hat
+  entschieden (Prompt: > ok, go ahead):
+  - `NO_ANSWER` behauptete mehr als getestet: Google und Apple behalten einen abgelehnten Eintrag. Jetzt «In
+    Outlook, declining it removes the entry and its reminder …»; die Erinnerung ist der eigentliche Verlust.
+  - «complete and settled» war unklar: Wer kurz vor der Frist den Link einträgt, könnte meinen, das reiche. Jetzt
+    «completed and agreed by both of you by …». Der alte Test verbot jedes «agree» in der Mail an die andere
+    Person; er prüft jetzt nur, dass niemand zum Zustimmen aufgefordert wird.
+  - Wer ein vollständiges Setup ändert, las nur «… now has to agree to it», ohne Datum. Jetzt mit Frist, wie im
+    Entwurf.
+  - Mein Test prüfte den Satz, nicht das Datum. Jetzt mit Datum (24 h vor Beginn) und einem Test, dass eine
+    Buchung unter 24 h keine Frist nennt. Gegenproben rot: falsches Datum, anderer Wortlaut, Frist ohne FR-12,
+    Bitte um Zustimmung im Entwurf.
+  - Offen für einen eigenen kleinen PR: Die Erinnerung von FR-12 48 h vorher sagt bei einem Entwurf noch «Please
+    check it and agree».
+- **Zweite Code-Review dieser Runde:** Mein Satz im Kommentar «Google und Apple behalten einen abgelehnten
+  Eintrag» stammte aus der ersten Review und war nie geprüft; die zweite behauptete das Gegenteil (Apple blendet
+  abgelehnte Einträge aus). Ich hatte Lukas «In Outlook, …» mit dieser ungeprüften Begründung empfohlen und das
+  offengelegt. Er bleibt bei «In Outlook» (meistgenutzt an der HSG); der Kommentar sagt jetzt nur, was getestet
+  ist. **Gelernt:** Eine Behauptung eines Review-Agenten ist eine Hypothese, keine Quelle; vor dem Einbau in eine
+  Empfehlung als ungeprüft kennzeichnen. Dazu: «Please agree by» in keiner Entwurfs-Mail (Test), Doku «jede Mail»
+  statt «beide Mails» (wer ohne Kalendereintrag ändert, bekommt keine). Die Texte von Buchungsmail und
+  Erinnerung von FR-12 im Entwurf bleiben (Entscheid Lukas).
