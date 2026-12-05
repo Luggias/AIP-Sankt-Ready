@@ -14,7 +14,9 @@ query too.
 
 Since #49 the track and languages of each slot decide, not those of the profile: BWL 1's
 find_partners compares them (#56, PR #65), and to_domain_slot passes them on. A slot from before
-#49 (no track, no languages) falls back to the profile, field by field.
+#49 (no track, no languages) falls back to the profile, field by field. MAX_CANDIDATE_SLOTS cuts
+before that comparison, so many slots of other tracks could push fitting ones out; with 50 users
+at 30 open slots each (1500) it does not come to that (review CS 2 of #59).
 """
 
 from datetime import timedelta

@@ -17,7 +17,7 @@ export function SlotTopicFields({ topic, missing = false }: { topic: SlotTopic; 
       />
       <Choices
         legend="Languages"
-        hint="Others find this slot when they search for one of them."
+        hint="At least one. Others find this slot when they search for one of them."
         keepOne
         options={topic.all.map((l) => ({ value: l, label: languageName(l) }))}
         value={topic.languages}

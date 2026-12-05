@@ -21,11 +21,16 @@ export function SlotsPage() {
   const me = useMe()
   const firstName = me.data?.profile?.name.split(" ")[0]
   const welcome = params.get("welcome") !== null
+  // #49: a slot is for one track, and one's own slots cannot overlap (review CS 2 of #59)
+  const severalTracks = (me.data?.profile?.tracks.length ?? 0) > 1
 
   return (
     <AppShell
       title={welcome ? `Welcome, ${firstName ?? "and thanks"}. Now publish your first slots.` : "Publish slots"}
-      intro="Others can only book you when you have open slots. Pick times in the coming weeks when you can do a mock interview."
+      intro={
+        "Others can only book you when you have open slots. Pick times in the coming weeks when you can do a mock interview." +
+        (severalTracks ? " Each slot is for one of your tracks, and your slots cannot overlap: a time goes to one track." : "")
+      }
     >
       <div className="grid gap-16">
         <div className="grid gap-12 lg:grid-cols-[minmax(0,24rem)_1fr] lg:gap-16">

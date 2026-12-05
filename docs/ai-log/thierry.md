@@ -2165,3 +2165,35 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 - Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
 - Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
   `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
+
+## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
+der Freigabe, 3 kleine, eine Notiz).
+
+**Was zurückkam:**
+- `frontend/src/pages/rate.tsx`: Der Feedbackbogen wählt den Track der Session vor, solange er unter den Tracks der
+  anderen Person ist; sonst wie bisher den einzigen.
+- `frontend/src/components/slot-proposals.tsx`: «Published N slots» steht auch dann, wenn danach kein Vorschlag
+  mehr übrig ist (eigene Komponente `PublishResult`, in beiden Fällen gezeigt).
+- `tests/db/test_migrations.py`: Der Test zu `3d3aa480ce63` hat einen gelöschten und einen gebuchten Slot, eine
+  zweite Person mit anderen Sprachen, und prüft nach dem Downgrade Spalten, Constraint, Slots und Buchung; danach
+  läuft die Migration wieder hinauf.
+- Migration `3d3aa480ce63` in `batch_alter_table`, wie `b7c2e19d4a31`.
+- Kleines: Hinweis «At least one» bei den Sprachen; bei mehreren Tracks ein Satz in der Einleitung von «Publish
+  slots», dass eine Zeit nur für einen Track geht; im Docstring der Suche eine Notiz zu `MAX_CANDIDATE_SLOTS`.
+- `docs/plan-cs1.md`, `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben zur Migration, alle rot mit dem neuen Test und alle grün mit dem alten: gelöschte Slots
+  übersprungen, gebuchte übersprungen, alle Slots mit Deutsch und Englisch, Downgrade behält die Sprachen,
+  Downgrade behält den Track.
+- SQLite: Die alte Fassung bricht dort ab («No support for ALTER of constraints»), die neue läuft hinunter und
+  wieder hinauf. Die ganze Kette läuft auf SQLite trotzdem nicht, schon `9989342a7e1f` bricht mit einem `ALTER` ab;
+  im Antwortentwurf an CS 2 erwähnt.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: Bewertung mit Consulting vorgewählt (die andere
+  Person hat Law und Consulting); vier Vorschläge veröffentlicht, danach «Published 4 slots» und «No free slot»;
+  Hinweis bei den Sprachen; Satz in der Einleitung nur mit zwei Tracks; 375 px ohne Überlauf.
+- Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
+- Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
+  Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
