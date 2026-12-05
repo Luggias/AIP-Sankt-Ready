@@ -334,7 +334,15 @@ PR statt als Issue.
   - bei 401 geht es zum Login, und `forgetCallDevices` hat alle Schlüssel oben gelöscht, auch
     `zoom-storage-<mid>` im `sessionStorage`; `theme`, `_sp_tab_id` und fremde Schlüssel bleiben.
 
-  Nicht mit echtem Call und echten Geräten geprüft.
+  Danach von CS 1 in Chrome mit echtem Call und echten Geräten getestet (05.12.2026, `main` nach #47), alles
+  wie erwartet:
+  - Beim Beitritt zwei Anfragen an `call-token` (Laden der Seite und «Join»), beide 200.
+  - Nach Neuladen im Call steht im `sessionStorage` ein Schlüssel, der dekodiert `zoom-storage-…` heisst.
+    Nach dem Abmelden in diesem Tab ist er weg, ebenso im `localStorage` die Gerätenamen,
+    `zoom-local-storage`, `laplace-device-id`, `laplace-uuid`, `probing_rid` und `epr_suggested`.
+  - Abmelden in einem zweiten Tab, dann «Join» in der Vorschau: 401 auf `call-token`, weiter zum Login.
+  - Netzwerk in den DevTools auf «Offline», dann «Join»: Die Vorschau bleibt, mit der Meldung und «Try
+    again».
 
 ## Stand der offenen Punkte (28.11.2026)
 
