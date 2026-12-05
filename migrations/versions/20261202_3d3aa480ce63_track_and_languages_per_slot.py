@@ -30,11 +30,14 @@ TRACKS = "'consulting', 'law', 'investment_banking', 'private_equity', 'other'"
 
 
 def upgrade() -> None:
-    op.add_column("slots", sa.Column("track", sa.String(length=32), nullable=True))
-    op.add_column(
-        "slots", sa.Column("languages", JSON, nullable=False, server_default=sa.text("'[]'"))
-    )
-    op.create_check_constraint(op.f("ck_slots_slot_track"), "slots", f"track IN ({TRACKS})")
+    # In a batch like b7c2e19d4a31 (review CS 2 of #59): plain ALTERs on Postgres, a copy of the
+    # table on SQLite, which cannot add a constraint to a table.
+    with op.batch_alter_table("slots") as batch:
+        batch.add_column(sa.Column("track", sa.String(length=32), nullable=True))
+        batch.add_column(
+            sa.Column("languages", JSON, nullable=False, server_default=sa.text("'[]'"))
+        )
+        batch.create_check_constraint(op.f("ck_slots_slot_track"), f"track IN ({TRACKS})")
 
     bind = op.get_bind()
     profiles = sa.table(
@@ -51,6 +54,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(op.f("ck_slots_slot_track"), "slots", type_="check")
-    op.drop_column("slots", "languages")
-    op.drop_column("slots", "track")
+    with op.batch_alter_table("slots") as batch:
+        batch.drop_constraint(op.f("ck_slots_slot_track"), type_="check")
+        batch.drop_column("languages")
+        batch.drop_column("track")
