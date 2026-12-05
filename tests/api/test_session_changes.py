@@ -7,6 +7,7 @@ the session is past for both. Runs the stand-ins of BWL 2's rules (app/services/
 """
 
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 import pytest
 from fastapi.testclient import TestClient
@@ -135,8 +136,40 @@ def test_accepting_a_new_time_moves_the_session_and_both_calendar_entries(
         assert found.decoded("dtstart") == later
         assert found.decoded("dtend") == later + timedelta(minutes=60)
         assert found["sequence"] == 1
+        assert email.NO_ANSWER in " ".join(mail.text.split())  # #47: an update can be declined
+        assert email.NO_ANSWER in str(found["description"])
     [upcoming] = ben.get("/api/overview").json()["upcoming"]
     assert datetime.fromisoformat(upcoming["start"]) == later
+
+
+def test_the_mail_of_a_new_time_is_wrapped_like_the_setup_mail(monkeypatch):
+    """#47 for the update of #54: wrapped at 72 like setup_changed_mail, also with a long double
+    name, and with a calendar entry the sentence that no answer is needed. Wrapping changes only
+    line breaks inside a paragraph; the link to the partner stays on its own line."""
+    old, new = datetime(2026, 12, 10, 9, tzinfo=UTC), datetime(2026, 12, 11, 14, tzinfo=UTC)
+    link = "https://sanktready.ch/sessions/12"
+    cal = email.CalendarPart("REQUEST", "x")
+
+    def mails(name: str) -> list:  # by_me first, each with and without a calendar entry
+        return [
+            email.session_moved_mail("a@b.ch", name, old, new, link, by_me, calendar)
+            for by_me, calendar in product((True, False), (cal, None))
+        ]
+
+    for name in ("Anna", "Anna-Maria Müller-Lüdenscheidt"):
+        wrapped = mails(name)
+        with monkeypatch.context() as patch:
+            patch.setattr(email, "_wrap", lambda text: text)
+            unwrapped = mails(name)
+        for mail, before in zip(wrapped, unwrapped, strict=True):
+            assert all(len(line) <= 72 for line in mail.text.splitlines()), mail.text
+            assert mail.text.split() == before.text.split(), mail.text  # the same words
+            assert mail.text.count("\n\n") == before.text.count("\n\n"), mail.text
+            assert "Müller-\n" not in mail.text and "Anna-\n" not in mail.text  # review of #33
+            said = email.NO_ANSWER in " ".join(mail.text.split())
+            assert said == (mail.calendar is not None), mail.text
+        assert all(link not in mail.text for mail in wrapped[:2])
+        assert all(link in mail.text.splitlines() for mail in wrapped[2:])
 
 
 def test_the_fr12_deadline_and_the_reminders_count_from_the_new_start(

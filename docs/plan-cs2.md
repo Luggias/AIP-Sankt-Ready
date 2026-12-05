@@ -182,6 +182,10 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [x] FR-36 (CS 1): Einladungen mit `.ics` in #14 (gemergt); Texte geprüft (siehe oben)
+- [x] Antworten auf Einladungen: Outlook schickt «Angenommen» trotz `RSVP=FALSE` an `noreply`, das ohne MX
+  nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung, Update und die
+  Mails mit neuer Einladung sagen jetzt, dass keine Antwort nötig ist und Ablehnen nicht storniert. Empfang auf
+  `sanktready.ch`: CS 1 (Issue #46, Runbook)
 - [ ] #54 (CS 1, Branch `cs1/session-proposals`): drei neue Mails in `app/services/email.py`,
   `proposal_mail` (neue Zeit oder Absage vorgeschlagen), `session_moved_mail` (neue Zeit angenommen, mit
   Einladung) und `cancel_agreed_mail` (Absage im Einvernehmen, ohne Punkt); Texte prüfen. Nach einer neuen
