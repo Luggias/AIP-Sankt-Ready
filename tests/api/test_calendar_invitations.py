@@ -120,8 +120,59 @@ def test_fr11_a_draft_asks_the_partner_to_complete_it_not_to_agree(booked, outbo
     to_anna, to_ben = outbox.mails
     assert to_ben.subject == "Anna Muster started the setup of your mock interview"
     assert "still needs a meeting link or a place" in to_ben.text
-    assert "agree" not in to_ben.text.lower()
+    # no request to agree; the FR-12 deadline names agreeing only as a condition (review of #47)
+    assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
+    assert "please agree by" not in " ".join(to_ben.text.split()).lower()
+    assert "agree, or change it" not in " ".join(to_ben.text.split()).lower()
     assert "before Ben Beispiel can agree" in to_anna.text
+
+
+def test_fr12_a_draft_names_the_deadline_without_asking_to_agree(booked, outbox: Outbox):
+    """Review of #47 by CS 1: FR-12 also cancels a session whose setup stayed a draft, so both
+    mails of a draft name the deadline (booked three days ahead: it applies, 24 h before the
+    start), the partner's as a condition, not as a request to agree now."""
+    anna, _, booking_id, start = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "focus": "Brain teasers"})
+    to_anna, to_ben = outbox.mails
+    deadline = email._when(start - timedelta(hours=24))
+    for mail in (to_anna, to_ben):
+        text = " ".join(mail.text.split())
+        assert (
+            f"If the setup is not completed and agreed by both of you by {deadline} (Zurich time)"
+            in text
+        ), mail.text
+        assert "cancelled automatically, without points for anyone" in text
+    assert "please check it and agree" not in " ".join(to_ben.text.split()).lower()
+    assert "please agree by" not in " ".join(to_ben.text.split()).lower()
+
+
+def test_fr12_the_one_who_changed_the_setup_learns_the_deadline_too(booked, outbox: Outbox):
+    """Independent review of #47: a complete change the partner leaves open is cancelled like a
+    draft, so the author's mail names the date as well, not only "now has to agree"."""
+    anna, _, booking_id, start = booked
+    outbox.mails.clear()
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    to_anna = next(mail for mail in outbox.mails if mail.to == ANNA)
+    deadline = email._when(start - timedelta(hours=24))
+    assert f"If Ben Beispiel has not agreed by {deadline} (Zurich time)" in " ".join(
+        to_anna.text.split()
+    ), to_anna.text
+
+
+def test_fr12_no_deadline_in_a_draft_booked_shortly_before(client: TestClient, outbox: Outbox):
+    """FR-12 has no deadline for a booking made less than 24 h ahead, so a draft names none."""
+    sign_up(client, outbox)
+    ben = TestClient(app)
+    sign_up(ben, outbox, BEN, name="Ben Beispiel")
+    start = quarter_hour(timedelta(hours=20))
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    slot = client.post("/api/slots", json=body | {"online": True}).json()
+    booking = ben.post("/api/bookings", json={"slot_id": slot["id"]}).json()
+    outbox.mails.clear()
+    client.put(f"/api/bookings/{booking['id']}/setup", json={"online": True, "focus": "Cases"})
+    assert outbox.mails
+    assert all("cancelled automatically" not in " ".join(m.text.split()) for m in outbox.mails)
 
 
 def test_fr11_no_deadline_in_the_mail_for_a_booking_made_shortly_before(
@@ -169,6 +220,62 @@ def test_fr37_cancelling_removes_both_entries(booked, outbox: Outbox):
         assert calendar["method"] == "CANCEL"
         assert found["status"] == "CANCELLED"
         assert found["sequence"] == 2  # after the invitation (0) and the setup change (1)
+
+
+DECLINE = email.NO_ANSWER  # one sentence for the entry and the mail text (review of #47 by CS 1)
+
+
+def test_the_decline_sentence_says_what_outlook_does():
+    """Tested in Outlook for Mac (3.12.2026): declining removes the entry and its reminder. Only
+    Outlook was tested, so the sentence names it (review of #47)."""
+    assert "In Outlook, declining it removes the entry and its reminder" in DECLINE
+    assert "does not cancel the session; cancel it on Sankt Ready" in DECLINE
+
+
+def test_an_invitation_says_that_declining_it_does_not_cancel(booked, outbox: Outbox):
+    """Outlook offers to accept or decline and sends the answer to noreply, where nobody reads it;
+    declining changes nothing in the app (CS 2, 2.12.2026). So the invitation and its update say
+    where to cancel, under the link to the setup; the cancellation and the own feed have nothing
+    to decline."""
+    from app.services import calendar
+    from domain.types import Format
+
+    anna, ben, booking_id, _ = booked
+    anna.put(f"/api/bookings/{booking_id}/setup", json={"online": True, "location": LINK})
+    ben.post(f"/api/bookings/{booking_id}/cancel")
+    seen = []
+    for mail in outbox.mails:
+        if mail.calendar:
+            _, found = event(mail)
+            lines = str(found["description"]).split("\n")
+            assert lines[0].startswith("Setup on Sankt Ready: ")
+            # In the text too, as Outlook shows the mail rather than the DESCRIPTION
+            in_text = DECLINE in " ".join(mail.text.split())
+            seen.append((mail.to, found["sequence"], DECLINE in lines, in_text))
+    # Each of the two: invitation, update, cancellation
+    assert sorted(seen) == [
+        (to, sequence, sequence < 2, sequence < 2)
+        for to in sorted((ANNA, BEN))
+        for sequence in (0, 1, 2)
+    ]
+
+    item = calendar.SessionEntry(
+        booking_id=booking_id,
+        start=datetime(2026, 12, 3, 9, tzinfo=UTC),
+        minutes=60,
+        format=Format.TECHNICAL,
+        partner="Ben Beispiel",
+        online=True,
+        location="",
+        focus="",
+        preparation="",
+        sequence=0,
+    )
+    [in_feed] = Calendar.from_ical(calendar.feed([item])).walk("VEVENT")
+    assert str(in_feed["description"]).startswith("Setup on Sankt Ready: ")
+    assert DECLINE not in str(in_feed["description"])
+    [invited] = Calendar.from_ical(calendar.invitation(item, ANNA).ics).walk("VEVENT")
+    assert DECLINE in str(invited["description"])  # the same entry as an invitation
 
 
 def test_fr37_the_tick_job_removes_the_entries_when_it_cancels(booked, db: Session, outbox: Outbox):
