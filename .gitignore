@@ -23,3 +23,6 @@ static/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# editor swap files (Vim)
+.*.sw?

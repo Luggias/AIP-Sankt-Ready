@@ -28,7 +28,7 @@ class Criteria:  # FR-5
 @dataclass(frozen=True)
 class Match:
     profile: Profile
-    free_slots: list[Slot]  # free, future, of the searched format, sorted by start
+    free_slots: list[Slot]  # free, future, searched format, fitting the search (#56), by start
     scores: dict[str, float] | None = None  # FR-15; None while not visible yet
 
 
@@ -42,10 +42,18 @@ def find_partners(
     scores: dict[int, dict[str, float] | None] | None = None,
 ) -> list[Match]:
     """FR-5, FR-6, FR-29: students matching the criteria with at least one
-    free future slot of the searched format; never the searcher, never
-    suspended students. Sorted by earliest free slot, then the average over
-    all values of the scores dict, as in app/services/rules.py (none last),
-    then student_id.
+    free future slot of the searched format that fits the search; never the
+    searcher, never suspended students. Sorted by earliest fitting free slot,
+    then the average over all values of the scores dict, as in
+    app/services/rules.py (none last), then student_id.
+
+    #56: track and languages are checked on the slot, each field on its own.
+    The slot's track must be the searched track; a slot without a track
+    (from before #49) fits every track of the profile. The slot's languages
+    must share at least one with the search; a slot without languages (from
+    before #49) uses the profile's languages. Programme, semester, GPA, tier
+    and firm stay on the profile. Match.free_slots holds only fitting slots;
+    a student without one does not appear.
 
     scores (Session 2, from the draft of BWL 1): student_id -> the result of
     ratings_blacklist.scores(), or None while not visible yet. Each Match
@@ -62,7 +70,8 @@ def find_partners(
             continue
         if not _meets_criteria(p, criteria):
             continue
-        free = sorted(free_by_owner.get(sid, []), key=lambda s: s.start)
+        fitting = [s for s in free_by_owner.get(sid, []) if _slot_fits(s, p, criteria)]
+        free = sorted(fitting, key=lambda s: s.start)
         if not free:
             continue
         score = scores.get(sid) if scores else None
@@ -75,14 +84,19 @@ def find_partners(
 _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
 
 
+def _slot_fits(s: Slot, p: Profile, c: Criteria) -> bool:
+    """#56: the slot's track and languages fit the search, each field on its own.
+    No track (slot from before #49): the profile's tracks count. No languages
+    (slot from before #49): the profile's languages count."""
+    track_fits = s.track == c.track if s.track is not None else c.track in p.tracks
+    return track_fits and not c.languages.isdisjoint(s.languages or p.languages)
+
+
 def _meets_criteria(p: Profile, c: Criteria) -> bool:
-    """Track, at least one shared language, programme (empty = any), semester or
-    higher, GPA this or better (no GPA fails), >= 1 internship in the tier, and
-    the firm among the target firms (compared with firm_key)."""
-    if c.track not in p.tracks:
-        return False
-    if c.languages.isdisjoint(p.languages):
-        return False
+    """On the profile: programme (empty = any), semester or higher, GPA this or
+    better (no GPA fails), >= 1 internship in the tier, and the firm among the
+    target firms (compared with firm_key). Track and languages are checked on
+    the slot (_slot_fits, #56)."""
     if c.programmes and p.programme not in c.programmes:
         return False
     if c.semester is not None and p.semester < c.semester:

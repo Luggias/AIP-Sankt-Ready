@@ -417,8 +417,8 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
    - Kein SPF: Brevo braucht keins.
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
-     an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
-     Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
+     (trotz `RSVP=FALSE`, bemerkt am 1.12.2026) an den A-Eintrag (die App, kein Port 25) und meldete nach
+     einem Tag «unzustellbar». Jetzt nimmt Forward Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
      `noreply@` verwirft es mit dem TXT von #48 (`!`: Antwort 250, nichts wird zugestellt; seit #66 Webhook,
      unten), andere Adressen lehnt es in derselben
      Verbindung mit `550 5.1.1 … does not exist` ab. Den Bounce schreibt also der Server des Absenders, nicht
