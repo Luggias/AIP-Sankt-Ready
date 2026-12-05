@@ -2089,3 +2089,26 @@ für die USA, `postmaster@`.
 **Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
 Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
 Absender).
+
+## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die zweite Review CS 2 («changes requested»): Das Runbook sagt unter
+NFR-5 noch «Alle personenbezogenen Daten liegen in der EU» und «Nur der Mailversand läuft über Brevo», der Wortlaut für
+den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitten im Satz. Dazu der Hinweis, dass
+`MAIL_REPLY_TO` in Produktion gesetzt sein und nicht auf `sanktready.ch` zeigen soll.
+
+**Was zurückkam:**
+- Runbook, NFR-5: Ausnahmen beim ersten Punkt (Forward Email und Zoom), beim Mailversand, dass Mail an `noreply@`
+  an Forward Email geht, auch eine Antwort, deren Client `Reply-To` nicht beachtet.
+- ADR-0006: Satz zur «einzigen Stelle» als Stand beim Entscheid markiert, Wortlaut für den Report mit den Antworten
+  auf Einladungen ergänzt.
+- `plan-cs2.md`: «Akzeptiert» statt `[x]`, weil das DPA nie angenommen wurde; der Satz endet jetzt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der halbe Satz in `plan-cs2.md` war mein Fehler aus der letzten Runde.
+- Die Einstellung in Azure liess sich nicht lesen: Der Auto-Modus verbot die Abfrage der Produktion aus einem
+  Review-Hinweis heraus. Das prüft Thierry selbst.
+- Die Branch-Arbeit lief in einem eigenen Worktree, weil der Ordner auf einem anderen Branch einer anderen Session stand.
+
+**Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
+für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
