@@ -2116,7 +2116,7 @@ Absender).
 - Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie, nur ihr Setup.
 
 **Geprüft (vom Agent):**
-- 72 neue Tests mit echten DKIM-Signaturen; der Schlüssel entsteht im Test (kein privater Schlüssel im Repo,
+- 71 neue Tests mit echten DKIM-Signaturen; der Schlüssel entsteht im Test (kein privater Schlüssel im Repo,
   gitleaks). Gegenproben: jede Prüfung einzeln abgeschaltet, je ein Test rot. Eine Prüfung (`has_entry`) fing
   zuerst nur die zweite Prüfung unter der Sperre; der Test verlangt jetzt auch «kein DNS-Abruf».
 - Ganze Suite grün, `alembic check` und `tests/db` auf Postgres, Frontend `tsc` und `oxlint`.
@@ -2131,3 +2131,31 @@ Test, dass eine gültige Signatur nach einer kaputten zählt.
 
 **Gelernt:** Wenn der Absender eines Webhooks nicht unterschreiben kann, kann es manchmal die Nachricht selbst:
 Die DKIM-Signatur der Mail beweist, dass sie vom Mailserver der Person kommt, egal wer sie an die URL schickt.
+
+## 2026-12-05: Review von #67 durch Luggias (Antworten auf Einladungen)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die Review von Luggias (Änderungen verlangt): Die DKIM-Prüfung
+lässt sich mit einzelnen CR umgehen (blockierend), eine Person kann die Ablehnungs-Mails aller aufbrauchen,
+300 leere Aufrufe schalten den Webhook ab, dazu sechs Kleinigkeiten. Davor: gitleaks hielt die PEM-Zeilen im
+Test für einen privaten Schlüssel.
+
+**Was zurückkam:**
+- **CR-Umgehung:** zuerst als Test nachgestellt (vor der Korrektur rot: Ben bekam die Mail). Korrektur in zwei
+  Schichten: nur CRLF als Zeilenende (`raw_message`), und Python liest genau die Header und den Text, die dkimpy
+  geteilt hat (`replies.read`), statt der Mail selbst. Die zweite Schicht deckt auch eine Umschlagzeile
+  `From …` als letzten Header ab, die Python zum Text zählt und dkimpy überspringt (eigener Test).
+- Zusätzlich vom Agent: `From`, `Content-Type`, `Content-Transfer-Encoding` und `MIME-Version` nur einmal
+  (Python liest den ersten, dkimpy prüft den letzten). Rest im Threat Model: Gmail signiert `Content-Type`
+  nicht; wer eine signierte Weiterleitung einer präparierten Mail hat, kann ihren Text als Antwort lesen lassen.
+- Limits: `decline_mails_by_student` (2 pro Tag), `calendar_replies_by_ip` (100 pro Stunde) vor dem Limit
+  aller; ist das Limit aller voll, steht eine Warnung im Log (Runbook).
+- Kleinigkeiten: «Try again later», Rückmeldung «Sent. Check your inbox.», Knopf «Add it to my calendar
+  again» (Seite und Mail), Zeile zu weitergeleiteter Mail in `docs/calendar.md`, im Log nur der Typ eines
+  Fehlers, Test für `restore_decline` ohne Eintrag.
+- gitleaks: PEM-Zeilen im Test zusammengesetzt, der Fund in `3cbb9da` mit Begründung in `.gitleaksignore`.
+
+**Geprüft (vom Agent):** Gegenproben für jede Korrektur (je ein Test rot, auch «Python liest `raw`» dank dem
+Test mit der Umschlagzeile), ganze Suite, ruff, Frontend `tsc` und `oxlint`.
+
+**Gelernt:** Prüft eine Bibliothek die Signatur und eine andere liest den Inhalt, muss die zweite genau das
+lesen, was die erste geprüft hat. Zwei Parser derselben Mail sind zwei Angriffsflächen.

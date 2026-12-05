@@ -21,10 +21,14 @@ student only if all of this holds, in this order (the cheap checks first):
 - its UID is a booking of this app (``calendar.uid``), active and not started, and its SEQUENCE is
   not higher than the last version sent;
 - the ATTENDEE is the address of one of the two students, who got the entry by mail;
-- the From header is that same address;
+- the From header is that same address, and no header that says how to read the body comes twice;
 - the raw mail carries a valid DKIM signature of the domain of that address, or of a parent domain
   (``student.unisg.ch`` signs as itself, Gmail as ``gmail.com``), which covers From and the whole
   body (no ``l=``). Its key is looked up in DNS only now, and only for that domain.
+
+These checks read the very headers and body that dkimpy verifies (``read``, review of #67 by
+Luggias): before, Python's email parser also ended a line at a bare CR, dkimpy only at LF, and one
+line in front of any mail that unisg.ch signed hid a From and a forged reply from the signature.
 
 Every call is answered 200, also when it is dropped or fails: anything else makes Forward Email
 defer the mail, and after days the sender's server would bounce it (#46). NFR-5: nothing of the
@@ -65,6 +69,10 @@ DNS_SECONDS = 5
 
 UID = re.compile(r"booking-([0-9]{1,9})@[^\s@]+")
 SEQUENCE = re.compile(r"[0-9]{1,9}")
+LINE_END = re.compile(rb"\r\n|\r|\n")
+# Python reads the first of two, dkimpy verifies the last (from the bottom, RFC 6376, 5.4.2): one
+# put in front could make a signed body read as something else.
+ONCE = ("From", "Content-Type", "Content-Transfer-Encoding", "MIME-Version")
 
 
 @dataclass(frozen=True)
@@ -144,13 +152,29 @@ def parse_reply(ics: str) -> Reply | None:
 
 
 def raw_message(body: bytes) -> bytes | None:
-    """The mail itself from the webhook's JSON (``raw``, a string of the whole message)."""
+    """The mail itself from the webhook's JSON (``raw``, a string of the whole message), with CRLF
+    as its only line end: dkimpy ends a line only at LF, Python's email parser also at a bare CR
+    (review of #67)."""
     try:
         data = json.loads(body)
     except (ValueError, RecursionError):
         return None
     raw = data.get("raw") if isinstance(data, dict) else None
-    return raw.encode("utf-8", "replace") if isinstance(raw, str) and raw else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    return LINE_END.sub(b"\r\n", raw.encode("utf-8", "replace"))
+
+
+def read(raw: bytes) -> tuple[dkim.DKIM, Message] | None:
+    """The mail as dkimpy splits it into headers and body, and as Python's email parser reads the
+    same headers and body: what the checks read is what the signature covers (review of #67).
+    None if dkimpy cannot split it."""
+    try:
+        verifier = dkim.DKIM(raw, timeout=DNS_SECONDS)
+    except (dkim.DKIMException, IndexError):  # IndexError: the first line continues a header
+        return None
+    head = b"".join(name + b":" + value for name, value in verifier.headers)
+    return verifier, message_from_bytes(head + b"\r\n" + verifier.body, policy=policy.default)
 
 
 def calendar_texts(message: Message) -> list[str]:
@@ -191,16 +215,18 @@ def dns_txt(name: bytes, timeout: int = DNS_SECONDS) -> bytes | None:
     return get_txt(name, timeout=timeout)
 
 
-def signed_by(raw: bytes, address: str) -> bool:
+def doubled(message: Message) -> bool:
+    """A header of ``ONCE`` comes more than once."""
+    return any(len(message.get_all(name) or []) > 1 for name in ONCE)
+
+
+def signed_by(verifier: dkim.DKIM, address: str) -> bool:
     """A valid DKIM signature of the domain of ``address`` or of a parent domain (relaxed
     alignment as in DMARC, without the public suffix list: no key can be published for a domain
     one does not own), which signs From and the whole body. Signatures of other domains are not
-    looked up at all, so nobody can make the app query a domain of their choosing."""
+    looked up at all, so nobody can make the app query a domain of their choosing.
+    ``verifier``: the mail as ``read`` split it."""
     domain = address.rpartition("@")[2].rstrip(".").lower()
-    try:
-        verifier = dkim.DKIM(raw, timeout=DNS_SECONDS)
-    except dkim.DKIMException:
-        return False
     signatures = [value for name, value in verifier.headers if name.lower() == b"dkim-signature"]
     tried = 0
     for index, value in enumerate(signatures):
@@ -230,9 +256,10 @@ def handle(db: Session, mailer: EmailSender, body: bytes, now: datetime) -> str:
     and told), "declined, no mail" (marked, the mail was over its limits or failed) or why it was
     dropped. Nothing of the reply in it (NFR-5)."""
     raw = raw_message(body)
-    if raw is None:
+    mail = None if raw is None else read(raw)
+    if mail is None:
         return "no message"
-    message = message_from_bytes(raw, policy=policy.default)
+    verifier, message = mail
     replies = [r for r in map(parse_reply, calendar_texts(message)) if r is not None]
     if not replies:
         return "no reply"
@@ -263,10 +290,12 @@ def handle(db: Session, mailer: EmailSender, body: bytes, now: datetime) -> str:
         return "not declined"
     if calendar.declined(booking, student):
         return "declined before"
+    if doubled(message):
+        return "header twice"
     if sender(message) != reply.attendee:
         return "other sender"
     release(db)  # no connection held during the DNS lookup (db.release)
-    if not signed_by(raw, reply.attendee):
+    if not signed_by(verifier, reply.attendee):
         return "not signed"
     booking = calendar.locked_booking(db, booking_id)
     if (
@@ -285,8 +314,10 @@ def handle(db: Session, mailer: EmailSender, body: bytes, now: datetime) -> str:
 def _tell(
     db: Session, mailer: EmailSender, booking: Booking, slot: Slot, student: int, now: datetime
 ) -> bool:
-    """The mail «still takes place», within its limits (rate_limit.decline_mails_total). Not sent
-    again: the session page shows the decline all the same."""
+    """The mail «still takes place», within its limits: of all (rate_limit.decline_mails_total)
+    and of each student (decline_mails_by_student; review of #67: declining, sending the entry
+    again and declining once more, or the old reply again, would use up the mails of all). Not
+    sent again: the session page shows the decline all the same."""
     to = calendar.email_of(db, student)
     item = calendar.entry(db, booking, slot, student)
     mail = entry_declined_mail(
@@ -303,6 +334,7 @@ def _tell(
         (rate_limit.session_mails_total, "all"),
         (rate_limit.student_session_mails_total, "all"),
         (rate_limit.session_mails_by_sender, str(student)),
+        (rate_limit.decline_mails_by_student, str(student)),
         (rate_limit.decline_mails_total, "all"),
     ):
         log.warning("Mail limit reached; no mail about the decline of booking %s", booking.id)

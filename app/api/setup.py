@@ -318,6 +318,6 @@ def send_entry_again(booking_id: int, user: CurrentUser, db: DbSession, mailer: 
         calendar.restore_decline(db, booking.id, user.id, sequence)
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            "The entry could not be sent right now. Try again tomorrow.",
+            "The entry could not be sent right now. Try again later.",
         )
     return _out(db, booking, slot, user.id)

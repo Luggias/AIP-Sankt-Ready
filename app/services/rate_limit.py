@@ -511,11 +511,16 @@ calendar_resends_by_student = RateLimiter(15, DAY)  # each counts 2 of the 30 an
 
 # Replies to calendar invitations (#66, app/services/replies.py). The webhook is public (its URL
 # stands in the TXT record of the domain): at most this many calls an hour are read at all, so a
-# flood cannot keep the app busy; further ones are answered and dropped, as before #66.
+# flood cannot keep the app busy; further ones are answered and dropped, as before #66. Per IP
+# first (review of #67 by Luggias): one machine cannot use up the calls of all, and Forward Email
+# posts from a few servers, each far below it. Many machines still can (threat model).
+calendar_replies_by_ip = RateLimiter(100, HOUR)
 calendar_replies = RateLimiter(300, HOUR)
 # The mail «still takes place» after a decline: one per entry the student got, on mails_total,
 # session_mails_total and, as one a student causes, student_session_mails_total and
-# session_mails_by_sender, and at most this many a day for everyone together.
+# session_mails_by_sender, at most this many a day per student (review of #67: declining, sending
+# the entry again and declining once more would use up the mails of all) and for everyone together.
+decline_mails_by_student = RateLimiter(2, DAY)
 decline_mails_total = RateLimiter(10, DAY, shared="decline_mails")
 
 # Connecting a calendar (FR-31): each try makes the server fetch a link the student typed, for up to
@@ -566,7 +571,9 @@ ALL = [
     invitation_mails_by_pair,
     invitation_mails_by_recipient,
     calendar_resends_by_student,
+    calendar_replies_by_ip,
     calendar_replies,
+    decline_mails_by_student,
     decline_mails_total,
     calendar_connects_by_student,
     call_tokens_by_student,

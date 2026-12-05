@@ -760,7 +760,7 @@ def entry_declined_mail(
         f"calendar does not cancel it, and {partner} still expects you.",
         f"If you cannot come, cancel it on the session page, so that {partner} knows. "
         f"{_cancel_cost(free_until, now)} To get the entry back into your calendar, choose "
-        '"Send the entry again" there:',
+        '"Add it to my calendar again" there:',
     ]
     return Mail(
         to=to,

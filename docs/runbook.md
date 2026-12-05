@@ -444,8 +444,10 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      200, stellt Forward Email die Mail zurück (421) und versucht es tagelang; die App antwortet darum immer
      200. **Reihenfolge:** erst deployen, dann den TXT ändern. **Prüfen:** in Outlook (HSG) eine Einladung
      ablehnen; nach wenigen Minuten kommt die Mail «… still takes place», und im Log steht
-     `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). **Zurück:** den
-     alten TXT-Wert setzen; die App braucht dafür nichts.
+     `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). Die Warnung
+     `Calendar reply: over the limit of all calls` heisst: mehr als 300 Aufrufe in einer Stunde, Ablehnungen
+     gehen bis dahin verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür
+     nichts.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

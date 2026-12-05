@@ -143,8 +143,8 @@ def set_declined(booking: Booking, student_id: int, value: bool) -> None:
 
 def take_back_declines(booking: Booking, students: list[int]) -> list[int]:
     """#66: the students who declined and now get the entry again with the next mail (a setup
-    change, or "Send the entry again"). Under the lock of the booking, before the mail goes out;
-    ``restore_decline`` puts the mark back if it is not sent."""
+    change, or "Add it to my calendar again"). Under the lock of the booking, before the mail goes
+    out; ``restore_decline`` puts the mark back if it is not sent."""
     again = [s for s in students if declined(booking, s)]
     for student_id in again:
         set_declined(booking, student_id, False)

@@ -386,42 +386,51 @@ def feed(token: Token, db: DbSession) -> Response:
     )
 
 
-async def _reply_body(request: Request) -> bytes | None:
-    """The body of a webhook call, or None if it is not read: over the calls an hour
-    (rate_limit.calendar_replies, counted before reading) or over replies.MAX_BODY."""
-    if not rate_limit.calendar_replies.try_hit("all"):
-        return None
+async def _reply_body(request: Request) -> bytes | str:
+    """The body of a webhook call, or why it is not read: over the calls an hour of its IP or of
+    all (rate_limit.calendar_replies_by_ip, calendar_replies; counted before reading, the one
+    refusing counts neither), or over replies.MAX_BODY."""
+    if not rate_limit.try_hit_all(
+        (rate_limit.calendar_replies_by_ip, rate_limit.client_ip(request)),
+        (rate_limit.calendar_replies, "all"),
+    ):
+        if rate_limit.calendar_replies.blocked("all"):
+            return "over the limit of all calls"
+        return "over the limit of its IP"
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > replies.MAX_BODY:
-        return None
+        return "too large"
     body = bytearray()
     async for chunk in request.stream():
         body += chunk
         if len(body) > replies.MAX_BODY:
-            return None
+            return "too large"
     return bytes(body)
 
 
 @router.post("/calendar/replies")
 @public
 def calendar_reply(
-    body: Annotated[bytes | None, Depends(_reply_body)], db: DbSession, mailer: Mailer
+    body: Annotated[bytes | str, Depends(_reply_body)], db: DbSession, mailer: Mailer
 ) -> dict[str, str]:
     """#66: Forward Email posts every mail to noreply@ here (webhook, runbook), above all the
     answers to calendar invitations. Public: the URL stands in the TXT record of the domain, so
     the reply itself must prove where it comes from (app/services/replies.py). Always 200, also
     when the call is dropped or fails, otherwise Forward Email defers the mail and the sender's
     server bounces it after days (#46); the answer says nothing about what became of it."""
-    if body is None:
-        outcome = "not read"
+    if isinstance(body, str):
+        outcome = body
     else:
         try:
             outcome = replies.handle(db, mailer, body, utcnow())
-        except Exception:
+        except Exception as error:
             db.rollback()
-            log.exception("Reading a calendar reply failed")
+            # NFR-5: only the type; a traceback of reading a mail may quote its headers (review of
+            # #67 by Luggias)
+            log.error("Reading a calendar reply failed: %s", type(error).__name__)
             outcome = "failed"
-    # only the outcome, nothing of the reply (NFR-5); a decline is rare and worth seeing
-    level = logging.WARNING if outcome.startswith("declined") else logging.INFO
-    log.log(level, "Calendar reply: %s", outcome)
+    # only the outcome, nothing of the reply (NFR-5); a decline is rare and worth seeing, and so
+    # is a flood that keeps the replies of all out
+    worth_seeing = outcome.startswith("declined") or outcome == "over the limit of all calls"
+    log.log(logging.WARNING if worth_seeing else logging.INFO, "Calendar reply: %s", outcome)
     return {}
