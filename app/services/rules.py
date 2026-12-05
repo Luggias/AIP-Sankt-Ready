@@ -106,21 +106,6 @@ def suspended_students(db: Session, now: datetime) -> set[int]:
     return set(suspensions(db, now))
 
 
-def slot_fits(track: Track | None, languages: list[str], criteria: Criteria) -> bool:
-    """FR-5 since #49 (weekly of 2.12.2026): the slot's track is the searched one, and it shares a
-    language with the search. A slot published before #49 (no track, no languages) is left to the
-    check of the profile in find_partners, as before.
-
-    Until BWL 1's find_partners compares the slot itself (#56), the search keeps only the slots
-    that fit before calling it. Until then find_partners also still checks the profile, so a slot
-    whose track or language was later taken out of the profile stays hidden; with #56 the slot
-    alone decides, also then (decision CS 1, 03.12.2026, review of #65). to_domain_slot already
-    passes track and languages on, so this filter can go once #56 is on main."""
-    if track is not None and track is not criteria.track:
-        return False
-    return not languages or not criteria.languages.isdisjoint(languages)
-
-
 _GPA_RANK = {Gpa.HIGH: 3, Gpa.MID: 2, Gpa.LOW: 1}
 
 

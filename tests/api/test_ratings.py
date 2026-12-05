@@ -234,6 +234,18 @@ def test_scores_must_be_whole_numbers_not_converted(pair, db: Session, value):
     assert db.scalar(select(m.Rating)) is None
 
 
+@pytest.mark.parametrize("value", [6, 0, 10**400])
+def test_fr16_performance_outside_1_to_5_is_refused_without_a_crash(pair, db: Session, value):
+    """Issue #58, review of #64 by CS 1: a whole number outside 1-5 gets the old message until
+    #53 (the schema takes whole numbers only), and a huge one is a 422, not a 500."""
+    anna, ben, *_ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    response = rate(ben, booking, **{**GOOD, "performance": value})
+    assert response.status_code == 422
+    assert response.json()["detail"] == "All four scores must be whole numbers from 1 to 5."
+    assert db.scalar(select(m.Rating)) is None
+
+
 def test_feedback_is_limited(pair, db: Session):
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(hours=2))

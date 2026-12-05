@@ -64,6 +64,7 @@ export function RatePage() {
             partner={session.partner.name.split(" ")[0]}
             format={session.format}
             partnerTracks={session.partner.tracks as Track[]}
+            sessionTrack={session.track}
             noShowFrom={session.no_show_from}
             noShowRefusal={session.no_show_refusal}
           />
@@ -83,6 +84,7 @@ function RatingForm({
   partner,
   format,
   partnerTracks,
+  sessionTrack,
   noShowFrom,
   noShowRefusal,
 }: {
@@ -90,18 +92,21 @@ function RatingForm({
   partner: string
   format: Format
   partnerTracks: Track[]
+  sessionTrack: Track | null
   noShowFrom: string | null
   noShowRefusal: string | null // A12: why not, as the server would answer
 }) {
-  // FR-13: the feedback sheet, for one of the partner's tracks (preselected if there is only one);
-  // personal fit has the same criteria for every track and asks for none. Without the sheet from
-  // the server the rating still works, only without it (and the page says so).
+  // FR-13: the feedback sheet, for one of the partner's tracks. Preselected: the session's track
+  // (#49) while it is still among them, else the only one (review CS 2 of #59); personal fit has
+  // the same criteria for every track and asks for none. Without the sheet from the server the
+  // rating still works, only without it (and the page says so).
   const sheetQuery = useSubSheet()
   const sheet = sheetQuery.data
   const tracks = sheet ? partnerTracks.filter((t) => Object.hasOwn(sheet.sheets[format] ?? {}, t)) : []
   const fit = format === "personal_fit"
   const [chosen, setTrack] = useState<Track | null>(null)
-  const track = fit ? null : (chosen ?? (tracks.length === 1 ? tracks[0] : null))
+  const preselected = sessionTrack && tracks.includes(sessionTrack) ? sessionTrack : tracks.length === 1 ? tracks[0] : null
+  const track = fit ? null : (chosen ?? preselected)
   const [sub, setSub] = useState<Record<string, SubPoint>>({})
   const navigate = useNavigate()
   const rate = useRate(bookingId)

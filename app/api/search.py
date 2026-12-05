@@ -12,10 +12,11 @@ belongs to the slot (Session 2), so the query already keeps only slots of the se
 BWL 1's rules check it again. If HSG-wide use ever needs more, track and language move into the
 query too.
 
-Since #49 the track and languages of each slot decide, not those of the profile: a slot fits when
-it is for the searched track and shares a language with the search (rules.slot_fits). Until BWL 1's
-find_partners compares them itself (#56), the slots are narrowed here before it runs;
-to_domain_slot already passes track and languages on to it (review of #65).
+Since #49 the track and languages of each slot decide, not those of the profile: BWL 1's
+find_partners compares them (#56, PR #65), and to_domain_slot passes them on. A slot from before
+#49 (no track, no languages) falls back to the profile, field by field. MAX_CANDIDATE_SLOTS cuts
+before that comparison, so many slots of other tracks could push fitting ones out; with 50 users
+at 30 open slots each (1500) it does not come to that (review CS 2 of #59).
 """
 
 from datetime import timedelta
@@ -74,7 +75,6 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         tier=query.tier,
         firm=query.firm,
     )
-    rows = [(s, p) for s, p in rows if rules.slot_fits(s.track, s.languages, criteria)]  # #49
     profiles = {profile.student_id: profile for _, profile in rows}
     slots = {slot.id: slot for slot, _ in rows}
     public = rules.public_scores(db, profiles, now)  # FR-15: ranks by them, shown by the name

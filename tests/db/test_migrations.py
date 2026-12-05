@@ -83,7 +83,11 @@ def test_35_the_migration_pays_ahead_for_bookings_reminded_before_it(monkeypatch
 @pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
 def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monkeypatch):
     """#49: existing slots get the languages of their owner's profile, and its track if it has only
-    one. With several the track stays empty, and the search checks the profile as before."""
+    one. With several the track stays empty, and the search checks the profile as before.
+
+    Review CS 2 of #59: deleted and booked slots get them too (the overview and the rating show
+    them), and the downgrade takes both columns and the constraint away and keeps every slot and
+    booking; the migration runs up again afterwards."""
     with own_schema(monkeypatch) as (config, in_schema):
         command.upgrade(config, "b3e8d1f4a6c2")
         start = datetime.now(UTC) + timedelta(days=2)
@@ -94,7 +98,10 @@ def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monk
                     "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
                 )
             ).all()
-            for student, tracks in ((anna, ["consulting"]), (ben, ["law", "consulting"])):
+            for student, tracks, languages in (
+                (anna, ["consulting"], ["de", "en"]),
+                (ben, ["law", "consulting"], ["en"]),
+            ):
                 db.execute(
                     text(
                         "INSERT INTO profiles (student_id, name, programme, semester, tracks, "
@@ -102,23 +109,72 @@ def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monk
                         "internship_firms, target_firms) VALUES (:id, 'X', 'BWL', 3, "
                         "CAST(:tracks AS jsonb), CAST(:languages AS jsonb), 0, 0, 0, '[]', '[]')"
                     ),
-                    {"id": student, "tracks": json.dumps(tracks), "languages": '["de", "en"]'},
+                    {
+                        "id": student,
+                        "tracks": json.dumps(tracks),
+                        "languages": json.dumps(languages),
+                    },
                 )
-                db.execute(
+            slots = {
+                name: db.scalar(
                     text(
-                        "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
-                        "VALUES (:owner, :start, 90, 'case_study', true)"
+                        "INSERT INTO slots (owner_id, start, duration_minutes, format, online, "
+                        "deleted_at) VALUES (:owner, :start, 90, 'case_study', true, :deleted) "
+                        "RETURNING id"
                     ),
-                    {"owner": student, "start": start},
+                    {
+                        "owner": owner,
+                        "start": start + timedelta(hours=hours),
+                        "deleted": datetime.now(UTC) if name == "deleted" else None,
+                    },
                 )
+                for name, owner, hours in (
+                    ("free", anna, 0),
+                    ("deleted", anna, 3),
+                    ("booked", anna, 6),
+                    ("several tracks", ben, 0),
+                )
+            }
+            db.execute(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active')"
+                ),
+                {"slot": slots["booked"], "ben": ben},
+            )
         command.upgrade(config, "3d3aa480ce63")
         with in_schema.connect() as db:
-            rows = db.execute(text("SELECT owner_id, track, languages FROM slots")).all()
-        assert {owner: (track, languages) for owner, track, languages in rows} == {
-            anna: ("consulting", ["de", "en"]),
-            ben: (None, ["de", "en"]),
+            rows = db.execute(text("SELECT id, track, languages FROM slots")).all()
+        consulting = ("consulting", ["de", "en"])
+        assert {slot: (track, languages) for slot, track, languages in rows} == {
+            slots["free"]: consulting,
+            slots["deleted"]: consulting,
+            slots["booked"]: consulting,
+            slots["several tracks"]: (None, ["en"]),
         }
+
         command.downgrade(config, "b3e8d1f4a6c2")
+        with in_schema.connect() as db:
+            columns = set(
+                db.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = 'slots'"
+                    )
+                )
+            )
+            constraints = set(
+                db.scalars(
+                    text("SELECT conname FROM pg_constraint WHERE conrelid = 'slots'::regclass")
+                )
+            )
+            kept = set(db.scalars(text("SELECT id FROM slots")))
+            booking = db.execute(text("SELECT slot_id, status FROM bookings")).one()
+        assert not {"track", "languages"} & columns
+        assert "ck_slots_slot_track" not in constraints
+        assert kept == set(slots.values())
+        assert tuple(booking) == (slots["booked"], "active")
+        command.upgrade(config, "3d3aa480ce63")
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")

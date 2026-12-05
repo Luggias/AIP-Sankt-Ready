@@ -2233,3 +2233,112 @@ speichern» (die zwei offenen Punkte von A12 im Threat Model, «eigener PR mit C
 - Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
   Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
   weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Zeittest zu den gehaltenen Verbindungen, rot auf der CI von #60 (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Der Check «backend» von #60 schlug fehl.
+
+**Was zurückkam:**
+- Gefunden: `test_requests_that_hold_their_connection_still_count` (aus #35) zeigt zuerst das alte Verhalten,
+  4 Anfragen halten alle 4 Verbindungen und zählen auf demselben Pool, alle laufen nach 2 s ab. Auf der CI kam
+  `[False, False, False, True]`: Die erste Anfrage, die ablief, gab ihre Verbindung zurück, und eine, die etwas
+  später zu warten begann, bekam sie noch rechtzeitig. Kein Fehler in der App und nichts aus #50.
+- `tests/db/test_rate_counts.py`: Jede Anfrage hält ihre Verbindung, bis alle vier gezählt haben (zweite
+  Barriere, mit Timeout). Was der Test schützt, bleibt gleich.
+
+**Was ich geprüft oder korrigiert habe:**
+- Den Fehler der CI nachgestellt: Eine Anfrage beginnt 0,5 s später zu warten. Ohne die Korrektur kommt
+  genau `[False, False, False, True]`, mit ihr ist der Test grün.
+- Die Datei 5-mal hintereinander gegen eine eigene, frisch migrierte Postgres-Datenbank: jedes Mal 7 grün.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1042 grün.
+
+## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Ja, in #59 entfernen (nach dem Merge von `main` mit #64 und #65).
+
+**Was zurückkam:**
+- `app/api/search.py`: Die Suche filtert die Slots nicht mehr vor `find_partners`; BWL 1 vergleicht Track und
+  Sprachen des Slots dort selbst (#56), mit dem Profil als Rückfall pro Feld für Slots von vorher.
+- `app/services/rules.py`: `slot_fits` entfernt.
+- Neuer Test `test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile`: Eva nimmt Track und
+  Sprache eines veröffentlichten Slots aus ihrem Profil; der Slot bleibt auffindbar, und ihr Profil bringt ihn
+  nicht für einen anderen Track hoch (Entscheid CS 1 aus der Review von #65).
+- `docs/plan-cs1.md` (Punkt «Nach #56» abgehakt), `docs/test-plan.md` (12 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: `to_domain_slot` ohne Track, ohne Sprachen, und `find_partners`, das zusätzlich das
+  Profil prüft. Ohne den Filter hängt die Suche jetzt nur noch an der Zuordnung und am Modul von BWL 1.
+- Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
+- Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
+  `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
+
+## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
+der Freigabe, 3 kleine, eine Notiz).
+
+**Was zurückkam:**
+- `frontend/src/pages/rate.tsx`: Der Feedbackbogen wählt den Track der Session vor, solange er unter den Tracks der
+  anderen Person ist; sonst wie bisher den einzigen.
+- `frontend/src/components/slot-proposals.tsx`: «Published N slots» steht auch dann, wenn danach kein Vorschlag
+  mehr übrig ist (eigene Komponente `PublishResult`, in beiden Fällen gezeigt).
+- `tests/db/test_migrations.py`: Der Test zu `3d3aa480ce63` hat einen gelöschten und einen gebuchten Slot, eine
+  zweite Person mit anderen Sprachen, und prüft nach dem Downgrade Spalten, Constraint, Slots und Buchung; danach
+  läuft die Migration wieder hinauf.
+- Migration `3d3aa480ce63` in `batch_alter_table`, wie `b7c2e19d4a31`.
+- Kleines: Hinweis «At least one» bei den Sprachen; bei mehreren Tracks ein Satz in der Einleitung von «Publish
+  slots», dass eine Zeit nur für einen Track geht; im Docstring der Suche eine Notiz zu `MAX_CANDIDATE_SLOTS`.
+- `docs/plan-cs1.md`, `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben zur Migration, alle rot mit dem neuen Test und alle grün mit dem alten: gelöschte Slots
+  übersprungen, gebuchte übersprungen, alle Slots mit Deutsch und Englisch, Downgrade behält die Sprachen,
+  Downgrade behält den Track.
+- SQLite: Die alte Fassung bricht dort ab («No support for ALTER of constraints»), die neue läuft hinunter und
+  wieder hinauf. Die ganze Kette läuft auf SQLite trotzdem nicht, schon `9989342a7e1f` bricht mit einem `ALTER` ab;
+  im Antwortentwurf an CS 2 erwähnt.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: Bewertung mit Consulting vorgewählt (die andere
+  Person hat Law und Consulting); vier Vorschläge veröffentlicht, danach «Published 4 slots» und «No free slot»;
+  Hinweis bei den Sprachen; Satz in der Einleitung nur mit zwei Tracks; 375 px ohne Überlauf.
+- Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
+- Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
+  Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
+
+## 2026-12-05: Merge von #47 in #54, Mail zur neuen Zeit wie die Setup-Mail (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #61 hat Merge-Konflikte mit `cs1/calendar-sources` (dort neu:
+`main` nach #47).
+
+**Was zurückkam:**
+- Konflikte nur in der Doku: im Test-Plan die Zeile von #54 und die Zeile FR-36, 37 mit den Tests von #47; im Plan
+  von CS 2 beide Punkte (Antworten auf Einladungen aus #47, die Mails von #54).
+- Gefunden beim Durchsehen: #47 schreibt in jede Mail mit Einladung oder Update den Satz `NO_ANSWER` (keine
+  Antwort nötig, Ablehnen in Outlook storniert nicht) und bricht diese Mails bei 72 Zeichen um. Die Mail zur
+  angenommenen neuen Zeit aus #54 schickt ein Update, hatte aber beides nicht. `session_moved_mail` macht es jetzt
+  wie `setup_changed_mail`.
+- Tests in `tests/api/test_session_changes.py`: Satz in Mailtext und Kalendereintrag beim Verschieben; neuer
+  Test zum Umbruch, nach dem Muster des Tests von #47 (gleiche Wörter und Absätze, Link auf eigener Zeile).
+- Die Mail zur Absage im Einvernehmen bleibt wie die anderen Absagen: CANCEL hat nichts abzulehnen, und #47
+  bricht die Absagen nicht um.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.
+
+## 2026-12-05: Merge von #47 in A12, Mail zur angenommenen Änderung wie die Setup-Mail (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #62 hat Merge-Konflikte mit `cs1/session-proposals` (dort neu:
+`main` nach #47 und die Anpassung von `session_moved_mail`).
+
+**Was zurückkam:**
+- Konflikt nur im Test-Plan: Die Zeile von #54 nimmt beide Änderungen seit der gemeinsamen Basis (von #54 die Zahl
+  der Tests, die Mail zur neuen Zeit und die Gegenprobe, von A12 den Teil zum früheren Ende); die Zeile von A12
+  und die Zeile FR-13 bleiben wie auf diesem Branch, die Zeile FR-36, 37 kommt mit den Tests von #47.
+- Wie beim Merge in #54: Die Mail zur angenommenen Änderung des eingefrorenen Setups (`setup_accepted_mail`) schickt
+  ein Update, hatte aber den Satz `NO_ANSWER` und den Umbruch bei 72 Zeichen nicht. Sie macht es jetzt wie
+  `setup_changed_mail`. Die Mail mit dem Vorschlag (`setup_proposal_mail`) hat keinen Kalendereintrag und bleibt.
+- `tests/api/test_setup_freeze.py`: Satz in Mailtext und Kalendereintrag beim Annehmen; neuer Test zum Umbruch.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.

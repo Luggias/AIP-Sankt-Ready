@@ -169,10 +169,14 @@ function Proposals() {
   if (proposals.isPending) return <p className="text-sm text-muted-foreground">Looking for free slots…</p>
   if (proposals.isError) return <p className="text-sm text-destructive">{errorMessage(proposals.error)}</p>
   if (!proposals.data.length)
+    // After publishing the last proposals the list is empty: the result stays (review CS 2 of #59).
     return (
-      <p className="text-sm text-muted-foreground">
-        No free slot in these windows in the next four weeks: your calendar, your slots or your sessions take them.
-      </p>
+      <div className="grid gap-5">
+        <PublishResult result={result} />
+        <p className="text-sm text-muted-foreground">
+          No free slot in these windows in the next four weeks: your calendar, your slots or your sessions take them.
+        </p>
+      </div>
     )
 
   const toggle = (start: string) => {
@@ -246,23 +250,28 @@ function Proposals() {
         value={[online ? "online" : "in-person"]}
         onChange={([m]) => setOnline(m === "online")}
       />
-      {result && (
-        <div role="status" className="grid gap-1 text-sm">
-          {result.done > 0 && (
-            <p className="text-success">
-              Published {result.done} slot{result.done === 1 ? "" : "s"}. They are now in your list above.
-            </p>
-          )}
-          {result.failed.map((f) => (
-            <p key={f} className="text-destructive">
-              {f}
-            </p>
-          ))}
-        </div>
-      )}
+      <PublishResult result={result} />
       <Button className="justify-self-start" disabled={!chosen.size || publish.isPending} onClick={publishChosen}>
         {publish.isPending ? "Publishing…" : `Publish ${chosen.size || ""} slot${chosen.size === 1 ? "" : "s"}`}
       </Button>
+    </div>
+  )
+}
+
+function PublishResult({ result }: { result?: { done: number; failed: string[] } }) {
+  if (!result) return null
+  return (
+    <div role="status" className="grid gap-1 text-sm">
+      {result.done > 0 && (
+        <p className="text-success">
+          Published {result.done} slot{result.done === 1 ? "" : "s"}. They are now in your list above.
+        </p>
+      )}
+      {result.failed.map((f) => (
+        <p key={f} className="text-destructive">
+          {f}
+        </p>
+      ))}
     </div>
   )
 }
