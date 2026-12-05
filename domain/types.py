@@ -76,6 +76,8 @@ class Slot:  # FR-4
     format: Format
     online: bool
     booked: bool
+    track: Track | None = None  # None: slot from before #49, fits every track of the profile
+    languages: frozenset[str] = frozenset()  # empty: from before #49, the profile's languages count
 
 
 @dataclass(frozen=True)
@@ -97,7 +99,7 @@ class Rating:  # FR-13, FR-26
     punctuality: int | None = None  # 1-5; None if no_show
     engagement: int | None = None
     preparation: int | None = None
-    performance: int | None = None
+    performance: float | None = None  # issue #58: mean of the feedback sheet, one decimal
     feedback: str = ""
 
 
