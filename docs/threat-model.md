@@ -149,6 +149,13 @@ Modell; die Tests ersetzen es durch einen Fake, damit sie nichts kosten und imme
   mit Daten in der Schweiz (Business Mail von Metanet) kostet und legt die Antworten in ein Postfach, das wir unter
   NFR-5 führen müssten. Die Antworten entstehen nur, wenn jemand im Kalender antwortet; mit #47 sagen Einladung und
   Mail, dass das nicht nötig ist.
+- **Antworten auf Mails der App erreichen niemanden** (Entscheid CS 1, 5.12.2026, Hinweis der Review CS 2 zu #48):
+  `MAIL_REPLY_TO` ist in Produktion leer (Runbook, «Konfiguration der Container App»). Wer auf eine Mail der App
+  antwortet, schreibt an `noreply@`, das kein Postfach ist: Niemand liest die Antwort, und es kommt kein Bounce. Die
+  Person merkt also nicht, dass sie verloren ist; vor #48 kam sie nach einem Tag als unzustellbar zurück. Keine Mail
+  der App bittet um eine Antwort, alles läuft über die Website, und ein Postfach für Antworten wäre eine weitere
+  Stelle mit Personendaten unter NFR-5. Eine Antwort zitiert meist die Mail, also etwa den Namen der anderen Person
+  und die Zeit der Session, und geht wie die Antworten auf Einladungen über Forward Email in den USA.
 - **POST ohne `Origin`:** nur Nicht-Browser-Clients, die das Cookie ohnehin selbst haben müssten.
 - **Rate-Limits im Prozess:** eine Replica; ein Neustart oder das Herunterskalieren nach einer ruhigen Phase
   (`minReplicas 0`) setzt die Zähler zurück. Die Kosten hält darum das Spend Limit des AWS-Kontos (20 $ pro

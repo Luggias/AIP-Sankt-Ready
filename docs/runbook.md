@@ -15,12 +15,13 @@ Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
-  Ausnahmen, beide unten: Antworten auf Kalender-Einladungen laufen über Forward Email (USA) und werden verworfen, und
-  der freiwillige Videocall gibt Zoom (USA) Verbindungs- und Nutzungsdaten.
+  Ausnahmen, beide unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
+  und werden verworfen, und der freiwillige Videocall gibt Zoom (USA) Verbindungs- und Nutzungsdaten.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo. Mail
   an `noreply@` geht nicht an Brevo, sondern an Forward Email (nächster Punkt): Antworten auf Einladungen und jede
-  Antwort auf eine Mail der App, deren Client `Reply-To` (`MAIL_REPLY_TO`) nicht beachtet.
+  Antwort auf eine Mail der App, denn `MAIL_REPLY_TO` ist in Produktion bewusst leer (Abschnitt «Konfiguration der
+  Container App»).
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung, laut Forward Email alles nur im
@@ -155,7 +156,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
 | `MAIL_BACKEND` | Klartext | `brevo` |
 | `SMTP_USER`, `SMTP_PASSWORD` | Secrets (noch nicht gesetzt) | Brevo-SMTP-Relay für Kalender-Einladungen, die Outlook selbst einträgt; dann `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true` (`docs/calendar.md`) |
-| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
+| `MAIL_REPLY_TO` | Klartext | **in Produktion bewusst leer** (Entscheid CS 1, 5.12.2026, Review CS 2 zu #48): Antworten auf Mails der App gehen an `noreply@`, das kein Postfach ist. Niemand liest sie, und es kommt kein Bounce (Threat Model, Abschnitt 6). Sollen sie jemanden erreichen: ein Postfach, das jemand liest, nicht auf `sanktready.ch` (dort bekommt jede andere Adresse 550); `az containerapp update -g rg-sanktready -n ca-sanktready --set-env-vars "MAIL_REPLY_TO=…"` |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
 | `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
 | `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |

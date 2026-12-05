@@ -2112,3 +2112,25 @@ den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitt
 
 **Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
 für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
+
+## 2026-12-05: `MAIL_REPLY_TO` bleibt leer (Hinweis der zweiten Review CS 2 zu #48)
+
+**Prompt (gekürzt):** Was für #48 noch zu prüfen ist und wozu die Antwortadresse dient; danach der Entscheid «Leer
+lassen und in #48 dokumentieren».
+
+**Was zurückkam:**
+- Abfrage in Azure, nur lesend und nur mit der Domain im Ergebnis: `MAIL_REPLY_TO` ist in Produktion gesetzt, aber
+  leer; `MAIL_FROM` ist `noreply@sanktready.ch`.
+- Ohne `Reply-To` geht jedes «Antworten» auf eine Mail der App an `noreply@`. Vor #48 kam es nach einem Tag als
+  unzustellbar zurück; mit #48 nimmt Forward Email es an, und niemand liest es, ohne Bounce. Antworten im Kalender
+  betrifft das nicht: Organisator der Einladung ist `MAIL_FROM`.
+- Doku: Runbook (NFR-5, Tabelle «Konfiguration der Container App»), Threat Model Abschnitt 6 (neuer Punkt), ADR-0006
+  (Text und Wortlaut für den Report), `plan-cs1.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Code nachgesehen, dass der Organisator `MAIL_FROM` ist; der Eintrag im AI-Log von CS 2 (Organisator ist
+  `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
+- Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
+  den Report nennt jetzt die Antworten auf Mails der App.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Mit #66 gibt Forward Email
+  jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
