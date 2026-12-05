@@ -3,14 +3,23 @@ the filtered partner name in every session mail, and the mail when a connected c
 been read for 24 h (idea of CS 2 for #24)."""
 
 from datetime import UTC, datetime, timedelta
+from itertools import product
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import app.models as m
 from app.main import app
-from app.services import jobs, rate_limit
-from app.services.email import booked_mail, booking_cancelled_mail, setup_reminder_mail
+from app.services import email, jobs, rate_limit
+from app.services.email import (
+    CalendarPart,
+    booked_mail,
+    booking_cancelled_mail,
+    calendar_entry_mail,
+    calendar_entry_removed_mail,
+    setup_changed_mail,
+    setup_reminder_mail,
+)
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import quarter_hour
 
@@ -296,3 +305,55 @@ def test_35_a_name_from_before_the_rule_shows_as_your_partner():
         "<b>A</b> B",
     ):
         assert visible_name(old) == "your partner"
+
+
+def test_fr11_fr36_the_mails_with_a_calendar_entry_are_wrapped_like_the_booking_mail(
+    monkeypatch,
+):
+    """Review of #47 by CS 1: the hint on the calendar invitation made lines of 110 and 142
+    characters in the setup mail, and the independent review found the same in the mails when
+    invitations are turned on or off. They are wrapped at 72 like booked_mail, also with a long
+    double name. Wrapping changes only line breaks inside a paragraph: the same words, the same
+    paragraphs, and the link on its own line, which the mail to the partner always has."""
+    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    link = "https://sanktready.ch/sessions/12"
+    cal = CalendarPart("REQUEST", "x")
+
+    def mails(name: str) -> list:
+        made = [
+            calendar_entry_mail("a@b.ch", name, start, cal),
+            calendar_entry_removed_mail("a@b.ch", name, start, CalendarPart("CANCEL", "x")),
+        ]
+        for options in product((cal, None), (True, False), (False, True), (False, True)):
+            calendar, by_me, first, draft = options
+            for agree_by in (None, start - timedelta(days=1)):
+                made.append(
+                    setup_changed_mail(
+                        "a@b.ch",
+                        name,
+                        start,
+                        link,
+                        by_me,
+                        calendar,
+                        first=first,
+                        draft=draft,
+                        agree_by=agree_by,
+                    )
+                )
+        return made
+
+    for name in ("Anna", "Anna-Maria Müller-Lüdenscheidt"):
+        wrapped = mails(name)
+        with monkeypatch.context() as patch:
+            patch.setattr(email, "_wrap", lambda text: text)
+            unwrapped = mails(name)
+        for mail, before in zip(wrapped, unwrapped, strict=True):
+            assert all(len(line) <= 72 for line in mail.text.splitlines()), mail.text
+            assert mail.text.split() == before.text.split(), mail.text  # the same words
+            assert mail.text.count("\n\n") == before.text.count("\n\n"), mail.text
+            assert "Müller-\n" not in mail.text and "Anna-\n" not in mail.text  # review of #33
+            assert link not in mail.text or link in mail.text.splitlines(), mail.text
+        # setup_changed_mail to the partner (not by_me) always has the link
+        partner_mails = [m for m in wrapped[2:] if m.subject != "Your calendar entry was updated"]
+        assert len(partner_mails) == 16
+        assert all(link in mail.text.splitlines() for mail in partner_mails)
