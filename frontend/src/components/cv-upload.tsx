@@ -30,6 +30,7 @@ interface CvOut {
     gpa: ProfileDraft["gpa"]
     internship_firms: string[]
     target_firms: string[]
+    linkedin_url: string | null // #51
   }
 }
 
@@ -44,6 +45,7 @@ function filled(s: CvOut["suggestions"]): CvSuggestions {
   if (s.gpa) out.gpa = s.gpa
   if (s.internship_firms.length) out.internship_firms = s.internship_firms
   if (s.target_firms.length) out.target_firms = s.target_firms
+  if (s.linkedin_url) out.linkedin_url = s.linkedin_url
   return out
 }
 

@@ -19,6 +19,8 @@ export interface ProfileDraft {
   gpa: Gpa | null
   internship_firms: string[] // FR-3b: tiers are derived from these on the server
   target_firms: string[]
+  other_track: string | null // #51: which track "Other" is, only with "other" in tracks
+  linkedin_url: string | null // #51: https://www.linkedin.com/in/… (the server keeps one form)
 }
 
 export interface Profile extends ProfileDraft {

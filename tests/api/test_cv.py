@@ -142,6 +142,7 @@ def test_fr22_no_values_means_empty_suggestions(client, use_extractor):
         "gpa": None,
         "internship_firms": [],
         "target_firms": [],
+        "linkedin_url": None,  # #51
     }
 
 

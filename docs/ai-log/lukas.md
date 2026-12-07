@@ -905,3 +905,55 @@ annehmen, sonst kommt jede Zusage als Fehler zurück.
   Empfehlung als ungeprüft kennzeichnen. Dazu: «Please agree by» in keiner Entwurfs-Mail (Test), Doku «jede Mail»
   statt «beide Mails» (wer ohne Kalendereintrag ändert, bekommt keine). Die Texte von Buchungsmail und
   Erinnerung von FR-12 im Entwurf bleiben (Entscheid Lukas).
+
+## 2026-12-05: Reviews von #63, #48 und #67
+
+**Prompt (gekürzt):** > Ja, reviewen / Antworten auf die Fragen zu den Entwürfen / > yes post them as request changes.
+
+**Was zurückkam:** Pro PR eine Code-Review und eine Security-Review in je einem eigenen, frischen Agenten, dazu
+meine eigene Lektüre. Entwürfe im Chat, gepostet erst nach dem OK, alle drei als «Request changes».
+
+**Was ich geprüft oder korrigiert habe:**
+- **#67 (CS 1):** Die Security-Review fand eine Umgehung der DKIM-Prüfung: Pythons Mail-Parser nimmt ein
+  einzelnes `\r` als Zeilenende, dkimpy nicht. Mit einer beliebigen von `unisg.ch` signierten Mail liess sich so
+  für jede Session eine Ablehnung fälschen. Selbst nachgestellt mit den Funktionen des PR (`signed_by = True` für
+  die Fälschung) und den Fix geprüft: alle Zeilenenden vorher zu `\r\n`, dann `False`, eine echte Mail prüft
+  weiter. Die Code-Review hatte die DKIM-Logik als korrekt bezeichnet.
+- **#63 (BWL 2):** Mit `can_move` kann eine Session auf weniger als 24 h vor Beginn rücken, die Frist von FR-12
+  zählt aber weiter ab `booked_at`; im Code von #61 nachgesehen, dass es `can_move` schon aufruft.
+- **#48 (CS 1):** Runbook und ADR-0006 sagten noch «alle Daten in der EU» neben Forward Email (USA).
+- Entscheide Lukas: #67 noch vor der Demo, die Partnerin erfährt nichts von einer Ablehnung, weitergeleitete
+  Mail ist akzeptiert, «Add it to my calendar again» als Text.
+
+**Gelernt:** Eine Code-Review und eine Security-Review sehen Verschiedenes; die Lücke in #67 fand nur die zweite.
+
+## 2026-12-07: #51 Profil: LinkedIn, «Other» genauer, Karte in Book a slot, eigene Checkbox (Branch `cs2/profile-extras`)
+
+**Prompt (gekürzt):** > ja, fang mit #51 an / > dont split in two PRs / everyone should see GPA / yes allow them
+[`&`, `/`, Ziffern im Text zu «Other»] / yes [jede Länder-Subdomain] / yes [LinkedIn aus dem CV vorschlagen]
+
+**Was zurückkam:** Plan mit fünf Fragen an Lukas (ein oder zwei PRs wegen der Überschneidung mit #59, GPA
+ausblendbar, Zeichen im Text zu «Other», Länder-Subdomains, LinkedIn aus dem CV), dann Backend (Migration,
+`linkedin.normalize`, `is_a_track_name`, `PersonCardOut` nur in der Suche, CV), Frontend (`ui/checkbox.tsx`
+statt fünf nativer Checkboxen, Felder in Profil und Onboarding, Karte als Popover) und Tests.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Browser gegen eine lokale SQLite-DB mit zwei Testpersonen: Karte mit Maus (Hover, Klick lässt offen,
+  Wegfahren schliesst), mit Enter (Fokus in der Karte, Tab erreicht den Link, Escape zurück zum Namen) und auf
+  375 px; Fehlermeldungen und Speichern im Profil (Link als `https://www.linkedin.com/in/…` gespeichert);
+  Checkbox der Zustimmung im Kalender per Klick auf den Text.
+- Abweichung vom Issue: Die Karte öffnet nicht schon beim Fokus, sondern mit Enter; sonst arbeiten Fokus und
+  Enter gegeneinander.
+- Unabhängige Reviews: Security ohne Befund (zwei Hinweise, ins Threat Model übernommen). Code-Review mit acht
+  Punkten, alle nachvollzogen und behoben: Die 40 Zeichen galten vor NFC («क़» wird zu zwei Zeichen, in Postgres
+  ein 500), ein Hover schob beim Schliessen den Fokus auf den Namen, Enter auf einer per Hover offenen Karte
+  wurde geschluckt, ein zweiter Klick schloss sie nie, `/IN/` und Links mit Umlauten wurden abgelehnt, ein
+  geleertes Feld galt als Änderung, und `ProfileOut` prüfte so streng wie `ProfileIn` (eine strengere Regel
+  hätte später Personen aus `/api/me` ausgesperrt).
+
+**Fehler/Debugging (vom Agent):** Ich meldete «Node ist nicht installiert»; es lag an fnm, das Node nur über
+seine Shell-Einrichtung in den PATH legt. Lukas wies darauf hin; mit `eval "$(fnm env)"` liefen `tsc` und
+`oxlint`. Dazu fehlte das Zoom-SDK in `node_modules` (`npm ci`).
+
+**Gelernt:** Eine Längengrenze muss nach der Normalisierung gelten, die der Server speichert, nicht davor; SQLite
+in den Tests prüft `String(40)` gar nicht.

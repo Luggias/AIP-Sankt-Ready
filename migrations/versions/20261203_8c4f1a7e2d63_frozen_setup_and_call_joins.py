@@ -10,7 +10,7 @@ Nothing to migrate: both start empty. Sessions that already started have no join
 report stays possible for them as before.
 
 Revision ID: 8c4f1a7e2d63
-Revises: 5b8e2c7d9f14
+Revises: c5f2a9e7d3b1 (was 5b8e2c7d9f14; #68 came first on main)
 Create Date: 2026-12-03 12:00:00.000000
 
 """
@@ -21,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "8c4f1a7e2d63"
-down_revision: str | Sequence[str] | None = "5b8e2c7d9f14"
+down_revision: str | Sequence[str] | None = "c5f2a9e7d3b1"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
