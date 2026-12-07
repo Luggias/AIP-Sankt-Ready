@@ -291,7 +291,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Dafür sperrt ein Gerät mit 60 Anfragen sein ganzes Netz (z. B. das HSG-WLAN) für 24 h von Registrierung
     und Reset aus; vorher reichten 80 Anfragen für alle. Registrierungen mit erfundenen Adressen von zwei IPs
     können die 65 noch füllen, danach Resets an zwei erratbare Adressen mit Konto die 15; eine Prüfung, dass
-    ein Mensch fragt (Turnstile), ist offen (`docs/threat-model.md`, Abschnitt 6).
+    ein Mensch fragt (Turnstile), gibt es nicht: Das Risiko ist im Weekly vom 2.12.2026 akzeptiert
+    (`docs/threat-model.md`, Abschnitt 6).
 - **Verbinden:** höchstens 10 Versuche pro Person und Stunde, für alle Kalender zusammen, auch
   fehlgeschlagene (Review). Geprüft und gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
