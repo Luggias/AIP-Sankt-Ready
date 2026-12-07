@@ -84,10 +84,15 @@ def lock_student(db, student_id: int) -> None:
     db.execute(select(User.id).where(User.id == student_id).with_for_update())
 
 
-def clash(db, student_id: int, start: datetime, end: datetime) -> str | None:
+def clash(
+    db, student_id: int, start: datetime, end: datetime, except_slot: int | None = None
+) -> str | None:
     """Why [start, end) does not fit the student's calendar, or None (review of PR #5): their
-    own slots, booked or not, and the sessions they booked with others."""
+    own slots, booked or not, and the sessions they booked with others. ``except_slot``: the slot
+    of a session that moves (#54), which does not clash with itself."""
     near = and_(Slot.start < end, Slot.start > start - LONGEST, Slot.deleted_at.is_(None))
+    if except_slot is not None:
+        near = and_(near, Slot.id != except_slot)
     for own in db.scalars(select(Slot).where(Slot.owner_id == student_id, near)):
         if _end(own) > start:
             return "This overlaps with one of your slots."

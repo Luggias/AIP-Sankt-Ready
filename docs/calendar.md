@@ -1,7 +1,8 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Review und Re-Review von CS 2 zu #60; davor 2026-12-02, #50 (bis zu 3 Kalender
-  pro Person, Branch `cs1/calendar-sources`), und PR #14 mit der Review von CS 2
+- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60; davor
+  2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu
+  3 Kalender pro Person) und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -23,7 +24,7 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 
 | Teil | FR | Wie | Code |
 |---|---|---|---|
-| Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert: Update mit höherer `SEQUENCE`. Storno (durch eine Person oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
+| Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert oder neue Zeit angenommen (#54): Update mit höherer `SEQUENCE`. Storno (durch eine Person, beide im Einvernehmen oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
 | Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde), aber nur, solange seither keine neuere Version rausging (`calendar_sequence`): Die könnte den Eintrag gebracht haben, und eine Absage zu viel schadet nicht, eine fehlende schon (fünfte Runde). Ging eine Entfernung nicht raus, kommt die Markierung immer zurück. Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`, auch bei `/api/feed//…`. | `app/api/calendar.py` |
 | Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Bis zu 3 Kalender pro Person, je mit einem Namen nach Wahl (#50); belegt ist, wer in einem davon belegt ist. Ein Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen, pro Kalender. | `app/services/busy.py`, `app/api/calendar.py` |
 
@@ -96,9 +97,58 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Fehler und der Dauer im Tick, ohne Namen. Belegte Zeiten ohne Link sollte es nicht geben (Trennen
     löschte sie); gibt es doch welche, fallen sie weg. Zurück behält jede Person ihren ersten Kalender, die
     belegten Zeiten der anderen werden gelöscht (Test gegen Postgres).
+- **Neue Zeit, Absage im Einvernehmen, früheres Ende** (#54, Weekly vom 2.12.2026,
+  `app/api/session_changes.py`):
+  - Auf der Seite einer Session schlägt eine der beiden Personen einen neuen Beginn vor (gleiche Länge und
+    gleiches Format) oder eine Absage. Pro Session gilt ein offener Vorschlag (Tabelle `session_proposals`);
+    ein neuer ersetzt den alten. Die andere Person bekommt eine Mail ohne Kalenderteil und nimmt auf der
+    Seite an oder lehnt ab; wer vorgeschlagen hat, kann zurückziehen. Ablehnen und Zurückziehen schicken
+    keine Mail, die Session bleibt einfach. Ein Vorschlag verfällt beim Beginn der Session, eine neue Zeit
+    auch bei ihrem eigenen Beginn (der frühere der beiden).
+  - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
+    Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
+    der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann
+    nichts vorschlagen. Angenommen bekommt der Slot den neuen Beginn, und beide bekommen das Update des
+    Eintrags (`REQUEST`, gleiche UID, höhere `SEQUENCE`), wer noch keinen Eintrag hat und Einladungen will,
+    einen neuen. Der Feed zeigt die neue Zeit von selbst. Das Setup und die Zustimmungen bleiben, die Zeit
+    gehört nicht dazu. Hat der Slot frühere, stornierte Buchungen (FR-10 gibt ihn wieder frei), zieht die
+    Session auf eine eigene Slot-Zeile, und die alte wird zurückgezogen: Sonst zeigte ein Punkt einer
+    früheren Buchung auf der Blacklist-Seite die neue Zeit (NFR-4, Review von #61 durch CS 2). Ein
+    Teams-Meeting bleibt zur alten Zeit; die Mail zur neuen Zeit sagt es, wie die Absagen.
+  - Die Erinnerungen folgen der neuen Zeit: Die Erinnerung von FR-9 und die von FR-12 kommen neu, die Frist
+    von FR-12 zählt ab dem neuen Beginn. Die für die alte Frist vorausbezahlten zwei Absagen gibt die App
+    zurück (`session_mail.give_back_deadline_at`); die neue Erinnerung zahlt sie wieder. Liegt der neue
+    Beginn weniger als 36 Stunden voraus, kommt keine Erinnerung mehr und es gilt keine Frist, wie heute bei
+    einer Buchung in dieser Zeit (siehe Mail-Limits unten). Das beantwortet die Frage von BWL 2 in #57 für
+    die App; BWL 2 kann es in `setup_status` anders regeln. Die zwei Ticks prüfen den Beginn nach dem
+    Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
+    Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
+    FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
+    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2). Ebenso die Routen der Session, die
+    die Buchung sperren (`setup.active_session(lock=True)`: Absage, Setup, Zustimmung, Vorschlag, Ende,
+    Call), und die Absage wegen Sperre (FR-29): Eine Absage, die auf eine Verschiebung wartet, zählt ab
+    dem neuen Beginn, ein Setup schickt keine Einladung mit der alten Zeit, und eine Session, die eben auf
+    eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
+    durch CS 2).
+  - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
+    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
+    die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
+    Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
+    Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
+    Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
+    den die Mail nicht genannt hat (Approval von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
+    ist der Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
+    (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
+  - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende
+    (`bookings.ended_at` und `ended_by`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token
+    mehr, auch die Übersicht bietet ihn nicht mehr an, und die Session-Seite sagt, wer beendet hat (Review
+    von #61 durch CS 2). Die Seiten zählen die Session als vergangen und führen zur Bewertung. Einträge im
+    Kalender, der Slot und FR-26
+    bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
-  - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. So kann eine
+  - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. Vorschläge und
+    angenommene neue Zeiten (#54) zählen wie Setup-Mails, Absagen im Einvernehmen wie Absagen. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
     von allen anderen bekommt.
   - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon
@@ -147,7 +197,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Person, die sie auslöst (siebte Runde): Sonst brauchten 2 oder 3 Konten, die über ein paar Tage
     Sessions sammeln und dann die Einladungen ausschalten, die 40 für alle auf.
   - Die 30 reichen für etwa 3 bis 4 Sessions pro Tag: Buchen kostet 4 (je ein Eintrag für beide), jedes
-    Speichern des Setups 2 (Update an beide). Darüber fällt eine Mail still weg, auch die Bestätigung an die
+    Speichern des Setups 2 (Update an beide), ein Vorschlag 1 und eine angenommene neue Zeit 2 (#54). Darüber fällt eine Mail still weg, auch die Bestätigung an die
     Partnerin (FR-8) oder die Bitte um Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei
     50 Personen ist das vertretbar; mehr Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
   - Wer die Einladungen einschaltet, bekommt höchstens 15 Einträge pro Tag erneut (je 2 auf die 30); bei mehr

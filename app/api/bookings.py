@@ -287,7 +287,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
         call = bool(setup and setup.online and setup.video_call)
-        opens, closes = video_call.window(slot.start, slot.duration_minutes)
+        opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
         both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
         entry = BookingOut(
             id=booking.id,
@@ -298,7 +298,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             languages=slot.languages,
             online=setup.online if setup else slot.online,
             video_call=call,
-            call_available=call and joinable,
+            call_available=call and joinable and booking.ended_at is None,  # #54
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
@@ -318,7 +318,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             if booking.id in received
             else None,
         )
-        ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
+        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
+        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link

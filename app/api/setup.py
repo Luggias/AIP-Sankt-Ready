@@ -32,8 +32,17 @@ from app.api.slots import person
 from app.auth import CurrentUser
 from app.config import get_settings
 from app.db import DbSession, ReleasingRoute, release, utcnow
-from app.models import Booking, BookingSetup, BookingStatus, Profile, SetupAgreement, Slot, User
-from app.schemas import AgreeIn, SetupIn, SetupOut
+from app.models import (
+    Booking,
+    BookingSetup,
+    BookingStatus,
+    Profile,
+    SessionProposal,
+    SetupAgreement,
+    Slot,
+    User,
+)
+from app.schemas import AgreeIn, ProposalOut, SetupIn, SetupOut
 from app.services import calendar, rules, session_mail, video_call
 from app.services.email import EmailSender, get_email_sender, setup_changed_mail
 
@@ -45,15 +54,29 @@ NOT_FOUND = "Session not found."
 
 def active_session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
     """The active booking with its slot, if the user takes part; otherwise 404."""
-    query = (
-        select(Booking, Slot)
-        .join(Slot, Slot.id == Booking.slot_id)
-        .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
-    )
-    row = db.execute(query.with_for_update(of=Booking) if lock else query).first()
-    if row is None or user_id not in (row.Booking.booker_id, row.Slot.owner_id):
+    active = (Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
+    if lock:
+        # Read again, not from the session's cache: a change may have come in between. The slot
+        # in a query of its own, after the lock: a query that waited for the lock returns the
+        # other rows of a join as they were when it began (Postgres; jobs._slot_of, review of
+        # #61), so a call token waiting for a move would see the old start (review of #62 by CS 2).
+        fresh = {"populate_existing": True}
+        booking = db.scalar(
+            select(Booking).where(*active).with_for_update().execution_options(**fresh)
+        )
+        slot = None
+        if booking is not None:
+            slot = db.scalar(
+                select(Slot).where(Slot.id == booking.slot_id).execution_options(**fresh)
+            )
+    else:
+        row = db.execute(
+            select(Booking, Slot).join(Slot, Slot.id == Booking.slot_id).where(*active)
+        ).first()
+        booking, slot = (None, None) if row is None else (row.Booking, row.Slot)
+    if booking is None or slot is None or user_id not in (booking.booker_id, slot.owner_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
-    return row.Booking, row.Slot
+    return booking, slot
 
 
 # Work or school accounts, personal accounts, and the newer address for work or school links
@@ -77,13 +100,15 @@ def complete(setup: BookingSetup) -> bool:
     return bool(setup.location) or setup.video_call
 
 
-def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
+def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
+    """The session page (FR-11), with the open proposal and the early end of #54."""
+    now = utcnow()
     partner_id = slot.owner_id if booking.booker_id == user_id else booking.booker_id
     setup = db.get(BookingSetup, booking.id)
     agreed = set(
         db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
     )
-    opens, closes = video_call.window(slot.start, slot.duration_minutes)
+    opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
     me = db.get(User, user_id)
     return SetupOut(
         booking_id=booking.id,
@@ -104,16 +129,60 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         preparation=setup.preparation if setup else "",
         video_call=setup.video_call if setup else False,
         video_call_available=get_settings().video_call_enabled,
-        call_available=bool(setup and setup.video_call) and can_join_calls(db, user_id, utcnow()),
+        call_available=bool(setup and setup.video_call)
+        and booking.ended_at is None  # #54
+        and can_join_calls(db, user_id, now),
         call_opens_at=opens,
         call_closes_at=closes,
         call_notice_accepted=me.call_notice_at is not None,
         agreed_by_me=user_id in agreed,
         agreed_by_partner=partner_id in agreed,
-        agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, utcnow()),
-        editable=slot.start > utcnow(),
+        agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, now),
+        editable=slot.start > now,
         free_cancel_until=_free_cancel_until(slot),
+        proposal=_proposal_out(open_proposal(db, booking, slot, now), slot, user_id),
+        agreed_cancel_points=agreed_cancel_points(slot, now),
+        ended_at=booking.ended_at,
+        ended_by=(
+            None if booking.ended_by is None else "me" if booking.ended_by == user_id else "partner"
+        ),
     )
+
+
+def proposal_expires(proposal: SessionProposal, slot: Slot) -> datetime:
+    """#54: a proposal lapses at the start of the session, a new time also at its own start."""
+    return min(slot.start, proposal.start) if proposal.start is not None else slot.start
+
+
+def open_proposal(db, booking: Booking, slot: Slot, now: datetime) -> SessionProposal | None:
+    """#54: the session's proposal while it can still be accepted (session_changes.py)."""
+    proposal = db.get(SessionProposal, booking.id)
+    if proposal is None or now >= proposal_expires(proposal, slot):
+        return None
+    return proposal
+
+
+def _proposal_out(proposal: SessionProposal | None, slot: Slot, user_id: int) -> ProposalOut | None:
+    if proposal is None:
+        return None
+    return ProposalOut(
+        kind=proposal.kind.value,
+        start=proposal.start,
+        by_me=proposal.proposer_id == user_id,
+        created_at=proposal.created_at,
+        expires_at=proposal_expires(proposal, slot),
+        points=(agreed_cancel_points(slot, proposal.created_at) if proposal.start is None else 0),
+    )
+
+
+def agreed_cancel_points(slot: Slot, proposed_at: datetime) -> int:
+    """#54: the points of a cancellation both agree to, for the one who proposed it (BWL 2's
+    rule, 0 so far). The proposal, its mail and the page say them (review of #61 by CS 2: they
+    said "without points" in any case). Counted for the moment of the proposal, also when it is
+    accepted later: if BWL 2 counts points by time (#57), the one asked could otherwise wait
+    until the cancellation costs the other a point the mail did not mention (approval of #61 by
+    CS 2)."""
+    return rules.cancellation_points(proposed_at, slot.start, agreed_by_both=True)
 
 
 def _free_cancel_until(slot: Slot) -> datetime | None:
@@ -146,7 +215,7 @@ def _not_started(slot: Slot) -> None:
 @router.get("/bookings/{booking_id}/setup")
 def get_setup(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
     booking, slot = active_session(db, booking_id, user.id)
-    return _out(db, booking, slot, user.id)
+    return setup_out(db, booking, slot, user.id)
 
 
 @router.put("/bookings/{booking_id}/setup")
@@ -204,7 +273,7 @@ def save_setup(
             new=claimed,
             sequence=sequence,
         )
-    return _out(db, booking, slot, user.id)
+    return setup_out(db, booking, slot, user.id)
 
 
 def _tell_both(
@@ -276,4 +345,4 @@ def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> S
     if db.get(SetupAgreement, (booking.id, user.id)) is None:
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
         db.commit()
-    return _out(db, booking, slot, user.id)
+    return setup_out(db, booking, slot, user.id)

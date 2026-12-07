@@ -82,7 +82,7 @@ export interface Session {
   video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start
-  call_closes_at: string | null // 30 minutes after the planned end
+  call_closes_at: string | null // 30 minutes after the planned end, or when the session was ended early (#54)
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
@@ -106,6 +106,16 @@ export interface SetupFields {
   preparation: string
 }
 
+/** #54: a new time (start) or a cancellation one of the two proposed; the other accepts or declines. */
+export interface Proposal {
+  kind: "time" | "cancel"
+  start: string | null
+  by_me: boolean
+  created_at: string // sent back when accepting or declining, like the setup's version
+  expires_at: string // the earlier of the session's start and the new start
+  points: number // a cancellation: the points of the one who proposed it, fixed when proposed
+}
+
 export interface Setup extends SetupFields {
   booking_id: number
   start: string
@@ -127,8 +137,12 @@ export interface Setup extends SetupFields {
   video_call_available: boolean // the server has Zoom keys, so the form offers the call
   call_available: boolean // the video call, and this student can join it (Zoom keys, not suspended)
   call_opens_at: string // 10 minutes before the start
-  call_closes_at: string // 30 minutes after the planned end
+  call_closes_at: string // 30 minutes after the planned end, or when the session was ended early (#54)
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
+  proposal: Proposal | null // #54: the open proposal, if any
+  agreed_cancel_points: number // #54: what a cancellation proposed now gives the one who proposes it
+  ended_at: string | null // #54: one of the two ended the session early
+  ended_by: "me" | "partner" | null // and who; null if that account is gone
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -283,6 +297,56 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/** #54: propose a new start or to cancel; replaces an open proposal. */
+export const usePropose = (bookingId: number) =>
+  useSetupChange(bookingId, (body: { kind: Proposal["kind"]; start?: string }) =>
+    api<Setup>(`/bookings/${bookingId}/proposal`, { method: "POST", body: JSON.stringify(body) }),
+  )
+
+/** #54: decline the partner's proposal or withdraw one's own, in the version seen. */
+export const useDropProposal = (bookingId: number) =>
+  useSetupChange(bookingId, (createdAt: string) =>
+    api<Setup>(`/bookings/${bookingId}/proposal?created_at=${encodeURIComponent(createdAt)}`, { method: "DELETE" }),
+  )
+
+/**
+ * #54: accept the partner's proposal. A new time updates the page; an agreed cancellation goes to the
+ * overview with its notice, like useCancelSession (no point).
+ */
+export function useAcceptProposal(bookingId: number, teams = false) {
+  const refresh = useRefresh()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: (createdAt: string) =>
+      api<{ cancelled: boolean; setup: Setup | null }>(`/bookings/${bookingId}/proposal/accept`, {
+        method: "POST",
+        body: JSON.stringify({ created_at: createdAt }),
+      }),
+    onSuccess: ({ cancelled, setup }) => {
+      if (!cancelled) return client.setQueryData(setupKey(bookingId), setup)
+      navigate(`/overview?cancelled=0${teams ? "&teams=1" : ""}`)
+      client.removeQueries({ queryKey: setupKey(bookingId) })
+    },
+    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onSettled: refresh,
+  })
+}
+
+/** #54: end the session for both, then rate it. */
+export function useEndSession(bookingId: number) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: () => api<Setup>(`/bookings/${bookingId}/end`, { method: "POST" }),
+    onSuccess: (setup) => {
+      client.setQueryData(setupKey(bookingId), setup)
+      navigate(`/sessions/${bookingId}/rate`)
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
+  })
+}
 
 /**
  * Microsoft Teams opens its form for a new meeting, filled in with the time, a title and the

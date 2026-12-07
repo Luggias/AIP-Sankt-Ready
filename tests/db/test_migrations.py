@@ -285,6 +285,113 @@ def test_50_the_link_from_before_becomes_the_first_calendar_with_its_busy_times(
         assert busy == [(anna, start)]
 
 
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
+    """#54: a cancellation both agreed to is stored as such, a session has one proposal at most,
+    and an ended session keeps when. Down again, an agreed cancellation is one by a student (the
+    one who proposed it stays in cancelled_by), and the proposals and ends are dropped."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "3e5fadf1234b")
+        start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            slot = db.scalar(
+                text(
+                    "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
+                    "VALUES (:anna, :start, 60, 'technical', true) RETURNING id"
+                ),
+                {"anna": anna, "start": start},
+            )
+            booking = db.scalar(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active') RETURNING id"
+                ),
+                {"slot": slot, "ben": ben},
+            )
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO session_proposals (booking_id, proposer_id, kind, start) "
+                    "VALUES (:booking, :ben, 'time', :later)"
+                ),
+                {"booking": booking, "ben": ben, "later": start + timedelta(days=1)},
+            )
+            db.execute(
+                text(
+                    "UPDATE bookings SET status = 'cancelled', cancelled_by = :ben, "
+                    "cancelled_at = now(), cancel_reason = 'agreed', ended_at = now(), "
+                    "ended_by = :ben WHERE id = :booking"
+                ),
+                {"booking": booking, "ben": ben},
+            )
+        for wrong in (
+            "INSERT INTO session_proposals (booking_id, proposer_id, kind) "
+            "VALUES (:booking, :ben, 'cancel')",  # a second one for the session
+            "UPDATE session_proposals SET kind = 'later'",
+            "UPDATE bookings SET cancel_reason = 'whatever'",
+            "UPDATE bookings SET ended_by = :booking + 1000000",  # nobody (review of #61)
+        ):
+            with pytest.raises(IntegrityError), in_schema.begin() as db:
+                db.execute(text(wrong), {"booking": booking, "ben": ben})
+
+        command.downgrade(config, "3e5fadf1234b")
+        with in_schema.connect() as db:
+            row = db.execute(text("SELECT cancel_reason, cancelled_by FROM bookings")).one()
+            tables = db.scalars(
+                text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = current_schema()"
+                )
+            ).all()
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings'"
+                )
+            ).all()
+        assert tuple(row) == ("by_student", ben)
+        assert "session_proposals" not in tables
+        assert "ended_at" not in columns and "ended_by" not in columns
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_54_a_database_with_the_first_version_of_the_migration_goes_down_and_up(monkeypatch):
+    """Approval of #61 by CS 2: the review of #61 added bookings.ended_by to this migration after
+    it had run on local databases, which then fail at every query on bookings. The way out the PR
+    names, `alembic downgrade 3e5fadf1234b` and `upgrade head`, works for them too: the first
+    version had everything but ended_by and its foreign key (git diff 06787b3)."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.begin() as db:  # the first version of the migration
+            db.execute(text("ALTER TABLE bookings DROP CONSTRAINT fk_bookings_ended_by_users"))
+            db.execute(text("ALTER TABLE bookings DROP COLUMN ended_by"))
+        command.downgrade(config, "3e5fadf1234b")
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.connect() as db:
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings'"
+                )
+            ).all()
+            keys = db.scalars(
+                text(
+                    "SELECT constraint_name FROM information_schema.table_constraints "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings' "
+                    "AND constraint_type = 'FOREIGN KEY'"
+                )
+            ).all()
+        assert "ended_at" in columns and "ended_by" in columns
+        assert "fk_bookings_ended_by_users" in keys
+
+
 @contextmanager
 def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
     """A schema of its own for the test of one migration, so the schema of the other tests stays

@@ -23,9 +23,15 @@ CLOSES_AFTER = timedelta(minutes=30)  # and gives no new tokens 30 minutes after
 HOST, PARTICIPANT = 1, 0
 
 
-def window(start: datetime, duration_minutes: int) -> tuple[datetime, datetime]:
-    """From when until when the two students get a token."""
-    return start - OPENS_BEFORE, start + timedelta(minutes=duration_minutes) + CLOSES_AFTER
+def window(
+    start: datetime, duration_minutes: int, ended_at: datetime | None = None
+) -> tuple[datetime, datetime]:
+    """From when until when the two students get a token. #54: a session one of the two ended
+    early closes then, so no page offers the call any more (review of #61 by CS 2)."""
+    closes = start + timedelta(minutes=duration_minutes) + CLOSES_AFTER
+    if ended_at is not None:
+        closes = min(closes, ended_at)
+    return start - OPENS_BEFORE, closes
 
 
 def new_topic() -> str:

@@ -53,7 +53,7 @@ def call_token(
     opens, closes = video_call.window(slot.start, slot.duration_minutes)
     if now < opens:
         raise HTTPException(status.HTTP_409_CONFLICT, "The call opens 10 minutes before the start.")
-    if now > closes:
+    if now > closes or booking.ended_at is not None:  # #54: one of the two ended it early
         raise HTTPException(status.HTTP_409_CONFLICT, "The call has ended.")
     if user.call_notice_at is None:
         if not body.accept_notice:

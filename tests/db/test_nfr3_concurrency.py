@@ -125,10 +125,11 @@ def scenario(engine, request) -> Iterator[Scenario]:
     yield Scenario(slot_id=slot_id, clients=clients[1:], owner=clients[0], mails=mails)
 
     with make_session() as db:  # clean up in the order the foreign keys require
-        bookings = select(m.Booking.id).where(m.Booking.slot_id == slot_id)
+        slots = select(m.Slot.id).where(m.Slot.owner_id.in_(user_ids))  # also rows a move made
+        bookings = select(m.Booking.id).where(m.Booking.slot_id.in_(slots))
         db.execute(delete(m.Point).where(m.Point.booking_id.in_(bookings)))
-        db.execute(delete(m.Booking).where(m.Booking.slot_id == slot_id))
-        db.execute(delete(m.Slot).where(m.Slot.id == slot_id))
+        db.execute(delete(m.Booking).where(m.Booking.slot_id.in_(slots)))
+        db.execute(delete(m.Slot).where(m.Slot.owner_id.in_(user_ids)))
         db.execute(delete(m.AuthSession).where(m.AuthSession.user_id.in_(user_ids)))
         db.execute(delete(m.Profile).where(m.Profile.student_id.in_(user_ids)))
         db.execute(delete(m.User).where(m.User.id.in_(user_ids)))
@@ -329,6 +330,208 @@ def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario
     assert len(mails) == 2  # one to each student, not four
     with Session(engine) as db:
         assert db.get(m.Booking, booking["id"]).reminded_at is not None
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr9_a_session_moved_while_the_tick_waits_for_its_lock_is_not_reminded_now(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of #61 by CS 2: the tick finds the session due (it starts in 20 h); the move (#54)
+    holds the booking's lock while the tick waits for it, and moves it five days later. A query
+    that waited for a lock returns the other rows of a join as they were when it began, so the
+    old start; the tick reads the slot again after the lock (jobs._slot_of) and sends nothing.
+    The move waits 0.5 s before it commits, so the tick really waits (fails with the slot of the
+    join, checked)."""
+    from app.services import calendar, jobs
+
+    [booker] = scenario.clients
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    with Session(engine) as db:
+        start = db.get(m.Slot, scenario.slot_id).start
+    later = start + timedelta(days=5)
+    body = {"kind": "time", "start": later.isoformat()}
+    proposal = booker.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    found, locked = threading.Event(), threading.Event()
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args):  # in the move: slot moved, booking locked, not committed yet
+        locked.set()
+        time.sleep(0.5)  # meanwhile the tick waits for the lock
+        return claim(*args)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+
+    class WaitsForTheMove(Session):
+        due = False
+
+        def execute(self, *args, **kwargs):
+            if self.due:
+                return super().execute(*args, **kwargs)
+            self.due = True  # the first query: the due bookings, before the move
+            result = super().execute(*args, **kwargs).all()
+            found.set()
+            assert locked.wait(timeout=30)
+            return SimpleNamespace(all=lambda: result)
+
+    mails: list = []
+    results: dict[str, object] = {}
+
+    def tick() -> None:
+        try:
+            with WaitsForTheMove(engine) as db:
+                outbox = SimpleNamespace(send=mails.append)
+                now = start - timedelta(hours=20)
+                results["tick"] = jobs.session_reminders(db, now, outbox, until={})
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            locked.set()
+            results["tick"] = f"{type(error).__name__}: {error}"
+
+    def move() -> None:
+        try:
+            assert found.wait(timeout=30)
+            answer = {"created_at": proposal["created_at"]}
+            url = f"/api/bookings/{booking_id}/proposal/accept"
+            results["move"] = scenario.owner.post(url, json=answer).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["move"] = f"{type(error).__name__}: {error}"
+
+    threads = [threading.Thread(target=tick), threading.Thread(target=move)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert results == {"tick": {"session_reminders": 0}, "move": 200}, results
+    assert mails == []
+    with Session(engine) as db:
+        booking = db.get(m.Booking, booking_id)
+        assert booking.reminded_at is None  # reminded 24 h before the new start
+        assert db.get(m.Slot, booking.slot_id).start == later
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr10_a_cancellation_that_waits_for_a_move_counts_from_the_new_start(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Approval of #61 by CS 2: the routes lock the booking with active_session(lock=True); a
+    route that waited for the lock of a move got the slot of the join as it was before, with the
+    old start. Here the session starts in 20 h and moves five days later while the cancellation
+    waits: it is counted from the new start, so no point (with the join: 1 point, checked)."""
+    from app.services import calendar
+
+    [booker] = scenario.clients
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    soon = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) + timedelta(hours=20)
+    with Session(engine) as db:
+        db.get(m.Slot, scenario.slot_id).start = soon
+        db.commit()
+    later = soon + timedelta(days=5)
+    body = {"kind": "time", "start": later.isoformat()}
+    proposal = booker.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    locked = threading.Event()
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args):  # in the move: slot moved, booking locked, not committed yet
+        locked.set()
+        time.sleep(0.5)  # meanwhile the cancellation waits for the lock
+        return claim(*args)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+    results: dict[str, object] = {}
+
+    def move() -> None:
+        answer = {"created_at": proposal["created_at"]}
+        url = f"/api/bookings/{booking_id}/proposal/accept"
+        results["move"] = scenario.owner.post(url, json=answer).status_code
+
+    def cancel() -> None:
+        assert locked.wait(timeout=30)
+        results["cancel"] = booker.post(f"/api/bookings/{booking_id}/cancel").json()
+
+    assert run_threads(move, cancel) == []
+    assert results == {"move": 200, "cancel": {"points": 0}}, results
+    with Session(engine) as db:
+        assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+        assert db.scalars(select(m.Point).where(m.Point.booking_id == booking_id)).all() == []
+
+
+@pytest.mark.parametrize("scenario", [2], indirect=True)
+def test_fr29_a_session_moved_to_a_new_slot_while_the_tick_waits_is_cancelled_now(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Approval of #61 by CS 2: the tick finds the session of a suspended owner; the move (#54)
+    holds the booking's lock while the tick waits for it and moves the session to a new slot row
+    (an earlier, cancelled booking keeps the old one). With the slot in the join of the lock the
+    tick found no row and cancelled the session only in the next tick; now it locks the booking
+    alone and reads the slot after it (jobs._slot_of). Fails with the join (checked)."""
+    from app.services import calendar, jobs
+
+    first, booker = scenario.clients
+    earlier = first.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    assert first.post(f"/api/bookings/{earlier}/cancel").status_code == 200
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    with Session(engine) as db:
+        slot = db.get(m.Slot, scenario.slot_id)
+        start, owner_id = slot.start, slot.owner_id
+    later = start + timedelta(days=5)
+    body = {"kind": "time", "start": later.isoformat()}
+    proposal = booker.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    found, locked = threading.Event(), threading.Event()
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args):  # in the move: new slot row, booking locked, not committed yet
+        locked.set()
+        time.sleep(0.5)  # meanwhile the tick waits for the lock
+        return claim(*args)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+
+    class WaitsForTheMove(Session):
+        due = False
+
+        def scalars(self, *args, **kwargs):
+            if self.due:
+                return super().scalars(*args, **kwargs)
+            self.due = True  # the first query: the due bookings, before the move
+            result = super().scalars(*args, **kwargs).all()
+            found.set()
+            assert locked.wait(timeout=30)
+            return SimpleNamespace(all=lambda: result)
+
+    results: dict[str, object] = {}
+
+    def tick() -> None:
+        try:
+            with WaitsForTheMove(engine) as db:
+                outbox = SimpleNamespace(send=lambda mail: None)
+                until = {owner_id: start + timedelta(days=30)}
+                counts = jobs.suspension_cancellations(db, start - timedelta(days=2), outbox, until)
+                results["tick"] = counts["suspension_cancellations"]
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            locked.set()
+            results["tick"] = f"{type(error).__name__}: {error}"
+
+    def move() -> None:
+        try:
+            assert found.wait(timeout=30)
+            answer = {"created_at": proposal["created_at"]}
+            url = f"/api/bookings/{booking_id}/proposal/accept"
+            results["move"] = scenario.owner.post(url, json=answer).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["move"] = f"{type(error).__name__}: {error}"
+
+    threads = [threading.Thread(target=tick), threading.Thread(target=move)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert results == {"tick": 1, "move": 200}, results
+    with Session(engine) as db:
+        booking = db.get(m.Booking, booking_id)
+        assert booking.status == m.BookingStatus.CANCELLED
+        assert booking.slot_id != scenario.slot_id  # it had moved to a new row
+        moved = db.get(m.Slot, booking.slot_id)
+        assert moved.start == later
+        assert moved.deleted_at is not None  # the suspended owner's slot is withdrawn
 
 
 def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
