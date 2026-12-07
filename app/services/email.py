@@ -762,29 +762,54 @@ def setup_changed_mail(
     )
 
 
-def calendar_failing_mail(to: str, name: str, since: datetime, reason: str, link: str) -> Mail:
-    """Package H (idea of CS 2 for #24): a connected calendar has not been read for 24 h, once
+@dataclass(frozen=True)
+class FailingCalendar:
+    """One calendar in calendar_failing_mail."""
+
+    name: str  # as the student named it, or the host of its link (busy.label); never the link
+    since: datetime  # its last successful read
+    reason: str  # of its last failure: the app's own message (busy.SourceError)
+
+
+def calendar_failing_mail(to: str, calendars: list[FailingCalendar], link: str) -> Mail:
+    """Package H (idea of CS 2 for #24): connected calendars have not been read for 24 h, once
     per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data.
     ``name``: which of the student's calendars (#50), as they named it or the host of its link;
-    their own text, so quoted."""
+    their own text, so quoted. All of a student's failing calendars in one mail (review of #60
+    by CS 2), in the order of the calendar page."""
+    several = len(calendars) > 1
+    told = [
+        f"{quoted(c.name, one_line=True)}\n\n"
+        + _wrap(f"Not read since {_when(c.since)} (Zurich time). The last reason was:")
+        + f"\n\n{quoted(c.reason, one_line=True)}"
+        for c in calendars
+    ]
+    s = "s" if several else ""
+    which = "these connected calendars" if several else "this connected calendar"
+    they, their = ("they work", "their") if several else ("it works", "its")
     return Mail(
         to=to,
-        subject="Your calendar could not be read",
+        subject=f"Your calendar{s} could not be read",
         text=(
             "Hello,\n\n"
-            "Sankt Ready has not read this connected calendar successfully since\n"
-            f"{_when(since)} (Zurich time):\n\n"
-            f"{quoted(name, one_line=True)}\n\n"
-            "The last reason was:\n\n"
-            f"{quoted(reason, one_line=True)}\n\n"
-            "Until it works again, Sankt Ready uses its busy times from that day: new\n"
-            "appointments are missing, so proposed slots and the note when someone books\n"
-            "you can be wrong.\n\n"
-            "Check the link on your calendar page, or remove the calendar if you no\n"
-            "longer use it:\n\n"
-            f"{link}\n\n"
-            "You get this e-mail once; the next one only if it stops working again.\n\n"
-            "Sankt Ready"
+            + _wrap(f"Sankt Ready could not read {which} for a day or more:")
+            + "\n\n"
+            + "\n\n".join(told)
+            + "\n\n"
+            + _wrap(
+                f"Until {they} again, Sankt Ready uses the busy times of {their} last successful "
+                "read: new appointments are missing, so proposed slots and the note when someone "
+                "books you can be wrong."
+            )
+            + "\n\n"
+            + _wrap(
+                f"Check the link{s} on your calendar page, or remove a calendar you no longer use:"
+            )
+            + f"\n\n{link}\n\n"
+            + _wrap(
+                "You get this e-mail once; the next one only if a calendar stops working again."
+            )
+            + "\n\nSankt Ready"
         ),
     )
 

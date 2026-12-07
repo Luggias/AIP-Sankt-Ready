@@ -151,15 +151,18 @@ def test_calendar_not_read_for_24_hours_one_mail(db: Session, client: TestClient
     assert "> calendar.example\n" in mail.text  # without a name: the host of the link (#50)
     assert "> The calendar server is too slow. Try again later." in mail.text
     assert "/calendar" in mail.text
+    assert "feed.ics" not in mail.text  # the host only, never the link (review of #60 by CS 2)
+    assert all(len(line) <= 72 for line in mail.text.splitlines())
     assert failing_mails(db, outbox) == 0  # once per failure
     assert len(outbox.mails) == 1
 
 
-def test_50_the_mail_names_the_calendar_and_each_gets_its_own(
+def test_50_the_mail_names_the_failing_calendars_all_in_one(
     db: Session, client: TestClient, outbox: Outbox
 ):
-    """#50: with several calendars the mail says which one, as the student named it (quoted: it is
-    their own text), and each failing calendar gets its mail; one that works gets none."""
+    """#50: with several calendars the mail says which, as the student named them (quoted: it is
+    their own text); one that works is not in it. Review of #60 by CS 2: one mail for all of
+    them, in the order of the calendar page, counted once on the 20 a day; never a link."""
     uni = failing_calendar(db, client, outbox, name="Uni")
     now = datetime.now(UTC)
     for url, name, error in (
@@ -177,9 +180,19 @@ def test_50_the_mail_names_the_calendar_and_each_gets_its_own(
             )
         )
     db.commit()
-    assert failing_mails(db, outbox) == 2
-    named = [[n for n in ("Uni", "Work", "Club") if f"> {n}\n" in m.text] for m in outbox.mails]
-    assert named == [["Work"], ["Uni"]]  # the older failure first
+    cap = rate_limit.calendar_mails_total
+    cap.reset()
+    assert failing_mails(db, outbox) == 1
+    (mail,) = outbox.mails
+    assert mail.subject == "Your calendars could not be read"
+    named = [n for n in ("Uni", "Work", "Club") if f"> {n}\n" in mail.text]
+    assert named == ["Uni", "Work"]
+    assert mail.text.index("> Uni\n") < mail.text.index("> Work\n")  # as on the calendar page
+    assert "> The calendar could not be loaded." in mail.text
+    assert "calendar.example/" not in mail.text  # no link, also not the host's
+    assert all(len(line) <= 72 for line in mail.text.splitlines())
+    assert cap.left("all") == cap.limit - 1
+    assert failing_mails(db, outbox) == 0  # both are marked
 
 
 def test_calendar_not_read_for_less_than_24_hours_no_mail(
