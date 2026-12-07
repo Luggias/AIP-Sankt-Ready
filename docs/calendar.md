@@ -1,7 +1,7 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-02, #50 (bis zu 3 Kalender pro Person, Branch `cs1/calendar-sources`); davor PR #14
-  mit der Review von CS 2
+- **Stand:** 2026-12-07, Review und Re-Review von CS 2 zu #60; davor 2026-12-02, #50 (bis zu 3 Kalender
+  pro Person, Branch `cs1/calendar-sources`), und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -56,24 +56,34 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   veraltete belegte Zeiten unbemerkt. Erkannt ohne eigene Spalte: `synced_at` des Kalenders bleibt beim
   letzten Erfolg stehen, `error` hält den Grund. Die Mail dazu kam von CS 2 in Paket H. Seit #50 gilt beides
   pro Kalender: Der Hinweis nennt jeden Kalender, der nicht lesbar ist, mit seinem Namen («Your calendar
-  “Uni” has not been read since …»), und jeder bekommt seine eigene Mail, mit Namen oder Host, nie dem Link.
+  “Uni” has not been read since …»). Die Mail kommt einmal pro Person (Review von #60) und nennt jeden
+  Kalender, der gerade nicht lesbar ist, auch einen, der noch keinen Tag ausfällt, mit Namen oder Host und
+  seit wann, nie mit dem Link; danach bekommt keiner davon eine eigene Mail (Re-Review von #60).
 - **Erinnerung im Eintrag** (Idee von CS 2, Review PR #14): Einladung und Feed enthalten einen Alarm 30 Minuten
   vor Beginn (`VALARM`), ohne zusätzliche Mail. Nicht jeder Kalender übernimmt den Alarm aus einer Einladung,
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
 - **FR-31, Entfernen:** Löscht den Link eines Kalenders und seine belegten Zeiten; die der anderen Kalender
   bleiben (#50). Die Fenster bleiben: Sie sind eigene Angaben, keine Kalenderdaten.
 - **Bis zu 3 Kalender** (#50, Weekly vom 2.12.2026): z. B. Uni, Arbeit und Verein.
-  - Tabelle `calendar_sources`, eine Zeile pro Kalender: Link, Name (höchstens 40 Zeichen, eine Zeile ohne
-    Steuerzeichen; leer zeigt die Seite den Host des Links), Zeitpunkt des Verbindens, letztes gutes Lesen,
+  - Tabelle `calendar_sources`, eine Zeile pro Kalender: Link, Name (höchstens 40 Zeichen, nachdem jede Art
+    von Leerzeichen, auch ein Tab, zu einem geworden ist; eine Zeile ohne Steuer- und Formatzeichen ausser
+    den Verbindern in Emoji, ohne Hangul-Füller und Braille-Leerzeichen und mit mindestens einem Zeichen,
+    das man sieht; leer zeigt die Seite den Host des Links), Zeitpunkt des Verbindens, letztes gutes Lesen,
     Fehler, Mail zum Ausfall und Dauer im Tick. Jede belegte Zeit gehört zu einem Kalender
     (`busy_times.source_id`, `ON DELETE CASCADE`). Die Einstellungen (`calendar_settings`) halten nur noch
     Feed, Einladungen und Fenster.
   - API: `POST /api/calendar/sources` (201) verbindet, `DELETE /api/calendar/sources/{id}` (204) entfernt
-    einen. Ein fremder Kalender gibt 404, wie einer, den es nicht gibt. `GET /api/calendar` listet die
+    einen, `PATCH /api/calendar/sources/{id}` benennt ihn um, ohne den Link neu zu lesen (Review von #60;
+    der Name muss mitkommen, `null` oder leer heisst «Host zeigen», Re-Review von #60). Umbenennen sperrt
+    die Zeile wie Entfernen: Entfernt ein anderer Tab den Kalender zugleich, gibt es 404 statt 500. Ein fremder Kalender gibt 404, wie einer, den es nicht gibt. `GET /api/calendar` listet die
     Kalender mit Name, Host, letztem Lesen und Fehler, nie mit dem Link. Die alten Routen
     `PUT/DELETE /api/calendar/source` gibt es nicht mehr.
   - Ein vierter Kalender gibt 409 («You can connect up to 3 calendars. Remove one first.»), derselbe Link ein
-    zweites Mal auch («This calendar is already connected.», auch als `webcal://`). Geprüft vor dem Abruf,
+    zweites Mal auch («This calendar is already connected.», auch als `webcal://`). Gespeichert und
+    verglichen wird der Link in einer Form: Schema und Host klein, ohne `:443`, ohne Punkt am Ende des
+    Hosts, der Host als Punycode, ohne `#Fragment`; Pfad und Query bleiben, wie sie sind (Review und
+    Re-Review von #60). Zwei Kalender heissen nie gleich, Name oder Host, ohne Rücksicht auf Gross- und
+    Kleinschreibung und auf Zeichen, die nichts zeigen (Verbinder, Varianten-Selektoren). Geprüft vor dem Abruf,
     damit kein Versuch verloren geht, und nach dem Lesen nochmals, mit gesperrten Einstellungen der Person:
     So zählt auch ein Kalender, den ein anderer Versuch inzwischen verbunden hat.
   - Ein Fehler bleibt beim Kalender. Der Tick ersetzt die belegten Zeiten pro Kalender, ein kaputter Link

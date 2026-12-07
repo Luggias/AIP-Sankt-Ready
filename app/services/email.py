@@ -776,7 +776,8 @@ def calendar_failing_mail(to: str, calendars: list[FailingCalendar], link: str) 
     per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data.
     ``name``: which of the student's calendars (#50), as they named it or the host of its link;
     their own text, so quoted. All of a student's failing calendars in one mail (review of #60
-    by CS 2), in the order of the calendar page."""
+    by CS 2), in the order of the calendar page; also those that fail for less than a day yet
+    (re-review of #60), so each says since when."""
     several = len(calendars) > 1
     told = [
         f"{quoted(c.name, one_line=True)}\n\n"
@@ -792,7 +793,7 @@ def calendar_failing_mail(to: str, calendars: list[FailingCalendar], link: str) 
         subject=f"Your calendar{s} could not be read",
         text=(
             "Hello,\n\n"
-            + _wrap(f"Sankt Ready could not read {which} for a day or more:")
+            + _wrap(f"Sankt Ready cannot read {which} at the moment:")
             + "\n\n"
             + "\n\n".join(told)
             + "\n\n"

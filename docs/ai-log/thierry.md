@@ -2410,3 +2410,34 @@ kommen auch sie in den PR selbst.
   nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
   slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
 - ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von #60 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #60 approved,
+mit sechs Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Umbenennen gegen Entfernen:** `rename` sperrt die Zeile wie `disconnect` (nach den Einstellungen; Entfernen
+  und Tick sperren nie die Einstellungen, also wartet keiner auf den anderen). Entfernt ein anderer Tab den
+  Kalender zugleich, gibt es 404 statt 500 (`StaleDataError`).
+- **Unsichtbare Namen:** Hangul-Füller, Grapheme Joiner und Ähnliche (die Default_Ignorable-Buchstaben aus
+  `names.py`) und das Braille-Leerzeichen sind abgelehnt. Verbinder und Varianten-Selektoren bleiben, weil Emoji
+  sie brauchen, zählen aber nicht als sichtbar und fallen beim Vergleich weg: «Uni» mit Verbinder ist «Uni».
+- **Mails zu verschiedenen Zeiten:** Die Mail nennt jeden Kalender, der gerade nicht lesbar ist, auch einen
+  unter 24 h oder einen schon gemeldeten, und markiert alle. Der Einleitungssatz sagt deshalb nicht mehr «for a
+  day or more»; pro Kalender steht, seit wann.
+- **`normalise_url`:** ohne Punkt am Ende des Hosts, Host als Punycode (der Codec von `getaddrinfo`, der
+  SSRF-Zaun prüft also dieselbe Adresse wie vorher), ohne `#Fragment`.
+- **Länge im Frontend und Tab:** Die Namensfelder begrenzen auf 80 statt 40, die 40 zählt der Server. Ein
+  eingefügter Tab wird ein Leerzeichen.
+- **`PATCH {}`:** Beim Umbenennen muss `name` mitkommen (422 sonst); `null` oder leer zeigt weiter den Host.
+- Tests (`test_60_*` in Kalender-, Mail- und Busy-Tests, ein Postgres-Test für Umbenennen gegen Entfernen),
+  `docs/calendar.md` (auch die Stellen der ersten Review, die dort noch fehlten), `docs/threat-model.md`,
+  `docs/test-plan.md`, `docs/plan-cs1.md`.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben, alle rot: Umbenennen ohne Zeilensperre (auf Postgres 500), Tab abgelehnt, ohne Prüfung auf
+  Unsichtbares, ohne Prüfung auf etwas Sichtbares, Verbinder beim Vergleich behalten, Name im `PATCH` freiwillig,
+  Punkt am Host behalten, kein Punycode, Fragment behalten, Mail nur mit neu ausfallenden Kalendern.
+- SQLite-Tests der Kalender, Mails und Links grün, Postgres-Tests (`tests/db`) auf einer eigenen, danach
+  gelöschten Datenbank grün; ruff, oxlint und `tsc` im Hook.

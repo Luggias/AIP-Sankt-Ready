@@ -111,6 +111,26 @@ def test_webcal_links_become_https():
 
 
 @pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        # a dot at the end of the host is the same host
+        ("https://calendar.example.com./x.ics", "https://calendar.example.com/x.ics"),
+        # letters beyond ASCII in the form of the DNS, as getaddrinfo looks them up
+        ("https://Bücher.ch/x.ics", "https://xn--bcher-kva.ch/x.ics"),
+        ("https://XN--BCHER-KVA.ch/x.ics", "https://xn--bcher-kva.ch/x.ics"),
+        # a fragment is never sent to the server; the query stays as it is
+        ("https://calendar.example.com/x.ics?K=Ab#top", "https://calendar.example.com/x.ics?K=Ab"),
+        # what _check_host decides stays as it was
+        ("https://a..b/x.ics", "https://a..b/x.ics"),
+        ("https://[::1]:443/x.ics", "https://[::1]/x.ics"),
+    ],
+)
+def test_60_a_link_is_stored_in_one_form_also_with_a_dot_idn_or_fragment(typed, stored):
+    """Re-review of #60 by CS 2: these still counted as other calendars."""
+    assert normalise_url(typed) == stored
+
+
+@pytest.mark.parametrize(
     ("url", "addresses"),
     [
         ("http://calendar.example.com/x.ics", ["93.184.216.34"]),  # not https

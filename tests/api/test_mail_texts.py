@@ -195,6 +195,47 @@ def test_50_the_mail_names_the_failing_calendars_all_in_one(
     assert failing_mails(db, outbox) == 0  # both are marked
 
 
+def test_60_the_mail_names_also_the_calendars_that_fail_for_less_than_a_day(
+    db: Session, client: TestClient, outbox: Outbox
+):
+    """Re-review of #60 by CS 2: Uni failing for 30 hours and Work for 6 gave two mails, and the
+    second did not name Uni. Now the first names both and marks both, so Work sends no mail of
+    its own a day later; a later failure of Club names the two again while they still fail."""
+    uni = failing_calendar(db, client, outbox, hours=30, name="Uni")
+    now = datetime.now(UTC)
+    work, club = (
+        m.CalendarSource(
+            student_id=uni.student_id,
+            url=f"https://calendar.example/{name.lower()}.ics",
+            name=name,
+            connected_at=now - timedelta(days=3),
+            synced_at=now - timedelta(hours=hours),
+            error=error,
+        )
+        for name, hours, error in (
+            ("Work", 6, "The calendar could not be loaded."),
+            ("Club", 0.1, None),
+        )
+    )
+    db.add_all([work, club])
+    db.commit()
+    rate_limit.calendar_mails_total.reset()
+
+    def named(mail) -> list[str]:
+        return [n for n in ("Uni", "Work", "Club") if f"> {n}\n" in mail.text]
+
+    assert failing_mails(db, outbox, now) == 1
+    (first,) = outbox.mails
+    assert named(first) == ["Uni", "Work"]
+    assert "Sankt Ready cannot read these connected calendars at the moment:" in first.text
+    assert failing_mails(db, outbox, now + timedelta(hours=20)) == 0  # Work: a day now, told
+    club.error = "The calendar server answered 404. Is the calendar still published?"
+    db.commit()
+    assert failing_mails(db, outbox, now + timedelta(hours=25)) == 1
+    assert named(outbox.mails[1]) == ["Uni", "Work", "Club"]
+    assert failing_mails(db, outbox, now + timedelta(hours=25)) == 0
+
+
 def test_calendar_not_read_for_less_than_24_hours_no_mail(
     db: Session, client: TestClient, outbox: Outbox
 ):
