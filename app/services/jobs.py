@@ -947,7 +947,8 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
     failure and calendar (#50): the next only after a successful read (``synced_at`` later than
     the mail). One mail for all the calendars of a student that fail (review of #60 by CS 2:
     when a provider fails, three calendars sent three mails and used the 20 a day three times as
-    fast; about 7 accounts could put off the mails of all others to the next day).
+    fast; about 7 accounts could put off the mails of all others to the next day). The mail names
+    all of them that cannot be read at that moment (re-review of #60 by CS 2).
 
     At most once: the student's calendars are locked and marked before the mail goes out, like
     FR-9; the mark is each failure's last good read (``synced_at``). The mail counts on
@@ -979,14 +980,19 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
             .with_for_update()
             .execution_options(populate_existing=True)
         ).all()
-        failing = [
+        new = [
             source
             for source in locked
             if busy.failing(source, now) and source.failing_mailed_at != source.synced_at
         ]
-        if not failing:
+        if not new:
             db.rollback()  # read again, removed or told in the meantime
             continue
+        # Re-review of #60 by CS 2: A failing since midnight and B since six gave two mails, and
+        # the second did not name A. The mail names every calendar that cannot be read now, also
+        # one under FAILING_AFTER or one told before, and marks them all: B gets no mail of its
+        # own later, and a later mail names A again while it still fails.
+        failing = [s for s in locked if s.error is not None and s.synced_at is not None]
         if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
             rate_limit.try_hit_all(
                 (rate_limit.mails_total, "all"),

@@ -780,3 +780,33 @@ def test_fr32_two_ticks_read_the_same_calendar_at_the_same_moment(
     assert source.url == OLD_LINK
     assert source.synced_at == nows[last]
     assert source.error is None
+
+
+@pytest.mark.parametrize("scenario", [0], indirect=True)
+def test_60_a_rename_while_another_tab_removes_the_calendar_answers_404(
+    engine, connected: Connected
+):
+    """Re-review of #60 by CS 2: rename read the calendar without a lock. A removal in another
+    tab between its select and its commit gave a StaleDataError, a 500. Now rename locks the row
+    as the removal does: here the removal holds it, the rename waits (Postgres shows it), and
+    after the removal it answers 404. Fails without with_for_update in rename (500)."""
+    answers: list[int] = []
+    with Session(engine) as removal:
+        pid = removal.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar()
+        mine = m.CalendarSource.id == connected.source_id
+        removal.scalar(select(m.CalendarSource).where(mine).with_for_update())
+        removal.execute(delete(m.BusyTime).where(m.BusyTime.source_id == connected.source_id))
+        removal.execute(delete(m.CalendarSource).where(mine))
+
+        def rename() -> None:
+            path = f"/api/calendar/sources/{connected.source_id}"
+            answers.append(connected.client.patch(path, json={"name": "Uni"}).status_code)
+
+        def remove() -> None:
+            wait_for(lambda: blocked_by(engine, pid))
+            removal.commit()
+
+        errors = run_threads(rename, remove)
+    assert errors == []
+    assert answers == [404]
+    assert calendars(engine, connected.student_id) == []

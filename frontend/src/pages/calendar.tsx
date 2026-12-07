@@ -268,6 +268,11 @@ function SourceItem({ source }: { source: CalendarSource }) {
   )
 }
 
+// The server allows 40 characters, counted after the spaces and in code points; the browser
+// counts what is typed, in UTF-16 units. So it only stops long pastes here, and the server says
+// what is too long (re-review of #60 by CS 2).
+const NAME_TYPED_MAX = 80
+
 /** A new name for a connected calendar; empty shows the host of its link again. */
 function RenameForm({ source, onDone }: { source: CalendarSource; onDone: () => void }) {
   const rename = useRename()
@@ -286,7 +291,7 @@ function RenameForm({ source, onDone }: { source: CalendarSource; onDone: () => 
         hint="Without a name, the calendar shows as the website of its link."
         autoComplete="off"
         autoFocus
-        maxLength={40}
+        maxLength={NAME_TYPED_MAX}
         value={name}
         onChange={(e) => setName(e.target.value)}
       />
@@ -361,7 +366,7 @@ function ConnectForm({ first }: { first: boolean }) {
           placeholder="For example Uni or Work"
           hint="Without a name, the calendar shows as the website of its link. Each calendar needs its own name."
           autoComplete="off"
-          maxLength={40}
+          maxLength={NAME_TYPED_MAX}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
