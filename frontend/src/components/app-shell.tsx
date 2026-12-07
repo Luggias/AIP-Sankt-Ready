@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
 import { formatScore, SCORE_FIELDS, type Scores } from "@/lib/ratings"
-import { label, type Person } from "@/lib/slots"
+import { label, type Person, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
@@ -85,17 +85,18 @@ export function Deadline({ iso }: { iso: string }) {
  * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
  * each slot (Session 2), so it is shown with the time, not here.
  */
-export function PersonSummary({ prefix, person }: { prefix?: string; person: Person }) {
+/** `name`: what stands for the name, e.g. the button of the card in the search (#51). */
+export function PersonSummary({ prefix, person, name }: { prefix?: string; person: Person; name?: ReactNode }) {
   const names = new Intl.DisplayNames(["en"], { type: "language" })
   const tags = [
-    ...person.tracks.map(label),
+    ...person.tracks.map((t) => trackLabel(t, person.other_track)),
     ...person.languages.map((l) => names.of(l) ?? l),
   ]
   return (
     <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
       <p>
         {prefix && `${prefix} `}
-        <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
+        {name ?? <span className="font-medium text-foreground">{person.name}</span>}, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}

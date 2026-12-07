@@ -4,6 +4,7 @@ import { Link } from "react-router"
 import { AppShell } from "@/components/app-shell"
 import { Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { errorMessage } from "@/lib/auth"
 import {
   type CalendarSource,
@@ -126,12 +127,11 @@ function Sessions({ state }: { state: CalendarState }) {
             <p>Your calendar link is active. Lost it? Create a new one: the old link stops working.</p>
           )}
           <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 size-4 accent-primary"
+            <Checkbox
+              className="mt-1"
               checked={state.invitations}
               disabled={invitations.isPending}
-              onChange={(e) => invitations.mutate(e.target.checked)}
+              onCheckedChange={(checked) => invitations.mutate(checked)}
             />
             <span>
               Also send me calendar invitations by e-mail
@@ -371,13 +371,7 @@ function ConnectForm({ first }: { first: boolean }) {
           onChange={(e) => setName(e.target.value)}
         />
         <label htmlFor={consentId} className="flex items-start gap-3 text-sm">
-          <input
-            id={consentId}
-            type="checkbox"
-            className="mt-1 size-4 accent-primary"
-            checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
+          <Checkbox id={consentId} className="mt-1" checked={consent} onCheckedChange={setConsent} />
           <span>
             I agree that Sankt Ready reads when I am busy in this calendar in the next four weeks, about every 10
             minutes, until I remove it. Removing it deletes the link and its busy times.

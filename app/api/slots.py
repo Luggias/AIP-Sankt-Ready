@@ -21,7 +21,7 @@ from sqlalchemy import and_, func, select
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
-from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
+from app.schemas import SLOT_DURATIONS, PersonCardOut, PersonOut, SlotIn, SlotOut
 from app.services import busy, rules
 from domain.types import Track
 
@@ -46,8 +46,24 @@ def person(
         tracks=profile.tracks,
         languages=profile.languages,
         target_firms=profile.target_firms,
+        other_track=profile.other_track,
         scores=scores,
         ratings_count=count if scores else None,
+    )
+
+
+def card(
+    profile: Profile, scores: dict[str, float] | None = None, count: int | None = None
+) -> PersonCardOut:
+    """#51: the card in the search, with what only the search shows (schemas.PersonCardOut)."""
+    return PersonCardOut(
+        **person(profile, scores, count).model_dump(),
+        semester=profile.semester,
+        gpa=profile.gpa,
+        internships_tier1=profile.internships_tier1,
+        internships_tier2=profile.internships_tier2,
+        internships_tier3=profile.internships_tier3,
+        linkedin_url=profile.linkedin_url,
     )
 
 

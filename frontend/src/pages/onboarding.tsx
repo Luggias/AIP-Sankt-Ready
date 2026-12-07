@@ -13,8 +13,8 @@ import { errorMessage, MIN_PASSWORD, type ProfileDraft as Profile } from "@/lib/
 import { countTiers, formatTiers, useFirms } from "@/lib/firms"
 import { languageName } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
-import { GPAS, validateAbout, validateGoals } from "@/lib/profile"
-import { TRACKS } from "@/lib/slots"
+import { GPAS, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
+import { trackLabel } from "@/lib/slots"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
@@ -36,6 +36,8 @@ const EMPTY: Profile = {
   gpa: null,
   internship_firms: [],
   target_firms: [],
+  other_track: null,
+  linkedin_url: null,
 }
 
 const label = (options: { value: string; label: string }[], value: string) =>
@@ -130,7 +132,7 @@ export function OnboardingPage() {
 
       {step === 3 && (
         <form className="grid gap-8" onSubmit={next} noValidate>
-          <BackgroundFields profile={profile} update={update} />
+          <BackgroundFields profile={profile} update={update} err={err} />
           <Nav onBack={back} submit />
         </form>
       )}
@@ -146,7 +148,7 @@ export function OnboardingPage() {
               {profile.languages.map(languageName).join(", ")}
             </Summary>
             <Summary label="Tracks" onEdit={() => setStep(2)}>
-              {profile.tracks.map((t) => label(TRACKS, t)).join(", ")}
+              {profile.tracks.map((t) => trackLabel(t, profile.other_track)).join(", ")}
             </Summary>
             <Summary label="Preparing for" onEdit={() => setStep(2)}>
               {profile.target_firms.length ? profile.target_firms.join(", ") : <span className="text-muted-foreground">No firms yet</span>}
@@ -157,6 +159,9 @@ export function OnboardingPage() {
               {profile.internship_firms.length > 0 && (
                 <span className="block text-sm text-muted-foreground">{profile.internship_firms.join(", ")}</span>
               )}
+            </Summary>
+            <Summary label="LinkedIn" onEdit={() => setStep(3)}>
+              {profile.linkedin_url || <span className="text-muted-foreground">None</span>}
             </Summary>
           </dl>
           <Nav onBack={back} onNext={() => next()} nextLabel="Confirm profile" />
@@ -188,6 +193,7 @@ const INTROS: (string | undefined)[] = [
 function validate(step: number, p: Profile): Record<string, string> {
   if (step === 1) return validateAbout(p)
   if (step === 2) return validateGoals(p)
+  if (step === 3) return validateBackground(p)
   return {}
 }
 

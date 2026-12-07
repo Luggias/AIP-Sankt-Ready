@@ -5,6 +5,7 @@ import { TimeInput } from "@/components/date-time"
 import { Choices, FormError } from "@/components/form"
 import { SlotTopicFields } from "@/components/slot-topic"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { errorMessage, type Format } from "@/lib/auth"
 import { type CalendarState, type Window, WEEKDAYS, useCalendar, useProposals, useSetAvailability } from "@/lib/calendar"
@@ -237,7 +238,7 @@ function Proposals({ shown }: { shown: number }) {
                     chosen.has(p.start) ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
                   }`}
                 >
-                  <input type="checkbox" className="sr-only" checked={chosen.has(p.start)} onChange={() => toggle(p.start)} />
+                  <Checkbox className="sr-only" checked={chosen.has(p.start)} onCheckedChange={() => toggle(p.start)} />
                   {formatTimeRange(p.start, p.duration_minutes)}
                 </label>
               ))}
