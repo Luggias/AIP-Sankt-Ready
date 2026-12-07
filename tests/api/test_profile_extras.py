@@ -48,6 +48,8 @@ def anna(client: TestClient, outbox: Outbox) -> TestClient:
         "www.linkedin.com/in/anna-muster?utm_source=share&utm_medium=member_ios",
         "https://uk.LinkedIn.com/in/anna-muster#about",
         "  https://www.linkedin.com/in/anna-muster  ",
+        # "://" in the query is no scheme (review of #68)
+        "linkedin.com/in/anna-muster?u=https://x",
     ],
 )
 def test_51_a_linkedin_link_is_kept_in_one_form(typed: str):
@@ -82,6 +84,7 @@ def test_51_a_percent_encoded_name_is_kept():
         "https://www.linkedin.com/in/anna muster",
         "javascript:alert(1)//linkedin.com/in/anna",
         "ftp://www.linkedin.com/in/anna-muster",
+        "javascript://www.linkedin.com/in/anna-muster",
         "https://www.www.linkedin.com/in/anna-muster",
         "https://www.linkedin.com/in/" + "a" * 300,
         "",

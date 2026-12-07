@@ -21,7 +21,6 @@ export function PersonCardButton({ person }: { person: PersonCard }) {
   const [open, setOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)
   const byHover = useRef(false)
-  const pointer = useRef("")
   const content = useRef<HTMLDivElement>(null)
 
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -30,6 +29,9 @@ export function PersonCardButton({ person }: { person: PersonCard }) {
   const hover = (next: boolean) => (event: PointerEvent) => {
     if (event.pointerType !== "mouse") return
     window.clearTimeout(timer.current)
+    // Opened by a click, Enter or a tap: it stays until Escape or a click outside, also when the
+    // mouse moves away (the focus may be in it, on the LinkedIn link).
+    if (!next && open && !byHover.current) return
     timer.current = window.setTimeout(
       () => {
         if (next && !open) byHover.current = true
@@ -52,7 +54,6 @@ export function PersonCardButton({ person }: { person: PersonCard }) {
         <button
           type="button"
           className="rounded-sm font-medium text-foreground underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          onPointerDown={(event) => (pointer.current = event.pointerType)}
           onPointerEnter={hover(true)}
           onPointerLeave={hover(false)}
           onClick={(event) => {
@@ -104,7 +105,9 @@ function CardBody({ person }: { person: PersonCard }) {
         <Row term="GPA">{gpa}</Row>
       </dl>
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}
-      {person.linkedin_url && (
+      {/* every write goes through app/services/linkedin.py; a link put into the database another
+          way is not shown */}
+      {person.linkedin_url?.startsWith("https://www.linkedin.com/in/") && (
         <a
           href={person.linkedin_url}
           target="_blank"
