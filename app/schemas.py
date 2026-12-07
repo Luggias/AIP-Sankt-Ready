@@ -13,11 +13,12 @@ from pydantic import (
     Field,
     StrictInt,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 
-from app.services import names
+from app.services import linkedin, names
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
@@ -60,6 +61,11 @@ Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_P
 NOT_A_NAME = (
     "Use only letters, spaces and ' - in your name; a dot only at the end of a word (J. Doe)."
 )
+# #51: the text to the track "Other", the rule of a name with digits, "&" and "/" (names.py).
+OTHER_TRACK_MAX = 40
+NOT_A_TRACK_NAME = (
+    "Use only letters, digits, spaces and ' - & / for the track; a dot only at the end of a word."
+)
 
 
 class _ProfileFields(BaseModel):
@@ -78,11 +84,22 @@ class _ProfileFields(BaseModel):
     # FR-3b: firms of completed internships; the tiers are derived from them, never typed in.
     internship_firms: list[Firm] = Field(default_factory=list, max_length=20)
     target_firms: list[Firm] = Field(default_factory=list, max_length=10)
+    # #51: which track "Other" is ("Marketing"), shown as "Other (Marketing)"; only with "Other".
+    # Checked in ProfileIn only, so a stored profile still loads if a rule gets stricter.
+    other_track: str | None = Field(None, validate_default=True)
+    # #51: optional, shown on the card in the search (linkedin.normalize, in ProfileIn).
+    linkedin_url: str | None = None
 
     @field_validator("tracks", "languages")
     @classmethod
     def _unique(cls, values: list) -> list:
         return list(dict.fromkeys(values))
+
+    @field_validator("other_track")
+    @classmethod
+    def _other_track(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Kept only with the track "Other": who drops it loses the text (#51)."""
+        return value if Track.OTHER in info.data.get("tracks", []) else None
 
     @field_validator("target_firms", "internship_firms")
     @classmethod
@@ -112,6 +129,35 @@ class ProfileIn(_ProfileFields):
         if value not in programmes.LABELS:
             raise ValueError("Choose your programme from the list.")
         return value
+
+    @field_validator("other_track")
+    @classmethod
+    def _other_track_given(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """#51: with the track "Other", say which one, by the rule of names.is_a_track_name. Not in
+        ProfileOut: older profiles have "Other" without the text and must still load."""
+        if Track.OTHER not in info.data.get("tracks", []):
+            return None
+        text = unicodedata.normalize("NFC", " ".join((value or "").split()))
+        if not text:
+            raise ValueError("Say which other track, e.g. Marketing.")
+        # after NFC, which can make a text longer ("क़" is two code points): the column holds 40
+        if len(text) > OTHER_TRACK_MAX:
+            raise ValueError(f"Use at most {OTHER_TRACK_MAX} characters for the track.")
+        if not names.is_a_track_name(text):
+            raise ValueError(NOT_A_TRACK_NAME)
+        return text
+
+    @field_validator("linkedin_url")
+    @classmethod
+    def _linkedin(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        link = linkedin.normalize(value)
+        if link is None:
+            raise ValueError(
+                "Paste the link to your LinkedIn profile, e.g. https://www.linkedin.com/in/your-name."
+            )
+        return link
 
 
 class ProfileOut(_ProfileFields):
@@ -227,6 +273,7 @@ class PersonOut(BaseModel):
     tracks: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
+    other_track: str | None = None  # #51: shown as "Other (Marketing)"
     # FR-15: averages of punctuality, engagement and preparation; None below 3 ratings, and
     # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
     scores: dict[str, float] | None = None
@@ -284,10 +331,24 @@ class FreeSlotOut(BaseModel):
     calendar_busy: bool = False
 
 
+class PersonCardOut(PersonOut):
+    """#51: the card of a student in the search, more than ``PersonOut`` shows elsewhere (mails,
+    one's own slots, the session page). Everyone sees GPA and the internships here (weekly of
+    2.12.2026); the profile page and the onboarding say so. The internships only as counts per
+    tier, never the firms."""
+
+    semester: int
+    gpa: Gpa | None = None
+    internships_tier1: int = 0
+    internships_tier2: int = 0
+    internships_tier3: int = 0
+    linkedin_url: str | None = None
+
+
 class MatchOut(BaseModel):
     """FR-6: one student who fits the search, with their free future slots, earliest first."""
 
-    person: PersonOut
+    person: PersonCardOut
     slots: list[FreeSlotOut]
 
 

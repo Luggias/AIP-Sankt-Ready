@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router"
 import { AppShell, SessionTime } from "@/components/app-shell"
 import { Choices, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { errorMessage, type Format, type Track } from "@/lib/auth"
 import {
@@ -17,7 +18,7 @@ import {
   useRate,
   useSubSheet,
 } from "@/lib/ratings"
-import { label, useOverview } from "@/lib/slots"
+import { label, trackLabel, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
@@ -62,6 +63,7 @@ export function RatePage() {
             partner={session.partner.name.split(" ")[0]}
             format={session.format}
             partnerTracks={session.partner.tracks as Track[]}
+            partnerOtherTrack={session.partner.other_track}
             noShowFrom={session.no_show_from}
           />
         </>
@@ -80,12 +82,14 @@ function RatingForm({
   partner,
   format,
   partnerTracks,
+  partnerOtherTrack,
   noShowFrom,
 }: {
   bookingId: number
   partner: string
   format: Format
   partnerTracks: Track[]
+  partnerOtherTrack?: string | null
   noShowFrom: string | null
 }) {
   // FR-13: the feedback sheet, for one of the partner's tracks (preselected if there is only one);
@@ -151,15 +155,14 @@ function RatingForm({
             : "flex items-start gap-3 rounded-2xl border px-5 py-4 opacity-60"
         }
       >
-        <input
-          type="checkbox"
+        <Checkbox
           checked={noShow}
           disabled={!noShowOpen}
-          onChange={(e) => {
-            setNoShow(e.target.checked)
+          onCheckedChange={(checked) => {
+            setNoShow(checked)
             setConfirming(false)
           }}
-          className="mt-1 size-4"
+          className="mt-1"
         />
         <span className="grid gap-1">
           <span className="font-medium">{partner} did not show up</span>
@@ -203,6 +206,7 @@ function RatingForm({
               partner={partner}
               format={format}
               tracks={fit ? [] : tracks}
+              otherTrack={partnerOtherTrack}
               track={track}
               onTrack={(t) => {
                 setTrack(t)
@@ -295,6 +299,7 @@ function FeedbackSheet({
   partner,
   format,
   tracks,
+  otherTrack,
   track,
   onTrack,
   value,
@@ -304,6 +309,7 @@ function FeedbackSheet({
   partner: string
   format: Format
   tracks: Track[]
+  otherTrack?: string | null
   track: Track | null
   onTrack: (track: Track) => void
   value: Record<string, SubPoint>
@@ -344,7 +350,7 @@ function FeedbackSheet({
         <Choices
           legend="For which track"
           hint={`${partner} prepares for more than one, and the criteria differ. Choose one to see them.`}
-          options={tracks.map((t) => ({ value: t, label: label(t) }))}
+          options={tracks.map((t) => ({ value: t, label: trackLabel(t, otherTrack) }))}
           multiple={false}
           value={track ? [track] : []}
           onChange={([t]) => onTrack(t)}

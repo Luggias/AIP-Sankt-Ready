@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell"
 import { TimeInput } from "@/components/date-time"
 import { Choices, Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { errorMessage, type Format } from "@/lib/auth"
 import {
@@ -130,12 +131,11 @@ function Sessions({ state }: { state: CalendarState }) {
             <p>Your calendar link is active. Lost it? Create a new one: the old link stops working.</p>
           )}
           <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 size-4 accent-primary"
+            <Checkbox
+              className="mt-1"
               checked={state.invitations}
               disabled={invitations.isPending}
-              onChange={(e) => invitations.mutate(e.target.checked)}
+              onCheckedChange={(checked) => invitations.mutate(checked)}
             />
             <span>
               Also send me calendar invitations by e-mail
@@ -227,13 +227,7 @@ function BusyTimes({ state }: { state: CalendarState }) {
           onChange={(e) => setUrl(e.target.value)}
         />
         <label htmlFor={consentId} className="flex items-start gap-3 text-sm">
-          <input
-            id={consentId}
-            type="checkbox"
-            className="mt-1 size-4 accent-primary"
-            checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
+          <Checkbox id={consentId} className="mt-1" checked={consent} onCheckedChange={setConsent} />
           <span>
             I agree that Sankt Ready reads when I am busy in the next four weeks, about every 10 minutes, until I disconnect.
             Disconnecting deletes the link and all busy times.
@@ -416,7 +410,7 @@ function Proposals() {
                   chosen.has(p.start) ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
                 }`}
               >
-                <input type="checkbox" className="sr-only" checked={chosen.has(p.start)} onChange={() => toggle(p.start)} />
+                <Checkbox className="sr-only" checked={chosen.has(p.start)} onCheckedChange={() => toggle(p.start)} />
                 {formatTimeRange(p.start, p.duration_minutes)}
               </label>
             ))}

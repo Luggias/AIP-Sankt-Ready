@@ -38,4 +38,8 @@ class Profile(Base):
     internship_firms: Mapped[list[str]] = mapped_column(Json, default=list)
     # Optional: firms the student is preparing for, normalised by domain.firms.normalize_firms.
     target_firms: Mapped[list[str]] = mapped_column(Json, default=list)
+    # #51: which track "Other" is, only with "Other" (schemas._ProfileFields), and the
+    # LinkedIn link in its one form (services/linkedin.py). Both optional.
+    other_track: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    linkedin_url: Mapped[str | None] = mapped_column(String(400), nullable=True)
     updated_at: Mapped[datetime] = updated_at()

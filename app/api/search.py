@@ -19,7 +19,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from sqlalchemy import select
 
-from app.api.slots import person
+from app.api.slots import card
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
@@ -85,7 +85,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
     return SearchOut(
         matches=[
             MatchOut(
-                person=person(
+                person=card(
                     profiles[m.profile.student_id], m.scores, public[m.profile.student_id][1]
                 ),
                 slots=[

@@ -25,6 +25,7 @@ import httpx2
 from pydantic import BaseModel, Field, ValidationError
 
 from app.config import get_settings
+from app.services import linkedin
 from domain import programmes
 from domain.firms import normalize_firms
 from domain.languages import CODES as LANGUAGES
@@ -76,6 +77,7 @@ class CvSuggestions(BaseModel):
     gpa: str | None = Field(None, description="'5.5+', '5.0-5.49' or '<5.0', HSG scale only")
     internship_firms: list[str] = Field(default_factory=list, description="Internship employers")
     target_firms: list[str] = Field(default_factory=list, description="Firms the person targets")
+    linkedin_url: str | None = Field(None, description="Link to their LinkedIn profile, as written")
 
 
 class CvExtractor(Protocol):
@@ -107,6 +109,8 @@ Rules for each field (leave a field empty or null if the CV does not say it clea
   Do not convert other scales.
 - internship_firms: the employers of completed internships only (not jobs, not schools).
 - target_firms: only firms the CV names as goals; usually empty.
+- linkedin_url: the link to their own LinkedIn profile exactly as the CV writes it
+  (e.g. "linkedin.com/in/jane-doe"); null if there is none.
 """
 
 
@@ -257,6 +261,7 @@ class ProfileSuggestions(BaseModel):
     gpa: str | None = None
     internship_firms: list[str] = Field(default_factory=list)
     target_firms: list[str] = Field(default_factory=list)
+    linkedin_url: str | None = None  # #51, in its one form (services/linkedin.py)
 
     def is_empty(self) -> bool:
         return not any(self.model_dump().values())
@@ -336,4 +341,6 @@ def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
         gpa=raw.gpa if raw.gpa in _GPAS else None,
         internship_firms=normalize_firms([f[:80] for f in raw.internship_firms])[:20],
         target_firms=normalize_firms([f[:80] for f in raw.target_firms])[:10],
+        # #51: only a link to a LinkedIn profile, as the profile accepts it; the student confirms
+        linkedin_url=linkedin.normalize(raw.linkedin_url or ""),
     )

@@ -5,7 +5,7 @@ import { Choices, Field } from "@/components/form"
 import type { Gpa, ProfileDraft } from "@/lib/auth"
 import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
-import { GPAS } from "@/lib/profile"
+import { GPAS, OTHER_TRACK_MAX } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /*
@@ -100,6 +100,18 @@ export function GoalFields({ profile, update, err }: FieldsProps) {
         error={err("tracks")}
         onChange={(tracks) => update({ tracks })}
       />
+      {/* #51: shown to others as "Other (Marketing)"; dropping "Other" drops the text on the server */}
+      {profile.tracks.includes("other") && (
+        <Field
+          label="Which other track?"
+          placeholder="e.g. Marketing"
+          maxLength={OTHER_TRACK_MAX}
+          className="max-w-sm"
+          value={profile.other_track ?? ""}
+          error={err("other_track")}
+          onChange={(e) => update({ other_track: e.target.value || null })}
+        />
+      )}
       <TagInput
         label={
           <>
@@ -117,14 +129,18 @@ export function GoalFields({ profile, update, err }: FieldsProps) {
   )
 }
 
-/** GPA and internships; the tiers are shown as the server will count them (FR-3b). */
-export function BackgroundFields({ profile, update }: Omit<FieldsProps, "err">) {
+// #51: GPA, internships and LinkedIn appear on the card others see in "Book a slot".
+const ON_THE_CARD = "Others see this on your card when they look for a partner."
+
+/** GPA, internships and LinkedIn; the tiers are shown as the server will count them (FR-3b). */
+export function BackgroundFields({ profile, update, err }: FieldsProps) {
   const firms = useFirms()
   const tiers = countTiers(profile.internship_firms, firms.data)
   return (
     <>
       <Choices
         legend="GPA on the HSG scale"
+        hint={ON_THE_CARD}
         multiple={false}
         options={GPAS}
         value={[profile.gpa ?? "none"]}
@@ -132,7 +148,7 @@ export function BackgroundFields({ profile, update }: Omit<FieldsProps, "err">) 
       />
       <TagInput
         label="Where did you do internships?"
-        hint="One entry per firm. We work out the tiers from this list."
+        hint="One entry per firm. We work out the tiers from this list. Others see how many per tier, not the firms."
         placeholder="e.g. BCG, Migros"
         options={firmOptions(firms.data, true)}
         matchKey={firmKey}
@@ -149,6 +165,17 @@ export function BackgroundFields({ profile, update }: Omit<FieldsProps, "err">) 
             </ul>
           </div>
         }
+      />
+      <Field
+        label="LinkedIn (optional)"
+        type="url"
+        inputMode="url"
+        autoComplete="url"
+        placeholder="https://www.linkedin.com/in/your-name"
+        hint={ON_THE_CARD}
+        value={profile.linkedin_url ?? ""}
+        error={err("linkedin_url")}
+        onChange={(e) => update({ linkedin_url: e.target.value || null })}
       />
     </>
   )

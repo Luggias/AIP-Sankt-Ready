@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { TagInput } from "@/components/combobox"
+import { PersonCardButton } from "@/components/person-card"
 import { Choices, Field } from "@/components/form"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
@@ -335,7 +336,7 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 
   return (
     <li className="grid gap-4 py-6">
-      <PersonSummary person={match.person} />
+      <PersonSummary person={match.person} name={<PersonCardButton person={match.person} />} />
       <ul className="grid gap-2" aria-label={`Free slots of ${match.person.name}`}>
         {shown.map((slot) => (
           <SlotRow key={slot.id} slot={slot} onFailed={onFailed} />

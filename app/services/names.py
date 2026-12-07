@@ -71,3 +71,17 @@ def _too_many_accents(name: str) -> bool:
         if marks > 2:
             return True
     return False
+
+
+# The text a student gives to the track "Other" (#51), e.g. "Marketing", "M&A", "Tech/Product",
+# "Web3". Shown to others next to the track, so the rule of a name holds, with digits, "&" and
+# "/" on top: none of them makes a link, since a dot still only ends a word ("evil.ch" fails).
+_TRACK_SIGNS = set("0123456789&/")
+
+
+def is_a_track_name(text: str) -> bool:
+    """True if ``text`` (in NFC, spaces collapsed) keeps to the rule of a name, with digits, "&"
+    and "/" allowed as well."""
+    if unicodedata.normalize("NFKC", text) != text:  # before the signs are replaced below
+        return False
+    return is_a_name("".join("a" if c in _TRACK_SIGNS else c for c in text))
