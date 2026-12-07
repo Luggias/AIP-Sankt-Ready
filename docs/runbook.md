@@ -427,7 +427,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
-   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66; erst nach dessen Deploy setzen, unten) |
+   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -464,7 +464,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      Forward Email geht das im Gratis-Plan über den TXT-Eintrag; der Schlüssel für die Signatur des Webhooks
      nur im bezahlten Plan, darum prüft die App die DKIM-Signatur der Mail selbst. Antwortet die App nicht mit
      200, stellt Forward Email die Mail zurück (421) und versucht es tagelang; die App antwortet darum immer
-     200. **Reihenfolge:** erst deployen, dann den TXT ändern. **Prüfen:** in Outlook (HSG) eine Einladung
+     200. **Reihenfolge:** erst deployen, dann den TXT ändern. Der TXT hat eine TTL von 24 Minuten, so lange
+     kann Forward Email noch den alten Wert verwenden: Am 7.12.2026 ging eine Ablehnung 15 Minuten nach der
+     Änderung noch verloren, eine nach 28 Minuten kam an. **Prüfen:** in Outlook (HSG) eine Einladung
      ablehnen; nach wenigen Minuten kommt die Mail «… still takes place», und im Log steht
      `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). Steht dort
      `Calendar reply: not signed`, deckt die Signatur der HSG nicht `From`, `Content-Type` und `MIME-Version`

@@ -3062,3 +3062,25 @@ hat; vom Agent als eigene Aufgabe vorgeschlagen, dann «Erledige diese Aufgabe h
   Wege von #54 (Zurückziehen nach dem Annehmen, Annehmen nach dem Zurückziehen) und, weil der Hook
   umgebaut ist, nochmals das Ablehnen einer zurückgezogenen Änderung am eingefrorenen Setup.
 - ruff, `tsc`, oxlint; der ganze Hook beim Commit.
+
+## 2026-12-07: #67 gemergt und live, #66 geschlossen (Branch `main`, Nachtrag hier)
+
+**Prompt (gekürzt):** «Jetzt beide Antworten posten auf 62 und 67, und merge PR67. Danach kümmere dich um issue
+66», dann «TXT ist umgestellt», «Hab in Outlook abgelehnt», «Hab nochmals abgelehnt», «jetzt siehts gut aus,
+mail ist da und UI auch», «Ja, posten und schliessen».
+
+**Was zurückkam:**
+- Die Antworten auf das Approval von #62 und #67 gepostet; #67 gemergt (approved, CI grün, `main` drin), auf
+  den geprüften Head festgehalten.
+- Deploy beobachtet: neue Revision mit dem Image des Merge-Commits, die Migration `e4a7c9d2f1b6` beim Start,
+  ein leerer Aufruf an den Webhook gab 200.
+- Den neuen TXT-Eintrag hat CS 1 bei Metanet gesetzt; der Agent hat ihn auf den drei Nameservern und bei zwei
+  öffentlichen Resolvern geprüft und das Log der App beobachtet.
+- Live-Test: Die erste Ablehnung aus Outlook kam nie an, die zweite (nach Ablauf der TTL von 24 Minuten)
+  schon: `Calendar reply: declined`, Mail und Hinweis auf der Seite. Die TTL steht jetzt im Runbook.
+- #66 mit einem Kommentar (Umsetzung, Live-Test, getestete Clients) geschlossen.
+
+**Was ich geprüft habe (vom Agent):**
+- Vor dem Merge: Head, Review, Mergebarkeit und CI; danach Deploy, aktive Revision und Startlog über `az`.
+- Bevor er eine Ursache nannte, hat der Agent nachgesehen, wie weit die letzten 300 Zeilen des Logs
+  zurückreichen (bis vor 21:40 UTC): Es fehlte also kein Aufruf, er kam nie an.
