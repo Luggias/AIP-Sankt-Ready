@@ -3,7 +3,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
-import { type Format, type Gpa, type Track, useMe } from "@/lib/auth"
+import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 export interface Person {
@@ -100,7 +100,8 @@ export interface Session {
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start
   call_closes_at: string | null // 30 minutes after the planned end, or when the session was ended early (#54)
-  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
+  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (see no_show_refusal)
+  no_show_refusal: string | null // A12: why not (no agreed setup, no video call, the partner joined it, ended early)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
 
@@ -133,6 +134,12 @@ export interface Proposal {
   points: number // a cancellation: the points of the one who proposed it, fixed when proposed
 }
 
+/** A12: a change to the frozen setup, waiting for the partner; the agreed setup applies meanwhile. */
+export interface SetupProposal extends SetupFields {
+  by_me: boolean
+  created_at: string // sent back when accepting or declining, like the setup's version
+}
+
 export interface Setup extends SetupFields {
   booking_id: number
   start: string
@@ -160,6 +167,8 @@ export interface Setup extends SetupFields {
   agreed_cancel_points: number // #54: what a cancellation proposed now gives the one who proposes it
   ended_at: string | null // #54: one of the two ended the session early
   ended_by: "me" | "partner" | null // and who; null if that account is gone
+  setup_frozen: boolean // A12: both agreed and it starts within 24 h, so a change waits for the partner
+  setup_proposal: SetupProposal | null // A12: the open change to the frozen setup, if any
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -294,13 +303,24 @@ export const useSetup = (bookingId: number | null) =>
     refetchInterval: 30_000,
   })
 
-/** Saving or agreeing updates the setup in place and refreshes the overview. */
-function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {
+/**
+ * Saving or agreeing updates the setup in place and refreshes the overview. `onGone`: when the
+ * answer to a change fails and the reloaded setup has no change any more (accepted, withdrawn or
+ * lapsed meanwhile), why: its card is gone, and the error with it (A12, review of #62 by CS 2).
+ */
+function useSetupChange<T>(
+  bookingId: number,
+  request: (body: T) => Promise<Setup>,
+  onGone?: (message: string) => void,
+) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: request,
     onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
-    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onError: async (error) => {
+      await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
+      if (onGone && !client.getQueryData<Setup>(setupKey(bookingId))?.setup_proposal) onGone(errorMessage(error))
+    },
     onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
   })
 }
@@ -350,6 +370,29 @@ export function useAcceptProposal(bookingId: number, teams = false) {
     onSettled: refresh,
   })
 }
+
+/** A12: accept the partner's change to the frozen setup, in the version seen; it applies for both. */
+export const useAcceptSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal/accept`, {
+        method: "POST",
+        body: JSON.stringify({ created_at: createdAt }),
+      }),
+    onGone,
+  )
+
+/** A12: decline the partner's change to the frozen setup or withdraw one's own; the agreed setup stays. */
+export const useDropSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
+        method: "DELETE",
+      }),
+    onGone,
+  )
 
 /** #54: end the session for both, then rate it. */
 export function useEndSession(bookingId: number) {

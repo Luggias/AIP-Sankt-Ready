@@ -10,6 +10,13 @@ How it works [CS 1, package E]:
   they get 409 and look again.
 * Until a setup is saved, the page shows defaults (online or in person from the slot).
 * Setups can be changed until the session starts.
+* Frozen (A12 in docs/threat-model.md, after #54): once both agreed and the session starts within
+  24 h (FR-12's deadline), a change no longer replaces the agreed setup. It is stored as a proposal
+  (``SetupProposal``) the partner accepts or declines; until then the agreed setup applies, so
+  nobody escapes a no-show report or turns a late cancellation into FR-12's free one by changing
+  the setup shortly before. Also for bookings made less than 24 h ahead, once both agreed. One open
+  change per session, a new one replaces it; it lapses at the start or with a move (#54). Accepted,
+  or proposed by the partner exactly as it is open, it becomes the setup both agreed to.
 
 Cancelling a session (FR-10) is in bookings.py.
 
@@ -25,7 +32,8 @@ from datetime import datetime, timedelta
 from typing import Annotated
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy import delete, select
 
 from app.api.slots import person
@@ -36,20 +44,42 @@ from app.models import (
     Booking,
     BookingSetup,
     BookingStatus,
+    CallJoin,
     Profile,
     SessionProposal,
     SetupAgreement,
+    SetupProposal,
     Slot,
     User,
 )
-from app.schemas import AgreeIn, ProposalOut, SetupIn, SetupOut
+from app.schemas import (
+    AgreeIn,
+    ProposalAnswerIn,
+    ProposalOut,
+    SetupIn,
+    SetupOut,
+    SetupProposalOut,
+)
 from app.services import calendar, rules, session_mail, video_call
-from app.services.email import EmailSender, get_email_sender, setup_changed_mail
+from app.services.email import (
+    EmailSender,
+    get_email_sender,
+    setup_accepted_mail,
+    setup_changed_mail,
+    setup_changes,
+    setup_proposal_mail,
+)
 
 router = APIRouter(tags=["setup"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 NOT_FOUND = "Session not found."
+SETUP_FIELDS = ("focus", "online", "location", "video_call", "preparation")
+# Like the version of a setup (agree): Postgres keeps microseconds, the browser may round.
+SAME_VERSION = timedelta(microseconds=1)
+CHANGE_GONE = "This change is no longer open: accepted, withdrawn or lapsed meanwhile."
+CHANGE_CHANGED = "The change has just been replaced. Check it again."
+NO_CALL = "The video call in Sankt Ready is not available. Paste a meeting link instead."
 
 
 def active_session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
@@ -146,6 +176,31 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         ended_by=(
             None if booking.ended_by is None else "me" if booking.ended_by == user_id else "partner"
         ),
+        setup_frozen=frozen(booking, slot, agreed, now),
+        setup_proposal=_setup_proposal_out(open_setup_proposal(db, booking, slot, now), user_id),
+    )
+
+
+def frozen(booking: Booking, slot: Slot, agreed: set[int], now: datetime) -> bool:
+    """A12: both agreed and the session starts within 24 h (FR-12's deadline): a change becomes
+    a proposal instead of replacing the agreed setup (see the top)."""
+    both = {slot.owner_id, booking.booker_id} <= agreed
+    return both and now >= slot.start - rules.CANCEL_BEFORE
+
+
+def open_setup_proposal(db, booking: Booking, slot: Slot, now: datetime) -> SetupProposal | None:
+    """A12: the open change to the frozen setup, until the start (the setup is fixed from then)."""
+    proposal = db.get(SetupProposal, booking.id)
+    return proposal if proposal is not None and now < slot.start else None
+
+
+def _setup_proposal_out(proposal: SetupProposal | None, user_id: int) -> SetupProposalOut | None:
+    if proposal is None:
+        return None
+    return SetupProposalOut(
+        **{key: getattr(proposal, key) for key in SETUP_FIELDS},
+        by_me=proposal.proposer_id == user_id,
+        created_at=proposal.created_at,
     )
 
 
@@ -230,20 +285,27 @@ def save_setup(
     # Without Zoom keys the option is not offered; a setup that already has it may keep it.
     had_call = setup is not None and setup.video_call
     if body.video_call and not had_call and not get_settings().video_call_enabled:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "The video call in Sankt Ready is not available. Paste a meeting link instead.",
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, NO_CALL)
     fields = body.model_dump()
     changed = setup is None or any(getattr(setup, key) != value for key, value in fields.items())
+    now = utcnow()
+    agreed = set(
+        db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
+    )
+    if setup is not None and changed and frozen(booking, slot, agreed, now):
+        return _propose_change(db, mailer, booking, slot, setup, fields, user.id, now)
     if setup is None:
-        setup = BookingSetup(booking_id=booking.id, **fields, updated_at=utcnow())
+        setup = BookingSetup(booking_id=booking.id, **fields, updated_at=now)
         db.add(setup)
     elif changed:
+        if setup.video_call and not fields["video_call"]:
+            drop_call_joins(db, booking.id)
         for key, value in fields.items():
             setattr(setup, key, value)
-        setup.updated_at = utcnow()  # a new version: who agreed before has to agree again
+        setup.updated_at = now  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
+        # No change waits here: one waits only while frozen, and a move drops it (#54, review of
+        # #62 by CS 2); accepting it deletes it.
     claimed: list[int] = []
     students = (slot.owner_id, booking.booker_id)
     if changed:
@@ -346,3 +408,159 @@ def agree(booking_id: int, body: AgreeIn, user: CurrentUser, db: DbSession) -> S
         db.add(SetupAgreement(booking_id=booking.id, student_id=user.id))
         db.commit()
     return setup_out(db, booking, slot, user.id)
+
+
+def _propose_change(
+    db,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    setup: BookingSetup,
+    fields: dict,
+    user_id: int,
+    now: datetime,
+) -> SetupOut:
+    """A12: the setup is frozen, so the change waits for the partner (see the top). It replaces
+    an open change of either student; the partner's own, their mail says so (re-review of #62 by
+    CS 2). The same change again sends no second mail. The same
+    change as the partner's open one accepts it (review of #62 by CS 2): replacing it would ask
+    the partner to accept their own change."""
+    if not (fields["location"] or fields["video_call"]):
+        need = "a meeting link" if fields["online"] else "a place"
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"The change needs {need}.")
+    proposal = db.get(SetupProposal, booking.id)
+    same = proposal is not None and all(getattr(proposal, k) == v for k, v in fields.items())
+    if same and proposal.proposer_id == user_id:
+        return setup_out(db, booking, slot, user_id)
+    if same:  # still open: the setup is frozen, so the session has not started (save_setup)
+        return _apply_change(db, mailer, booking, slot, setup, proposal, user_id, now)
+    partner_id = booking.booker_id if user_id == slot.owner_id else slot.owner_id
+    # the partner's own open change goes: the mail says so (re-review of #62 by CS 2)
+    replaces = proposal is not None and proposal.proposer_id == partner_id
+    if proposal is None:  # changed in place, not deleted and added (as in session_changes.py)
+        proposal = SetupProposal(booking_id=booking.id)
+        db.add(proposal)
+    for key, value in fields.items():
+        setattr(proposal, key, value)
+    proposal.proposer_id = user_id
+    proposal.created_at = now
+    changes = setup_changes(setup, proposal)  # what the mail lists, before the commit expires them
+    db.commit()
+
+    mail = setup_proposal_mail(
+        calendar.email_of(db, partner_id),
+        db.get(Profile, user_id).name,
+        slot.start,
+        calendar.session_link(booking.id),
+        changes,
+        replaces=replaces,
+    )
+    release(db)  # nothing held while it is counted and sent (db.release)
+    session_mail.send(mailer, mail, sender=user_id, kind="invitation", booking_id=booking.id)
+    return setup_out(db, booking, slot, user_id)
+
+
+@router.delete("/bookings/{booking_id}/setup/proposal")
+def drop_setup_proposal(
+    booking_id: int,
+    created_at: Annotated[AwareDatetime, Query()],
+    user: CurrentUser,
+    db: DbSession,
+) -> SetupOut:
+    """A12: decline the partner's change to the frozen setup or withdraw one's own, in the
+    version seen. The agreed setup stays, and nobody gets a mail. A change no longer open
+    (accepted, withdrawn or lapsed meanwhile) is 409 as for accepting it, so the page can say
+    why it went (review of #62 by CS 2)."""
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
+    proposal = open_setup_proposal(db, booking, slot, utcnow())
+    if proposal is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_GONE)
+    if abs(proposal.created_at - created_at) > SAME_VERSION:
+        raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_CHANGED)
+    db.delete(proposal)
+    db.commit()
+    return setup_out(db, booking, slot, user.id)
+
+
+@router.post("/bookings/{booking_id}/setup/proposal/accept")
+def accept_setup_proposal(
+    booking_id: int, body: ProposalAnswerIn, user: CurrentUser, db: DbSession, mailer: Mailer
+) -> SetupOut:
+    """A12: accept the partner's change to the frozen setup, in the version seen. It becomes the
+    setup, agreed by both; both get the updated calendar entry (FR-37)."""
+    now = utcnow()
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
+    _not_started(slot)
+    proposal = open_setup_proposal(db, booking, slot, now)
+    if proposal is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_GONE)
+    if abs(proposal.created_at - body.created_at) > SAME_VERSION:
+        raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_CHANGED)
+    proposer = proposal.proposer_id
+    if proposer == user.id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Your partner has to accept your change.")
+    setup = db.get(BookingSetup, booking.id)
+    if setup is None:  # a change is only proposed to a saved setup (save_setup)
+        raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_GONE)
+    if proposal.video_call and not setup.video_call and not get_settings().video_call_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, NO_CALL)
+    return _apply_change(db, mailer, booking, slot, setup, proposal, user.id, now)
+
+
+def drop_call_joins(db, booking_id: int) -> None:
+    """A12 (review of #62 by CS 2): who got a token for the video call before it was dropped from
+    the setup, or before the session moved (#54), did not join the call that counts now; a later
+    token is kept again (call.py)."""
+    db.execute(delete(CallJoin).where(CallJoin.booking_id == booking_id))
+
+
+def _apply_change(
+    db,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    setup: BookingSetup,
+    proposal: SetupProposal,
+    user_id: int,
+    now: datetime,
+) -> SetupOut:
+    """A12: the partner's change to the frozen setup becomes the setup, agreed by both; both get
+    the updated calendar entry (FR-37). Under the lock of the booking, checked by the caller."""
+    proposer = proposal.proposer_id
+    if setup.video_call and not proposal.video_call:
+        drop_call_joins(db, booking.id)
+    for key in SETUP_FIELDS:
+        setattr(setup, key, getattr(proposal, key))
+    setup.updated_at = now  # a new version, agreed by both right away
+    db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
+    db.flush()
+    db.add_all(SetupAgreement(booking_id=booking.id, student_id=s) for s in (proposer, user_id))
+    db.delete(proposal)
+    booking.calendar_sequence += 1  # FR-37: the calendars take the new version
+    students = (slot.owner_id, booking.booker_id)
+    claimed = calendar.claim_entries(db, booking, students)
+    sequence = booking.calendar_sequence
+    entries = [s for s in students if calendar.has_entry(booking, s)]  # under the lock
+    db.commit()
+
+    link = calendar.session_link(booking.id)
+    for student in (proposer, user_id):  # who proposed it first
+        if student == user_id and student not in entries:
+            continue  # accepted it on the page; the feed shows the new setup by itself
+        to = calendar.email_of(db, student)
+        item = calendar.entry(db, booking, slot, student)
+        invite = calendar.invitation(item, to) if student in entries else None
+        mail = setup_accepted_mail(to, item.partner, slot.start, link, student == user_id, invite)
+        release(db)  # nothing held while it is counted and sent (db.release)
+        sent = session_mail.send(
+            mailer,
+            mail,
+            sender=user_id,
+            kind="invitation",
+            booking_id=booking.id,
+            own=student == user_id,
+            entry=student in claimed,
+        )
+        if student in claimed and not sent:
+            calendar.release_entry(db, booking.id, student, sequence)
+    return setup_out(db, booking, slot, user_id)

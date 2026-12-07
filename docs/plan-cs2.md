@@ -154,7 +154,7 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen (PR #40,
   Issue #29; die Route prüft weiter als zweite Absicherung, A12 im Threat Model nachgeführt)
 - [x] FR-15: «from N ratings» zählt die App seit PR #40 mit `ratings_with_scores` von BWL 3 (Issue #29)
-- [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
+- [x] **Eigener PR mit CS 1** (umgesetzt von CS 1 nach #54, 3.12.2026, Review durch CS 2): Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
   No-Show gegen jemanden zulassen, der beigetreten ist (A12 im Threat Model)

@@ -2208,10 +2208,62 @@ die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Check
   Tabs auf `localhost` und `127.0.0.1`, ohne Kamera und Mikrofon): Beendet die Person mit dem Slot, schliesst
   Zoom die Session für beide, und beide sind nach höchstens 3 s auf der Seite zum Bewerten. Beendet die
   andere Person, ist sie nach 1 s dort und der Host nach höchstens 8 s, über die Abfrage alle 5 s. Danach
-  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
+  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.
+- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
   Erinnerung und keine Frist von FR-12 (Frage von BWL 2 in #57). Wer die Session kurz nach dem Beginn
   beendet, kann die andere Person danach fälschlich als No-Show melden; FR-26 bleibt laut Issue unverändert,
-  das ging schon vorher (Threat Model, A12).
+  das ging schon vorher (Threat Model, A12). Inzwischen behoben, siehe den nächsten Eintrag.
+
+## 2026-12-03: A12, Setup nach der Frist von FR-12 einfrieren, Call-Beitritte speichern (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Erledige diese Aufgabe hier: «Setup nach FR-12-Frist einfrieren, Call-Beitritte
+speichern» (die zwei offenen Punkte von A12 im Threat Model, «eigener PR mit CS 1» in `docs/plan-cs2.md`).
+
+**Was zurückkam:**
+- Einfrieren: Haben beide zugestimmt und beginnt die Session in weniger als 24 h (`rules.CANCEL_BEFORE`,
+  die Frist von FR-12), wird eine Änderung am Setup zum Vorschlag statt zum neuen Setup. Tabelle
+  `setup_proposals` (einer pro Session, ein neuer ersetzt den alten), dieselbe Route `PUT …/setup` wie
+  bisher, dazu `POST …/setup/proposal/accept` und `DELETE …/setup/proposal`, beide nur für die gesehene
+  Version (`created_at`). Bis zum Annehmen gelten das vereinbarte Setup und die Zustimmung beider, der Tick
+  storniert nichts. Annehmen macht die Änderung zum Setup beider, mit neuer Version und Kalender-Update
+  (FR-37); ohne Antwort verfällt der Vorschlag beim Beginn. Eine direkte Änderung, solange nicht
+  eingefroren (etwa nach einer Verschiebung mit #54), verwirft einen wartenden Vorschlag.
+- Beitritte: Tabelle `call_joins`, das erste Token pro Person für den Videocall. Wer es vor 15 Minuten
+  nach Beginn bekam (`NO_SHOW_DELAY` von BWL 3), kann nicht als No-Show gemeldet werden. Eine Session, die
+  vor diesem Zeitpunkt beendet wurde (#54), hat für beide keinen No-Show. Die Regel steht an einer Stelle,
+  `ratings.no_show_refusal`, und gilt für Route, Übersicht und Blacklist; die Übersicht gibt den Grund
+  mit (`no_show_refusal`), die Bewertungsseite zeigt ihn.
+- Mails: Vorschlag an die andere Person ohne Kalenderteil, nach dem Annehmen «accepted your change» mit
+  Kalender-Update; Ablehnen und Zurückziehen ohne Mail. Alles über `session_mail.send`, also innerhalb der
+  Limits.
+- Frontend: Im Setup-Formular «Propose this change» mit Hinweis zu den 24 h; nach dem Absenden zeigt das
+  Formular wieder das vereinbarte Setup, darüber eine Karte mit der Änderung und «Accept change»,
+  «Decline» oder «Withdraw». «End session for both» warnt in den ersten 15 Minuten, dass danach niemand
+  einen No-Show melden kann.
+- Migration `8c4f1a7e2d63` (nach `5b8e2c7d9f14` von #54).
+- Doku: Threat Model (A12 und Rest (2) der Zeile zu #54), `docs/calendar.md`, `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), Punkt in `docs/plan-cs2.md` abgehakt.
+
+**Was ich geprüft oder korrigiert habe:**
+- 15 neue Testfunktionen in `tests/api/test_setup_freeze.py` und ein Test der Migration hin und zurück
+  (Postgres). Zwei bestehende Tests beschrieben das alte Verhalten (kein No-Show nach einer Änderung kurz
+  vorher; früheres Ende ändert FR-26 nicht) und prüfen jetzt das neue.
+- Beim Testen gefunden und korrigiert: Mein Test-Helfer für Beitritte setzte mit `monkeypatch.undo()` auch
+  die Zoom-Schlüssel zurück. Der Test zur Blacklist bestand deshalb aus dem falschen Grund (ohne Schlüssel
+  gibt es keinen No-Show); erst die Gegenprobe zeigte das. Ausserdem gibt eine No-Show-Meldung mit Scores
+  422, die Tests schicken jetzt nur `no_show`.
+- Gegenproben mit 6 Mutanten (kein Einfrieren, Beitritt nicht gespeichert, jedes Token überschreibt das
+  erste, Beitritt ohne Zeitgrenze, früheres Ende ohne Folge, Beitritt zählt nur, wenn beide beitraten):
+  Jedes Mal schlägt mindestens ein Test fehl.
+- Ganze Suite auf SQLite: 1023 grün; gegen ein frisches, migriertes Postgres: 1058 grün, `alembic check`
+  sauber. ruff, oxlint und `tsc` sauber.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank (Zoom-Schlüssel nur als Platzhalter):
+  Änderung vorgeschlagen, Karte und Mail bei der anderen Person, angenommen, neuer Link für beide mit
+  Kalender-Update; Warnung beim früheren Ende; Bewertungsseite mit dem Grund, warum kein No-Show geht.
+- Entschieden und dokumentiert (Threat Model, A12): Als Beitritt zählt das Token, nicht die Anwesenheit
+  im Zoom-Raum, denn die App sieht die Zoom-Sitzung nicht. Wer ein Token holt und gleich geht, kann nicht
+  mehr gemeldet werden; eine ehrliche Person soll dafür keine 2 Punkte bekommen. Ein früheres Ende vor
+  15 Minuten nimmt beiden den No-Show; das schliesst den Rest von #54.
 
 ## 2026-12-03: Review CS 2 zu #48 (Forward Email)
 
@@ -2402,6 +2454,24 @@ der Freigabe, 3 kleine, eine Notiz).
 - Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
   Mail an die vorschlagende.
 
+## 2026-12-05: Merge von #47 in A12, Mail zur angenommenen Änderung wie die Setup-Mail (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #62 hat Merge-Konflikte mit `cs1/session-proposals` (dort neu:
+`main` nach #47 und die Anpassung von `session_moved_mail`).
+
+**Was zurückkam:**
+- Konflikt nur im Test-Plan: Die Zeile von #54 nimmt beide Änderungen seit der gemeinsamen Basis (von #54 die Zahl
+  der Tests, die Mail zur neuen Zeit und die Gegenprobe, von A12 den Teil zum früheren Ende); die Zeile von A12
+  und die Zeile FR-13 bleiben wie auf diesem Branch, die Zeile FR-36, 37 kommt mit den Tests von #47.
+- Wie beim Merge in #54: Die Mail zur angenommenen Änderung des eingefrorenen Setups (`setup_accepted_mail`) schickt
+  ein Update, hatte aber den Satz `NO_ANSWER` und den Umbruch bei 72 Zeichen nicht. Sie macht es jetzt wie
+  `setup_changed_mail`. Die Mail mit dem Vorschlag (`setup_proposal_mail`) hat keinen Kalendereintrag und bleibt.
+- `tests/api/test_setup_freeze.py`: Satz in Mailtext und Kalendereintrag beim Annehmen; neuer Test zum Umbruch.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.
+
 ## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
 
 **Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
@@ -2453,7 +2523,8 @@ für die Prüfung unter Sperre).
 - Die Szene «knapp unter SLOW» aus der Review fängt eine Grenze pro Person für langsame Kalender nicht; deshalb
   die Runde pro Person, im Bedrohungsmodell begründet.
 - Das Edit-Werkzeug schrieb `\u…`-Escapes als unsichtbare Zeichen in Code und Tests; mit einem Skript wieder als
-  Escapes geschrieben und mit `grep -P` geprüft.
+  Escapes geschrieben und mit einem kleinen Python-Skript geprüft (hier stand zuerst «mit `grep -P`»; das
+  grep von macOS kennt `-P` nicht, korrigiert bei der Review von #62).
 - Gegenproben, alle rot: 15 Mutanten (u. a. Host nicht klein, `:443` behalten, Pfad klein, alte Links nicht
   normalisiert, Format-Zeichen erlaubt, Länge vor den Leerzeichen, Namen mit Schreibweise verglichen, Umbenennen
   ohne Prüfung, eine Mail pro Kalender, ohne Runde pro Person) und unter der Sperre nur die Anzahl geprüft.
@@ -2504,6 +2575,47 @@ Teams-Meeting, Punkte und Umbruch der Mails, zwei Punkte zur Seite).
   Zeit aktiv, zurück auf die alte Zeit wieder deaktiviert; Hinweis «nobody gets a blacklist point»; «End session
   for both» führt zur Bewertung, die Seite sagt «ended by you», bei Anna «ended by Ben», der Call «has
   ended», in der Übersicht unter «Past sessions».
+
+## 2026-12-07: Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #62 mit verlangten Änderungen (früheres Ende
+als Ausweg aus einem No-Show, Token nach einer Verschiebung oder ohne Videocall, «Token = beigetreten» im Threat
+Model, Wettlauf zwischen Token und Meldung, Blacklist zu oft «vorläufig», Test mit rohem `UPDATE`, dieselbe
+Änderung als Annehmen, zwei Punkte zu den Mails).
+
+**Was zurückkam:**
+- Zuerst `cs1/session-proposals` nach der Review von #61 hereingeholt: Konflikte in `app/schemas.py`,
+  `app/services/email.py`, `frontend/src/pages/session.tsx`, im Test zum Beenden und in der Doku; beide Seiten
+  bleiben.
+- `app/api/ratings.py`: Wer die Session vor 15 Minuten nach Beginn beendet hat, kann keinen No-Show melden; gegen
+  diese Person geht eine Meldung (`ended_by`). Die Bewertung sperrt die Buchung wie das Token.
+- `app/api/blacklist.py`: «vorläufig» nur, solange gegen die Person selbst eine Meldung möglich ist.
+- `app/api/session_changes.py`: Eine Verschiebung löscht die Beitritte und verwirft eine offene Änderung am Setup;
+  die Mail zur neuen Zeit sagt es.
+- `app/api/setup.py`: Eine Änderung ohne Videocall, direkt oder angenommen, löscht die Beitritte; dieselbe Änderung
+  wie die offene der anderen Person nimmt sie an. `active_session` sperrt nur die Buchung und liest den Slot danach
+  neu.
+- `app/services/email.py`: Die Mail zur Änderung sagt, was sich ändert (Art des Treffens, neuer Link oder Ort nur
+  als Hinweis auf die Session-Seite, Fokus und Vorbereitung als Zitat), dass sie bis zum Beginn offen ist, und ist
+  bei 72 umbrochen; Betreff «You accepted the change to the setup».
+- `frontend/src/pages/session.tsx`: Der Dialog «End session for both» vor 15 Minuten sagt «you cannot report a
+  no-show».
+- Tests: fünf neue in `tests/api/test_setup_freeze.py`, darunter die Verschiebung über den Weg der App statt eines
+  rohen `UPDATE slots`; zwei auf Postgres in `tests/db/test_nfr3_concurrency.py`; Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Punkt 3 (Token = beigetreten) stand schon unter «Rest akzeptiert» in A12; mit dem Beispiel 14:59 geschärft.
+- Der Postgres-Test «Token wartet auf eine Verschiebung» zeigte denselben Fehler wie die Ticks bei #61:
+  `active_session(lock=True)` sperrte mit einem Join und bekam nach dem Warten den Slot im alten Stand, das Token
+  galt also für den alten Beginn. Jetzt wie `jobs._slot_of`; der Mutant mit dem Join ist rot.
+- In der Mail zur Änderung stehen kein neuer Link und kein Ort, nur der Hinweis auf die Session-Seite: Wie bei der
+  Erinnerung von FR-9 bekommt niemand per Mail einen Link, den er nicht gesehen und angenommen hat.
+- Gegenproben, alle rot: 17 Mutanten auf SQLite (u. a. früheres Ende sperrt wieder beide, `ended_by` nicht an
+  Route, Übersicht oder Blacklist, Blacklist für beide, Verschiebung behält Beitritte oder Änderung, Änderung ohne
+  Call behält Beitritte, dieselbe Änderung ersetzt statt annimmt, Mail ohne Änderungen, mit neuem Link, nicht
+  umbrochen, alter Betreff) und 2 auf Postgres (Bewertung ohne Sperre, Slot aus dem Join der Sperre).
+- Im Eintrag zur Review von #60 stand «mit `grep -P` geprüft»; das grep von macOS kennt `-P` nicht, geprüft hatte
+  ich mit einem kleinen Python-Skript. Dort korrigiert.
 
 ## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
 
@@ -2597,3 +2709,74 @@ kommen auch sie in den PR selbst.
   oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte, Downgrade ohne `IF EXISTS`.
 - SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
   im Hook.
+
+## 2026-12-07: Re-Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Re-Review von CS 2 zu #62 mit verlangten Änderungen. Blockierend:
+(1) Die Regel der ersten Runde zum früheren Ende traf die ehrliche Person; Entscheid CS 2: niemand kann melden,
+ausser beim Videocall gegen die beendende Person, wenn nur die andere ein Token hat. (2) Die Mail zu einer
+Änderung zitierte Fokus und Vorbereitung, ein Link darin wäre klickbar gewesen. Dazu klein: (3) Deadlock auf
+Postgres zwischen Token und angenommener Verschiebung, (4) Token schon in der Vorschau, (5) Text im Formular und
+keine Nachricht, wenn die eigene offene Änderung ersetzt wird.
+
+**Was zurückkam:**
+- `app/api/ratings.py`: Nach einem Ende vor 15 Minuten nach Beginn meldet niemand einen No-Show; einzige Ausnahme
+  der Videocall, bei dem die beendende Person kein Token hat und die andere eines. `ENDED_EARLY` sagt jetzt «the
+  session was ended».
+- `frontend/src/pages/session.tsx`: Dialog «ending now means neither of you can report a no-show», beim Videocall
+  mit dem Satz zur Ausnahme. Das Formular zeigt «Accept this change», wenn es genau die offene Änderung der anderen
+  Person enthält, sonst den Hinweis, dass sie ersetzt wird und die Person eine Mail bekommt.
+- `app/services/email.py`, `app/api/setup.py`: Fokus und Vorbereitung nur noch «changed, on the session page»;
+  ersetzt die Änderung die offene der anderen Person, sagt deren Mail «It replaces the change you proposed».
+- `app/api/call.py`, `frontend/src/pages/call.tsx`, `app/schemas.py`: neue Route `call-check` für die Vorschau,
+  dieselben Prüfungen ohne Token und ohne Beitritt; das Token erst bei «Join».
+- `app/api/call.py`, `app/api/slots.py`: Das Token sperrt zuerst die Person; `lock_student` nimmt
+  `FOR NO KEY UPDATE`.
+- Tests: neue Fälle in `tests/api/test_setup_freeze.py` (darunter eine Tabelle der Regel), ein Test der Vorschau
+  in `tests/api/test_call.py`, ein Postgres-Test gegen den Deadlock; Doku (Threat Model A11, A12 und Zeile zu #54,
+  `calendar.md`, Testplan, Plan, ADR-0006).
+
+**Was ich geprüft oder korrigiert habe:**
+- CS 2 schlug für den Deadlock nur «zuerst `lock_student`» im Token vor. Dieselbe Reihenfolge (Buchung, dann
+  Fremdschlüssel auf `users`) haben auch Zustimmung, Vorschläge und Bewertung, und `FOR UPDATE` blockiert die
+  `KEY SHARE` der Prüfung eines Fremdschlüssels. Darum zusätzlich `FOR NO KEY UPDATE`, das zwei `lock_student`
+  weiter nacheinander laufen lässt. Das Token braucht trotzdem die Person zuerst: Es ändert ihre Zeile (Hinweis zu
+  Zoom). Der Postgres-Test hält beide Personen wie das Annehmen und nimmt dann die Buchung: ohne den jeweiligen Fix
+  rot.
+- Die Vorschau brauchte vom Token nur den Vornamen; `call-check` gibt ihn zurück.
+- Für die Mail habe ich den ersten Vorschlag von CS 2 genommen (nichts zitieren) statt `looks_like_link` auf
+  Fokus und Vorbereitung: So bleiben Links zur Vorbereitung auf der Seite erlaubt, und auch Text ohne Link kommt
+  nicht als Mail der App.
+- Gegenproben: 10 Mutanten auf SQLite, 2 auf Postgres. Drei blieben zuerst grün (Ausnahme ohne Videocall, auch
+  wenn die beendende Person beitrat, «replaces» auch bei der eigenen Änderung); danach Tabellentest, Vergleich
+  der Meldungen statt nur des Status und ein Fall mehr: alle rot.
+- Im Browser (eigene, danach gelöschte Datenbank, Platzhalter-Schlüssel): Dialog mit und ohne Videocall, «Accept
+  this change» nimmt Bens Änderung an, die Call-Seite ruft bis zur Vorschau nur `call-check` auf und speichert
+  keinen Beitritt, erst «Join the call» holt das Token. Beim ersten Tippen landete der Link im Feld «Focus»
+  (Koordinaten aus dem verkleinerten Screenshot); korrigiert, bevor ich abschickte.
+- 1182 Tests auf SQLite, 46 auf Postgres grün; ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von CS 2 zu #62, die Kleinigkeiten im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** «PR 62 wurde soeben neu reviewed, bitte kleine punkte noch umsetzen und dann auch mergen.»
+Luggias approved und nannte zwei Kleinigkeiten: Ablehnen oder Zurückziehen einer Änderung, die es nicht mehr
+gibt, antwortet 200 statt 409 `CHANGE_GONE` wie das Annehmen; die Migration muss nach dem ersten Merge umgehängt
+werden.
+
+**Was zurückkam:**
+- `main` nach #68 gemergt (keine Konflikte), Migration `8c4f1a7e2d63` hängt an `c5f2a9e7d3b1`.
+- `app/api/setup.py`: `drop_setup_proposal` liest die offene Änderung wie das Annehmen (`open_setup_proposal`)
+  und gibt 409 `CHANGE_GONE`, wenn keine offen ist; der Text sagt jetzt «accepted, withdrawn or lapsed
+  meanwhile».
+- `frontend/src/lib/slots.ts`, `frontend/src/pages/session.tsx`: Nach dem Fehler lädt die Seite das Setup neu,
+  und die Karte verschwindet samt Fehlermeldung, auch schon beim Annehmen. Ist danach keine Änderung mehr offen,
+  zeigt die Seite die Meldung an Stelle der Karte (`onGone`), bis wieder eine Änderung kommt.
+- Ein Test für die drei Fälle (nach dem Annehmen, nach dem Zurückziehen, nach dem Beginn); Doku in
+  `calendar.md`, Test-Plan und Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenprobe: mit 200 wie vorher ist der neue Test rot.
+- Dass 409 allein nicht reicht, sah ich erst am Frontend: Der Hinweis stand in der Karte, die beim Neuladen
+  verschwindet. Darum die Meldung ausserhalb der Karte.
+- ruff, oxlint und `tsc` sauber; die Tests auf SQLite im Hook, Migration und `tests/db` auf einer eigenen
+  Postgres-Datenbank.

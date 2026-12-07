@@ -96,8 +96,13 @@ def _active_booking(slot_id: int):
 
 
 def lock_student(db, student_id: int) -> None:
-    """Serialise the actions of one student (Postgres; SQLite has no row locks)."""
-    db.execute(select(User.id).where(User.id == student_id).with_for_update())
+    """Serialise the actions of one student (Postgres; SQLite has no row locks). FOR NO KEY
+    UPDATE, which two of these still wait for, but a foreign key check does not: a route that
+    locks a booking and then adds a row naming the student (an agreement, a proposal, a join of
+    the call, a rating) would otherwise wait for this lock while holding the booking, and
+    accepting a new time, which holds both students and then locks the booking, for that route:
+    a deadlock, and a 500 for one of the two (re-review of #62 by CS 2)."""
+    db.execute(select(User.id).where(User.id == student_id).with_for_update(key_share=True))
 
 
 def clash(
