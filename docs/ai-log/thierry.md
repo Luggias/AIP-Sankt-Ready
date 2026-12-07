@@ -2006,6 +2006,62 @@ Vorschläge, dazu zwei Punkte aus der ersten Freigabe.
 heraus und blieb grün: Die Schätzung teilte dann durch 0 und lehnte so trotzdem ab. Richtig ist der Vergleich mit
 der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 
+## 2026-12-02: Review von PR #47 und Antworten auf Einladungen (#46, Branch `cs1/noreply-mx`)
+
+**Prompt (gekürzt):** «review pr 47», dann «comment with all the findings so lukas can fix», dann «check issue
+#46 and fix it». Auf die Frage nach dem Weg: «I want to forward the email via the MX entry», nach dem Blick ins
+Metanet-Panel «Forward Email (US)», dann «Drop instead of forward», «Only noreply@».
+
+**Was zurückkam:**
+- **#47:** `/code-review` (xhigh), vier Punkte als Review CS 1 auf `470d3f6` kommentiert; der wichtigste: die
+  Mail zum Update des Setups sagt nicht, dass keine Antwort nötig ist.
+- **#46:** Mit `dig` bestätigt, dass `sanktready.ch` keinen MX hat. Verworfen: Brevo Inbound (die Domain muss
+  sich vom Absender unterscheiden), ein Empfang in Azure (kein VNet, also kein Port 25), Metanet (im Panel nur
+  DNS-Einträge, Weiterleitung nur mit Business Mail), Cloudflare (Nameserver wechseln, mit DNSSEC).
+- Bei Metanet zwei MX (`mx1`/`mx2.forwardemail.net`, Priorität 0) und den TXT `forward-email=/^noreply$/:!`
+  eingetragen, sonst nichts geändert; die Zone vorher als BIND-Export gesichert.
+- Runbook (DNS-Tabelle, NFR-5, Bild, DNSSEC-Stand) und Threat Model (Zeile in Abschnitt 3, Abwägung in 6).
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst entschieden: verwerfen statt weiterleiten, nur `noreply@`. Weiterleiten hätte die Zieladresse im
+  öffentlichen TXT-Eintrag gezeigt und die Antworten in ein Postfach gelegt.
+- Alle drei Nameserver liefern die neuen Einträge, DNSSEC prüft weiter (`ad` über 1.1.1.1). Der DS-Eintrag steht
+  jetzt bei der Registry, das Runbook sagte noch «kein DS».
+- Ein SMTP-Gespräch bis `RCPT` (ohne Inhalt): Forward Email antwortet für `noreply@` mit 250, aber auch für eine
+  erfundene Adresse. Es entscheidet also erst nach dem Inhalt.
+- Selbst getestet: Eine Mail an `noreply@` kam nicht zurück. Das allein beweist nichts, denn mit dem alten,
+  noch gecachten «kein MX» hätte der Server ebenfalls still einen Tag lang wiederholt. Darum als Gegenprobe eine
+  Mail an `test-46@`: Sie kam nach wenigen Minuten mit `550 5.1.1 … does not exist` zurück, also erreicht die
+  Mail Forward Email und nicht mehr die App.
+
+**Gelernt:** Ein MX leitet nicht weiter, er nennt nur den Server, der annimmt; ohne MX versuchen Mailserver den
+A-Eintrag. Und «verwerfen» heisst trotzdem, dass der fremde Server die ganze Mail zuerst empfängt.
+
+## 2026-12-02: Weekly, Entscheide und Issues #49 bis #55
+
+**Prompt (gekürzt):** Die Entscheide der Gruppe zu drei Punkten meiner Liste für die Sitzung, dazu 18 Punkte aus dem
+Weekly: «Strukturiere das bitte in zusammenhängende und ready-to-implement Issues (weniger besser als mehr, eine
+Person sollte independently an einem Issue arbeiten können), frag mich alles, was noch unklar ist».
+
+**Was zurückkam:**
+- Der Code zu jedem Punkt auf `main` gelesen, dann elf Fragen in drei Runden: Schnitt, Navigation, Punkte beim
+  Löschen eines Kontos, früher beenden, Upload, Performance ohne Score, Inhalt des Hovers, Empfehlungen, Anzahl
+  Kalender, Ort der Entscheide und Punkt 5 (Slots blockieren), den ich nicht erwähnt hatte.
+- Sieben Issues (#49 bis #55), je mit Verhalten, betroffenen Dateien, «Fertig, wenn» und Überschneidungen.
+- Entscheide im Threat Model und in `docs/calendar.md`: Der Container bleibt bei 0,5 GiB; Slots blockieren und
+  Registrierung mit erfundenen Adressen sind akzeptiert, ohne Turnstile; die Lösung zu #46 ist bestätigt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorgeschlagen war, Calendar und Ratings ins Account-Menü zu nehmen. Entschieden habe ich: Ratings in die
+  Hauptleiste, Calendar ins Account-Menü.
+- Die übrigen Vorschläge übernommen: höchstens 3 Kalender, PDFs in Postgres, ein Kriterium als Pflicht,
+  Empfehlungen nach festen Regeln, Punkte bleiben nach dem Löschen, solange sie zählen.
+
+**Fehler / Debugging (vom Agent gefunden):** Drei Sätze im Entwurf stimmten nicht mit dem Code und wurden vor dem
+Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, nicht nur gekürzt. Der Tick liest
+die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
+(`role="checkbox"`).
+
 ## 2026-12-02: Issue #49, Publish slots: Track und Sprachen pro Slot (Branch `cs1/publish-slots`)
 
 **Prompt (gekürzt):** Fang mit #49 an. Danach: Doku und KI-Log nachführen, committen, pushen und den PR
@@ -2103,6 +2159,34 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
   über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
   geändert.
 
+## 2026-12-03: Review CS 2 zu #48 (Forward Email)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
+ab» stimmt nicht (`RCPT TO` gibt für jede Adresse 250), dazu drei Fragen: was eine Antwort enthält, die Grundlage
+für die USA, `postmaster@`.
+
+**Was zurückkam:**
+- Im öffentlichen Quellcode von Forward Email nachgelesen, wo die 550 entsteht: in
+  `helpers/get-forwarding-addresses.js` («does not exist»), als Antwort auf `DATA` in derselben Verbindung
+  (`helpers/on-data.js`). Im Weg für eingehende Mail gibt es keinen eigenen Bounce, und `postmaster@` hat keine
+  Ausnahme.
+- Die GDPR-Seite und das DPA von Forward Email gelesen: kein DPF für Forward Email selbst genannt, das DPA hat die
+  Standardvertragsklauseln mit Zusatz für das DSG und gilt laut der Seite mit den Terms.
+- Runbook (NFR-5: Inhalt einer Antwort, Grundlage; MX-Punkt: Ablauf, kein Backscatter, `postmaster@`), Threat
+  Model (Abschnitt 3 und 6), `plan-cs2.md` neben der Brevo-DPA.
+
+**Was ich geprüft oder korrigiert habe:**
+- «sofort» war mein Fehler: Ich hatte den Bounce nach Minuten selbst gesehen und trotzdem «sofort» geschrieben.
+- Was Outlook in einer Antwort mitschickt, liess sich nicht prüfen, weil die Antworten nirgends ankommen. Darum
+  steht im Runbook alles aus der Einladung (`_event` und `_description` in `app/services/calendar.py`) als
+  schlimmster Fall, nicht eine Vermutung über Outlook.
+- Die offizielle DPF-Liste lädt nur in einem sichtbaren Browser; geprüft ist darum nur, was Forward Email selbst
+  angibt, und so steht es in der Doku.
+
+**Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
+Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
+Absender).
+
 ## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
 
 **Prompt (gekürzt):** map track and languages in to_domain_slot in #59
@@ -2166,6 +2250,51 @@ der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
 - Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
   `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
 
+## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die zweite Review CS 2 («changes requested»): Das Runbook sagt unter
+NFR-5 noch «Alle personenbezogenen Daten liegen in der EU» und «Nur der Mailversand läuft über Brevo», der Wortlaut für
+den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitten im Satz. Dazu der Hinweis, dass
+`MAIL_REPLY_TO` in Produktion gesetzt sein und nicht auf `sanktready.ch` zeigen soll.
+
+**Was zurückkam:**
+- Runbook, NFR-5: Ausnahmen beim ersten Punkt (Forward Email und Zoom), beim Mailversand, dass Mail an `noreply@`
+  an Forward Email geht, auch eine Antwort, deren Client `Reply-To` nicht beachtet.
+- ADR-0006: Satz zur «einzigen Stelle» als Stand beim Entscheid markiert, Wortlaut für den Report mit den Antworten
+  auf Einladungen ergänzt.
+- `plan-cs2.md`: «Akzeptiert» statt `[x]`, weil das DPA nie angenommen wurde; der Satz endet jetzt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der halbe Satz in `plan-cs2.md` war mein Fehler aus der letzten Runde.
+- Die Einstellung in Azure liess sich nicht lesen: Der Auto-Modus verbot die Abfrage der Produktion aus einem
+  Review-Hinweis heraus. Das prüft Thierry selbst.
+- Die Branch-Arbeit lief in einem eigenen Worktree, weil der Ordner auf einem anderen Branch einer anderen Session stand.
+
+**Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
+für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
+
+## 2026-12-05: `MAIL_REPLY_TO` bleibt leer (Hinweis der zweiten Review CS 2 zu #48)
+
+**Prompt (gekürzt):** Was für #48 noch zu prüfen ist und wozu die Antwortadresse dient; danach der Entscheid «Leer
+lassen und in #48 dokumentieren».
+
+**Was zurückkam:**
+- Abfrage in Azure, nur lesend und nur mit der Domain im Ergebnis: `MAIL_REPLY_TO` ist in Produktion gesetzt, aber
+  leer; `MAIL_FROM` ist `noreply@sanktready.ch`.
+- Ohne `Reply-To` geht jedes «Antworten» auf eine Mail der App an `noreply@`. Vor #48 kam es nach einem Tag als
+  unzustellbar zurück; mit #48 nimmt Forward Email es an, und niemand liest es, ohne Bounce. Antworten im Kalender
+  betrifft das nicht: Organisator der Einladung ist `MAIL_FROM`.
+- Doku: Runbook (NFR-5, Tabelle «Konfiguration der Container App»), Threat Model Abschnitt 6 (neuer Punkt), ADR-0006
+  (Text und Wortlaut für den Report), `plan-cs1.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Code nachgesehen, dass der Organisator `MAIL_FROM` ist; der Eintrag im AI-Log von CS 2 (Organisator ist
+  `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
+- Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
+  den Report nennt jetzt die Antworten auf Mails der App.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
+  gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+
 ## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
 
 **Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
@@ -2197,6 +2326,31 @@ der Freigabe, 3 kleine, eine Notiz).
 - Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
 - Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
   Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
+
+## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #48 approved, mit drei Textpunkten vor dem Merge und vier kleinen.
+
+**Was zurückkam:**
+- **«Nur im Speicher»:** Forward Email bewahrt Fehler-Logs (4xx/5xx) 7 Tage auf, mit Envelope und Headern. Jede
+  Mail an eine andere Adresse als `noreply@` bekommt 550 und liegt so mit Absender, Empfänger und Betreff dort.
+  Runbook, Threat Model und der Wortlaut für den Report (ADR-0006) sagen das jetzt.
+- **Grundlage für die USA:** Forward Email ist nicht DPF-zertifiziert, die Server laufen vor allem bei DataPacket,
+  DigitalOcean und Vultr (ebenfalls nicht), und das DPA gilt für den «Customer» mit Terms. Ohne Konto greift
+  keine Grundlage; überall als Restrisiko benannt, auch in `plan-cs2.md`.
+- **Datum des Entscheids:** Nur der MX ist im Weekly vom 2.12. bestätigt; DPF, DPA und `MAIL_REPLY_TO` als
+  Entscheid CS 1, im nächsten Weekly zu bestätigen.
+- Klein: SPF und DMARC im Runbook als offen (live nachgesehen: kein SPF, `p=none`), Diagramm «Antwort an
+  noreply@», NFR-5-Zeile im Threat Model mit den Ausnahmen Zoom und Forward Email, «Turnstile offen» und das
+  Datum im Runbook nachgeführt, hier im KI-Log «nach #66».
+
+**Was ich geprüft habe (vom Agent):** Die Angaben der Review gegen die Seiten von Forward Email gelesen
+(Datenschutzerklärung, GDPR, DPA). Sie stimmen, bis auf zwei Stellen: «Denver» steht dort nirgends, und
+IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum so.
+
+**Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
+App prüfen.
 
 ## 2026-12-07: Review von CS 2 zu #60, alle Punkte im PR (Branch `cs1/calendar-sources`)
 
