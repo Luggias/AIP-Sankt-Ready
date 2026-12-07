@@ -2369,7 +2369,8 @@ für die Prüfung unter Sperre).
 - Die Szene «knapp unter SLOW» aus der Review fängt eine Grenze pro Person für langsame Kalender nicht; deshalb
   die Runde pro Person, im Bedrohungsmodell begründet.
 - Das Edit-Werkzeug schrieb `\u…`-Escapes als unsichtbare Zeichen in Code und Tests; mit einem Skript wieder als
-  Escapes geschrieben und mit `grep -P` geprüft.
+  Escapes geschrieben und mit einem kleinen Python-Skript geprüft (hier stand zuerst «mit `grep -P`»; das
+  grep von macOS kennt `-P` nicht, korrigiert bei der Review von #62).
 - Gegenproben, alle rot: 15 Mutanten (u. a. Host nicht klein, `:443` behalten, Pfad klein, alte Links nicht
   normalisiert, Format-Zeichen erlaubt, Länge vor den Leerzeichen, Namen mit Schreibweise verglichen, Umbenennen
   ohne Prüfung, eine Mail pro Kalender, ohne Runde pro Person) und unter der Sperre nur die Anzahl geprüft.
@@ -2420,3 +2421,44 @@ Teams-Meeting, Punkte und Umbruch der Mails, zwei Punkte zur Seite).
   Zeit aktiv, zurück auf die alte Zeit wieder deaktiviert; Hinweis «nobody gets a blacklist point»; «End session
   for both» führt zur Bewertung, die Seite sagt «ended by you», bei Anna «ended by Ben», der Call «has
   ended», in der Übersicht unter «Past sessions».
+
+## 2026-12-07: Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #62 mit verlangten Änderungen (früheres Ende
+als Ausweg aus einem No-Show, Token nach einer Verschiebung oder ohne Videocall, «Token = beigetreten» im Threat
+Model, Wettlauf zwischen Token und Meldung, Blacklist zu oft «vorläufig», Test mit rohem `UPDATE`, dieselbe
+Änderung als Annehmen, zwei Punkte zu den Mails).
+
+**Was zurückkam:**
+- Zuerst `cs1/session-proposals` nach der Review von #61 hereingeholt: Konflikte in `app/schemas.py`,
+  `app/services/email.py`, `frontend/src/pages/session.tsx`, im Test zum Beenden und in der Doku; beide Seiten
+  bleiben.
+- `app/api/ratings.py`: Wer die Session vor 15 Minuten nach Beginn beendet hat, kann keinen No-Show melden; gegen
+  diese Person geht eine Meldung (`ended_by`). Die Bewertung sperrt die Buchung wie das Token.
+- `app/api/blacklist.py`: «vorläufig» nur, solange gegen die Person selbst eine Meldung möglich ist.
+- `app/api/session_changes.py`: Eine Verschiebung löscht die Beitritte und verwirft eine offene Änderung am Setup;
+  die Mail zur neuen Zeit sagt es.
+- `app/api/setup.py`: Eine Änderung ohne Videocall, direkt oder angenommen, löscht die Beitritte; dieselbe Änderung
+  wie die offene der anderen Person nimmt sie an. `active_session` sperrt nur die Buchung und liest den Slot danach
+  neu.
+- `app/services/email.py`: Die Mail zur Änderung sagt, was sich ändert (Art des Treffens, neuer Link oder Ort nur
+  als Hinweis auf die Session-Seite, Fokus und Vorbereitung als Zitat), dass sie bis zum Beginn offen ist, und ist
+  bei 72 umbrochen; Betreff «You accepted the change to the setup».
+- `frontend/src/pages/session.tsx`: Der Dialog «End session for both» vor 15 Minuten sagt «you cannot report a
+  no-show».
+- Tests: fünf neue in `tests/api/test_setup_freeze.py`, darunter die Verschiebung über den Weg der App statt eines
+  rohen `UPDATE slots`; zwei auf Postgres in `tests/db/test_nfr3_concurrency.py`; Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Punkt 3 (Token = beigetreten) stand schon unter «Rest akzeptiert» in A12; mit dem Beispiel 14:59 geschärft.
+- Der Postgres-Test «Token wartet auf eine Verschiebung» zeigte denselben Fehler wie die Ticks bei #61:
+  `active_session(lock=True)` sperrte mit einem Join und bekam nach dem Warten den Slot im alten Stand, das Token
+  galt also für den alten Beginn. Jetzt wie `jobs._slot_of`; der Mutant mit dem Join ist rot.
+- In der Mail zur Änderung stehen kein neuer Link und kein Ort, nur der Hinweis auf die Session-Seite: Wie bei der
+  Erinnerung von FR-9 bekommt niemand per Mail einen Link, den er nicht gesehen und angenommen hat.
+- Gegenproben, alle rot: 17 Mutanten auf SQLite (u. a. früheres Ende sperrt wieder beide, `ended_by` nicht an
+  Route, Übersicht oder Blacklist, Blacklist für beide, Verschiebung behält Beitritte oder Änderung, Änderung ohne
+  Call behält Beitritte, dieselbe Änderung ersetzt statt annimmt, Mail ohne Änderungen, mit neuem Link, nicht
+  umbrochen, alter Betreff) und 2 auf Postgres (Bewertung ohne Sperre, Slot aus dem Join der Sperre).
+- Im Eintrag zur Review von #60 stand «mit `grep -P` geprüft»; das grep von macOS kennt `-P` nicht, geprüft hatte
+  ich mit einem kleinen Python-Skript. Dort korrigiert.

@@ -297,6 +297,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             setup,
             start=slot.start,
             ended_at=booking.ended_at,
+            ended_by=booking.ended_by,
             joined=joined.get(booking.id, set()),
             against=partner.student_id,
         )

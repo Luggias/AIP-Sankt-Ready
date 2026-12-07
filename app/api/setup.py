@@ -15,8 +15,8 @@ How it works [CS 1, package E]:
   (``SetupProposal``) the partner accepts or declines; until then the agreed setup applies, so
   nobody escapes a no-show report or turns a late cancellation into FR-12's free one by changing
   the setup shortly before. Also for bookings made less than 24 h ahead, once both agreed. One open
-  change per session, a new one replaces it; it lapses at the start. Accepted, it becomes the
-  setup both agreed to.
+  change per session, a new one replaces it; it lapses at the start or with a move (#54). Accepted,
+  or proposed by the partner exactly as it is open, it becomes the setup both agreed to.
 
 Cancelling a session (FR-10) is in bookings.py.
 
@@ -44,6 +44,7 @@ from app.models import (
     Booking,
     BookingSetup,
     BookingStatus,
+    CallJoin,
     Profile,
     SessionProposal,
     SetupAgreement,
@@ -65,6 +66,7 @@ from app.services.email import (
     get_email_sender,
     setup_accepted_mail,
     setup_changed_mail,
+    setup_changes,
     setup_proposal_mail,
 )
 
@@ -82,17 +84,29 @@ NO_CALL = "The video call in Sankt Ready is not available. Paste a meeting link 
 
 def active_session(db, booking_id: int, user_id: int, lock: bool = False) -> tuple[Booking, Slot]:
     """The active booking with its slot, if the user takes part; otherwise 404."""
-    query = (
-        select(Booking, Slot)
-        .join(Slot, Slot.id == Booking.slot_id)
-        .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
-    )
-    if lock:  # read again, not from the session's cache: a change may have come in between
-        query = query.with_for_update(of=Booking).execution_options(populate_existing=True)
-    row = db.execute(query).first()
-    if row is None or user_id not in (row.Booking.booker_id, row.Slot.owner_id):
+    active = (Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
+    if lock:
+        # Read again, not from the session's cache: a change may have come in between. The slot
+        # in a query of its own, after the lock: a query that waited for the lock returns the
+        # other rows of a join as they were when it began (Postgres; jobs._slot_of, review of
+        # #61), so a call token waiting for a move would see the old start (review of #62 by CS 2).
+        fresh = {"populate_existing": True}
+        booking = db.scalar(
+            select(Booking).where(*active).with_for_update().execution_options(**fresh)
+        )
+        slot = None
+        if booking is not None:
+            slot = db.scalar(
+                select(Slot).where(Slot.id == booking.slot_id).execution_options(**fresh)
+            )
+    else:
+        row = db.execute(
+            select(Booking, Slot).join(Slot, Slot.id == Booking.slot_id).where(*active)
+        ).first()
+        booking, slot = (None, None) if row is None else (row.Booking, row.Slot)
+    if booking is None or slot is None or user_id not in (booking.booker_id, slot.owner_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, NOT_FOUND)
-    return row.Booking, row.Slot
+    return booking, slot
 
 
 # Work or school accounts, personal accounts, and the newer address for work or school links
@@ -275,17 +289,19 @@ def save_setup(
         db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
     )
     if setup is not None and changed and frozen(booking, slot, agreed, now):
-        return _propose_change(db, mailer, booking, slot, fields, user.id, now)
+        return _propose_change(db, mailer, booking, slot, setup, fields, user.id, now)
     if setup is None:
         setup = BookingSetup(booking_id=booking.id, **fields, updated_at=now)
         db.add(setup)
     elif changed:
+        if setup.video_call and not fields["video_call"]:
+            drop_call_joins(db, booking.id)
         for key, value in fields.items():
             setattr(setup, key, value)
         setup.updated_at = now  # a new version: who agreed before has to agree again
         db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
-        # A change proposed to the frozen setup (e.g. before #54 moved the session) is overtaken
-        db.execute(delete(SetupProposal).where(SetupProposal.booking_id == booking.id))
+        # No change waits here: one waits only while frozen, and a move drops it (#54, review of
+        # #62 by CS 2); accepting it deletes it.
     claimed: list[int] = []
     students = (slot.owner_id, booking.booker_id)
     if changed:
@@ -395,19 +411,24 @@ def _propose_change(
     mailer: EmailSender,
     booking: Booking,
     slot: Slot,
+    setup: BookingSetup,
     fields: dict,
     user_id: int,
     now: datetime,
 ) -> SetupOut:
     """A12: the setup is frozen, so the change waits for the partner (see the top). It replaces
-    an open change of either student; the same change again sends no second mail."""
+    an open change of either student; the same change again sends no second mail. The same
+    change as the partner's open one accepts it (review of #62 by CS 2): replacing it would ask
+    the partner to accept their own change."""
     if not (fields["location"] or fields["video_call"]):
         need = "a meeting link" if fields["online"] else "a place"
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"The change needs {need}.")
     proposal = db.get(SetupProposal, booking.id)
-    mine = proposal is not None and proposal.proposer_id == user_id
-    if mine and all(getattr(proposal, key) == value for key, value in fields.items()):
+    same = proposal is not None and all(getattr(proposal, k) == v for k, v in fields.items())
+    if same and proposal.proposer_id == user_id:
         return setup_out(db, booking, slot, user_id)
+    if same:  # still open: the setup is frozen, so the session has not started (save_setup)
+        return _apply_change(db, mailer, booking, slot, setup, proposal, user_id, now)
     if proposal is None:  # changed in place, not deleted and added (as in session_changes.py)
         proposal = SetupProposal(booking_id=booking.id)
         db.add(proposal)
@@ -415,6 +436,7 @@ def _propose_change(
         setattr(proposal, key, value)
     proposal.proposer_id = user_id
     proposal.created_at = now
+    changes = setup_changes(setup, proposal)  # what the mail lists, before the commit expires them
     db.commit()
 
     partner_id = booking.booker_id if user_id == slot.owner_id else slot.owner_id
@@ -423,6 +445,7 @@ def _propose_change(
         db.get(Profile, user_id).name,
         slot.start,
         calendar.session_link(booking.id),
+        changes,
     )
     release(db)  # nothing held while it is counted and sent (db.release)
     session_mail.send(mailer, mail, sender=user_id, kind="invitation", booking_id=booking.id)
@@ -470,12 +493,37 @@ def accept_setup_proposal(
         raise HTTPException(status.HTTP_409_CONFLICT, CHANGE_GONE)
     if proposal.video_call and not setup.video_call and not get_settings().video_call_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, NO_CALL)
+    return _apply_change(db, mailer, booking, slot, setup, proposal, user.id, now)
+
+
+def drop_call_joins(db, booking_id: int) -> None:
+    """A12 (review of #62 by CS 2): who got a token for the video call before it was dropped from
+    the setup, or before the session moved (#54), did not join the call that counts now; a later
+    token is kept again (call.py)."""
+    db.execute(delete(CallJoin).where(CallJoin.booking_id == booking_id))
+
+
+def _apply_change(
+    db,
+    mailer: EmailSender,
+    booking: Booking,
+    slot: Slot,
+    setup: BookingSetup,
+    proposal: SetupProposal,
+    user_id: int,
+    now: datetime,
+) -> SetupOut:
+    """A12: the partner's change to the frozen setup becomes the setup, agreed by both; both get
+    the updated calendar entry (FR-37). Under the lock of the booking, checked by the caller."""
+    proposer = proposal.proposer_id
+    if setup.video_call and not proposal.video_call:
+        drop_call_joins(db, booking.id)
     for key in SETUP_FIELDS:
         setattr(setup, key, getattr(proposal, key))
     setup.updated_at = now  # a new version, agreed by both right away
     db.execute(delete(SetupAgreement).where(SetupAgreement.booking_id == booking.id))
     db.flush()
-    db.add_all(SetupAgreement(booking_id=booking.id, student_id=s) for s in (proposer, user.id))
+    db.add_all(SetupAgreement(booking_id=booking.id, student_id=s) for s in (proposer, user_id))
     db.delete(proposal)
     booking.calendar_sequence += 1  # FR-37: the calendars take the new version
     students = (slot.owner_id, booking.booker_id)
@@ -485,23 +533,23 @@ def accept_setup_proposal(
     db.commit()
 
     link = calendar.session_link(booking.id)
-    for student in (proposer, user.id):  # who proposed it first
-        if student == user.id and student not in entries:
+    for student in (proposer, user_id):  # who proposed it first
+        if student == user_id and student not in entries:
             continue  # accepted it on the page; the feed shows the new setup by itself
         to = calendar.email_of(db, student)
         item = calendar.entry(db, booking, slot, student)
         invite = calendar.invitation(item, to) if student in entries else None
-        mail = setup_accepted_mail(to, item.partner, slot.start, link, student == user.id, invite)
+        mail = setup_accepted_mail(to, item.partner, slot.start, link, student == user_id, invite)
         release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
             mailer,
             mail,
-            sender=user.id,
+            sender=user_id,
             kind="invitation",
             booking_id=booking.id,
-            own=student == user.id,
+            own=student == user_id,
             entry=student in claimed,
         )
         if student in claimed and not sent:
             calendar.release_entry(db, booking.id, student, sequence)
-    return setup_out(db, booking, slot, user.id)
+    return setup_out(db, booking, slot, user_id)

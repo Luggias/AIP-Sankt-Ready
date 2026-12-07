@@ -748,9 +748,12 @@ def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, out
         page = setup_of(client, booking_id)
         assert page["call_available"] is False
         assert datetime.fromisoformat(page["call_closes_at"]) == datetime.fromisoformat(ended)
-        # A12: ended before a no-show could be reported (15 minutes after the start), so none
-        # can be (ratings.ENDED_EARLY); rating stays open
-        assert past["no_show_from"] is None
+        # A12: Ben ended it before a no-show could be reported (15 minutes after the start), so he
+        # cannot report one (ratings.ENDED_EARLY); Anna still can, against him (review of #62)
+        if client is ben:
+            assert past["no_show_from"] is None
+        else:
+            assert datetime.fromisoformat(past["no_show_from"]) == start + timedelta(minutes=15)
     assert ben.post(f"/api/bookings/{booking_id}/rating", json=GOOD).status_code == 201
 
     db.expire_all()  # the slot, the calendar entries and the mails stay as they were

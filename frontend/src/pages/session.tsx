@@ -757,7 +757,8 @@ function EndSession({ setup }: { setup: Setup }) {
   const [open, setOpen] = useState(false)
   const start = Date.parse(setup.start)
   if (setup.ended_at || now < start || now >= start + setup.duration_minutes * 60_000) return null
-  const early = now < start + NO_SHOW_DELAY_MS // A12: ended before then, nobody can report a no-show
+  // A12: who ends it before then cannot report a no-show; the partner still can (review of #62)
+  const early = now < start + NO_SHOW_DELAY_MS
 
   function change(next: boolean) {
     if (end.isPending) return
@@ -778,7 +779,7 @@ function EndSession({ setup }: { setup: Setup }) {
           {setup.video_call ? "The video call closes for both. " : ""}Then you rate{" "}
           {firstName(setup.partner.name)}. This cannot be undone.
           {early &&
-            " It is less than 15 minutes after the start: once it is ended, neither of you can report a no-show."}
+            " It is less than 15 minutes after the start: if you end it now, you cannot report a no-show."}
         </AlertDialogDescription>
         <FormError>{end.isError && errorMessage(end.error)}</FormError>
         <div className="flex flex-wrap justify-end gap-2">

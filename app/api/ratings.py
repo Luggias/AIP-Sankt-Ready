@@ -54,14 +54,16 @@ NO_VIDEO_CALL = (
 
 
 # A12 (after #54): a student who got a token for the video call before a no-show could be reported
-# cannot be reported, and a session ended for both before then has no no-show at all. Both from
+# cannot be reported, and who ended the session for both before then cannot report one (the false
+# no-show of #54). Against the one who ended it, a report stays possible: otherwise ending it would
+# be a way out of a no-show, cheaper than a late cancellation (review of #62 by CS 2). Both from
 # FR-26's moment, 15 minutes after the start (BWL 3's NO_SHOW_DELAY).
 PARTNER_JOINED = (
     "A no-show cannot be reported: your partner joined the video call in Sankt Ready. You can "
     "still rate the session."
 )
 ENDED_EARLY = (
-    "A no-show cannot be reported: the session was ended before a no-show could be reported, "
+    "A no-show cannot be reported: you ended the session before a no-show could be reported, "
     "15 minutes after the start. You can still rate the session."
 )
 
@@ -74,22 +76,27 @@ def no_show_refusal(
     *,
     start: datetime | None = None,
     ended_at: datetime | None = None,
+    ended_by: int | None = None,
     joined: Collection[int] = (),
     against: int | None = None,
 ) -> str | None:
     """FR-26 with the rules above, or None when a report is allowed: both participants agreed to
     the current setup; it was possible to attend it (a video call in the app needs the Zoom keys,
-    security review); the session was not ended before a no-show could be reported; and the
-    student reported (``against``) did not join the video call before then (``joined``, from
-    joined_in_time). Without ``against``, whether either of the two can still be reported. The
-    keys are those of now, not of the session time (A12 in docs/threat-model.md)."""
+    security review); the student reporting did not end the session before a no-show could be
+    reported (``ended_by``, set together with ``ended_at``); and the student reported
+    (``against``) did not join the video call before then (``joined``, from joined_in_time).
+    Without ``against``, whether either of the two can still be reported. The keys are those of
+    now, not of the session time (A12 in docs/threat-model.md)."""
     if not {owner_id, booker_id} <= set(agreed):
         return NO_AGREED_SETUP
     if setup is not None and setup.video_call and not get_settings().video_call_enabled:
         return NO_VIDEO_CALL
-    if start is not None and ended_at is not None and ended_at < start + NO_SHOW_DELAY:
-        return ENDED_EARLY
     reportable = {owner_id, booker_id} if against is None else {against}
+    if start is not None and ended_at is not None and ended_at < start + NO_SHOW_DELAY:
+        # only the one who ended it early can still be reported (by the other)
+        reportable &= {ended_by}
+        if not reportable:
+            return ENDED_EARLY
     if reportable <= set(joined):
         return PARTNER_JOINED
     return None
@@ -138,7 +145,9 @@ def criteria() -> SubSheetOut:
 def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> RatingOut:
     """FR-13: the student rates the other participant of an active (not cancelled) session,
     from its start until 7 days after its end. Anyone else gets 404, like for other sessions."""
-    booking, slot = active_session(db, booking_id, user.id)
+    # Locked like the call token (review of #62 by CS 2): a token got just before FR-26's moment
+    # but committed after a no-show report would otherwise let that report through.
+    booking, slot = active_session(db, booking_id, user.id, lock=True)
     partner = slot.owner_id if user.id == booking.booker_id else booking.booker_id
     rating = d.Rating(
         booking_id=booking.id,
@@ -176,6 +185,7 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
             setup,
             start=slot.start,
             ended_at=booking.ended_at,
+            ended_by=booking.ended_by,
             joined=joined_in_time(db, [(booking.id, slot.start)]).get(booking.id, set()),
             against=partner,
         )

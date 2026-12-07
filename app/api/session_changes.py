@@ -22,7 +22,8 @@ Proposals [CS 1]:
   time; the mail says so, like a cancellation does. The
   reminders follow: FR-9's reminder and FR-12's reminder and deadline count from the new start
   (the deadline's mails paid ahead for the old one are given back). The setup and its agreements
-  stay: the time is not part of it.
+  stay: the time is not part of it. Tokens got for the call at the old time no longer count as a
+  join (A12), and an open change to the frozen setup lapses (review of #62 by CS 2).
 * An agreed cancellation cancels like FR-10, but without a point (BWL 2's cancellation_points with
   ``agreed_by_both``), also less than 24 h before the start. Who proposed it counts as the one who
   cancelled: the booker, and the slot is open again; the owner, and it is withdrawn. The normal
@@ -31,8 +32,9 @@ Proposals [CS 1]:
 
 Ending early: either student ends the session for both, between its start and its planned end
 (``bookings.ended_at``). The call then gives no token any more (call.py), and the pages count the
-session as past. Calendar entries and the slot stay as planned. A no-show can be reported only if
-the session was ended 15 minutes after the start or later (A12, ratings.ENDED_EARLY).
+session as past. Calendar entries and the slot stay as planned. Who ends it before a no-show could
+be reported (15 minutes after the start) cannot report one; the partner still can, against them
+(A12, ratings.ENDED_EARLY, review of #62 by CS 2).
 
 Mails, within the limits of session_mail.py: a proposal and a move count like a setup change
 (``invitation``), an agreed cancellation like a cancellation. Declining and ending send none.
@@ -53,6 +55,7 @@ from app.api.bookings import CANCEL_MAIL_ALWAYS
 from app.api.setup import (
     active_session,
     agreed_cancel_points,
+    drop_call_joins,
     has_teams_meeting,
     open_proposal,
     proposal_expires,
@@ -70,6 +73,7 @@ from app.models import (
     Profile,
     ProposalKind,
     SessionProposal,
+    SetupProposal,
     Slot,
 )
 from app.repositories import to_domain_slot
@@ -274,6 +278,14 @@ def _move(
     # The reminders follow the new time: FR-12 reminds and decides again, FR-9 reminds again.
     booking.setup_reminded_at = None
     booking.reminded_at = None
+    # A12 (review of #62 by CS 2): a token for the old time is no join to the new one (else it
+    # would protect from a no-show then), and an open change to the frozen setup was asked for
+    # the old time; it lapses, and the mail says so.
+    drop_call_joins(db, booking.id)
+    change = db.get(SetupProposal, booking.id)
+    change_lapsed = change is not None
+    if change is not None:
+        db.delete(change)
     db.delete(proposal)
     booking.calendar_sequence += 1  # FR-37: the calendars take the new time
     students = (slot.owner_id, booking.booker_id)
@@ -293,7 +305,15 @@ def _move(
         item = calendar.entry(db, booking, slot, student)
         invite = calendar.invitation(item, to) if student in entries else None
         mail = session_moved_mail(
-            to, item.partner, old_start, new_start, link, student == user_id, invite, teams=teams
+            to,
+            item.partner,
+            old_start,
+            new_start,
+            link,
+            student == user_id,
+            invite,
+            teams=teams,
+            change_lapsed=change_lapsed,
         )
         release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(

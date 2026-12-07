@@ -79,9 +79,9 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
 
 
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
-    """The end of the rating window of the student's last started session that can still be
-    reported as a no-show (ratings.no_show_allowed) and that not both have rated yet, since each
-    rates once (FR-14). None if there is none."""
+    """The end of the rating window of the student's last started session in which the student
+    can still be reported as a no-show (ratings.no_show_allowed) and that not both have rated yet,
+    since each rates once (FR-14). None if there is none."""
     both_rated = (
         select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
     )
@@ -105,14 +105,19 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
     windows = [
         slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
         for booking, slot, setup in rows
-        if no_show_allowed(  # either of the two: a report back may also drop a point (A11)
+        # Only a report against the student changes their points: also a report back (A11) needs
+        # one against them first, which was allowed then. Who joined the call in time, or whose
+        # partner ended the session early, stays as shown (review of #62 by CS 2).
+        if no_show_allowed(
             slot.owner_id,
             booking.booker_id,
             agreed.get(booking.id, set()),
             setup,
             start=slot.start,
             ended_at=booking.ended_at,
+            ended_by=booking.ended_by,
             joined=joined.get(booking.id, set()),
+            against=student_id,
         )
     ]
     open_ = [w for w in windows if w >= now]

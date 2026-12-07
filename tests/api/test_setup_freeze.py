@@ -5,17 +5,18 @@ Before: a change shortly before the start removed the partner's agreement, so no
 reported as a no-show, and after FR-12's deadline the tick cancelled the session without a point.
 Now a change to a setup both agreed to, within 24 h of the start, waits for the partner, and the
 agreed setup applies. A student who got a token for the video call before a no-show could be
-reported (15 minutes after the start) cannot be reported, and a session ended before then has no
-no-show at all.
+reported (15 minutes after the start) cannot be reported, and who ended the session before then
+cannot report one (review of #62 by CS 2: against them, a report stays possible).
 """
 
 from datetime import UTC, datetime, timedelta
 from itertools import product
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 from icalendar import Calendar
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
@@ -76,6 +77,21 @@ def setup_of(client: TestClient, booking_id: int) -> dict:
     return client.get(f"/api/bookings/{booking_id}/setup").json()
 
 
+def flat(text: str) -> str:
+    """A mail text without its line breaks: wrapping may break a sentence anywhere."""
+    return " ".join(text.split())
+
+
+def move(proposer: TestClient, accepter: TestClient, booking_id: int, start: datetime):
+    """#54: a new time, proposed and accepted (session_changes.py)."""
+    body = {"kind": "time", "start": start.isoformat()}
+    response = proposer.post(f"/api/bookings/{booking_id}/proposal", json=body)
+    assert response.status_code == 200, response.text
+    answer = {"created_at": response.json()["proposal"]["created_at"]}
+    response = accepter.post(f"/api/bookings/{booking_id}/proposal/accept", json=answer)
+    assert response.status_code == 200, response.text
+
+
 @pytest.fixture
 def agreed(client: TestClient, outbox: Outbox, monkeypatch):
     """Anna's slot in three days, booked by Ben; both agreed to LINK. The routes then see 23 hours
@@ -117,7 +133,11 @@ def test_a_change_within_24_hours_after_both_agreed_waits_for_the_partner(
     [mail] = outbox.mails  # to Anna only, without a calendar entry: nothing changed yet
     assert mail.to == ANNA and mail.calendar is None
     assert mail.subject == "Ben Beispiel proposes a change to the setup of your mock interview"
-    assert "applies until you accept it" in mail.text
+    text = flat(mail.text)
+    assert "applies until you accept it; the change is open until the start." in text
+    # what changes, without the new link (review of #62 by CS 2)
+    assert "What changes: Where: a new meeting link, on the session page." in text
+    assert OTHER["location"] not in mail.text
     db.expire_all()
     assert db.get(m.Booking, booking_id).calendar_sequence == sequence  # no new version
 
@@ -147,7 +167,8 @@ def test_accepting_the_change_makes_it_the_setup_both_agreed_to(
     first, second = outbox.mails  # who proposed it first, with the calendar entry
     assert (first.to, first.subject) == (BEN, "Anna Muster accepted your change to the setup")
     assert first.calendar is not None
-    assert (second.to, second.subject) == (ANNA, "Your calendar entry was updated")
+    # says what happened, also without a calendar entry (review of #62 by CS 2)
+    assert (second.to, second.subject) == (ANNA, "You accepted the change to the setup")
     for mail in (first, second):  # #47: the update can be declined, in the text and the entry
         assert email.NO_ANSWER in " ".join(mail.text.split())
         [entry] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
@@ -185,6 +206,58 @@ def test_the_mail_of_an_accepted_change_is_wrapped_like_the_setup_mail(monkeypat
         assert all(link in mail.text.splitlines() for mail in wrapped[2:])
 
 
+def setup_like(**fields) -> SimpleNamespace:
+    """The fields of a setup, for setup_changes."""
+    base = {"online": True, "video_call": False, "location": "", "focus": "", "preparation": ""}
+    return SimpleNamespace(**(base | fields))
+
+
+def test_the_mail_of_a_change_says_what_changes_and_is_wrapped(monkeypatch):
+    """Review of #62 by CS 2: the mail of a change to the frozen setup lists what changes, so the
+    partner can decide from it. Without the new link or place: like FR-9, nobody is sent one the
+    other has not accepted (the page shows it). Focus and preparation quoted, like FR-9. Wrapped at
+    72 like the other setup mails, the link on its own line."""
+    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
+    link = "https://sanktready.ch/sessions/12"
+    call_ = setup_like(video_call=True, focus="Cases", preparation="My CV")
+    room = setup_like(online=False, location="Room 01-012 https://evil.example", focus="Sizing")
+    changes = email.setup_changes(call_, room)
+    assert [flat(change) for change in changes] == [
+        "Where: in person instead of the video call in Sankt Ready. The new place is on the "
+        "session page.",
+        "Focus: > Sizing",
+        "Preparation: none any more.",
+    ]
+    zoom = setup_like(location="https://zoom.us/j/1")
+    assert flat(email.setup_changes(zoom, call_)[0]) == (
+        "Where: the video call in Sankt Ready instead of online, with a meeting link."
+    )
+    assert email.setup_changes(zoom, setup_like(location="https://zoom.us/j/2")) == [
+        "Where: a new meeting link, on the session page."
+    ]
+    there = setup_like(online=False, location="Room 1")
+    assert email.setup_changes(there, setup_like(online=False, location="Room 2")) == [
+        "Where: a new place, on the session page."
+    ]
+    assert email.setup_changes(call_, setup_like(video_call=True, location="x", focus="Cases")) == [
+        "Preparation: none any more."
+    ]
+
+    for name in ("Anna", "Anna-Maria Müller-Lüdenscheidt"):
+        mail = email.setup_proposal_mail("a@b.ch", name, start, link, changes)
+        with monkeypatch.context() as patch:
+            patch.setattr(email, "_wrap", lambda text: text)
+            before = email.setup_proposal_mail("a@b.ch", name, start, link, changes)
+        assert all(len(line) <= 72 for line in mail.text.splitlines()), mail.text
+        assert mail.text.split() == before.text.split(), mail.text  # the same words
+        assert mail.text.count("\n\n") == before.text.count("\n\n"), mail.text
+        assert "Müller-\n" not in mail.text and "Anna-\n" not in mail.text  # review of #33
+        assert (
+            link in mail.text.splitlines() and "evil" not in mail.text and "Room" not in mail.text
+        )
+        assert "open until the start" in flat(mail.text)
+
+
 def test_declining_withdrawing_or_no_answer_leave_the_agreed_setup(
     agreed, monkeypatch, outbox: Outbox
 ):
@@ -217,6 +290,26 @@ def test_a_new_change_replaces_the_old_and_only_the_version_seen_counts(
     assert accept(anna, booking_id, old).json()["detail"] == setup.CHANGE_CHANGED
     assert drop(ben, booking_id, old).json()["detail"] == setup.CHANGE_CHANGED
     assert accept(ben, booking_id, replaced).status_code == 200
+
+
+def test_the_same_change_as_the_partners_open_one_accepts_it(agreed, db: Session, outbox: Outbox):
+    """Review of #62 by CS 2: Anna saves exactly Ben's open change. That accepts it, instead of
+    replacing it, mailing Ben and asking him to accept his own change."""
+    anna, ben, booking_id, _ = agreed
+    sequence = db.get(m.Booking, booking_id).calendar_sequence
+    save(ben, booking_id, OTHER)
+    outbox.mails.clear()
+
+    response = save(anna, booking_id, OTHER)
+    assert response.status_code == 200, response.text
+    now = response.json()
+    assert now["location"] == OTHER["location"] and now["setup_proposal"] is None
+    assert now["agreed_by_me"] and now["agreed_by_partner"]
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).calendar_sequence == sequence + 1  # FR-37
+    assert db.scalar(select(m.SetupProposal)) is None
+    first = outbox.mails[0]  # who proposed it first, as when accepting on the page
+    assert (first.to, first.subject) == (BEN, "Anna Muster accepted your change to the setup")
 
 
 def test_what_a_change_to_the_frozen_setup_needs(agreed):
@@ -281,18 +374,26 @@ def test_changes_to_the_frozen_setup_stay_within_the_mail_limits(agreed, outbox:
     assert setup_of(anna, booking_id)["setup_proposal"]["location"] == "https://zoom.us/j/111"
 
 
-def test_a_direct_change_drops_a_change_that_waited(agreed, db: Session, monkeypatch):
-    """A change proposed to the frozen setup, then #54 moves the session two days later: the
-    setup is no longer frozen, and a direct change overtakes the one that waited."""
+def test_a_move_drops_an_open_change_to_the_frozen_setup(agreed, db: Session, outbox: Outbox):
+    """Review of #62 by CS 2, through the real move of #54 instead of an UPDATE: a change proposed
+    to the frozen setup was asked for the old time. It lapses with the move, and the mail of the
+    move says so. The setup both agreed to stays; two days later it is no longer frozen, so a
+    change replaces it directly."""
     anna, ben, booking_id, start = agreed
     save(ben, booking_id, OTHER)
-    slot_id = db.get(m.Booking, booking_id).slot_id
-    db.execute(update(m.Slot).values(start=start + timedelta(days=2)).where(m.Slot.id == slot_id))
-    db.commit()
-    assert setup_of(anna, booking_id)["setup_proposal"] is not None
-    changed = save(anna, booking_id, CALL | {"video_call": False, "location": "https://x.ch/m"})
-    assert changed.json()["setup_proposal"] is None
+    outbox.mails.clear()
+    move(ben, anna, booking_id, start + timedelta(days=2))
+
+    db.expire_all()
     assert db.scalar(select(m.SetupProposal)) is None
+    page = setup_of(anna, booking_id)
+    assert page["setup_proposal"] is None and page["location"] == LINK["location"]
+    assert page["agreed_by_me"] and page["agreed_by_partner"] and not page["setup_frozen"]
+    moved = [mail for mail in outbox.mails if "proposes" not in mail.subject]  # not the proposal
+    assert moved[0].subject == "Anna Muster accepted the new time"  # to Ben, who proposed it
+    assert all(flat(email.SETUP_CHANGE_LAPSED) in flat(mail.text) for mail in moved)
+    changed = save(anna, booking_id, CALL | {"video_call": False, "location": "https://x.ch/m"})
+    assert changed.json()["location"] == "https://x.ch/m"
 
 
 # --- joins to the call and the no-show ---------------------------------------------------------
@@ -369,19 +470,30 @@ def test_only_the_first_token_counts(running, db: Session, monkeypatch):
     assert joined.joined_at == start + timedelta(minutes=2)
 
 
-def test_a_session_ended_before_the_no_show_moment_has_no_no_show(
+def test_who_ended_the_session_before_the_no_show_moment_cannot_report_one(
     running, db: Session, monkeypatch
 ):
     """#54's rest risk: Ben ends the session 5 minutes after the start, before Anna joined, and
-    reports her. Ended before a no-show could be reported, nobody can be reported."""
+    reports her: refused. Against Ben a report stays possible (review of #62 by CS 2): otherwise
+    ending it would be a way out of a no-show, cheaper than a late cancellation (FR-10)."""
     anna, ben, booking_id, start = running
+    booking = db.get(m.Booking, booking_id)
+    ben_id, anna_id = booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id
     monkeypatch.setattr(session_changes, "utcnow", lambda: start + timedelta(minutes=5))
     assert ben.post(f"/api/bookings/{booking_id}/end").status_code == 200
-    for client in (anna, ben):
-        assert no_show(client) == (None, ratings.ENDED_EARLY)
-        response = rate(client, booking_id, no_show=True)
-        assert (response.status_code, response.json()["detail"]) == (422, ratings.ENDED_EARLY)
+    db.expire_all()  # the blacklist below reads the ended booking with this session
+
+    assert no_show(ben) == (None, ratings.ENDED_EARLY)
+    opens, why = no_show(anna)
+    assert datetime.fromisoformat(opens) == start + ratings.NO_SHOW_DELAY and why is None
+    now = datetime.now(UTC)  # only Ben can still get a point from this session
+    assert blacklist._provisional_until(db, anna_id, now) is None
+    assert blacklist._provisional_until(db, ben_id, now) is not None
+    response = rate(ben, booking_id, no_show=True)
+    assert (response.status_code, response.json()["detail"]) == (422, ratings.ENDED_EARLY)
     assert db.scalar(select(m.Point)) is None
+    assert rate(anna, booking_id, no_show=True).status_code == 201
+    assert db.scalar(select(m.Point.student_id)) == ben_id
 
 
 def test_a_session_ended_after_the_no_show_moment_keeps_the_no_show(
@@ -393,15 +505,76 @@ def test_a_session_ended_after_the_no_show_moment_keeps_the_no_show(
     assert rate(anna, booking_id, no_show=True).status_code == 201
 
 
-def test_the_blacklist_is_provisional_only_while_someone_can_be_reported(
+def test_the_blacklist_is_provisional_only_while_the_student_can_be_reported(
     running, db: Session, monkeypatch
 ):
+    """Review of #62 by CS 2: who joined the call in time cannot get a point from the session
+    any more, so their blacklist is no longer provisional, even while the partner can be."""
     anna, ben, booking_id, start = running
     booking = db.get(m.Booking, booking_id)
-    ids = (booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id)
+    ben_id, anna_id = booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id
     now = datetime.now(UTC)
-    assert all(blacklist._provisional_until(db, s, now) is not None for s in ids)
+
+    def provisional() -> tuple[bool, bool]:
+        return tuple(
+            blacklist._provisional_until(db, s, now) is not None for s in (anna_id, ben_id)
+        )
+
+    assert provisional() == (True, True)
     join(anna, booking_id, monkeypatch, start + timedelta(minutes=3))
-    assert all(blacklist._provisional_until(db, s, now) is not None for s in ids)  # Ben may be
+    assert provisional() == (False, True)  # Ben may still be reported, Anna not
     join(ben, booking_id, monkeypatch, start + timedelta(minutes=4))
-    assert all(blacklist._provisional_until(db, s, now) is None for s in ids)  # nobody now
+    assert provisional() == (False, False)
+
+
+def soon(db: Session, booking_id: int) -> datetime:
+    """The session of ``running`` moved to start in 5 minutes (directly, as for ``running``)."""
+    start = datetime.now(UTC).replace(microsecond=0) + timedelta(minutes=5)
+    slot_id = db.get(m.Booking, booking_id).slot_id
+    db.execute(update(m.Slot).values(start=start).where(m.Slot.id == slot_id))
+    db.commit()
+    return start
+
+
+def test_a_token_for_the_old_time_does_not_protect_after_a_move(running, db: Session, monkeypatch):
+    """Review of #62 by CS 2: Ben gets a token 5 minutes before the start, proposes to move the
+    session to tomorrow, and Anna accepts. The token was for the old time (#54 drops it). Tomorrow
+    Ben stays away, and Anna can report him."""
+    anna, ben, booking_id, _ = running
+    start = soon(db, booking_id)
+    join(ben, booking_id, monkeypatch, start - timedelta(minutes=5))
+    tomorrow = at_13(1)
+    move(ben, anna, booking_id, tomorrow)
+    db.expire_all()
+    assert db.scalar(select(m.CallJoin)) is None
+    monkeypatch.setattr(ratings, "utcnow", lambda: tomorrow + timedelta(minutes=20))
+    response = rate(anna, booking_id, no_show=True)
+    assert response.status_code == 201, response.text
+
+
+@pytest.mark.parametrize("path", ["accepted", "direct"])
+def test_a_token_does_not_protect_once_a_change_drops_the_video_call(
+    path, running, db: Session, monkeypatch
+):
+    """Review of #62 by CS 2: Ben gets a token 5 minutes before the start, then the setup changes
+    to in person. ``accepted``: Anna's change to the frozen setup, accepted by Ben. ``direct``:
+    only Anna had agreed, so not frozen; her change replaces the setup, and Ben agrees to it. Ben
+    then stays away from the room, and Anna can report him."""
+    anna, ben, booking_id, _ = running
+    start = soon(db, booking_id)
+    if path == "direct":
+        ben_id = db.get(m.Booking, booking_id).booker_id
+        db.execute(delete(m.SetupAgreement).where(m.SetupAgreement.student_id == ben_id))
+        db.commit()
+    join(ben, booking_id, monkeypatch, start - timedelta(minutes=5))
+    response = save(anna, booking_id, LINK | {"online": False, "location": "Room 01-012"})
+    assert response.status_code == 200, response.text
+    if path == "accepted":
+        assert accept(ben, booking_id, response.json()["setup_proposal"]).status_code == 200
+    else:
+        assert agree(ben, booking_id, response.json()["version"]).status_code == 200
+    db.expire_all()
+    assert db.scalar(select(m.CallJoin)) is None
+    monkeypatch.setattr(ratings, "utcnow", lambda: start + timedelta(minutes=20))
+    response = rate(anna, booking_id, no_show=True)
+    assert response.status_code == 201, response.text

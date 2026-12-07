@@ -23,6 +23,7 @@ import smtplib
 import ssl
 import textwrap
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from email.message import EmailMessage
@@ -810,16 +811,62 @@ def proposal_mail(
     return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
 
 
-def setup_proposal_mail(to: str, partner: str, start: datetime, link: str) -> Mail:
+_KINDS = {
+    "call": "the video call in Sankt Ready",
+    "link": "online, with a meeting link",
+    "place": "in person",
+}
+
+
+def _kind(setup) -> str:
+    return "call" if setup.online and setup.video_call else "link" if setup.online else "place"
+
+
+def setup_changes(old, new) -> list[str]:
+    """A12 (review of #62 by CS 2): what a change to the frozen setup changes, for its mail, from
+    the agreed setup to the proposed one (both with the fields of BookingSetup). A new link or
+    place is not in it: nobody is sent a link the other has not seen and accepted, as in FR-9's
+    reminder; the session page shows it. Focus and preparation as quoted text, like FR-9."""
+    out = []
+    before, after = _kind(old), _kind(new)
+    if before != after:
+        where = f"Where: {_KINDS[after]} instead of {_KINDS[before]}."
+        if after != "call":
+            where += f" The new {'link' if after == 'link' else 'place'} is on the session page."
+        out.append(_wrap(where))
+    elif after != "call" and old.location != new.location:
+        what = "meeting link" if after == "link" else "place"
+        out.append(_wrap(f"Where: a new {what}, on the session page."))
+    for label, key in (("Focus", "focus"), ("Preparation", "preparation")):
+        text = getattr(new, key)
+        if getattr(old, key) == text:
+            continue
+        if visible_text(" ".join(text.split())):
+            out.append(f"{label}:\n" + quoted(text, one_line=key == "focus"))
+        else:
+            out.append(f"{label}: none any more.")
+    return out
+
+
+def setup_proposal_mail(
+    to: str, partner: str, start: datetime, link: str, changes: Sequence[str] = ()
+) -> Mail:
     """A12: the setup both agreed to is frozen (less than 24 h before the start), so the partner's
-    change waits for the student; the agreed setup applies until they accept it."""
+    change waits for the student; the agreed setup applies until they accept it, at the latest
+    until the start. ``changes``: what it changes (setup_changes), so the student can decide from
+    the mail (review of #62 by CS 2). Wrapped at 72 like the other setup mails since #47."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
     body = (
-        f"{partner} proposes a change to the setup of your session on {_when(start)}\n"
-        "(Zurich time). The setup you both agreed on applies until you accept it.\n"
-        "Accept or decline it here:\n\n"
-        f"{link}\n"
+        _wrap(
+            f"{partner} proposes a change to the setup of your session on {_when(start)} "
+            "(Zurich time). The setup you both agreed on applies until you accept it; the change "
+            "is open until the start."
+        )
+        + "\n"
     )
+    if changes:
+        body += "\nWhat changes:\n" + "\n".join(changes) + "\n"
+    body += f"\nAccept or decline it here:\n\n{link}\n"  # not wrapped: a link stays in one piece
     return Mail(
         to=to,
         subject=f"{partner} proposes a change to the setup of your mock interview",
@@ -841,7 +888,8 @@ def setup_accepted_mail(
     needed."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
     if by_me:
-        subject = "Your calendar entry was updated"
+        # Says what happened: the mail may come without a calendar entry (review of #62 by CS 2)
+        subject = "You accepted the change to the setup"
         body = (
             _wrap(
                 f"you accepted {partner}'s change to the setup of your session on "
@@ -866,6 +914,11 @@ TEAMS_MEETING_MOVES = (
     "The Teams meeting for this session stays at the old time. If you created it, move it to the "
     "new time in Teams, so it moves for both of you; its link stays the same."
 )
+# A12: an open change to the frozen setup lapses with a move (review of #62 by CS 2)
+SETUP_CHANGE_LAPSED = (
+    "The open change to the setup lapsed with the move: the setup you both agreed on applies. "
+    "Propose the change again on the session page if it is still needed."
+)
 
 
 def session_moved_mail(
@@ -878,11 +931,13 @@ def session_moved_mail(
     calendar: CalendarPart | None,
     *,
     teams: bool = False,
+    change_lapsed: bool = False,
 ) -> Mail:
     """#54, FR-37: a proposed new time was accepted; both get the updated calendar entry. The
     one who proposed it learns that it was accepted. Like setup_changed_mail since #47: wrapped
     at 72, and the update says that no answer is needed. ``teams``: the setup is a Teams meeting,
-    which stays at the old time (review of #61 by CS 2), as a cancellation says too."""
+    which stays at the old time (review of #61 by CS 2), as a cancellation says too.
+    ``change_lapsed``: an open change to the frozen setup lapsed with the move (A12)."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
     if by_me:
         subject = "Your mock interview was moved"
@@ -904,6 +959,8 @@ def session_moved_mail(
         body += "\n" + _wrap(f"Your calendar entry is updated. {NO_ANSWER}") + "\n"
     if teams:
         body += "\n" + _wrap(TEAMS_MEETING_MOVES) + "\n"
+    if change_lapsed:
+        body += "\n" + _wrap(SETUP_CHANGE_LAPSED) + "\n"
     return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
 
 
