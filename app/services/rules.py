@@ -275,9 +275,65 @@ def sub_feedback_errors(
     """FR-13: messages for the student, [] if valid. BWL 3's check of the criteria, scores and
     comments for the session's format and the chosen track, then the app's own: the track must
     be one the rated student prepares for (domain/ does not know the profiles)."""
+    # require_score (#53, issue #58): the performance is the mean of the sheet's scores
     errors = ratings_blacklist.validate_sub_feedback(
-        no_show, track, points, slot_format=slot_format
+        no_show, track, points, slot_format=slot_format, require_score=True
     )
-    if track is not None and track.value not in rated_tracks:
+    # Without a profile or tracks (a deleted account, #52) any track of the sheet is fine: the
+    # rating needs one now (#53), so a check against nothing would refuse every rating.
+    if track is not None and rated_tracks and track.value not in rated_tracks:
         errors.append("Choose one of the tracks your partner prepares for.")
     return errors
+
+
+# #53: the domain's message speaks of four scores; the student gives three now, the performance
+# comes from the sheet (performance_of), whose own check says when it has no score. BWL 3's text is
+# no constant, so test_fr13_three_scores_from_1_to_5 fails if its wording changes.
+FOUR_SCORES = "All four scores must be whole numbers from 1 to 5."
+THREE_SCORES = "Punctuality, engagement and preparation must be whole numbers from 1 to 5."
+
+
+def rating_errors(errors: list[str], public_scores: list[int | None]) -> list[str]:
+    """#53: BWL 3's messages of validate_rating for a rating whose performance came from the
+    sheet. FOUR_SCORES becomes THREE_SCORES when one of the three is wrong; when only the
+    performance is missing it is dropped, since sub_feedback_errors reports the sheet."""
+    if FOUR_SCORES not in errors:
+        return errors
+    rest = [e for e in errors if e != FOUR_SCORES]
+    if all(isinstance(v, int) and 1 <= v <= 5 for v in public_scores):
+        return rest
+    return [*rest, THREE_SCORES]
+
+
+# #53: the ratings page. Means per criterion of the sheet and what to work on, by fixed rules
+# (no LLM, decision in the weekly of 2.12.2026), over all revealed ratings received.
+FOCUS_COUNT = 2  # the two weakest criteria
+FOCUS_MIN_SCORES = 2  # a criterion needs this many scores to be one of them
+FOCUS_COMMENTS = 3  # the newest comments shown with each
+
+
+def sheet_summary(
+    sheets: list[dict[str, dict]],
+) -> tuple[list[tuple[str, float, int]], list[tuple[str, float, int, list[str]]]]:
+    """Per criterion (key, mean, number of scores), the best mean first; and the FOCUS_COUNT
+    weakest with at least FOCUS_MIN_SCORES scores, the weakest first, each with up to
+    FOCUS_COMMENTS comments. ``sheets``: the sheets received, newest session first. A tie goes to
+    the criterion with more scores, then by its key, so the order never changes by chance."""
+    scores: dict[str, list[int]] = {}
+    comments: dict[str, list[str]] = {}
+    for sheet in sheets:
+        for key, point in sheet.items():
+            if key not in ratings_blacklist.SUB_CRITERIA:  # gone from the module: nothing to show
+                continue
+            score, comment = point.get("score"), point.get("comment")
+            if isinstance(score, int) and not isinstance(score, bool) and 1 <= score <= 5:
+                scores.setdefault(key, []).append(score)
+            if isinstance(comment, str) and comment:
+                comments.setdefault(key, []).append(comment)
+    stats = [(key, sum(given) / len(given), len(given)) for key, given in scores.items()]
+    stats.sort(key=lambda s: (-s[1], -s[2], s[0]))
+    weakest = sorted(
+        (s for s in stats if s[2] >= FOCUS_MIN_SCORES), key=lambda s: (s[1], -s[2], s[0])
+    )
+    focus = [(*s, comments.get(s[0], [])[:FOCUS_COMMENTS]) for s in weakest[:FOCUS_COUNT]]
+    return stats, focus

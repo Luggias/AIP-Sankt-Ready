@@ -4,7 +4,6 @@ import { useBlocker } from "react-router"
 import { AppShell } from "@/components/app-shell"
 import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
 import { FormError } from "@/components/form"
-import { ReceivedRatings } from "@/components/received-ratings"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
 import {
   AlertDialog,
@@ -34,7 +33,6 @@ export function ProfilePage() {
       {me.isError && <p className="text-destructive">{errorMessage(me.error)}</p>}
       {/* Keyed by the student, not the profile: after saving, the form keeps its "Saved." state. */}
       {profile && me.data && <ProfileForm key={me.data.id} saved={draftOf(profile)} />}
-      {profile && <ReceivedRatings />}
     </AppShell>
   )
 }

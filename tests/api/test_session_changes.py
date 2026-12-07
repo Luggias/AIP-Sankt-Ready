@@ -30,7 +30,15 @@ ANNA = "anna.muster@student.unisg.ch"
 BEN = "ben.beispiel@student.unisg.ch"
 CARLA = "carla.test@student.unisg.ch"
 CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
-GOOD = {"punctuality": 5, "engagement": 4, "preparation": 3, "performance": 2, "feedback": "Ok"}
+# #53: the performance is the mean of the feedback sheet (here 2); "presence" is in every sheet
+GOOD = {
+    "punctuality": 5,
+    "engagement": 4,
+    "preparation": 3,
+    "feedback": "Ok",
+    "track": "consulting",
+    "sub_feedback": {"presence": {"score": 2}},
+}
 TEAMS = CALL | {"video_call": False, "location": "https://teams.microsoft.com/l/meetup-join/x"}
 
 

@@ -65,19 +65,33 @@ def test_fr13_comments_are_stripped_and_blank_ones_dropped(pair, db: Session):
     assert db.scalar(stored) == {"math": {"score": 3}, "synthesis": {"comment": "Good."}}
 
 
-def test_fr13_every_criterion_is_optional_and_a_track_alone_is_not_stored(pair, db: Session):
-    """Without a criterion the track is dropped, as on the rating page: nothing would show it
-    (review of #39 by CS 1)."""
+def test_53_a_rating_needs_a_score_in_the_sheet(pair, db: Session):
+    """#53, issue #58: the performance is the mean of the sheet, so without a no-show at least
+    one criterion has a score. Each one is still optional; only comments are not enough."""
     anna, ben, anna_id, _ = pair
     booking = case(db, anna, ben)
-    assert rate(anna, booking, **GOOD | {"track": "consulting"}).status_code == 201
-    assert rate(ben, booking, **GOOD).status_code == 201  # and without any track
-    (received,) = ben.get("/api/ratings/received").json()["ratings"]
-    assert (received["track"], received["sub_feedback"]) == (None, {})
-    stored = select(m.Rating.track).where(
-        m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
-    )
-    assert db.scalar(stored) is None
+    without = {k: v for k, v in GOOD.items() if k != "sub_feedback"}
+    only_comments = GOOD | {"sub_feedback": {"math": {"comment": "Fast."}}}
+    for body in (without, only_comments):
+        response = rate(anna, booking, **body)
+        assert response.status_code == 422
+        assert response.json()["detail"] == rb.SUB_SCORE_REQUIRED  # the only message
+    assert db.scalar(select(m.Rating)) is None
+
+
+def test_53_the_performance_is_the_mean_of_the_sheet(pair, db: Session):
+    """#53: 4, 2 and a comment alone give 3.0; 4, 4 and 3 give 3.7 (one decimal, half up). The
+    request has no performance field any more."""
+    anna, ben, anna_id, _ = pair
+    booking = case(db, anna, ben)
+    assert rate(anna, booking, **GOOD | {"performance": 5}).status_code == 422  # not a field
+    assert rate(anna, booking, **GOOD | {"sub_feedback": POINTS}).status_code == 201
+    sheet = {"structuring": {"score": 4}, "math": {"score": 4}, "presence": {"score": 3}}
+    assert rate(ben, booking, **GOOD | {"sub_feedback": sheet}).status_code == 201
+    (to_ben,) = ben.get("/api/ratings/received").json()["ratings"]
+    (to_anna,) = anna.get("/api/ratings/received").json()["ratings"]
+    assert (to_ben["performance"], to_anna["performance"]) == (3.0, 3.7)
+    assert db.scalar(select(m.Rating.performance).where(m.Rating.rater_id == anna_id)) == 3.0
 
 
 def test_fr13_a_lone_track_is_not_checked_either(pair, db: Session):
@@ -85,7 +99,9 @@ def test_fr13_a_lone_track_is_not_checked_either(pair, db: Session):
     or one sent with a no-show, does not refuse the whole rating (independent review of #39)."""
     anna, ben, *_ = pair
     booking = case(db, anna, ben)
-    assert rate(anna, booking, **GOOD | {"track": "law"}).status_code == 201
+    lone = {k: v for k, v in GOOD.items() if k != "sub_feedback"} | {"track": "law"}
+    # #53: a sheet is needed now; the lone track itself is still not checked (one message)
+    assert rate(anna, booking, **lone).json()["detail"] == rb.SUB_SCORE_REQUIRED
     assert rate(ben, booking, no_show=True, track="consulting").status_code == 201
 
 
@@ -104,7 +120,7 @@ def test_fr13_the_module_checks_criteria_scores_and_comments(pair, db: Session):
     booking = case(db, anna, ben)
 
     def detail(points: dict, track: str | None = "consulting") -> str:
-        body = GOOD | {"sub_feedback": points} | ({"track": track} if track else {})
+        body = GOOD | {"sub_feedback": points, "track": track}
         response = rate(anna, booking, **body)
         assert response.status_code == 422, response.text
         return response.json()["detail"]
@@ -132,8 +148,8 @@ def test_fr13_the_schema_refuses_what_is_not_a_sheet(pair, db: Session):
     ):
         body = GOOD | {"track": "consulting", "sub_feedback": points}
         assert rate(anna, booking, **body).status_code == 422, points
-    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": f" {'x' * 500} "}}}
-    assert rate(anna, booking, **body).status_code == 201
+    points = {"math": {"score": 3, "comment": f" {'x' * 500} "}}
+    assert rate(anna, booking, **GOOD | {"sub_feedback": points}).status_code == 201
 
 
 def test_fr13_a_no_show_has_no_sheet(pair, db: Session):
@@ -244,12 +260,12 @@ def test_fr13_windows_line_breaks_are_stored_as_one(pair, db: Session):
     lone_cr = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": "a\rb"}}}
     assert "control characters" in rate(anna, booking, **lone_cr).json()["detail"]
     text = "x" * 249 + "\r\n" + "y" * 250  # 501 characters, 500 with one line break
-    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": text}}}
+    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"score": 3, "comment": text}}}
     assert rate(anna, booking, **body).status_code == 201
     stored = select(m.Rating.sub_feedback).where(
         m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
     )
-    assert db.scalar(stored) == {"math": {"comment": "x" * 249 + "\n" + "y" * 250}}
+    assert db.scalar(stored) == {"math": {"score": 3, "comment": "x" * 249 + "\n" + "y" * 250}}
 
 
 def test_fr13_what_is_stored_is_what_was_checked(pair, db: Session):
@@ -257,9 +273,20 @@ def test_fr13_what_is_stored_is_what_was_checked(pair, db: Session):
     module, "a\r\r\nb" was checked as "a\nb" but stored as "a\r\nb". No CR is stored."""
     anna, ben, anna_id, _ = pair
     booking = case(db, anna, ben)
-    body = GOOD | {"track": "consulting", "sub_feedback": {"math": {"comment": "a\r\r\nb"}}}
+    body = GOOD | {"sub_feedback": {"math": {"score": 3, "comment": "a\r\r\nb"}}}
     assert rate(anna, booking, **body).status_code == 201
     stored = select(m.Rating.sub_feedback).where(
         m.Rating.booking_id == booking, m.Rating.rater_id == anna_id
     )
-    assert db.scalar(stored) == {"math": {"comment": "a\nb"}}
+    assert db.scalar(stored) == {"math": {"score": 3, "comment": "a\nb"}}
+
+
+def test_53_a_partner_without_tracks_can_still_be_rated(pair, db: Session):
+    """Code review of #53: the sheet is required now, so the check of the partner's tracks must
+    not refuse every rating when there are none (a deleted account, #52, has no profile)."""
+    anna, ben, _, ben_id = pair
+    booking = case(db, anna, ben)
+    db.get(m.Profile, ben_id).tracks = []
+    db.commit()
+    body = GOOD | {"track": "law", "sub_feedback": {"issue_spotting": {"score": 3}}}
+    assert rate(anna, booking, **body).status_code == 201

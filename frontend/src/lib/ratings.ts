@@ -12,7 +12,8 @@ export interface Scores {
   preparation: number
 }
 
-export const SCORE_FIELDS = [
+/** FR-13: what the person rating gives. #53: performance is no field any more, it is the mean of the sheet. */
+export const RATED_FIELDS = [
   {
     key: "punctuality",
     label: "Punctuality",
@@ -28,14 +29,26 @@ export const SCORE_FIELDS = [
     label: "Preparation",
     hint: "Knew the format and brought what was needed.",
   },
-  {
-    key: "performance",
-    label: "Performance",
-    hint: "How they did in the interview. Only they see this.",
-  },
 ] as const
 
-export type ScoreKey = (typeof SCORE_FIELDS)[number]["key"]
+export type ScoreKey = (typeof RATED_FIELDS)[number]["key"]
+
+/** What a rating received shows: the three scores and the performance (private, FR-16; one decimal since #53). */
+export const SCORE_FIELDS = [
+  ...RATED_FIELDS,
+  { key: "performance", label: "Performance", hint: "The mean of the feedback sheet. Only you see it." },
+] as const
+
+/**
+ * #53, issue #58: the performance the server will store, the mean of the sheet's scores rounded half up to one
+ * decimal, like BWL 3's performance_of (3.25 gives 3.3). Whole tenths, so no binary float rounds it the other way.
+ */
+export function performanceOf(sub: Record<string, SubPoint>): number | null {
+  const given = Object.values(sub).flatMap((p) => (p.score ? [p.score] : []))
+  if (given.length === 0) return null
+  const total = given.reduce((a, b) => a + b, 0)
+  return Math.floor((20 * total + given.length) / (2 * given.length)) / 10
+}
 
 /**
  * FR-13 (issue #36): the feedback sheet. Per criterion of the session's format and the partner's track a score
@@ -73,7 +86,6 @@ export interface RatingInput {
   punctuality?: number
   engagement?: number
   preparation?: number
-  performance?: number
   feedback?: string
   track?: Track
   sub_feedback?: Record<string, SubPoint>
@@ -93,9 +105,25 @@ export interface ReceivedRating {
   sub_feedback: Record<string, SubPoint>
 }
 
+/** #53: one criterion of the sheet over all ratings received; label and anchors come from the sheet. */
+export interface CriterionStat {
+  key: string
+  mean: number
+  count: number
+}
+
+/** #53: one of the two weakest criteria (at least 2 scores), with the newest comments on it. */
+export interface Focus extends CriterionStat {
+  comments: string[]
+  tip: string | null // how to practise it (app/services/practice_tips.py)
+  formats: Format[] // the sessions whose sheet has it
+}
+
 export interface Received {
   scores: Scores | null
   ratings: ReceivedRating[]
+  criteria: CriterionStat[] // the best mean first
+  focus: Focus[] // the weakest first
 }
 
 export type Reason = "late_cancellation" | "no_show"
@@ -117,10 +145,22 @@ export interface Blacklist {
   suspended_until: string | null
   provisional_until: string | null
   history: BlacklistPoint[]
+  rules: PointRules
+}
+
+/** #53: how points work, the values of the domain modules (the page copies none). */
+export interface PointRules {
+  points: Record<Reason, number>
+  late_cancellation_hours: number
+  max_points: number
+  suspension_days: number
+  expiry_days: number
+  mutual_free_days: number
+  no_show_report_days: number
+  no_show_after_minutes: number
 }
 
 export const MAX_FEEDBACK = 2000 // app/schemas.py MAX_FEEDBACK
-export const MAX_POINTS = 3 // domain/ratings_blacklist.py: suspended with more than this
 
 const keys = {
   received: ["ratings", "received"] as const,

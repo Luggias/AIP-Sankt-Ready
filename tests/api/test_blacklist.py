@@ -25,12 +25,27 @@ def pair(client: TestClient, outbox: Outbox):
 
 def test_fr27_no_points(pair):
     _, ben = pair
-    assert ben.get("/api/blacklist").json() == {
-        "points": 0,
-        "suspended_until": None,
-        "provisional_until": None,
-        "history": [],
+    got = ben.get("/api/blacklist").json()
+    assert got.pop("rules")
+    assert got == {"points": 0, "suspended_until": None, "provisional_until": None, "history": []}
+
+
+def test_53_the_page_explains_points_with_the_values_of_the_domain():
+    """#53: "How points work" takes every number from BWL 2's and BWL 3's modules."""
+    from app.api.blacklist import POINT_RULES
+    from domain import booking_rules, ratings_blacklist
+
+    assert POINT_RULES.model_dump() == {
+        "points": {Reason.LATE_CANCELLATION: 1, Reason.NO_SHOW: 2},
+        "late_cancellation_hours": booking_rules.LATE_CANCELLATION.total_seconds() / 3600,
+        "max_points": ratings_blacklist.MAX_POINTS,
+        "suspension_days": ratings_blacklist.SUSPENSION.days,
+        "expiry_days": ratings_blacklist.POINTS_EXPIRY.days,
+        "mutual_free_days": ratings_blacklist.MUTUAL_FREE_WINDOW.days,
+        "no_show_report_days": ratings_blacklist.RATING_WINDOW.days,
+        "no_show_after_minutes": ratings_blacklist.NO_SHOW_DELAY.total_seconds() / 60,
     }
+    assert (POINT_RULES.max_points, POINT_RULES.suspension_days) == (3, 120)  # as the page said
 
 
 def test_fr27_each_point_with_session_reason_and_partner(pair, db: Session):

@@ -20,6 +20,7 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
   { to: "/slots", label: "Publish slots" },
+  { to: "/ratings", label: "Ratings" }, // #53
 ]
 
 export function SiteHeader() {
