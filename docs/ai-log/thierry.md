@@ -2780,3 +2780,25 @@ werden.
   verschwindet. Darum die Meldung ausserhalb der Karte.
 - ruff, oxlint und `tsc` sauber; die Tests auf SQLite im Hook, Migration und `tests/db` auf einer eigenen
   Postgres-Datenbank.
+
+## 2026-12-07: #54, Antwort auf einen Vorschlag, der nicht mehr offen ist (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Beim Umsetzen der Approval von #62 fiel auf, dass die neue Zeit von #54 dieselbe Lücke
+hat; vom Agent als eigene Aufgabe vorgeschlagen, dann «Erledige diese Aufgabe hier».
+
+**Was zurückkam:**
+- `drop_proposal` liest den Vorschlag wie das Annehmen (`open_proposal`) und gibt 409 `GONE`, wenn keiner
+  mehr offen ist: angenommen, abgelehnt, zurückgezogen oder verfallen. Vorher gab es 200, und die Karte
+  verschwand ohne ein Wort.
+- Im Frontend teilen sich beide Arten von Vorschlägen das Nachladen nach einem Fehler (`reloadAfterError` in
+  `slots.ts`, mit dem Feld, das die Karte zeigt: `proposal` oder `setup_proposal`). `useAcceptProposal` und
+  `useDropProposal` melden einen verschwundenen Vorschlag, und die Session-Seite zeigt die Meldung an Stelle
+  der Karte, bis wieder einer kommt, wie bei A12.
+- Die Meldung von A12 (`CHANGE_GONE`) nennt jetzt auch «declined», wie die neue von #54.
+
+**Was ich geprüft habe (vom Agent):**
+- Neuer Test mit allen Fällen; Gegenproben mit 200 wie vorher und ohne die Prüfung auf Verfall: je rot.
+- Im Browser mit einer eigenen, danach gelöschten Datenbank (Testkonten aus `scripts/seed_local.py`): beide
+  Wege von #54 (Zurückziehen nach dem Annehmen, Annehmen nach dem Zurückziehen) und, weil der Hook
+  umgebaut ist, nochmals das Ablehnen einer zurückgezogenen Änderung am eingefrorenen Setup.
+- ruff, `tsc`, oxlint; der ganze Hook beim Commit.

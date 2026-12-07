@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useNavigate } from "react-router"
 
@@ -304,23 +304,26 @@ export const useSetup = (bookingId: number | null) =>
   })
 
 /**
- * Saving or agreeing updates the setup in place and refreshes the overview. `onGone`: when the
- * answer to a change fails and the reloaded setup has no change any more (accepted, withdrawn or
- * lapsed meanwhile), why: its card is gone, and the error with it (A12, review of #62 by CS 2).
+ * An answer to a proposal (#54, `proposal`) or to a change to the frozen setup (A12,
+ * `setup_proposal`): when it fails and the setup, loaded again, has none open any more (accepted,
+ * declined, withdrawn or lapsed meanwhile), its card is gone and the error with it, so `onGone` gets
+ * why (review of #62 by CS 2). TanStack v5 awaits an async onError and calls the callbacks of the
+ * options also after the card is gone.
  */
-function useSetupChange<T>(
-  bookingId: number,
-  request: (body: T) => Promise<Setup>,
-  onGone?: (message: string) => void,
-) {
+type Gone = { open: "proposal" | "setup_proposal"; onGone: (message: string) => void }
+
+async function reloadAfterError(client: QueryClient, bookingId: number, error: Error, gone?: Gone) {
+  await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
+  if (gone && !client.getQueryData<Setup>(setupKey(bookingId))?.[gone.open]) gone.onGone(errorMessage(error))
+}
+
+/** Saving or agreeing updates the setup in place and refreshes the overview; `gone`: see Gone. */
+function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>, gone?: Gone) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: request,
     onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
-    onError: async (error) => {
-      await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
-      if (onGone && !client.getQueryData<Setup>(setupKey(bookingId))?.setup_proposal) onGone(errorMessage(error))
-    },
+    onError: (error) => reloadAfterError(client, bookingId, error, gone),
     onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
   })
 }
@@ -342,16 +345,19 @@ export const usePropose = (bookingId: number) =>
   )
 
 /** #54: decline the partner's proposal or withdraw one's own, in the version seen. */
-export const useDropProposal = (bookingId: number) =>
-  useSetupChange(bookingId, (createdAt: string) =>
-    api<Setup>(`/bookings/${bookingId}/proposal?created_at=${encodeURIComponent(createdAt)}`, { method: "DELETE" }),
+export const useDropProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/proposal?created_at=${encodeURIComponent(createdAt)}`, { method: "DELETE" }),
+    { open: "proposal", onGone },
   )
 
 /**
  * #54: accept the partner's proposal. A new time updates the page; an agreed cancellation goes to the
  * overview with its notice, like useCancelSession (no point).
  */
-export function useAcceptProposal(bookingId: number, teams = false) {
+export function useAcceptProposal(bookingId: number, onGone: (message: string) => void, teams = false) {
   const refresh = useRefresh()
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -366,7 +372,7 @@ export function useAcceptProposal(bookingId: number, teams = false) {
       navigate(`/overview?cancelled=0${teams ? "&teams=1" : ""}`)
       client.removeQueries({ queryKey: setupKey(bookingId) })
     },
-    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onError: (error) => reloadAfterError(client, bookingId, error, { open: "proposal", onGone }),
     onSettled: refresh,
   })
 }
@@ -380,7 +386,7 @@ export const useAcceptSetupProposal = (bookingId: number, onGone: (message: stri
         method: "POST",
         body: JSON.stringify({ created_at: createdAt }),
       }),
-    onGone,
+    { open: "setup_proposal", onGone },
   )
 
 /** A12: decline the partner's change to the frozen setup or withdraw one's own; the agreed setup stays. */
@@ -391,7 +397,7 @@ export const useDropSetupProposal = (bookingId: number, onGone: (message: string
       api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
         method: "DELETE",
       }),
-    onGone,
+    { open: "setup_proposal", onGone },
   )
 
 /** #54: end the session for both, then rate it. */

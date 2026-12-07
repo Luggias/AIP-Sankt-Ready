@@ -7,7 +7,9 @@ Proposals [CS 1]:
   per session; a new one replaces the old (``SessionProposal``, keyed by the booking).
 * The partner accepts it in the version they saw (``created_at``, like agreeing to the setup) or
   declines it; the one who proposed may withdraw it. Declined or withdrawn, the row is deleted
-  without a mail: the session simply stays.
+  without a mail: the session simply stays. Each answer to a proposal no longer open is 409 with
+  GONE, declining and withdrawing too, and the page says why (as for A12's changes to the frozen
+  setup, review of #62 by CS 2).
 * A proposal lapses at the start of the session, a new time also at its own start (the earlier of
   the two, setup.proposal_expires). The pages then show none, and it cannot be accepted.
 * A new time is checked when it is proposed and again when it is accepted, since the calendars may
@@ -100,7 +102,7 @@ INVALID = status.HTTP_422_UNPROCESSABLE_CONTENT
 SAME_VERSION = timedelta(microseconds=1)
 
 CHANGED = "The proposal has just changed. Check it again."
-GONE = "This proposal is no longer open."
+GONE = "This proposal is no longer open: accepted, declined, withdrawn or lapsed meanwhile."
 PARTNER_BUSY = "Your partner has another slot or session at this time."
 
 
@@ -203,14 +205,16 @@ def drop_proposal(
     db: DbSession,
 ) -> SetupOut:
     """#54: decline the partner's proposal or withdraw one's own, in the version seen. Nothing
-    else changes, and nobody gets a mail."""
+    else changes, and nobody gets a mail. One no longer open is 409 like accepting it: 200 said
+    the answer went through, and the page dropped its card without a word."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
-    proposal = db.get(SessionProposal, booking.id)
-    if proposal is not None:
-        if abs(proposal.created_at - created_at) > SAME_VERSION:
-            raise HTTPException(CONFLICT, CHANGED)
-        db.delete(proposal)
-        db.commit()
+    proposal = open_proposal(db, booking, slot, utcnow())
+    if proposal is None:
+        raise HTTPException(CONFLICT, GONE)
+    if abs(proposal.created_at - created_at) > SAME_VERSION:
+        raise HTTPException(CONFLICT, CHANGED)
+    db.delete(proposal)
+    db.commit()
     return setup_out(db, booking, slot, user.id)
 
 
