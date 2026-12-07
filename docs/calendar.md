@@ -159,7 +159,10 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   (`POST …/setup/proposal/accept`) macht die Änderung zum Setup beider: neue Version, `calendar_sequence`
   + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
   nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
-  Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Schlägt die andere Person genau dieselbe
+  Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Ist die Änderung beim Antworten nicht mehr offen
+  (angenommen, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+  (`CHANGE_GONE`), und die Seite sagt das, nachdem die Karte verschwunden ist (Approval von #62 durch
+  CS 2). Schlägt die andere Person genau dieselbe
   Änderung vor, nimmt sie damit an; das Formular zeigt dann «Accept this change». Eine Verschiebung
   (#54) verwirft die offene Änderung, die Mail zur neuen Zeit sagt es; eine Verschiebung und eine
   Änderung ohne den Videocall löschen auch die Beitritte zum Call (A12).

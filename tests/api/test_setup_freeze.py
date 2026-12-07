@@ -286,6 +286,27 @@ def test_declining_withdrawing_or_no_answer_leave_the_agreed_setup(
     assert setup_of(anna, booking_id)["location"] == LINK["location"]
 
 
+def test_withdrawing_or_declining_a_change_no_longer_open_is_409_as_accepting_it(
+    agreed, monkeypatch
+):
+    """Review of #62 by CS 2: Ben withdraws just after Anna accepted, Anna declines just after Ben
+    withdrew, or one answers after the start; the page then says why the change went."""
+    anna, ben, booking_id, start = agreed
+    change = save(ben, booking_id, OTHER).json()["setup_proposal"]
+    assert accept(anna, booking_id, change).status_code == 200
+    gone = drop(ben, booking_id, change)
+    assert (gone.status_code, gone.json()["detail"]) == (409, setup.CHANGE_GONE)
+    assert setup_of(ben, booking_id)["location"] == OTHER["location"]  # accepted all the same
+
+    change = save(ben, booking_id, LINK).json()["setup_proposal"]
+    assert drop(ben, booking_id, change).status_code == 200
+    assert drop(anna, booking_id, change).json()["detail"] == setup.CHANGE_GONE
+
+    change = save(ben, booking_id, LINK).json()["setup_proposal"]
+    at(monkeypatch, start)  # lapsed
+    assert drop(anna, booking_id, change).json()["detail"] == setup.CHANGE_GONE
+
+
 def test_a_new_change_replaces_the_old_and_only_the_version_seen_counts(
     agreed, monkeypatch, outbox: Outbox
 ):

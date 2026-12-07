@@ -62,6 +62,8 @@ export function SessionPage() {
   const setup = useSetup(bookingId)
   // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
   const [dirty, setDirty] = useState(false)
+  // Why a change to the frozen setup went under one's answer; shown until the next one comes (A12)
+  const [goneChange, setGoneChange] = useState<string | null>(null)
 
   if (bookingId === null) {
     return (
@@ -117,7 +119,11 @@ export function SessionPage() {
           <EndSession setup={data} />
         </section>
         {data.proposal && <ProposalStatus setup={data} />}
-        {data.setup_proposal && <SetupProposalStatus setup={data} />}
+        {data.setup_proposal ? (
+          <SetupProposalStatus setup={data} onGone={setGoneChange} />
+        ) : (
+          <FormError>{goneChange}</FormError>
+        )}
         <Status setup={data} dirty={dirty} />
         {data.editable ? (
           <SetupForm setup={data} onDirty={setDirty} />
@@ -625,12 +631,14 @@ function ProposalStatus({ setup }: { setup: Setup }) {
 /**
  * A12: a change to the frozen setup (both agreed, less than 24 hours before the start). The agreed
  * setup applies until the partner accepts it; the partner's can be accepted or declined, one's own
- * withdrawn. It lapses at the start.
+ * withdrawn. It lapses at the start. Answered when it is no longer open, the card goes and the page
+ * says why (`onGone`; review of #62 by CS 2).
  */
-function SetupProposalStatus({ setup }: { setup: Setup }) {
+function SetupProposalStatus({ setup, onGone }: { setup: Setup; onGone: (message: string | null) => void }) {
   const change = setup.setup_proposal!
-  const accept = useAcceptSetupProposal(setup.booking_id)
-  const drop = useDropSetupProposal(setup.booking_id)
+  const accept = useAcceptSetupProposal(setup.booking_id, onGone)
+  const drop = useDropSetupProposal(setup.booking_id, onGone)
+  useEffect(() => onGone(null), [onGone]) // a change is open again: the note about the last one goes
   const partner = firstName(setup.partner.name)
   const busy = accept.isPending || drop.isPending
   const error = (accept.isError && errorMessage(accept.error)) || (drop.isError && errorMessage(drop.error))

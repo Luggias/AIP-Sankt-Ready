@@ -2755,3 +2755,28 @@ keine Nachricht, wenn die eigene offene Änderung ersetzt wird.
   keinen Beitritt, erst «Join the call» holt das Token. Beim ersten Tippen landete der Link im Feld «Focus»
   (Koordinaten aus dem verkleinerten Screenshot); korrigiert, bevor ich abschickte.
 - 1182 Tests auf SQLite, 46 auf Postgres grün; ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von CS 2 zu #62, die Kleinigkeiten im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** «PR 62 wurde soeben neu reviewed, bitte kleine punkte noch umsetzen und dann auch mergen.»
+Luggias approved und nannte zwei Kleinigkeiten: Ablehnen oder Zurückziehen einer Änderung, die es nicht mehr
+gibt, antwortet 200 statt 409 `CHANGE_GONE` wie das Annehmen; die Migration muss nach dem ersten Merge umgehängt
+werden.
+
+**Was zurückkam:**
+- `main` nach #68 gemergt (keine Konflikte), Migration `8c4f1a7e2d63` hängt an `c5f2a9e7d3b1`.
+- `app/api/setup.py`: `drop_setup_proposal` liest die offene Änderung wie das Annehmen (`open_setup_proposal`)
+  und gibt 409 `CHANGE_GONE`, wenn keine offen ist; der Text sagt jetzt «accepted, withdrawn or lapsed
+  meanwhile».
+- `frontend/src/lib/slots.ts`, `frontend/src/pages/session.tsx`: Nach dem Fehler lädt die Seite das Setup neu,
+  und die Karte verschwindet samt Fehlermeldung, auch schon beim Annehmen. Ist danach keine Änderung mehr offen,
+  zeigt die Seite die Meldung an Stelle der Karte (`onGone`), bis wieder eine Änderung kommt.
+- Ein Test für die drei Fälle (nach dem Annehmen, nach dem Zurückziehen, nach dem Beginn); Doku in
+  `calendar.md`, Test-Plan und Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenprobe: mit 200 wie vorher ist der neue Test rot.
+- Dass 409 allein nicht reicht, sah ich erst am Frontend: Der Hinweis stand in der Karte, die beim Neuladen
+  verschwindet. Darum die Meldung ausserhalb der Karte.
+- ruff, oxlint und `tsc` sauber; die Tests auf SQLite im Hook, Migration und `tests/db` auf einer eigenen
+  Postgres-Datenbank.

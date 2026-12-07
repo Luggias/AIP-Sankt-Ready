@@ -3,7 +3,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
-import { type Format, type Gpa, type Track, useMe } from "@/lib/auth"
+import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 export interface Person {
@@ -303,13 +303,24 @@ export const useSetup = (bookingId: number | null) =>
     refetchInterval: 30_000,
   })
 
-/** Saving or agreeing updates the setup in place and refreshes the overview. */
-function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {
+/**
+ * Saving or agreeing updates the setup in place and refreshes the overview. `onGone`: when the
+ * answer to a change fails and the reloaded setup has no change any more (accepted, withdrawn or
+ * lapsed meanwhile), why: its card is gone, and the error with it (A12, review of #62 by CS 2).
+ */
+function useSetupChange<T>(
+  bookingId: number,
+  request: (body: T) => Promise<Setup>,
+  onGone?: (message: string) => void,
+) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: request,
     onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
-    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onError: async (error) => {
+      await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
+      if (onGone && !client.getQueryData<Setup>(setupKey(bookingId))?.setup_proposal) onGone(errorMessage(error))
+    },
     onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
   })
 }
@@ -361,20 +372,26 @@ export function useAcceptProposal(bookingId: number, teams = false) {
 }
 
 /** A12: accept the partner's change to the frozen setup, in the version seen; it applies for both. */
-export const useAcceptSetupProposal = (bookingId: number) =>
-  useSetupChange(bookingId, (createdAt: string) =>
-    api<Setup>(`/bookings/${bookingId}/setup/proposal/accept`, {
-      method: "POST",
-      body: JSON.stringify({ created_at: createdAt }),
-    }),
+export const useAcceptSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal/accept`, {
+        method: "POST",
+        body: JSON.stringify({ created_at: createdAt }),
+      }),
+    onGone,
   )
 
 /** A12: decline the partner's change to the frozen setup or withdraw one's own; the agreed setup stays. */
-export const useDropSetupProposal = (bookingId: number) =>
-  useSetupChange(bookingId, (createdAt: string) =>
-    api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
-      method: "DELETE",
-    }),
+export const useDropSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
+        method: "DELETE",
+      }),
+    onGone,
   )
 
 /** #54: end the session for both, then rate it. */
