@@ -2132,5 +2132,30 @@ lassen und in #48 dokumentieren».
   `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
 - Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
   den Report nennt jetzt die Antworten auf Mails der App.
-- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Mit #66 gibt Forward Email
-  jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
+  gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+
+## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #48 approved, mit drei Textpunkten vor dem Merge und vier kleinen.
+
+**Was zurückkam:**
+- **«Nur im Speicher»:** Forward Email bewahrt Fehler-Logs (4xx/5xx) 7 Tage auf, mit Envelope und Headern. Jede
+  Mail an eine andere Adresse als `noreply@` bekommt 550 und liegt so mit Absender, Empfänger und Betreff dort.
+  Runbook, Threat Model und der Wortlaut für den Report (ADR-0006) sagen das jetzt.
+- **Grundlage für die USA:** Forward Email ist nicht DPF-zertifiziert, die Server laufen vor allem bei DataPacket,
+  DigitalOcean und Vultr (ebenfalls nicht), und das DPA gilt für den «Customer» mit Terms. Ohne Konto greift
+  keine Grundlage; überall als Restrisiko benannt, auch in `plan-cs2.md`.
+- **Datum des Entscheids:** Nur der MX ist im Weekly vom 2.12. bestätigt; DPF, DPA und `MAIL_REPLY_TO` als
+  Entscheid CS 1, im nächsten Weekly zu bestätigen.
+- Klein: SPF und DMARC im Runbook als offen (live nachgesehen: kein SPF, `p=none`), Diagramm «Antwort an
+  noreply@», NFR-5-Zeile im Threat Model mit den Ausnahmen Zoom und Forward Email, «Turnstile offen» und das
+  Datum im Runbook nachgeführt, hier im KI-Log «nach #66».
+
+**Was ich geprüft habe (vom Agent):** Die Angaben der Review gegen die Seiten von Forward Email gelesen
+(Datenschutzerklärung, GDPR, DPA). Sie stimmen, bis auf zwei Stellen: «Denver» steht dort nirgends, und
+IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum so.
+
+**Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
+App prüfen.

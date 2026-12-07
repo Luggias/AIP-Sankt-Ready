@@ -195,9 +195,11 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
 - **Akzeptiert**, kein DPA abgelegt: Forward Email für NFR-5 (#46, CS 1, aus der Review von #48, 3.12.2026).
-  Keine Zertifizierung unter dem Swiss-US Data Privacy Framework genannt; das DPA (`forwardemail.net/en/dpa`) mit
-  den Standardvertragsklauseln und dem Zusatz für das DSG gilt laut Forward Email mit den Terms. Gratis-Plan ohne
-  Konto, also nie angenommen. Im Runbook unter NFR-5 und im Threat Model (Abschnitt 6) als Restrisiko festgehalten.
+  Keine Zertifizierung unter dem Data Privacy Framework, die Server vor allem bei DataPacket, DigitalOcean und Vultr
+  (ebenfalls nicht zertifiziert); das DPA (`forwardemail.net/en/dpa`) passt die Standardvertragsklauseln für die
+  Schweiz nur an und gilt für den «Customer», der die Terms angenommen hat. Gratis-Plan ohne Konto, also greift
+  keine Grundlage für die Übermittlung (nachgesehen am 7.12.2026). Im Runbook unter NFR-5 und im Threat Model
+  (Abschnitt 6) als Restrisiko festgehalten.
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`

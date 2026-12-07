@@ -373,7 +373,8 @@ Hinweis**, nicht als Teil des Kerns:
   > processes it in the US. If you prefer not to use Zoom, agree on a Teams link with your partner in the setup
   > instead.
 
-- **Wortlaut für den Report** (ergänzt mit #48 um die Antworten auf Einladungen und auf Mails der App, Reviews CS 2):
+- **Wortlaut für den Report** (ergänzt mit #48 um die Antworten auf Einladungen und auf Mails der App, dazu
+  Fehler-Logs und Grundlage von Forward Email, Reviews CS 2):
 
   > NFR-5 applies to all data that Sankt Ready stores and processes: the database, the logs and the mail
   > delivery stay in the EU. Two exceptions involve the US. The optional in-app video call (an extension of
@@ -381,7 +382,10 @@ Hinweis**, nicht als Teil des Kerns:
   > Netherlands; connection and usage data go to Zoom in the US. Students are told this before they join and can
   > use a Teams link instead. Replies to the no-reply address, whether a calendar app answers an invitation or a
   > student answers one of the app's e-mails, are accepted and discarded by Forward Email, a US mail service;
-  > Sankt Ready never receives or stores them.
+  > Sankt Ready never receives or stores them. Forward Email handles them in memory only, but keeps logs
+  > of rejected mail (sender, recipient and subject, no content) for seven days. Forward Email is not certified
+  > under the Data Privacy Framework, and without an account its data processing agreement does not apply, so
+  > this transfer to the US has no legal basis; the group accepts it as a residual risk.
 
 ### Punkt 5: Report
 

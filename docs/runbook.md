@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -24,18 +24,28 @@ Stand: 2.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
   Container App»).
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
-  Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung, laut Forward Email alles nur im
-  Speicher. Weder die App noch jemand von uns erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung. Weder die App noch jemand von uns
+  erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  - **Was Forward Email behält** (Datenschutzerklärung, `forwardemail.net/en/privacy`, gelesen am 7.12.2026):
+    Weitergeleitete Mail nur im Speicher, Fehler-Logs mit Headern 7 Tage. Jede Antwort mit 4xx oder 5xx
+    landet 7 Tage im Log, mit Envelope und Headern (ohne Text und Anhänge) und womöglich IP und Hostname des
+    sendenden Servers. Mail an `noreply@` bekommt 250 und kommt nicht ins Log, jede andere Adresse aber 550
+    (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
+    Betreff 7 Tage dort, bei einer Antwort auf eine Einladung meist mit dem Namen der anderen Person im
+    Betreff.
   - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
     Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
     und Ende, Ort oder Meeting-Link, der Link zur Session und in der Beschreibung Fokus und Vorbereitung, so
     wie die beiden sie geschrieben haben. Ob Outlook die Beschreibung mitschickt oder die Einladung anhängt,
     haben wir nicht gesehen, weil die Antworten nirgends ankommen; wir rechnen darum mit allem.
-  - **Grundlage für die USA** (Stand 3.12.2026): Forward Email nennt für sich keine Zertifizierung unter dem
-    Swiss-US Data Privacy Framework; seine GDPR-Seite nennt noch das alte Privacy Shield, als zertifiziert
-    nur Unterauftragnehmer wie Cloudflare und Google. Sein DPA (`forwardemail.net/en/dpa`) enthält die
-    Standardvertragsklauseln der EU mit dem Zusatz für das Schweizer DSG und gilt laut Forward Email mit den
-    Terms. Wir nutzen den Gratis-Plan ohne Konto und haben weder Terms noch DPA ausdrücklich angenommen.
+  - **Keine Grundlage für die USA** (gelesen am 7.12.2026, Review CS 2 zu #48): Forward Email nennt für sich
+    keine Zertifizierung unter dem Data Privacy Framework (DPF); seine GDPR-Seite (`forwardemail.net/en/gdpr`)
+    nennt noch das alte Privacy Shield. Als DPF-zertifiziert führt sie Cloudflare, GitHub, Google und Stripe,
+    die Server laufen aber vor allem bei DataPacket (USA/UK), DigitalOcean und Vultr (USA), alle drei ohne
+    DPF. Das DPA (`forwardemail.net/en/dpa`) passt für die Schweiz nur die Standardvertragsklauseln der EU an
+    (kein eigener Zusatz) und gilt für den «Customer», der die Terms angenommen hat. Wir nutzen den
+    Gratis-Plan ohne Konto und haben weder Terms noch DPA angenommen: Für die Übermittlung in die USA greift
+    also keine Grundlage. Als Restrisiko akzeptiert (Threat Model, Abschnitt 6).
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
@@ -67,7 +77,7 @@ flowchart LR
   app -- "HTTPS API" --> brevo[Brevo<br/>EU]
   user -. "Videocall mit Token der App<br/>(ADR-0006)" .-> zoom[Zoom Video SDK<br/>Medien DE/NL]
   brevo --> inbox([HSG-Postfach])
-  inbox -. "Antwort auf Einladung<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, verwirft]
+  inbox -. "Antwort an noreply@<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, verwirft]
   gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
   ghcr -- "Pull mit Token" --> app
   gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
@@ -417,7 +427,11 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
-   - Kein SPF: Brevo braucht keins.
+   - **Kein SPF, DMARC `p=none`** (offen, Review CS 2 zu #48, am 7.12.2026 live nachgesehen): Brevo braucht
+     kein SPF, aber so kann jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnen sie
+     nicht ab. Geplant: auf `@` den TXT `v=spf1 -all` (die Domain selbst verschickt nichts), danach `_dmarc` auf
+     `p=quarantine`. Vorher an einer Mail der App den `Return-Path` prüfen: Steht dort eine Adresse von Brevo,
+     prüfen Empfänger SPF bei Brevo, und `-all` auf unserer Domain ändert für sie nichts.
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
      an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
      Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
