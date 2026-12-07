@@ -6,13 +6,13 @@ Every job must be safe to run twice or late: it only looks at the current state 
 import logging
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
-from urllib.parse import urlsplit
 
-from sqlalchemy import Row, delete, or_, select, update
+from sqlalchemy import Row, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from app.services import busy, calendar, rate_limit, rules, session_mail
 from app.services.email import (
     CancelledSession,
     EmailSender,
+    FailingCalendar,
     Mail,
     SessionPlan,
     calendar_failing_mail,
@@ -753,6 +754,16 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
     # Calendars that failed come last (above), and so do those that took long lately, if they
     # worked: a few slow ones must not hold up all the others (eighth round, #32).
     due.sort(key=lambda s: (s.error is not None, _slow(s)))
+    # Then the first calendar of every student before anyone's second (review of #60 by CS 2):
+    # with three calendars an account took three times its share, and about 8 accounts whose
+    # calendars answer just under SLOW filled the budget, 25 before #50. What is postponed has
+    # the oldest read and comes first among its kind in the next tick.
+    seen: Counter[int] = Counter()
+    nth = {}
+    for source in due:
+        nth[source.id] = seen[source.student_id]
+        seen[source.student_id] += 1
+    due.sort(key=lambda s: (s.error is not None, _slow(s), nth[s.id]))
     stop_at = time.monotonic() + budget
     slow_until = None  # the slow ones share SLOW_BUDGET, from the first of them on
     postponed = 0
@@ -769,7 +780,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
         link = (source_id, source.connected_at)
         began = time.monotonic()
         try:
-            busy.sync(db, source, now)
+            stored = busy.sync(db, source, now)
         except busy.Busy:  # the tick's own fetch or process is not available (a process that
             # could not start): the rest comes later
             db.rollback()
@@ -780,8 +791,9 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             log.exception("Reading calendar %s of student %s failed", source_id, student_id)
             _note_seconds(db, link, time.monotonic() - began, before)
             continue
-        counts["calendars_synced"] += 1
-        _note_seconds(db, link, time.monotonic() - began, before)
+        if stored:  # removed meanwhile: not read (review of #60 by CS 2)
+            counts["calendars_synced"] += 1
+        _note_seconds(db, link, time.monotonic() - began, before)  # no row then: does nothing
     counts["calendars_postponed"] = postponed
     return counts
 
@@ -906,17 +918,20 @@ def suspension_lifted(
 
 def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
     """Package H (idea of CS 2 for #24): a student whose connected calendar has not been read for
-    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. One per
+    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. Once per
     failure and calendar (#50): the next only after a successful read (``synced_at`` later than
-    the mail).
+    the mail). One mail for all the calendars of a student that fail (review of #60 by CS 2:
+    when a provider fails, three calendars sent three mails and used the 20 a day three times as
+    fast; about 7 accounts could put off the mails of all others to the next day).
 
-    At most once: the row is locked and marked before the mail goes out, like FR-9; the mark is
-    the failure's last good read (``synced_at``). The mail counts on mails_total,
-    session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
-    mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
+    At most once: the student's calendars are locked and marked before the mail goes out, like
+    FR-9; the mark is each failure's last good read (``synced_at``). The mail counts on
+    mails_total, session_mails_total and its own calendar_mails_total (20), and leaves
+    KEEP_FOR_OTHERS session mails to the mails that are not tried again; if it does not fit, the
+    next tick tries again."""
     counts = {"calendar_failing_mails": 0}
     due = (
-        select(CalendarSource.id)
+        select(CalendarSource.student_id)
         .where(
             CalendarSource.error.is_not(None),
             CalendarSource.synced_at <= now - busy.FAILING_AFTER,
@@ -925,23 +940,26 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
                 CalendarSource.failing_mailed_at != CalendarSource.synced_at,
             ),
         )
+        .group_by(CalendarSource.student_id)
         .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
-            CalendarSource.synced_at, CalendarSource.id
+            func.min(CalendarSource.synced_at), CalendarSource.student_id
         )
     )
     postponed = 0
-    for source_id in db.scalars(due).all():
-        source = db.scalar(
+    for student_id in db.scalars(due).all():
+        locked = db.scalars(
             select(CalendarSource)
-            .where(CalendarSource.id == source_id)
+            .where(CalendarSource.student_id == student_id)
+            .order_by(CalendarSource.id)  # as the calendar page lists them
             .with_for_update()
             .execution_options(populate_existing=True)
-        )
-        if (
-            source is None
-            or not busy.failing(source, now)
-            or source.failing_mailed_at == source.synced_at
-        ):
+        ).all()
+        failing = [
+            source
+            for source in locked
+            if busy.failing(source, now) and source.failing_mailed_at != source.synced_at
+        ]
+        if not failing:
             db.rollback()  # read again, removed or told in the meantime
             continue
         if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
@@ -954,16 +972,17 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
             db.rollback()  # not marked: the next tick tries again
             postponed += 1
             continue
-        since, reason, student_id = source.synced_at, source.error, source.student_id
-        name = source.name or urlsplit(source.url).hostname or ""
-        # the failure itself is marked (its last good read), not this tick's time: a read that
-        # another tick stores meanwhile cannot hide the next failure (code review of package H)
-        source.failing_mailed_at = since
+        told = [FailingCalendar(busy.label(s.name, s.url), s.synced_at, s.error) for s in failing]
+        for source in failing:
+            # the failure itself is marked (its last good read), not this tick's time: a read
+            # that another tick stores meanwhile cannot hide the next failure (code review of
+            # package H)
+            source.failing_mailed_at = source.synced_at
         db.commit()
         email = db.scalar(select(User.email).where(User.id == student_id))
         link = f"{calendar.base_url()}/calendar"
         try:
-            mailer.send(calendar_failing_mail(email, name, since, reason, link))
+            mailer.send(calendar_failing_mail(email, told, link))
         except Exception:  # not sent again, like the other mails of the tick
             log.exception("Sending the calendar mail to student %s failed", student_id)
             continue

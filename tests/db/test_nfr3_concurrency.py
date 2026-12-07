@@ -334,7 +334,8 @@ def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario
 def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
     """Package H: two ticks find the same failing calendar; the row is locked and checked again
     (told since the last good read?), so only one sends. Each run waits at a barrier after the
-    query, so the two really overlap; without the check under the lock both send."""
+    query, so the two really overlap; without the check under the lock both send. Review of #60
+    by CS 2: two failing calendars of the student, one mail for both, also here."""
     from app.services import jobs
 
     tag = uuid4().hex[:8]
@@ -343,15 +344,17 @@ def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
         user = m.User(email=f"cal-{tag}@student.unisg.ch", password_hash="x")
         db.add(user)
         db.flush()
-        db.add(
-            m.CalendarSource(
-                student_id=user.id,
-                url="https://calendar.example/feed.ics",
-                connected_at=now - timedelta(days=3),
-                synced_at=now - timedelta(hours=25),
-                error="The calendar server is too slow. Try again later.",
+        for name in ("Uni", "Work"):
+            db.add(
+                m.CalendarSource(
+                    student_id=user.id,
+                    url=f"https://calendar.example/{name.lower()}.ics",
+                    name=name,
+                    connected_at=now - timedelta(days=3),
+                    synced_at=now - timedelta(hours=25),
+                    error="The calendar server is too slow. Try again later.",
+                )
             )
-        )
         db.commit()
         user_id, email = user.id, user.email
     for limiter in rate_limit.ALL:

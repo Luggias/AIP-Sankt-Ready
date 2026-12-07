@@ -259,7 +259,7 @@ def test_one_broken_calendar_does_not_stop_the_others(
     def sync(db, source, now):
         if source.id == first.id:
             raise RuntimeError("unexpected")
-        real_sync(db, source, now)
+        return real_sync(db, source, now)
 
     monkeypatch.setattr(busy, "sync", sync)
     later = first.synced_at + timedelta(minutes=10)
@@ -308,8 +308,9 @@ def test_the_tick_reads_calendars_for_at_most_a_minute(
 
     def sync(db, source, now):  # every calendar takes 40 seconds
         order.append(source.id)
-        real_sync(db, source, now)
+        stored = real_sync(db, source, now)
         clock[0] += 40
+        return stored
 
     monkeypatch.setattr(busy, "sync", sync)
     counts = jobs.sync_calendars(db, first_sync + timedelta(minutes=10))
@@ -440,7 +441,8 @@ def test_one_student_reads_one_calendar_at_a_time(anna, server, monkeypatch):
     assert len(tries) == 1
     other = "https://calendar.example.com/other.ics"
     monkeypatch.setattr(busy, "fetch", lambda url, user="page": ics_with())
-    assert connect(anna, url=other).status_code == 201  # free again afterwards
+    # free again afterwards; with a name, since it is from the same host (review of #60)
+    assert connect(anna, url=other, name="Other").status_code == 201
 
 
 def test_connect_answers_429_when_the_process_for_the_pages_is_taken(anna, server, db: Session):
@@ -685,6 +687,7 @@ def test_35_the_slow_calendars_share_20_seconds_of_a_tick(
     def sync(db, source, now):  # each slow one takes 11 seconds
         order.append(source.id)
         clock[0] += 11 if jobs._slow(source) else 1
+        return True  # stored, as busy.sync answers
 
     monkeypatch.setattr(busy, "sync", sync)
     counts = jobs.sync_calendars(db, later)
@@ -739,6 +742,7 @@ def test_35_a_failure_noting_the_time_does_not_stop_the_other_calendars(
     def unreadable_first(db, source, now):
         if not failed:
             raise ValueError("not a calendar")
+        return True
 
     monkeypatch.setattr(jobs, "update", broken_once)
     monkeypatch.setattr(busy, "sync", unreadable_first)
@@ -824,8 +828,9 @@ def test_a_link_removed_after_the_tick_began_is_not_read(
         return ics_with()
 
     monkeypatch.setattr(busy, "fetch", fetch)
-    jobs.sync_calendars(db, later)
+    counts = jobs.sync_calendars(db, later)
     assert [url for user, url in read if user == "tick"] == [anna_url]  # Anna's only
+    assert counts["calendars_synced"] == 1  # Ben's is not counted as read (review of #60)
     db.expire_all()
     expected = [anna_row.student_id] + ([ben_id(db)] if change == "replaced" else [])
     assert [r.student_id for r in sources(db)] == expected
@@ -899,10 +904,41 @@ def test_50_a_calendar_connected_meanwhile_counts_for_the_limit(
     assert len(sources(db)) == 3
 
 
-@pytest.mark.parametrize("name", ["Uni\nWork", "Uni\x00", "x" * 41])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Uni\nWork",
+        "Uni\tWork",
+        "Uni\x00",
+        "Uni\u2028Work",  # line separator
+        "Uni\u202ekroW",  # right-to-left override: shows as "UniWork" backwards
+        "Uni\u200bWork",  # zero width space
+        "x" * 41,
+        " " * 10 + "x" * 41,
+    ],
+)
 def test_50_a_name_is_one_short_line(anna, server, name):
     assert connect(anna, name=name).status_code == 422
     assert server.urls == []
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("Uni\u00a0Work", "Uni Work"),  # protected space, Option+Space on the Mac
+        ("  Uni   Work ", "Uni Work"),
+        ("Code \U0001f469\u200d\U0001f4bb", "Code \U0001f469\u200d\U0001f4bb"),  # with a joiner
+        (" " * 10 + "x" * 40 + " " * 10, "x" * 40),  # 40 counted after the spaces
+    ],
+)
+def test_60_a_name_with_a_protected_space_an_emoji_or_spaces_around(
+    anna, server, db: Session, name, stored
+):
+    """Review of #60 by CS 2: isprintable() refused the protected space and emoji with a joiner
+    (422 "cannot contain line breaks or control characters"), and the 40 characters were counted
+    before the spaces around were taken away."""
+    assert connect(anna, name=name).status_code == 201
+    assert sources(db)[0].name == stored
 
 
 def test_50_only_ones_own_calendar_can_be_removed(
@@ -962,3 +998,167 @@ def test_50_a_broken_link_keeps_the_busy_times_of_the_others(anna, server, db: S
     uni, work = anna.get("/api/calendar").json()["sources"]
     assert (uni["error"], work["error"]) == (server.errors[UNI], None)
     assert work["synced_at"] is not None and uni["synced_at"] != work["synced_at"]
+
+
+# --- review of #60 by CS 2 ---------------------------------------------------------------------
+
+SECRET = "https://calendar.example.com/published/secret.ics"
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        "HTTPS://Calendar.Example.com:443/published/secret.ics",
+        "https://calendar.example.com:443/published/secret.ics",
+        "webcal://CALENDAR.example.com/published/secret.ics",
+    ],
+)
+def test_60_the_same_link_in_other_case_or_with_port_443_is_refused(
+    anna, server, db: Session, again
+):
+    """Scheme and host in another case, or the port 443 written out, is the same calendar: it
+    took two of the three places and was read twice in every tick. Refused before it is read."""
+    assert connect(anna, url=SECRET).status_code == 201
+    answer = connect(anna, url=again, name="Again")
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == "This calendar is already connected."
+    assert len(server.urls) == 1
+    assert [s.url for s in sources(db)] == [SECRET]
+
+
+def test_60_a_link_is_stored_in_lower_case_but_its_path_stays(anna, server, db: Session):
+    """Only scheme and host: the secret in the path can differ in case only, so the same path in
+    another case is another calendar."""
+    shouting = "HTTPS://Calendar.Example.com:443/published/SECRET.ics"
+    assert connect(anna, url=shouting).status_code == 201
+    assert connect(anna, url=SECRET, name="Other").status_code == 201
+    stored = [s.url for s in sources(db)]
+    assert stored == ["https://calendar.example.com/published/SECRET.ics", SECRET]
+    assert server.urls == stored  # read as stored
+
+
+def test_60_a_link_stored_before_in_other_case_counts_as_the_same(anna, server, db: Session):
+    """A link stored before this review kept the case it was typed in; it is compared in the new
+    form, so it is not connected a second time."""
+    assert connect(anna, url=SECRET).status_code == 201
+    [source] = sources(db)
+    source.url = "HTTPS://Calendar.Example.com:443/published/secret.ics"
+    db.commit()
+    assert connect(anna, url=SECRET, name="Again").status_code == 409
+
+
+@pytest.mark.parametrize("meanwhile", ["same link", "same name"])
+def test_60_the_same_link_or_name_connected_during_the_read_is_refused(
+    anna, server, db: Session, monkeypatch, meanwhile
+):
+    """Only the check under the lock catches the same link (or name) connected while the first
+    try reads it, e.g. on a second replica; before, only the number was tested."""
+    assert connect(anna, url=UNI).status_code == 201
+    student_id = sources(db)[0].student_id
+    url = WORK if meanwhile == "same link" else CLUB
+
+    def fetch_while_it_is_connected(link, user="page"):
+        now = datetime.now(UTC)
+        db.add(m.CalendarSource(student_id=student_id, url=url, name="Work", connected_at=now))
+        db.commit()
+        return ics_with()
+
+    monkeypatch.setattr(busy, "fetch", fetch_while_it_is_connected)
+    answer = connect(anna, url=WORK, name="Work" if meanwhile == "same name" else None)
+    assert answer.status_code == 409
+    expected = {
+        "same link": "This calendar is already connected.",
+        "same name": "You already have a calendar called Work. Choose another name.",
+    }
+    assert answer.json()["detail"] == expected[meanwhile]
+    assert len(sources(db)) == 2
+
+
+def test_60_two_calendars_cannot_show_with_the_same_name(anna, server):
+    """The HSG Outlook and a private one, both without a name, both showed as
+    outlook.office365.com. A second calendar from the same host needs a name, and two names
+    cannot be the same, in any case. Refused before the link is read."""
+    private = "https://outlook.office365.com/owa/calendar/private/reachcalendar.ics"
+    assert connect(anna, url=UNI).status_code == 201
+    answer = connect(anna, url=private)
+    assert answer.status_code == 409
+    assert answer.json()["detail"] == (
+        "You already have a calendar from outlook.office365.com. Give this one a name, "
+        "for example Uni or Work."
+    )
+    assert connect(anna, url=private, name="Private").status_code == 201
+    same = connect(anna, url=WORK, name="private")
+    assert same.status_code == 409
+    assert (
+        same.json()["detail"] == "You already have a calendar called private. Choose another name."
+    )
+    assert len(server.urls) == 2  # the refused links were not read
+
+
+def test_60_a_calendar_can_be_renamed(
+    anna, server, client: TestClient, outbox: Outbox, db: Session
+):
+    """A new name, or none (the host again), without removing the calendar and connecting it
+    again: the link is not read, the busy times stay. The names stay distinct; only one's own."""
+    soon = quarter_hour(timedelta(days=2))
+    server.body = ics_with((soon, soon + timedelta(hours=1)))
+    connect(anna, url=UNI)
+    connect(anna, url=WORK, name="Work")
+    uni, work = (s.id for s in sources(db))
+
+    def rename(source_id: int, name, who: TestClient = anna):
+        return who.patch(f"/api/calendar/sources/{source_id}", json={"name": name})
+
+    state = rename(uni, "  HSG ").json()
+    assert [(s["name"], s["host"]) for s in state["sources"]] == [
+        ("HSG", "outlook.office365.com"),
+        ("Work", "calendar.google.com"),
+    ]
+    taken = rename(uni, "work")
+    assert taken.status_code == 409
+    assert taken.json()["detail"] == "You already have a calendar called work. Choose another name."
+    assert rename(uni, "HSG").status_code == 200  # its own name again
+    assert rename(work, None).json()["sources"][1]["name"] is None  # shows the host again
+    assert rename(work, "x" * 41).status_code == 422
+    ben = TestClient(client.app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    assert rename(uni, "Mine", who=ben).status_code == 404
+    assert len(server.urls) == 2  # not read again
+    assert len(busy_rows(db)) == 2  # one busy time of each, kept
+    assert [s.name for s in sources(db)] == ["HSG", None]
+
+
+def test_60_the_tick_reads_the_first_calendar_of_everyone_before_anyones_second(
+    client: TestClient, outbox: Outbox, server, db: Session, monkeypatch
+):
+    """With three calendars an account took three times its share of the minute: about 8 accounts
+    whose calendars answer just under SLOW filled it. Now everyone's first calendar comes first:
+    Ben's one calendar is read second, although Anna's three were read longer ago."""
+    sign_up(client, outbox)
+    for url in (UNI, WORK, CLUB):
+        assert connect(client, url=url).status_code == 201
+    ben = TestClient(client.app)
+    sign_up(ben, outbox, "ben.beispiel@student.unisg.ch", name="Ben Beispiel")
+    assert connect(ben, url=SECRET).status_code == 201
+    rows = sources(db)
+    for row in rows:
+        row.seconds = jobs.SLOW - 0.1  # quick, just
+    for row in rows[:3]:
+        row.synced_at -= timedelta(minutes=1)  # Anna's were read longer ago
+    db.commit()
+    later = max(r.synced_at for r in rows) + timedelta(minutes=10)
+    clock = [0.0]
+    monkeypatch.setattr(jobs, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    order = []
+    real_sync = busy.sync
+
+    def sync(db, source, now):  # every calendar takes 25 seconds: three start within the minute
+        order.append(source.id)
+        stored = real_sync(db, source, now)
+        clock[0] += 25
+        return stored
+
+    monkeypatch.setattr(busy, "sync", sync)
+    counts = jobs.sync_calendars(db, later)
+    assert order == [rows[0].id, rows[3].id, rows[1].id]
+    assert counts == {"calendars_synced": 3, "calendars_postponed": 1}

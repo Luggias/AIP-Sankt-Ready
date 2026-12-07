@@ -72,11 +72,26 @@ Interval = tuple[datetime, datetime]
 
 
 def normalise_url(url: str) -> str:
-    """webcal:// is https:// for our purpose (Apple and Outlook show links that way)."""
+    """The form in which a link is stored and compared (#50). webcal:// is https:// for our
+    purpose (Apple and Outlook show links that way). Scheme and host in lower case and without
+    the port 443: "HTTPS://Calendar.Example.com:443/x.ics" is the same calendar as
+    "https://calendar.example.com/x.ics" (review of #60 by CS 2: it took two of the three places
+    and was read twice in every tick). Path and query stay as they are: the secret in them can
+    differ in case only. A link that _check_host refuses anyway stays as it was."""
     url = url.strip()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://") :]
-    return url
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # a port that is no number
+        return url
+    if parts.scheme.lower() != "https" or not parts.hostname or "@" in parts.netloc:
+        return url
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname  # lower case
+    if port not in (None, 443):
+        host = f"{host}:{port}"
+    return parts._replace(scheme="https", netloc=host).geturl()
 
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -372,11 +387,12 @@ def parse_busy(
     return ics_parse.parse_isolated(ics, start, end, user, wait)
 
 
-def sync(db: Session, source: CalendarSource | Row, now: datetime) -> None:
+def sync(db: Session, source: CalendarSource | Row, now: datetime) -> bool:
     """Read a connected calendar again and replace its busy times; those of the student's other
     calendars stay (#50). ``source``: the calendar, or a row with its id, url and connected_at.
     A failure keeps the old busy times and records the reason, which the calendar page shows next
-    to this calendar.
+    to this calendar. False if the calendar was removed and nothing was stored, so the tick does
+    not count it as read (review of #60 by CS 2).
 
     Reading takes up to 10 seconds. If the student removed the calendar meanwhile, nothing is
     written: the tick wrote the busy times of a removed link back (review of PR #14 by CS 2). The
@@ -388,7 +404,7 @@ def sync(db: Session, source: CalendarSource | Row, now: datetime) -> None:
     source_id, link, connected_at = source.id, source.url, source.connected_at
     if connected_at_of(db, source_id) != connected_at:
         db.rollback()
-        return
+        return False
     db.commit()  # no transaction stays open while the link is read
     busy: list[Interval] | None = None
     try:
@@ -405,12 +421,13 @@ def sync(db: Session, source: CalendarSource | Row, now: datetime) -> None:
     )
     if current is None or current.connected_at != connected_at:
         db.rollback()
-        return
+        return False
     if busy is None:
         current.error = message
         db.commit()
-        return
+        return True
     store(db, current, busy, now)
+    return True
 
 
 def connected_at_of(db: Session, source_id: int) -> datetime | None:
@@ -427,6 +444,21 @@ def failing(source: CalendarSource, now: datetime) -> bool:
         and source.synced_at is not None
         and now - source.synced_at >= FAILING_AFTER
     )
+
+
+def host_of(url: str) -> str:
+    """The host of a link, which the page shows so the student knows which calendar it is; never
+    the link itself, which is secret."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def label(name: str | None, url: str) -> str:
+    """How the page and the mails call a calendar (#50): the student's name for it, or else the
+    host of its link."""
+    return name or host_of(url)
 
 
 def sources_of(db: Session, student_id: int) -> list[CalendarSource]:

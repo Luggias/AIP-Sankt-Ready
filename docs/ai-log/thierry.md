@@ -2272,3 +2272,37 @@ der Freigabe, 3 kleine, eine Notiz).
 **Was ich geprüft oder korrigiert habe:**
 - Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
   Mail an die vorschlagende.
+
+## 2026-12-07: Review von CS 2 zu #60, alle Punkte im PR (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #60 (doppelte Links in anderer Schreibweise,
+Namen mit Sonderzeichen, Fehler bleibt nach «Cancel» stehen, eine Mail pro Kalender, Reihenfolge im Tick, Tests
+für die Prüfung unter Sperre).
+
+**Was zurückkam:**
+- `app/services/busy.py`: `normalise_url` schreibt Schema und Host klein und lässt `:443` weg, Pfad und Query
+  bleiben; gespeicherte Links werden in dieser Form verglichen, auch solche von vorher. `sync` sagt, ob es
+  gespeichert hat; ein entfernter oder ersetzter Kalender zählt im Tick nicht mehr als gelesen.
+- `app/api/calendar.py`: Namen in NFC, Leerzeichen jeder Art zu einem zusammengefasst, 40 Zeichen danach gezählt;
+  Steuer-, Format- und Zeilentrennzeichen abgelehnt, ausser den Verbindern in Emoji. Zwei Kalender dürfen nicht
+  gleich heissen (Name oder Host, ohne Gross- und Kleinschreibung), auch nicht, wenn der zweite während des Lesens
+  dazukommt. Neu `PATCH /api/calendar/sources/{id}` zum Umbenennen.
+- `app/services/jobs.py`, `app/services/email.py`: eine gesammelte Mail pro Person für alle ausfallenden Kalender,
+  einmal gezählt; der Tick liest zuerst den ersten Kalender jeder Person, dann die zweiten (innerhalb von Fehler,
+  langsam, schnell).
+- `frontend/src/pages/calendar.tsx`: Umbenennen, Rückfrage vor dem Entfernen, «Cancel» leert das Formular samt
+  Fehler, Hinweis «Each calendar needs its own name».
+- Tests (`test_60_*`, Mail- und Postgres-Test mit zwei Kalendern), `docs/threat-model.md`, `docs/plan-cs1.md`,
+  `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Szene «knapp unter SLOW» aus der Review fängt eine Grenze pro Person für langsame Kalender nicht; deshalb
+  die Runde pro Person, im Bedrohungsmodell begründet.
+- Das Edit-Werkzeug schrieb `\u…`-Escapes als unsichtbare Zeichen in Code und Tests; mit einem Skript wieder als
+  Escapes geschrieben und mit `grep -P` geprüft.
+- Gegenproben, alle rot: 15 Mutanten (u. a. Host nicht klein, `:443` behalten, Pfad klein, alte Links nicht
+  normalisiert, Format-Zeichen erlaubt, Länge vor den Leerzeichen, Namen mit Schreibweise verglichen, Umbenennen
+  ohne Prüfung, eine Mail pro Kalender, ohne Runde pro Person) und unter der Sperre nur die Anzahl geprüft.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: Umbenennen, vergebener Name 409, Rückfrage und
+  «Keep it», derselbe Link in Grossschreibung mit `:443` 409, «Cancel» leert, zweiter Outlook-Link ohne Namen 409,
+  375 px ohne Überlauf.
