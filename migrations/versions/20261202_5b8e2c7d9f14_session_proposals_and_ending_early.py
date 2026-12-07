@@ -87,7 +87,10 @@ def downgrade() -> None:
     op.execute("UPDATE bookings SET cancel_reason = 'by_student' WHERE cancel_reason = 'agreed'")
     op.drop_constraint(op.f("ck_bookings_cancel_reason"), "bookings", type_="check")
     op.create_check_constraint(op.f("ck_bookings_cancel_reason"), "bookings", _reasons(*REASONS))
-    op.drop_constraint(op.f("fk_bookings_ended_by_users"), "bookings", type_="foreignkey")
-    op.drop_column("bookings", "ended_by")
+    # IF EXISTS: ended_by came with the review of #61 by CS 2, after this migration had run on
+    # local databases. One with the first version goes down too, then `alembic upgrade head`
+    # gives it ended_by (approval of #61 by CS 2; without it the whole downgrade failed).
+    op.execute("ALTER TABLE bookings DROP CONSTRAINT IF EXISTS fk_bookings_ended_by_users")
+    op.execute("ALTER TABLE bookings DROP COLUMN IF EXISTS ended_by")
     op.drop_column("bookings", "ended_at")
     op.drop_table("session_proposals")

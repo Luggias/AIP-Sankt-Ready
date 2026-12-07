@@ -2580,14 +2580,20 @@ kommen auch sie in den PR selbst.
   die Absage beim Annehmen nehmen dieselben. `frontend/src/pages/session.tsx` zeigt die Punkte des Vorschlags.
 - `ChangeSession`: hat seit #54 `key={data.start}`, nimmt nach einer Verschiebung also die neue Zeit als
   Startwert; keine Änderung, in der Antwort erklärt.
-- Ein SQLite-Test, zwei Postgres-Tests, Doku. Der Hinweis zur Migration gehört in die PR-Beschreibung.
+- `migrations/versions/…_5b8e2c7d9f14_…`: Der Downgrade löscht `ended_by` und seinen Fremdschlüssel mit
+  `IF EXISTS`. So geht eine Datenbank mit der ersten Version der Migration hinunter und wieder hinauf.
+- Ein SQLite-Test, drei Postgres-Tests, Doku. Der Hinweis zur Migration gehört in die PR-Beschreibung.
 
 **Was ich geprüft oder korrigiert habe:**
 - Der neue Postgres-Test zur Absage scheiterte zuerst am Test selbst: Der Beginn 20 h voraus lag nicht auf der
   Viertelstunde, also lehnte der Server den Vorschlag ab. Und das Aufräumen der Fixture kannte nur die erste
   Slot-Zeile; es löscht jetzt alle Slots der Testpersonen, auch die, die eine Verschiebung angelegt hat.
+- Der Hinweis zur Migration aus meinem Kommentar zur Review stimmte nicht. In einer eigenen Datenbank mit
+  der ersten Version (aus 06787b3) scheiterte `alembic downgrade 3e5fadf1234b` am fehlenden
+  `fk_bookings_ended_by_users`, und Postgres nahm den ganzen Downgrade zurück. Mit `IF EXISTS` gingen dort
+  Downgrade und Upgrade durch, danach mit `ended_by`. Der neue Migrationstest stellt die erste Version nach.
 - Gegenproben, alle aus dem richtigen Grund rot: `active_session` mit Join (1 Punkt statt 0),
   `suspension_cancellations` mit Join (Tick 0 statt 1), Punkte zum Zeitpunkt jetzt überall, nur beim Annehmen
-  oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte.
+  oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte, Downgrade ohne `IF EXISTS`.
 - SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
   im Hook.
