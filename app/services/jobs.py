@@ -686,8 +686,8 @@ SYNC_BUDGET = 60.0
 
 def sync_calendars(db: Session, now: datetime, budget: float = SYNC_BUDGET) -> dict[str, int]:
     """FR-32: read every connected calendar again. One calendar that cannot be read does not stop
-    the others; its error shows on the calendar page. FR-34 is a quiet note on "My slots", no mail
-    (CS 1, 25.11.2026).
+    the others; its error shows on the calendar page. FR-34 is a quiet note on "Publish slots", no
+    mail (CS 1, 25.11.2026).
 
     At most ``budget`` seconds per tick (review of PR #14 by CS 2): slow calendars must not hold
     up the tick. What is left over is read in the next tick, the oldest first; calendars that

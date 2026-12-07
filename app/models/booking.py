@@ -7,8 +7,8 @@ from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Str
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models._columns import created_at, str_enum, tz_datetime, updated_at
-from domain.types import Format
+from app.models._columns import Json, created_at, str_enum, tz_datetime, updated_at
+from domain.types import Format, Track
 
 
 class Slot(Base):
@@ -24,6 +24,11 @@ class Slot(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer)
     # Session 2: the format belongs to the slot; its duration is one of DURATIONS[format].
     format: Mapped[Format] = mapped_column(str_enum(Format, "slot_format"))
+    # #49 (weekly of 2.12.2026): the track the session is for, one of the owner's profile, and
+    # the languages it can be held in, some of the profile's. The search compares these, not the
+    # profile. NULL and [] only for slots published before; the search treats them as before.
+    track: Mapped[Track | None] = mapped_column(str_enum(Track, "slot_track"), nullable=True)
+    languages: Mapped[list[str]] = mapped_column(Json, default=list, server_default="[]")
     online: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = created_at()
     deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # FR-4: soft delete

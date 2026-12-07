@@ -90,6 +90,8 @@ def _out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         start=slot.start,
         format=slot.format,
         duration_minutes=slot.duration_minutes,
+        track=slot.track,
+        languages=slot.languages,
         role="booker" if booking.booker_id == user_id else "owner",
         partner=person(db.get(Profile, partner_id)),
         partner_email=db.scalar(select(User.email).where(User.id == partner_id)),

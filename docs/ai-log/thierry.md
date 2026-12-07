@@ -2062,6 +2062,50 @@ Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, ni
 die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
 (`role="checkbox"`).
 
+## 2026-12-02: Issue #49, Publish slots: Track und Sprachen pro Slot (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Fang mit #49 an. Danach: Doku und KI-Log nachführen, committen, pushen und den PR
+öffnen.
+
+**Was zurückkam:**
+- Datenbank: `slots.track` und `slots.languages`, Migration `3d3aa480ce63`. Bestehende Slots bekommen die
+  Sprachen ihres Profils und dessen Track, wenn es nur einen hat; bei mehreren bleibt der Track leer, und die
+  Suche nimmt für sie wie bisher das Profil.
+- API: `POST /api/slots` nimmt Track und Sprachen und prüft beide gegen das Profil (422). Ohne Track nimmt der
+  Server den einzigen Track des Profils, wie das Formular ihn vorwählt; bei mehreren gibt es 422. Ohne Sprachen
+  nimmt er alle des Profils. Eigene Slots, Suchergebnis, Übersicht, Buchung und Setup geben Track und Sprachen
+  zurück.
+- Suche: Track und Sprachen des Slots statt des Profils. Bis BWL 1 das in `find_partners` macht (#56), filtert
+  `app/api/search.py` die Slots vorher mit `rules.slot_fits`; eine Person erscheint nur mit passenden Slots und
+  wird nach dem frühesten passenden sortiert.
+- Frontend: «My slots» heisst «Publish slots». Track (genau einer, vorgewählt bei einem) und Sprachen (alle
+  vorgewählt, die letzte lässt sich nicht abwählen) im Formular und bei den Vorschlägen aus dem Kalender. Die
+  Vorschläge (FR-33) sind von der Kalenderseite auf «Publish slots» gezogen, ohne verbundenen Kalender steht
+  dort ein Hinweis mit Link. Die Zeitauswahl zeigt alle 96 Viertelstunden und öffnet bei der aktuellen Zeit;
+  mit den Pfeiltasten gewählt, nimmt Enter jetzt die markierte Zeit (vorher blieb bei einem unveränderten Feld
+  die alte). Track und Sprachen stehen bei jedem Slot und jeder Session.
+- Die Hauptleiste hat auf Handys weniger Abstand, damit «Publish slots» auf 360 px Platz hat.
+- Doku: `docs/calendar.md` (Vorschläge und FR-34 auf «Publish slots»), `docs/plan-cs1.md` (Abschnitt F mit
+  #49 und dem offenen Punkt nach #56), `docs/test-plan.md` (Zeile zu #49 mit der Prüfung im Browser).
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests `tests/api/test_slot_topic.py` (10) und ein Migrationstest auf Postgres. Ganze Suite gegen ein
+  frisches Postgres: 1002 grün, `alembic check` sauber; auf SQLite 970 grün.
+- Gegenproben: Prüfung von Track oder Sprachen im Server entfernt, Track oder Sprachen des Slots in der Suche
+  übergangen, Slots von vorher verworfen, Filter in der Suche entfernt, Migration mit falschem Track oder ohne
+  Sprachen: jedes Mal schlägt ein Test fehl.
+- Im Browser mit Testkonten in einer eigenen Datenbank: Veröffentlichen ohne Track zeigt den Fehler, die
+  letzte Sprache bleibt gewählt, Slot und Vorschläge erscheinen mit Track und Sprachen; die Suche findet den
+  Slot nur mit seinem Track und seiner Sprache; Übersicht und Session zeigen beides. Auf 375 px lief die Seite
+  erst 13 px über, weil «Publish slots» länger ist; korrigiert. Auf 320 px läuft die Leiste weiterhin über, wie
+  schon vorher.
+- Beim Testen im Browser gefunden: Nach Enter ergab ein sofort getipptes «1407» «Not a time». Ursache war der
+  versteckte Browser im Test, der die Markierung des Feldes nicht setzt; mit markiertem Feld wird es 14:15.
+  Kein Fehler im Code, nichts geändert.
+- Abweichung vom Issue: Dort steht, ein Slot ohne Track werde abgelehnt. Bei einem einzigen Track im Profil
+  nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
+  gestellt.
+
 ## 2026-12-03: Review CS 2 zu #48 (Forward Email)
 
 **Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
@@ -2089,6 +2133,51 @@ für die USA, `postmaster@`.
 **Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
 Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
 Absender).
+
+## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
+
+**Prompt (gekürzt):** map track and languages in to_domain_slot in #59
+
+**Was zurückkam:**
+- `domain/types.py`: `Slot.track` und `Slot.languages` mit Standardwerten, Zeichen für Zeichen wie in #65 (BWL 1),
+  damit `to_domain_slot` sie schon jetzt setzen kann. Weil beide Seiten dasselbe ändern, mergen #59 und #65 in
+  jeder Reihenfolge sauber.
+- `app/repositories.py`: `to_domain_slot` gibt den Track als `Track` und die Sprachen als `frozenset` weiter;
+  Slots von vorher bekommen `None` und eine leere Menge.
+- Test `test_56_the_domain_slot_carries_track_and_languages` in `tests/api/test_slot_topic.py`.
+- Docstrings von `rules.slot_fits` und `app/api/search.py`; `docs/plan-cs1.md` (Zuordnung erledigt, offener
+  Punkt nach #56 präzisiert) und `docs/test-plan.md` (11 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden in der Review von #65: Ein Slot bleibt auffindbar, auch wenn sein Track oder seine Sprache später
+  aus dem Profil genommen wird; ab #56 entscheidet allein der Slot. Bis #65 auf `main` ist, prüft
+  `find_partners` noch das Profil; das steht jetzt im Docstring von `slot_fits`.
+- Gegenproben, alle rot: ohne Zuordnung, Track als Text, Sprachen als Liste.
+- Ganze Suite auf SQLite: 998 grün, 32 übersprungen; ruff sauber. Nicht gegen das lokale Postgres, weil dort
+  Entwicklungsdaten liegen; das macht die CI.
+- Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
+  Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
+  weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Ja, in #59 entfernen (nach dem Merge von `main` mit #64 und #65).
+
+**Was zurückkam:**
+- `app/api/search.py`: Die Suche filtert die Slots nicht mehr vor `find_partners`; BWL 1 vergleicht Track und
+  Sprachen des Slots dort selbst (#56), mit dem Profil als Rückfall pro Feld für Slots von vorher.
+- `app/services/rules.py`: `slot_fits` entfernt.
+- Neuer Test `test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile`: Eva nimmt Track und
+  Sprache eines veröffentlichten Slots aus ihrem Profil; der Slot bleibt auffindbar, und ihr Profil bringt ihn
+  nicht für einen anderen Track hoch (Entscheid CS 1 aus der Review von #65).
+- `docs/plan-cs1.md` (Punkt «Nach #56» abgehakt), `docs/test-plan.md` (12 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: `to_domain_slot` ohne Track, ohne Sprachen, und `find_partners`, das zusätzlich das
+  Profil prüft. Ohne den Filter hängt die Suche jetzt nur noch an der Zuordnung und am Modul von BWL 1.
+- Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
+- Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
+  `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
 
 ## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
 
@@ -2135,6 +2224,38 @@ lassen und in #48 dokumentieren».
 - Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
   gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
 
+## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
+der Freigabe, 3 kleine, eine Notiz).
+
+**Was zurückkam:**
+- `frontend/src/pages/rate.tsx`: Der Feedbackbogen wählt den Track der Session vor, solange er unter den Tracks der
+  anderen Person ist; sonst wie bisher den einzigen.
+- `frontend/src/components/slot-proposals.tsx`: «Published N slots» steht auch dann, wenn danach kein Vorschlag
+  mehr übrig ist (eigene Komponente `PublishResult`, in beiden Fällen gezeigt).
+- `tests/db/test_migrations.py`: Der Test zu `3d3aa480ce63` hat einen gelöschten und einen gebuchten Slot, eine
+  zweite Person mit anderen Sprachen, und prüft nach dem Downgrade Spalten, Constraint, Slots und Buchung; danach
+  läuft die Migration wieder hinauf.
+- Migration `3d3aa480ce63` in `batch_alter_table`, wie `b7c2e19d4a31`.
+- Kleines: Hinweis «At least one» bei den Sprachen; bei mehreren Tracks ein Satz in der Einleitung von «Publish
+  slots», dass eine Zeit nur für einen Track geht; im Docstring der Suche eine Notiz zu `MAX_CANDIDATE_SLOTS`.
+- `docs/plan-cs1.md`, `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben zur Migration, alle rot mit dem neuen Test und alle grün mit dem alten: gelöschte Slots
+  übersprungen, gebuchte übersprungen, alle Slots mit Deutsch und Englisch, Downgrade behält die Sprachen,
+  Downgrade behält den Track.
+- SQLite: Die alte Fassung bricht dort ab («No support for ALTER of constraints»), die neue läuft hinunter und
+  wieder hinauf. Die ganze Kette läuft auf SQLite trotzdem nicht, schon `9989342a7e1f` bricht mit einem `ALTER` ab;
+  im Antwortentwurf an CS 2 erwähnt.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: Bewertung mit Consulting vorgewählt (die andere
+  Person hat Law und Consulting); vier Vorschläge veröffentlicht, danach «Published 4 slots» und «No free slot»;
+  Hinweis bei den Sprachen; Satz in der Einleitung nur mit zwei Tracks; 375 px ohne Überlauf.
+- Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
+- Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
+  Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
+
 ## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
 
 **Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
@@ -2159,3 +2280,28 @@ IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum 
 
 **Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
 App prüfen.
+
+## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #59 approved, mit drei Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Migrationstest:** Auf Postgres löscht `DROP COLUMN track` den Constraint mit, die Prüfung «Constraint weg»
+  konnte also nicht rot werden; sie fällt weg. Neu nimmt ein Slot jeden Track aus `domain.types.Track` an und
+  lehnt `admin` ab, nach dem ersten Upgrade und nach Downgrade und Upgrade (`check_tracks`).
+- **«Published N slots» bleibt stehen:** Ein Klick auf «Show free slots» leert die Rückmeldung und die Auswahl
+  (`submittedAt` der Mutation, Zustand beim Rendern angepasst). Nach dem Veröffentlichen bleibt sie wie bisher.
+- **Screenreader:** `Choices` verbindet Hinweis und Fehler über `aria-describedby` mit der Gruppe (wie `Field`).
+  Die letzte gewählte Sprache ist `aria-disabled` statt `disabled`, also per Tastatur erreichbar, und ein Klick
+  ändert nichts. Die Region `role="status"` ist immer eingehängt, leer mit `sr-only` (keine leere Zeile im Grid).
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben zum Migrationstest, beide rot: `TRACKS` ohne `'other'` (IntegrityError beim Einfügen) und ohne
+  `create_check_constraint` («DID NOT RAISE»). Auf dem lokalen Postgres grün.
+- Im Browser mit einem Testkonto in einer eigenen, danach gelöschten Datenbank: Hinweis bei Track und Sprachen über
+  `aria-describedby`; die letzte Sprache hat `aria-disabled`, bekommt den Fokus, Klick und Leertaste ändern
+  nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
+  slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
+- ruff, oxlint und `tsc` sauber.

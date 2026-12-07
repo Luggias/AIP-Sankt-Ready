@@ -5,26 +5,39 @@ import { Link, useSearchParams } from "react-router"
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { Choices, FormError } from "@/components/form"
+import { CalendarProposals } from "@/components/slot-proposals"
+import { SlotTopicFields } from "@/components/slot-topic"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, useMe } from "@/lib/auth"
-import { DURATIONS, FORMATS, useDeleteSlot, useMySlots, usePublishSlot } from "@/lib/slots"
+import { DURATIONS, FORMATS, useDeleteSlot, useMySlots, usePublishSlot, useSlotTopic } from "@/lib/slots"
 import { byDay, formatTimeRange, isAbroad, localDate, toUtcIso, zoneLabel } from "@/lib/time"
 
-/** FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. */
+/**
+ * FR-4 (and FR-25 right after sign-up): publish slots, see who booked them, delete free ones. Since
+ * #49 (weekly of 2.12.2026) "Publish slots", with the proposals from the calendar (FR-33).
+ */
 export function SlotsPage() {
   const [params] = useSearchParams()
   const me = useMe()
   const firstName = me.data?.profile?.name.split(" ")[0]
   const welcome = params.get("welcome") !== null
+  // #49: a slot is for one track, and one's own slots cannot overlap (review CS 2 of #59)
+  const severalTracks = (me.data?.profile?.tracks.length ?? 0) > 1
 
   return (
     <AppShell
-      title={welcome ? `Welcome, ${firstName ?? "and thanks"}. Now publish your first slots.` : "My slots"}
-      intro="Others can only book you when you have open slots. Pick times in the coming weeks when you can do a mock interview."
+      title={welcome ? `Welcome, ${firstName ?? "and thanks"}. Now publish your first slots.` : "Publish slots"}
+      intro={
+        "Others can only book you when you have open slots. Pick times in the coming weeks when you can do a mock interview." +
+        (severalTracks ? " Each slot is for one of your tracks, and your slots cannot overlap: a time goes to one track." : "")
+      }
     >
-      <div className="grid gap-12 lg:grid-cols-[minmax(0,24rem)_1fr] lg:gap-16">
-        <PublishForm />
-        <MySlotList />
+      <div className="grid gap-16">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,24rem)_1fr] lg:gap-16">
+          <PublishForm />
+          <MySlotList />
+        </div>
+        <CalendarProposals />
       </div>
     </AppShell>
   )
@@ -48,13 +61,24 @@ function PublishForm() {
     if (!DURATIONS[next].includes(Number(minutes))) setMinutes(String(DURATIONS[next][0]))
   }
   const [mode, setMode] = useState<"online" | "in-person">("online")
+  const topic = useSlotTopic()
+  const [missing, setMissing] = useState(false)
   const [published, setPublished] = useState(false)
 
   function submit(event: FormEvent) {
     event.preventDefault()
     setPublished(false)
+    setMissing(!topic.track)
+    if (!topic.track) return
     publish.mutate(
-      { start: toUtcIso(date, time), format, duration_minutes: Number(minutes), online: mode === "online" },
+      {
+        start: toUtcIso(date, time),
+        format,
+        duration_minutes: Number(minutes),
+        online: mode === "online",
+        track: topic.track,
+        languages: topic.languages,
+      },
       { onSuccess: () => setPublished(true) },
     )
   }
@@ -68,6 +92,7 @@ function PublishForm() {
         <DatePicker label="Day" value={date} onChange={setDate} min={today} max={localDate(90)} />
         <TimeInput label="Start" value={time} onChange={setTime} />
       </div>
+      <SlotTopicFields topic={topic} missing={missing} />
       <Choices
         legend="Format"
         hint="What you practise in this session. Case study takes 90 minutes, technical 60 or 90."
@@ -137,7 +162,14 @@ function MySlotList() {
             {group.items.map((slot) => (
               <li key={slot.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-4">
                 <div className="min-w-0">
-                  <SessionTime start={slot.start} minutes={slot.duration_minutes} format={slot.format} online={slot.online} />
+                  <SessionTime
+                    start={slot.start}
+                    minutes={slot.duration_minutes}
+                    format={slot.format}
+                    online={slot.online}
+                    track={slot.track}
+                    languages={slot.languages}
+                  />
                   {slot.booked_by && <PersonSummary prefix="Booked by" person={slot.booked_by} />}
                   {/* FR-34: a quiet note, no mail (CS 1, 25.11.2026) */}
                   {slot.calendar_clash && (
