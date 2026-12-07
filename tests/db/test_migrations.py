@@ -22,6 +22,7 @@ from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
+from domain.types import Track
 
 ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
@@ -86,8 +87,10 @@ def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monk
     one. With several the track stays empty, and the search checks the profile as before.
 
     Review CS 2 of #59: deleted and booked slots get them too (the overview and the rating show
-    them), and the downgrade takes both columns and the constraint away and keeps every slot and
-    booking; the migration runs up again afterwards."""
+    them), and the downgrade takes both columns away and keeps every slot and booking; the
+    migration runs up again afterwards. Approval of #59: the check takes every track of the code
+    and refuses any other, after the first upgrade and after down and up again (dropping the
+    column drops the constraint on Postgres, so only an insert shows that the upgrade made it)."""
     with own_schema(monkeypatch) as (config, in_schema):
         command.upgrade(config, "b3e8d1f4a6c2")
         start = datetime.now(UTC) + timedelta(days=2)
@@ -152,6 +155,7 @@ def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monk
             slots["booked"]: consulting,
             slots["several tracks"]: (None, ["en"]),
         }
+        checked = check_tracks(in_schema, anna, start)
 
         command.downgrade(config, "b3e8d1f4a6c2")
         with in_schema.connect() as db:
@@ -163,18 +167,30 @@ def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monk
                     )
                 )
             )
-            constraints = set(
-                db.scalars(
-                    text("SELECT conname FROM pg_constraint WHERE conrelid = 'slots'::regclass")
-                )
-            )
             kept = set(db.scalars(text("SELECT id FROM slots")))
             booking = db.execute(text("SELECT slot_id, status FROM bookings")).one()
         assert not {"track", "languages"} & columns
-        assert "ck_slots_slot_track" not in constraints
-        assert kept == set(slots.values())
+        assert kept == set(slots.values()) | checked
         assert tuple(booking) == (slots["booked"], "active")
         command.upgrade(config, "3d3aa480ce63")
+        check_tracks(in_schema, anna, start + timedelta(days=1))
+
+
+def check_tracks(engine: Engine, owner: int, start: datetime) -> set[int]:
+    """#49, approval of #59: a slot takes every track of the code and no other one. Returns the
+    slots it inserted."""
+    insert = text(
+        "INSERT INTO slots (owner_id, start, duration_minutes, format, online, track) "
+        "VALUES (:owner, :start, 90, 'case_study', true, :track) RETURNING id"
+    )
+    made = set()
+    with engine.begin() as db:
+        for i, track in enumerate(Track):
+            at = start + timedelta(hours=10 + i)
+            made.add(db.scalar(insert, {"owner": owner, "start": at, "track": track.value}))
+    with pytest.raises(IntegrityError, match="ck_slots_slot_track"), engine.begin() as db:
+        db.execute(insert, {"owner": owner, "start": start + timedelta(hours=30), "track": "admin"})
+    return made
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")

@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from "react"
+import { type FormEvent, type ReactNode, useId, useState } from "react"
 import { Link } from "react-router"
 
 import { TimeInput } from "@/components/date-time"
@@ -127,7 +127,7 @@ function Availability({ state }: { state: CalendarState }) {
           {save.isPending ? "Saving…" : "Show free slots"}
         </Button>
       </form>
-      {state.minutes && state.windows.length > 0 && <Proposals />}
+      {state.minutes && state.windows.length > 0 && <Proposals shown={save.submittedAt} />}
     </>
   )
 }
@@ -155,9 +155,10 @@ function WeekdaySelect({ value, onChange }: { value: number; onChange: (weekday:
 
 /**
  * The proposals of FR-33; the student picks which to publish (FR-4 rules apply as usual). Track and
- * languages are chosen once for all of them (#49).
+ * languages are chosen once for all of them (#49). `shown`: when «Show free slots» was last
+ * clicked; new windows clear the choice and the result of the last publishing (approval of #59).
  */
-function Proposals() {
+function Proposals({ shown }: { shown: number }) {
   const proposals = useProposals(true)
   const publish = usePublishSlot()
   const topic = useSlotTopic()
@@ -165,19 +166,12 @@ function Proposals() {
   const [online, setOnline] = useState(true)
   const [missing, setMissing] = useState(false)
   const [result, setResult] = useState<{ done: number; failed: string[] }>()
-
-  if (proposals.isPending) return <p className="text-sm text-muted-foreground">Looking for free slots…</p>
-  if (proposals.isError) return <p className="text-sm text-destructive">{errorMessage(proposals.error)}</p>
-  if (!proposals.data.length)
-    // After publishing the last proposals the list is empty: the result stays (review CS 2 of #59).
-    return (
-      <div className="grid gap-5">
-        <PublishResult result={result} />
-        <p className="text-sm text-muted-foreground">
-          No free slot in these windows in the next four weeks: your calendar, your slots or your sessions take them.
-        </p>
-      </div>
-    )
+  const [lastShown, setLastShown] = useState(shown)
+  if (shown !== lastShown) {
+    setLastShown(shown)
+    setChosen(new Set())
+    setResult(undefined)
+  }
 
   const toggle = (start: string) => {
     const next = new Set(chosen)
@@ -215,59 +209,80 @@ function Proposals() {
     proposals.refetch()
   }
 
+  let list: ReactNode
+  if (proposals.isPending) list = <p className="text-sm text-muted-foreground">Looking for free slots…</p>
+  else if (proposals.isError) list = <p className="text-sm text-destructive">{errorMessage(proposals.error)}</p>
+  else if (!proposals.data.length)
+    // After publishing the last proposals the list is empty: the result stays (review CS 2 of #59).
+    list = (
+      <p className="text-sm text-muted-foreground">
+        No free slot in these windows in the next four weeks: your calendar, your slots or your sessions take them.
+      </p>
+    )
+  else
+    list = (
+      <>
+        <p className="text-sm">
+          Free in your calendar ({label(proposals.data[0].format)}, {proposals.data[0].duration_minutes} min).
+          Choose the ones to publish.
+        </p>
+        {byDay(proposals.data).map((group) => (
+          <fieldset key={group.day} className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium text-muted-foreground">{group.day}</legend>
+            <div className="flex flex-wrap gap-2">
+              {group.items.map((p) => (
+                <label
+                  key={p.start}
+                  className={`cursor-pointer rounded-full border px-4 py-2 text-sm select-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50 ${
+                    chosen.has(p.start) ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
+                  }`}
+                >
+                  <input type="checkbox" className="sr-only" checked={chosen.has(p.start)} onChange={() => toggle(p.start)} />
+                  {formatTimeRange(p.start, p.duration_minutes)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <SlotTopicFields topic={topic} missing={missing} />
+        <Choices
+          legend="Where"
+          multiple={false}
+          options={[
+            { value: "online", label: "Online" },
+            { value: "in-person", label: "In person" },
+          ]}
+          value={[online ? "online" : "in-person"]}
+          onChange={([m]) => setOnline(m === "online")}
+        />
+      </>
+    )
+
+  // The status region stays in place, also while loading or without proposals, so a screen
+  // reader announces what is put into it (approval of #59 by CS 2).
   return (
     <div className="grid gap-5">
-      <p className="text-sm">
-        Free in your calendar ({label(proposals.data[0].format)}, {proposals.data[0].duration_minutes} min). Choose
-        the ones to publish.
-      </p>
-      {byDay(proposals.data).map((group) => (
-        <fieldset key={group.day} className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium text-muted-foreground">{group.day}</legend>
-          <div className="flex flex-wrap gap-2">
-            {group.items.map((p) => (
-              <label
-                key={p.start}
-                className={`cursor-pointer rounded-full border px-4 py-2 text-sm select-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50 ${
-                  chosen.has(p.start) ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
-                }`}
-              >
-                <input type="checkbox" className="sr-only" checked={chosen.has(p.start)} onChange={() => toggle(p.start)} />
-                {formatTimeRange(p.start, p.duration_minutes)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ))}
-      <SlotTopicFields topic={topic} missing={missing} />
-      <Choices
-        legend="Where"
-        multiple={false}
-        options={[
-          { value: "online", label: "Online" },
-          { value: "in-person", label: "In person" },
-        ]}
-        value={[online ? "online" : "in-person"]}
-        onChange={([m]) => setOnline(m === "online")}
-      />
+      {list}
       <PublishResult result={result} />
-      <Button className="justify-self-start" disabled={!chosen.size || publish.isPending} onClick={publishChosen}>
-        {publish.isPending ? "Publishing…" : `Publish ${chosen.size || ""} slot${chosen.size === 1 ? "" : "s"}`}
-      </Button>
+      {proposals.isSuccess && proposals.data.length > 0 && (
+        <Button className="justify-self-start" disabled={!chosen.size || publish.isPending} onClick={publishChosen}>
+          {publish.isPending ? "Publishing…" : `Publish ${chosen.size || ""} slot${chosen.size === 1 ? "" : "s"}`}
+        </Button>
+      )}
     </div>
   )
 }
 
+/** Always mounted; visually hidden while empty, so it takes no row of the grid. */
 function PublishResult({ result }: { result?: { done: number; failed: string[] } }) {
-  if (!result) return null
   return (
-    <div role="status" className="grid gap-1 text-sm">
-      {result.done > 0 && (
+    <div role="status" className={result ? "grid gap-1 text-sm" : "sr-only"}>
+      {result && result.done > 0 && (
         <p className="text-success">
           Published {result.done} slot{result.done === 1 ? "" : "s"}. They are now in your list above.
         </p>
       )}
-      {result.failed.map((f) => (
+      {result?.failed.map((f) => (
         <p key={f} className="text-destructive">
           {f}
         </p>
