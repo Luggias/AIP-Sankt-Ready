@@ -30,6 +30,7 @@ import {
   useEndSession,
   usePropose,
   useSaveSetup,
+  useSendEntryAgain,
   useSetup,
 } from "@/lib/slots"
 import {
@@ -125,6 +126,7 @@ export function SessionPage() {
           <FormError>{goneChange}</FormError>
         )}
         <Status setup={data} dirty={dirty} />
+        {data.editable && <DeclinedEntry setup={data} />}
         {data.editable ? (
           <SetupForm setup={data} onDirty={setDirty} />
         ) : (
@@ -171,6 +173,40 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
           <FormError>{agree.isError && errorMessage(agree.error)}</FormError>
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * #66: the student declined the calendar invitation (Outlook then removes the entry and its
+ * reminder). The session still takes place; the entry can come again, once per decline. Mounted
+ * also without a decline, so that the answer to the click stays once the hint is gone (review of
+ * #67: a callback of `mutate` is not called after its component is gone).
+ */
+function DeclinedEntry({ setup }: { setup: Setup }) {
+  const again = useSendEntryAgain(setup.booking_id)
+  if (!setup.entry_declined) {
+    return again.isSuccess ? (
+      <p role="status" className="text-sm text-muted-foreground">
+        Sent. Check your inbox.
+      </p>
+    ) : null
+  }
+  return (
+    <div role="status" className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
+      <p>
+        You declined the calendar invitation, so the session may no longer be in your calendar. It still takes
+        place: to call it off, cancel it below.
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={again.isPending}
+        onClick={() => again.mutate(undefined)}
+      >
+        {again.isPending ? "Sending…" : "Add it to my calendar again"}
+      </Button>
+      <FormError>{again.isError && errorMessage(again.error)}</FormError>
     </div>
   )
 }

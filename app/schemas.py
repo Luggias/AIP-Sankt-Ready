@@ -572,6 +572,8 @@ class SetupOut(BaseModel):
     ended_at: datetime | None = None  # #54: one of the two ended the session early
     # and who: "me" or "partner"; None while it runs, or if that account is gone (review of #61)
     ended_by: Literal["me", "partner"] | None = None
+    # #66: this student declined the invitation in their calendar; the page offers to send it again
+    entry_declined: bool = False
     # A12: both agreed and the session starts within 24 h; a change becomes a proposal
     setup_frozen: bool = False
     setup_proposal: SetupProposalOut | None = None  # A12: the open change to the frozen setup
