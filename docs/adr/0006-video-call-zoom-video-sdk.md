@@ -353,8 +353,10 @@ PR statt als Issue.
 ### Punkt 1: NFR-5
 
 NFR-5 verlangt, dass die Daten in der Schweiz oder der EU liegen. Alles, was Sankt Ready speichert, erfüllt das
-weiterhin (Runbook, Abschnitt NFR-5). Der Videocall ist die einzige Stelle, an der Daten die EU verlassen
-können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, nicht als Teil des Kerns:
+weiterhin (Runbook, Abschnitt NFR-5). Der Videocall war beim Entscheid die einzige Stelle, an der Daten die EU
+verlassen können; seit #48 (2.12.2026) kommen Antworten auf Kalender-Einladungen und auf Mails der App dazu, die
+über Forward Email in den USA laufen und verworfen werden. Den Call behandeln wir als **freiwillige Erweiterung mit
+Hinweis**, nicht als Teil des Kerns:
 
 - **Ton, Bild, Bildschirm und Chat** laufen über Zoom-Server in Frankfurt und Amsterdam (getestet). Bei uns wird
   nichts davon gespeichert, und es gibt keine Aufzeichnung.
@@ -371,12 +373,19 @@ können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, 
   > processes it in the US. If you prefer not to use Zoom, agree on a Teams link with your partner in the setup
   > instead.
 
-- **Wortlaut für den Report:**
+- **Wortlaut für den Report** (ergänzt mit #48 um die Antworten auf Einladungen und auf Mails der App, dazu
+  Fehler-Logs und Grundlage von Forward Email, Reviews CS 2):
 
   > NFR-5 applies to all data that Sankt Ready stores and processes: the database, the logs and the mail
-  > delivery stay in the EU. The optional in-app video call (an extension of FR-11) uses the Zoom Video SDK.
-  > Audio and video are routed through Zoom's data centres in Germany and the Netherlands; connection and usage
-  > data go to Zoom in the US. Students are told this before they join and can use a Teams link instead.
+  > delivery stay in the EU. Two exceptions involve the US. The optional in-app video call (an extension of
+  > FR-11) uses the Zoom Video SDK. Audio and video are routed through Zoom's data centres in Germany and the
+  > Netherlands; connection and usage data go to Zoom in the US. Students are told this before they join and can
+  > use a Teams link instead. Replies to the no-reply address, whether a calendar app answers an invitation or a
+  > student answers one of the app's e-mails, are accepted and discarded by Forward Email, a US mail service;
+  > Sankt Ready never receives or stores them. Forward Email handles them in memory only, but keeps logs
+  > of rejected mail (sender, recipient and subject, no content) for seven days. Forward Email is not certified
+  > under the Data Privacy Framework, and without an account its data processing agreement does not apply, so
+  > this transfer to the US has no legal basis; the group accepts it as a residual risk.
 
 ### Punkt 5: Report
 
