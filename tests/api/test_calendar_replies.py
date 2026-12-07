@@ -119,7 +119,9 @@ def lookups(monkeypatch: pytest.MonkeyPatch, key) -> list[bytes]:
 def outlook_ics(
     uid: str, attendee: str = BEN, partstat: str = "DECLINED", sequence: int | None = 0
 ) -> str:
-    """Shaped like Exchange Online's answer (with its time zone and X- properties)."""
+    """Shaped like Exchange Online's answer, as in a real decline (7 Dec 2026, an iPhone with the
+    HSG account; Exchange wrote it): its time zone and X- properties, the name in quotes, lines
+    folded at 77 octets (the ATTENDEE line inside its address)."""
     lines = [
         "BEGIN:VCALENDAR",
         "METHOD:REPLY",
@@ -135,7 +137,7 @@ def outlook_ics(
         "END:STANDARD",
         "END:VTIMEZONE",
         "BEGIN:VEVENT",
-        f"ATTENDEE;PARTSTAT={partstat};CN=Ben Beispiel:mailto:{attendee}",
+        f'ATTENDEE;PARTSTAT={partstat};CN="Beispiel, Ben":mailto:{attendee}',
         "COMMENT;LANGUAGE=de-CH:\\n",
         "SUMMARY;LANGUAGE=de-CH:Abgelehnt: Mock interview with Anna Muster (Technical)",
         "DTSTART;TZID=W. Europe Standard Time:20261206T140000",
@@ -146,7 +148,17 @@ def outlook_ics(
         "END:VEVENT",
         "END:VCALENDAR",
     ]
-    return "\r\n".join(lines) + "\r\n"
+    return "\r\n".join(map(exchange_folded, lines)) + "\r\n"
+
+
+def exchange_folded(line: str) -> str:
+    """A content line folded as Exchange does: 77 octets a line, wherever that falls."""
+    parts = [line[:77]] + [" " + line[i : i + 76] for i in range(77, len(line), 76)]
+    return "\r\n".join(parts)
+
+
+def unfolded(ics: str) -> str:
+    return re.sub(r"\r\n[ \t]", "", ics)
 
 
 def gmail_ics(uid: str, attendee: str = BEN) -> str:
@@ -260,6 +272,13 @@ def test_66_the_replies_of_outlook_gmail_and_apple_are_read(make):
     assert reply == replies.Reply("booking-7@localhost", 0, BEN, "DECLINED")
 
 
+def test_66_exchange_folds_the_attendee_inside_the_address():
+    """As in the real decline: the address is read whole across the fold."""
+    ics = outlook_ics("booking-7@localhost")
+    assert BEN not in ics and BEN in unfolded(ics)
+    assert replies.parse_reply(ics).attendee == BEN
+
+
 def test_66_a_missing_sequence_is_0_and_partstat_is_upper_case():
     reply = replies.parse_reply(outlook_ics("u", partstat="accepted", sequence=None))
     assert (reply.sequence, reply.partstat) == (0, "ACCEPTED")
@@ -271,14 +290,16 @@ def test_66_a_missing_sequence_is_0_and_partstat_is_upper_case():
         lambda ics: ics.replace("METHOD:REPLY", "METHOD:REQUEST"),  # an invitation, no reply
         lambda ics: ics.replace("METHOD:REPLY\r\n", ""),
         lambda ics: ics.replace("BEGIN:VEVENT", "BEGIN:VEVENT\r\nATTENDEE:mailto:x@y.ch"),
-        lambda ics: ics.replace(f"ATTENDEE;PARTSTAT=DECLINED;CN=Ben Beispiel:mailto:{BEN}", ""),
+        lambda ics: unfolded(ics).replace(
+            f'ATTENDEE;PARTSTAT=DECLINED;CN="Beispiel, Ben":mailto:{BEN}', ""
+        ),
         lambda ics: ics.replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\nEND:X"),
         lambda ics: ics.replace("UID:booking-7@localhost", ""),
         lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:-1"),
         lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:²"),  # a digit, but not 0-9
         lambda ics: ics.replace("SEQUENCE:0", "SEQUENCE:1234567890"),
-        lambda ics: ics.replace(f"mailto:{BEN}", BEN),
-        lambda ics: ics.replace(f"mailto:{BEN}", "mailto:nobody"),
+        lambda ics: unfolded(ics).replace(f"mailto:{BEN}", BEN),
+        lambda ics: unfolded(ics).replace(f"mailto:{BEN}", "mailto:nobody"),
     ],
 )
 def test_66_what_is_not_one_reply_with_one_attendee_is_none(change):

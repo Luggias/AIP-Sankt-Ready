@@ -2778,3 +2778,25 @@ Frage zu Apple.
 
 **Gelernt:** Nach einem Fund dieser Art lohnt es, alle regulären Ausdrücke auf dem Weg einer gefälschten Mail
 durchzusehen, nicht nur die genannten: Der schlimmste Fall war einer, den keine Review genannt hatte.
+
+## 2026-12-07: Eine echte Ablehnung für #67 (Frage von Luggias zu Apple)
+
+**Prompt (gekürzt):** Luggias fragte, ob Apple die Antwort mit `Content-Disposition: attachment` schickt. Ich
+hatte am iPhone abgelehnt, als die App das noch nicht empfangen konnte; die erste Antwort an Luggias sagte
+darum zu viel. Danach eine Einladung von Gmail an die HSG-Adresse, am iPhone abgelehnt, das Original aus Gmail
+eingefügt.
+
+**Was zurückkam:**
+- Eine Korrektur auf #67, dann das Ergebnis: `multipart/alternative` mit `text/calendar; method=REPLY` in
+  Base64, ohne `Content-Disposition`; geschrieben von Exchange (`PRODID:Microsoft Exchange Server 2010`), nicht
+  von Apple; `ATTENDEE` bei 77 Oktetten mitten in der Adresse gefaltet.
+- `outlook_ics` faltet jetzt wie Exchange, mit dem Namen in Anführungszeichen; ein neuer Test.
+
+**Was ich geprüft habe (vom Agent):**
+- Das Mail lokal durch `raw_message`, `read`, `parse_reply` und `signed_by` mit dem echten DNS: alles
+  bestanden, nur die UID gehört zu keiner Buchung (Gmail hat eingeladen). Beim Kopieren ging eine Leerzeile
+  vor der letzten MIME-Grenze verloren; erst mit ihr stimmte der Hash in `bh=`.
+- Gegenprobe: ohne das Falten in `outlook_ics` ist der neue Test rot.
+
+**Gelernt:** Vor dem Posten eines Testergebnisses klären, was der Test gezeigt hat und ob das Getestete schon
+live ist.

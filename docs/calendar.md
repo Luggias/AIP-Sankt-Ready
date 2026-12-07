@@ -611,8 +611,11 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
    `SMTP_PASSWORD` in Azure, dazu `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
    `SMTP_STARTTLS=true`. Bis dahin kommen Einladungen in Outlook nur als Anhang an.
 2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail. Für
-   #66 dazu: «Abgelehnt» in Outlook (HSG) nach dem Wechsel des TXT-Eintrags (Runbook); die Tests bilden die
-   Antworten von Outlook, Gmail und Apple nach, echte haben wir noch nicht gesehen. Zählen kann nur eine
+   #66 dazu: «Abgelehnt» in Outlook (HSG) nach dem Wechsel des TXT-Eintrags (Runbook). Die Tests bilden die
+   Antworten von Outlook, Gmail und Apple nach. Eine echte haben wir gesehen (7.12.2026): «Abgelehnt» am iPhone
+   mit dem HSG-Konto, auf eine Einladung von Gmail. Exchange schreibt sie (`PRODID`), `text/calendar` als
+   Alternative ohne Anhang, `ATTENDEE` mitten in der Adresse gefaltet. Lokal bestand sie alle Prüfungen bis auf
+   die Buchung, mit der echten Signatur und dem echten DNS; `outlook_ics` ist ihr nachgebildet. Zählen kann nur eine
    Antwort, die über den Mailserver der HSG geht (Outlook, oder Apple Mail mit dem HSG-Konto): Alle Adressen
    sind `@student.unisg.ch`, und Gmail mit «Senden als» signiert als `gmail.com`.
 3. **FR-8 (CS 2):** Die Mail nach der Buchung ist jetzt die Mail mit der Einladung (`booked_mail`). CS 2 kann
