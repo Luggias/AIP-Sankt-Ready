@@ -326,7 +326,8 @@ class BookingOut(BaseModel):
     languages: list[str] = Field(default_factory=list)
     online: bool  # from the setup once there is one, otherwise from the slot
     # ADR-0006: the setup is the video call in Sankt Ready; the overview shows "Join" between
-    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end)
+    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end, or
+    # until one of the two ended the session, #54)
     video_call: bool = False
     call_available: bool = False  # and this student can join it (api/setup.can_join_calls)
     call_opens_at: datetime | None = None
@@ -442,6 +443,8 @@ class ProposalOut(BaseModel):
 class ProposalAnswerIn(BaseModel):
     """#54: accept exactly the proposal the student saw."""
 
+    model_config = ConfigDict(extra="forbid")  # like ProposalIn (review of #61 by CS 2)
+
     created_at: AwareDatetime
 
 
@@ -480,8 +483,8 @@ class SetupOut(BaseModel):
     location: str
     preparation: str
     # ADR-0006: the video call in the app. `video_call_available`: the server has Zoom keys, so the
-    # form offers it. The call opens and closes at these times; the notice on what Zoom receives
-    # is asked once per student.
+    # form offers it. The call opens and closes at these times (closed when the session was ended
+    # early, #54); the notice on what Zoom receives is asked once per student.
     video_call: bool
     video_call_available: bool
     # the video call, and this student can join it: Zoom keys, no suspension (can_join_calls)
@@ -495,7 +498,12 @@ class SetupOut(BaseModel):
     editable: bool  # until the session starts
     free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
     proposal: ProposalOut | None = None  # #54: the open proposal, if any
+    # #54: the blacklist points of a cancellation both agree to, now, for the one who proposed
+    # it (BWL 2's rule, 0 so far); the page says them (review of #61 by CS 2)
+    agreed_cancel_points: int = 0
     ended_at: datetime | None = None  # #54: one of the two ended the session early
+    # and who: "me" or "partner"; None while it runs, or if that account is gone (review of #61)
+    ended_by: Literal["me", "partner"] | None = None
     # A12: both agreed and the session starts within 24 h; a change becomes a proposal
     setup_frozen: bool = False
     setup_proposal: SetupProposalOut | None = None  # A12: the open change to the frozen setup

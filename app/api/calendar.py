@@ -8,9 +8,9 @@ so a link that got out can be stopped. How the calendar works overall: app/servi
 """
 
 import threading
+import unicodedata
 from datetime import datetime, time, timedelta
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -87,20 +87,45 @@ class CalendarOut(BaseModel):
     format: Format | None = None
 
 
-class SourceIn(BaseModel):
-    url: str = Field(max_length=2000)
-    # #50: "Uni", "Work"; left out or empty, the page shows the host of the link
-    name: str | None = Field(default=None, max_length=40)
-    # FR-31: explicit consent to reading the busy times
-    consent: bool
+NAME_LENGTH = 40
+# Format characters that stay in a name: the joiners in emoji made of several (a woman and a
+# laptop make a technologist) and in some scripts.
+JOINERS = {"\u200c", "\u200d"}
+REFUSED = {"Cc", "Cf", "Cs", "Zl", "Zp"}  # control, format, surrogate, line and paragraph breaks
+
+
+def clean_name(value: str | None) -> str | None:
+    """#50: the name of a calendar, one short line; empty is None (the page shows the host).
+    Review of #60 by CS 2: isprintable() refused the protected space (Option+Space on the Mac)
+    and emoji, and 40 characters were counted before the strip. Now line breaks, control and
+    format characters are refused (bidirectional overrides among them), every space counts as one
+    space, and the length is counted after that."""
+    value = unicodedata.normalize("NFC", value or "")
+    if any(unicodedata.category(c) in REFUSED and c not in JOINERS for c in value):
+        raise ValueError("The name cannot contain line breaks or control characters.")
+    name = " ".join(value.split())
+    if len(name) > NAME_LENGTH:
+        raise ValueError(f"The name can have up to {NAME_LENGTH} characters.")
+    return name or None
+
+
+class SourceNameIn(BaseModel):
+    """#50: "Uni", "Work"; left out or empty, the page shows the host of the link. Also alone, to
+    rename a calendar without connecting it again (review of #60 by CS 2)."""
+
+    # The length is checked by clean_name, after the spaces; this only bounds what is read.
+    name: str | None = Field(default=None, max_length=400)
 
     @field_validator("name")
     @classmethod
     def _name(cls, value: str | None) -> str | None:
-        value = (value or "").strip()
-        if value and not value.isprintable():
-            raise ValueError("The name cannot contain line breaks or control characters.")
-        return value or None
+        return clean_name(value)
+
+
+class SourceIn(SourceNameIn):
+    url: str = Field(max_length=2000)
+    # FR-31: explicit consent to reading the busy times
+    consent: bool
 
 
 class AvailabilityIn(BaseModel):
@@ -151,7 +176,7 @@ def _out(db, student_id: int, feed_url: str | None = None) -> CalendarOut:
         SourceOut(
             id=source.id,
             name=source.name,
-            host=urlsplit(source.url).hostname or "",
+            host=busy.host_of(source.url),
             synced_at=source.synced_at,
             error=source.error,
             failing=busy.failing(source, now),
@@ -281,7 +306,7 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
         )
     student_id = user.id
     url = busy.normalise_url(body.url)
-    _check_room(busy.sources_of(db, student_id), url)  # before the link is read: no try lost
+    _check_room(busy.sources_of(db, student_id), url, body.name)  # before the read: no try lost
     # One try per student at a time: tries sent together would each hold a thread of the API
     # for up to 30 seconds (fifth round). Not counted as a try.
     with _CONNECTING_LOCK:
@@ -293,16 +318,11 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     finally:
         with _CONNECTING_LOCK:
             _CONNECTING.discard(student_id)
-    _settings(db, student_id)
-    # Counted again under the lock of the student's settings: two connects at the same moment
-    # (two replicas during a new revision) cannot make a fourth.
-    db.scalar(
-        select(CalendarSettings)
-        .where(CalendarSettings.student_id == student_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    _check_room(busy.sources_of(db, student_id), url)
+    # Checked again under the lock of the student's settings: two connects at the same moment
+    # (two replicas during a new revision) cannot make a fourth, the same link twice or the same
+    # name twice.
+    _lock_settings(db, student_id)
+    _check_room(busy.sources_of(db, student_id), url, body.name)
     now = utcnow()
     # seconds None: a new link has not been read by the tick yet, so it counts as slow until it
     # has (jobs.py, review of PR #35 by CS 2). The read above does not count: whoever connects
@@ -314,15 +334,47 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     return _out(db, student_id)
 
 
-def _check_room(sources: list[CalendarSource], url: str) -> None:
-    """#50: at most MAX_SOURCES calendars, each once."""
-    if any(source.url == url for source in sources):
+def _lock_settings(db, student_id: int) -> None:
+    """The student's settings, created if needed and locked until the commit: connects and
+    renames of one student's calendars wait for each other."""
+    _settings(db, student_id)
+    db.scalar(
+        select(CalendarSettings)
+        .where(CalendarSettings.student_id == student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _check_room(sources: list[CalendarSource], url: str, name: str | None) -> None:
+    """#50: at most MAX_SOURCES calendars, each once and each with its own name. ``url`` in the
+    form of busy.normalise_url; the stored links are compared in that form too, since a link
+    stored before the review of #60 may differ in case."""
+    if any(busy.normalise_url(source.url) == url for source in sources):
         raise HTTPException(status.HTTP_409_CONFLICT, "This calendar is already connected.")
     if len(sources) >= MAX_SOURCES:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"You can connect up to {MAX_SOURCES} calendars. Remove one first.",
         )
+    _check_name(sources, name, url)
+
+
+def _check_name(others: list[CalendarSource], name: str | None, url: str) -> None:
+    """Review of #60 by CS 2: two calendars without a name from the same provider (the HSG
+    Outlook and a private one) both showed as outlook.office365.com. Each calendar is shown by
+    a name of its own, the student's or the host of its link, whatever the case."""
+    label = busy.label(name, url).casefold()
+    if not any(busy.label(other.name, other.url).casefold() == label for other in others):
+        return
+    if name:
+        detail = f"You already have a calendar called {name}. Choose another name."
+    else:
+        detail = (
+            f"You already have a calendar from {busy.host_of(url)}. Give this one a name, "
+            "for example Uni or Work."
+        )
+    raise HTTPException(status.HTTP_409_CONFLICT, detail)
 
 
 _CONNECTING: set[int] = set()
@@ -386,6 +438,22 @@ def disconnect(source_id: int, user: CurrentUser, db: DbSession) -> None:
     db.execute(delete(BusyTime).where(BusyTime.source_id == source_id))
     db.delete(source)
     db.commit()
+
+
+@router.patch("/calendar/sources/{source_id}")
+def rename(source_id: int, body: SourceNameIn, user: CurrentUser, db: DbSession) -> CalendarOut:
+    """#50, review of #60 by CS 2: a calendar gets a new name, or none (then the host of its
+    link), without removing and connecting it again. Under the lock of connect, so the names
+    stay distinct also when both happen at the same moment."""
+    _lock_settings(db, user.id)
+    sources = busy.sources_of(db, user.id)
+    source = next((s for s in sources if s.id == source_id), None)
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found.")
+    _check_name([s for s in sources if s.id != source_id], body.name, source.url)
+    source.name = body.name
+    db.commit()
+    return _out(db, user.id)
 
 
 @router.put("/calendar/availability")

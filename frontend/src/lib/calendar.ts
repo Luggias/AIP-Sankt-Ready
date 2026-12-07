@@ -79,6 +79,11 @@ export const useConnect = () =>
   )
 export const useDisconnect = () =>
   useChange((id: number) => api<void>(`/calendar/sources/${id}`, json("DELETE")))
+/** A new name for a connected calendar, or none (review of #60 by CS 2). */
+export const useRename = () =>
+  useChange(({ id, name }: { id: number; name: string }) =>
+    api<CalendarState>(`/calendar/sources/${id}`, json("PATCH", { name })),
+  )
 
 /** The name the student chose, or else the host of the link (#50). */
 export const sourceName = (source: CalendarSource) => source.name ?? source.host

@@ -6,13 +6,13 @@ Every job must be safe to run twice or late: it only looks at the current state 
 import logging
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
-from urllib.parse import urlsplit
 
-from sqlalchemy import Row, delete, or_, select, update
+from sqlalchemy import Row, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,6 +40,7 @@ from app.services import busy, calendar, rate_limit, rules, session_mail
 from app.services.email import (
     CancelledSession,
     EmailSender,
+    FailingCalendar,
     Mail,
     SessionPlan,
     calendar_failing_mail,
@@ -99,6 +100,8 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     The reminder is paid without the lock (fourth review of PR #35 by CS 2: counting can wait up
     to 5 s for the pool of the budgets, and saving the setup waited with it); then the booking is
     locked and decided again, and if it needs no reminder any more, the payment is given back.
+    So it is if the session moved in between (#54): the payment was for the deadline of the old
+    start, and the next tick decides for the new one (review of #61 by CS 2).
     """
     counts = {"setup_reminders": 0, "setup_reminders_to_owner_only": 0, "setup_cancellations": 0}
     soon = (
@@ -141,9 +144,10 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             found = _decide_setup(db, booking_id, now)
             if (
                 found is None
+                or found[1].start != start
                 or found[2] != SetupStatus.REMIND
                 or found[0].setup_reminded_at is not None
-            ):  # agreed, cancelled or reminded in the meantime
+            ):  # moved, agreed, cancelled or reminded in the meantime
                 db.rollback()
                 for limiter, key, weight, *at in checks:
                     limiter.undo(key, weight, *at)
@@ -171,15 +175,15 @@ def _decide_setup(
 ) -> tuple[Booking, Slot, SetupStatus] | None:
     """The active booking locked, with its slot and BWL 2's decision (rules.setup_status); None if
     it was cancelled in the meantime."""
-    row = db.execute(
-        select(Booking, Slot)
-        .join(Slot, Slot.id == Booking.slot_id)
+    booking = db.scalar(
+        select(Booking)
         .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
-        .with_for_update(of=Booking)
-    ).first()
-    if row is None:
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if booking is None:
         return None
-    booking, slot = row
+    slot = _slot_of(db, booking)
     agreed = db.scalars(
         select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id)
     )
@@ -194,6 +198,16 @@ def _decide_setup(
         now,
     )
     return booking, slot, decision
+
+
+def _slot_of(db: Session, booking: Booking) -> Slot:
+    """The slot of a booking this transaction just locked, read again. A move (#54) changes it
+    while holding that lock, but a query that waited for the lock returns the other rows of a
+    join as they were when it began (Postgres, Read Committed): the old start (review of #61 by
+    CS 2). A new query after the lock sees the move."""
+    return db.scalars(
+        select(Slot).where(Slot.id == booking.slot_id).execution_options(populate_existing=True)
+    ).one()
 
 
 def _pay_setup_reminder(booker_id: int, start: datetime) -> tuple[list, bool] | None:
@@ -262,7 +276,9 @@ def session_reminders(
     the booking stays unmarked and the next tick tries again, as long as the session has not
     started (independent reviews of package H, second round); the earliest sessions go first.
     Right before each mail the booking is read again, so a session cancelled while the first
-    mail went out gets no second one.
+    mail went out gets no second one. A session moved (#54) after it was found is checked
+    again under the lock: moved later, it is reminded 24 h before its new start, not now with
+    "less than 24 hours" (review of #61 by CS 2).
     """
     counts = {"session_reminders": 0}
     if until is None:  # not computed by the tick (internal.tick)
@@ -284,20 +300,23 @@ def session_reminders(
         i for i, booked, start in db.execute(due).all() if start - booked >= REMIND_SESSION_BEFORE
     ]
     for booking_id in ids:
-        row = db.execute(
-            select(Booking, Slot)
-            .join(Slot, Slot.id == Booking.slot_id)
+        booking = db.scalar(
+            select(Booking)
             .where(
                 Booking.id == booking_id,
                 Booking.status == BookingStatus.ACTIVE,
                 Booking.reminded_at.is_(None),
             )
-            .with_for_update(of=Booking)
-        ).first()
-        if row is None:  # cancelled or reminded in the meantime
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if booking is None:  # cancelled or reminded in the meantime
             db.rollback()
             continue
-        booking, slot = row
+        slot = _slot_of(db, booking)
+        if not now < slot.start <= now + REMIND_SESSION_BEFORE:
+            db.rollback()  # moved in the meantime (#54): reminded for the new start
+            continue
         if slot.start - booking.created_at < REMIND_SESSION_BEFORE:
             db.rollback()  # booked shortly before the start: no reminder
             continue
@@ -344,15 +363,22 @@ def _reserve(booker_id: int, owner_id: int) -> bool:
 
 class _WhileActive:
     """Sends a reminder only while its session is still active: the booking is read again right
-    before each mail (security review of package H, second round)."""
+    before each mail (security review of package H, second round). Nor once it moved (#54): the
+    move takes ``reminded_at`` back, and the reminder comes again for the new start, so the
+    second mail would name the old one (review of #61 by CS 2)."""
 
     def __init__(self, db: Session, mailer: EmailSender, booking_id: int) -> None:
         self.db, self.mailer, self.booking_id = db, mailer, booking_id
 
     def send(self, mail: Mail) -> None:
-        status = self.db.scalar(select(Booking.status).where(Booking.id == self.booking_id))
+        status, reminded = self.db.execute(
+            select(Booking.status, Booking.reminded_at).where(Booking.id == self.booking_id)
+        ).one()
         if status is not BookingStatus.ACTIVE:
             log.info("Booking %s cancelled meanwhile; reminder not sent", self.booking_id)
+            return
+        if reminded is None:
+            log.info("Booking %s moved meanwhile; reminder not sent", self.booking_id)
             return
         self.mailer.send(mail)
 
@@ -753,6 +779,16 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
     # Calendars that failed come last (above), and so do those that took long lately, if they
     # worked: a few slow ones must not hold up all the others (eighth round, #32).
     due.sort(key=lambda s: (s.error is not None, _slow(s)))
+    # Then the first calendar of every student before anyone's second (review of #60 by CS 2):
+    # with three calendars an account took three times its share, and about 8 accounts whose
+    # calendars answer just under SLOW filled the budget, 25 before #50. What is postponed has
+    # the oldest read and comes first among its kind in the next tick.
+    seen: Counter[int] = Counter()
+    nth = {}
+    for source in due:
+        nth[source.id] = seen[source.student_id]
+        seen[source.student_id] += 1
+    due.sort(key=lambda s: (s.error is not None, _slow(s), nth[s.id]))
     stop_at = time.monotonic() + budget
     slow_until = None  # the slow ones share SLOW_BUDGET, from the first of them on
     postponed = 0
@@ -769,7 +805,7 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
         link = (source_id, source.connected_at)
         began = time.monotonic()
         try:
-            busy.sync(db, source, now)
+            stored = busy.sync(db, source, now)
         except busy.Busy:  # the tick's own fetch or process is not available (a process that
             # could not start): the rest comes later
             db.rollback()
@@ -780,8 +816,9 @@ def _sync_due(db: Session, now: datetime, budget: float, counts: dict[str, int])
             log.exception("Reading calendar %s of student %s failed", source_id, student_id)
             _note_seconds(db, link, time.monotonic() - began, before)
             continue
-        counts["calendars_synced"] += 1
-        _note_seconds(db, link, time.monotonic() - began, before)
+        if stored:  # removed meanwhile: not read (review of #60 by CS 2)
+            counts["calendars_synced"] += 1
+        _note_seconds(db, link, time.monotonic() - began, before)  # no row then: does nothing
     counts["calendars_postponed"] = postponed
     return counts
 
@@ -906,17 +943,20 @@ def suspension_lifted(
 
 def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
     """Package H (idea of CS 2 for #24): a student whose connected calendar has not been read for
-    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. One per
+    busy.FAILING_AFTER gets one mail, the same moment the overview shows its note. Once per
     failure and calendar (#50): the next only after a successful read (``synced_at`` later than
-    the mail).
+    the mail). One mail for all the calendars of a student that fail (review of #60 by CS 2:
+    when a provider fails, three calendars sent three mails and used the 20 a day three times as
+    fast; about 7 accounts could put off the mails of all others to the next day).
 
-    At most once: the row is locked and marked before the mail goes out, like FR-9; the mark is
-    the failure's last good read (``synced_at``). The mail counts on mails_total,
-    session_mails_total and its own calendar_mails_total (20), and leaves KEEP_FOR_OTHERS session
-    mails to the mails that are not tried again; if it does not fit, the next tick tries again."""
+    At most once: the student's calendars are locked and marked before the mail goes out, like
+    FR-9; the mark is each failure's last good read (``synced_at``). The mail counts on
+    mails_total, session_mails_total and its own calendar_mails_total (20), and leaves
+    KEEP_FOR_OTHERS session mails to the mails that are not tried again; if it does not fit, the
+    next tick tries again."""
     counts = {"calendar_failing_mails": 0}
     due = (
-        select(CalendarSource.id)
+        select(CalendarSource.student_id)
         .where(
             CalendarSource.error.is_not(None),
             CalendarSource.synced_at <= now - busy.FAILING_AFTER,
@@ -925,23 +965,26 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
                 CalendarSource.failing_mailed_at != CalendarSource.synced_at,
             ),
         )
+        .group_by(CalendarSource.student_id)
         .order_by(  # the oldest failures first, when the 20 a day run out (review of #33)
-            CalendarSource.synced_at, CalendarSource.id
+            func.min(CalendarSource.synced_at), CalendarSource.student_id
         )
     )
     postponed = 0
-    for source_id in db.scalars(due).all():
-        source = db.scalar(
+    for student_id in db.scalars(due).all():
+        locked = db.scalars(
             select(CalendarSource)
-            .where(CalendarSource.id == source_id)
+            .where(CalendarSource.student_id == student_id)
+            .order_by(CalendarSource.id)  # as the calendar page lists them
             .with_for_update()
             .execution_options(populate_existing=True)
-        )
-        if (
-            source is None
-            or not busy.failing(source, now)
-            or source.failing_mailed_at == source.synced_at
-        ):
+        ).all()
+        failing = [
+            source
+            for source in locked
+            if busy.failing(source, now) and source.failing_mailed_at != source.synced_at
+        ]
+        if not failing:
             db.rollback()  # read again, removed or told in the meantime
             continue
         if rate_limit.session_mails_total.left("all") < 1 + KEEP_FOR_OTHERS or not (
@@ -954,16 +997,17 @@ def calendar_failing_mails(db: Session, now: datetime, mailer: EmailSender) -> d
             db.rollback()  # not marked: the next tick tries again
             postponed += 1
             continue
-        since, reason, student_id = source.synced_at, source.error, source.student_id
-        name = source.name or urlsplit(source.url).hostname or ""
-        # the failure itself is marked (its last good read), not this tick's time: a read that
-        # another tick stores meanwhile cannot hide the next failure (code review of package H)
-        source.failing_mailed_at = since
+        told = [FailingCalendar(busy.label(s.name, s.url), s.synced_at, s.error) for s in failing]
+        for source in failing:
+            # the failure itself is marked (its last good read), not this tick's time: a read
+            # that another tick stores meanwhile cannot hide the next failure (code review of
+            # package H)
+            source.failing_mailed_at = source.synced_at
         db.commit()
         email = db.scalar(select(User.email).where(User.id == student_id))
         link = f"{calendar.base_url()}/calendar"
         try:
-            mailer.send(calendar_failing_mail(email, name, since, reason, link))
+            mailer.send(calendar_failing_mail(email, told, link))
         except Exception:  # not sent again, like the other mails of the tick
             log.exception("Sending the calendar mail to student %s failed", student_id)
             continue

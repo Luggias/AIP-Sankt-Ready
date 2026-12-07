@@ -288,7 +288,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
         call = bool(setup and setup.online and setup.video_call)
-        opens, closes = video_call.window(slot.start, slot.duration_minutes)
+        opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
         both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
         refusal = no_show_refusal(  # FR-26 with A12: what the rating route would answer
             slot.owner_id,
@@ -309,7 +309,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             languages=slot.languages,
             online=setup.online if setup else slot.online,
             video_call=call,
-            call_available=call and joinable,
+            call_available=call and joinable and booking.ended_at is None,  # #54
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",

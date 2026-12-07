@@ -331,10 +331,87 @@ def test_fr9_two_ticks_at_the_same_moment_remind_once(engine, scenario: Scenario
         assert db.get(m.Booking, booking["id"]).reminded_at is not None
 
 
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_fr9_a_session_moved_while_the_tick_waits_for_its_lock_is_not_reminded_now(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of #61 by CS 2: the tick finds the session due (it starts in 20 h); the move (#54)
+    holds the booking's lock while the tick waits for it, and moves it five days later. A query
+    that waited for a lock returns the other rows of a join as they were when it began, so the
+    old start; the tick reads the slot again after the lock (jobs._slot_of) and sends nothing.
+    The move waits 0.5 s before it commits, so the tick really waits (fails with the slot of the
+    join, checked)."""
+    from app.services import calendar, jobs
+
+    [booker] = scenario.clients
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    with Session(engine) as db:
+        start = db.get(m.Slot, scenario.slot_id).start
+    later = start + timedelta(days=5)
+    body = {"kind": "time", "start": later.isoformat()}
+    proposal = booker.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    found, locked = threading.Event(), threading.Event()
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args):  # in the move: slot moved, booking locked, not committed yet
+        locked.set()
+        time.sleep(0.5)  # meanwhile the tick waits for the lock
+        return claim(*args)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+
+    class WaitsForTheMove(Session):
+        due = False
+
+        def execute(self, *args, **kwargs):
+            if self.due:
+                return super().execute(*args, **kwargs)
+            self.due = True  # the first query: the due bookings, before the move
+            result = super().execute(*args, **kwargs).all()
+            found.set()
+            assert locked.wait(timeout=30)
+            return SimpleNamespace(all=lambda: result)
+
+    mails: list = []
+    results: dict[str, object] = {}
+
+    def tick() -> None:
+        try:
+            with WaitsForTheMove(engine) as db:
+                outbox = SimpleNamespace(send=mails.append)
+                now = start - timedelta(hours=20)
+                results["tick"] = jobs.session_reminders(db, now, outbox, until={})
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            locked.set()
+            results["tick"] = f"{type(error).__name__}: {error}"
+
+    def move() -> None:
+        try:
+            assert found.wait(timeout=30)
+            answer = {"created_at": proposal["created_at"]}
+            url = f"/api/bookings/{booking_id}/proposal/accept"
+            results["move"] = scenario.owner.post(url, json=answer).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["move"] = f"{type(error).__name__}: {error}"
+
+    threads = [threading.Thread(target=tick), threading.Thread(target=move)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert results == {"tick": {"session_reminders": 0}, "move": 200}, results
+    assert mails == []
+    with Session(engine) as db:
+        booking = db.get(m.Booking, booking_id)
+        assert booking.reminded_at is None  # reminded 24 h before the new start
+        assert db.get(m.Slot, booking.slot_id).start == later
+
+
 def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
     """Package H: two ticks find the same failing calendar; the row is locked and checked again
     (told since the last good read?), so only one sends. Each run waits at a barrier after the
-    query, so the two really overlap; without the check under the lock both send."""
+    query, so the two really overlap; without the check under the lock both send. Review of #60
+    by CS 2: two failing calendars of the student, one mail for both, also here."""
     from app.services import jobs
 
     tag = uuid4().hex[:8]
@@ -343,15 +420,17 @@ def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
         user = m.User(email=f"cal-{tag}@student.unisg.ch", password_hash="x")
         db.add(user)
         db.flush()
-        db.add(
-            m.CalendarSource(
-                student_id=user.id,
-                url="https://calendar.example/feed.ics",
-                connected_at=now - timedelta(days=3),
-                synced_at=now - timedelta(hours=25),
-                error="The calendar server is too slow. Try again later.",
+        for name in ("Uni", "Work"):
+            db.add(
+                m.CalendarSource(
+                    student_id=user.id,
+                    url=f"https://calendar.example/{name.lower()}.ics",
+                    name=name,
+                    connected_at=now - timedelta(days=3),
+                    synced_at=now - timedelta(hours=25),
+                    error="The calendar server is too slow. Try again later.",
+                )
             )
-        )
         db.commit()
         user_id, email = user.id, user.email
     for limiter in rate_limit.ALL:

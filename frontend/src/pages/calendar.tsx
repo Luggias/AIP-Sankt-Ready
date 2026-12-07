@@ -13,6 +13,7 @@ import {
   useConnect,
   useCreateFeed,
   useDisconnect,
+  useRename,
   useSetInvitations,
   useStopFeed,
 } from "@/lib/calendar"
@@ -200,34 +201,105 @@ function BusyTimes({ state }: { state: CalendarState }) {
   )
 }
 
+/**
+ * One connected calendar. Review of #60 by CS 2: it can be renamed without connecting it again,
+ * and removing it asks first, since with three calendars a click lands on the wrong one more easily.
+ */
 function SourceItem({ source }: { source: CalendarSource }) {
   const disconnect = useDisconnect()
   const name = sourceName(source)
+  const [action, setAction] = useState<"rename" | "remove" | null>(null)
+
+  function keep() {
+    disconnect.reset()
+    setAction(null)
+  }
+
   return (
     <li className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
-      <div className="grid gap-0.5">
-        <p className="font-medium break-all">{name}</p>
-        <p className="text-muted-foreground">
-          {source.name && <span className="break-all">{source.host} · </span>}
-          {source.synced_at ? `Last read ${formatMoment(source.synced_at)}.` : "Not read yet."}
-        </p>
-      </div>
+      {action === "rename" ? (
+        <RenameForm source={source} onDone={() => setAction(null)} />
+      ) : (
+        <div className="grid gap-0.5">
+          <p className="font-medium break-all">{name}</p>
+          <p className="text-muted-foreground">
+            {source.name && <span className="break-all">{source.host} · </span>}
+            {source.synced_at ? `Last read ${formatMoment(source.synced_at)}.` : "Not read yet."}
+          </p>
+        </div>
+      )}
       {source.error && (
         <p role="alert" className="text-destructive">
           It could not be read the last time: {source.error}
         </p>
       )}
-      <Button
-        variant="outline"
-        size="sm"
-        aria-label={`Remove ${name} and delete its busy times`}
-        disabled={disconnect.isPending}
-        onClick={() => disconnect.mutate(source.id)}
-      >
-        Remove and delete its busy times
-      </Button>
-      <FormError>{disconnect.isError && errorMessage(disconnect.error)}</FormError>
+      {action === "remove" && (
+        <div className="grid gap-3">
+          <p>
+            Remove <span className="font-medium break-all">{name}</span>? Its link and its busy times are deleted.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={disconnect.isPending}
+              onClick={() => disconnect.mutate(source.id)}
+            >
+              Remove and delete its busy times
+            </Button>
+            <Button variant="ghost" size="sm" onClick={keep}>
+              Keep it
+            </Button>
+          </div>
+          <FormError>{disconnect.isError && errorMessage(disconnect.error)}</FormError>
+        </div>
+      )}
+      {action === null && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" aria-label={`Rename ${name}`} onClick={() => setAction("rename")}>
+            Rename
+          </Button>
+          <Button variant="outline" size="sm" aria-label={`Remove ${name}`} onClick={() => setAction("remove")}>
+            Remove
+          </Button>
+        </div>
+      )}
     </li>
+  )
+}
+
+/** A new name for a connected calendar; empty shows the host of its link again. */
+function RenameForm({ source, onDone }: { source: CalendarSource; onDone: () => void }) {
+  const rename = useRename()
+  const [name, setName] = useState(source.name ?? "")
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    rename.mutate({ id: source.id, name }, { onSuccess: onDone })
+  }
+
+  return (
+    <form onSubmit={submit} className="grid w-full gap-3" noValidate>
+      <Field
+        label={`Name of the calendar from ${source.host}`}
+        placeholder="For example Uni or Work"
+        hint="Without a name, the calendar shows as the website of its link."
+        autoComplete="off"
+        autoFocus
+        maxLength={40}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <FormError>{rename.isError && errorMessage(rename.error)}</FormError>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={rename.isPending}>
+          Save name
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -240,19 +312,18 @@ function ConnectForm({ first }: { first: boolean }) {
   const [consent, setConsent] = useState(false)
   const consentId = useId()
 
+  /** Empty again, also the error of the last try (review of #60 by CS 2: a 409 stayed under the form). */
+  function close() {
+    connect.reset()
+    setUrl("")
+    setName("")
+    setConsent(false) // each calendar gets its own consent
+    setOpen(false)
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    connect.mutate(
-      { url, name },
-      {
-        onSuccess: () => {
-          setUrl("")
-          setName("")
-          setConsent(false) // each calendar gets its own consent
-          setOpen(false)
-        },
-      },
-    )
+    connect.mutate({ url, name }, { onSuccess: close })
   }
 
   if (!open)
@@ -288,7 +359,7 @@ function ConnectForm({ first }: { first: boolean }) {
         <Field
           label="Name (optional)"
           placeholder="For example Uni or Work"
-          hint="Without a name, the calendar shows as the website of its link."
+          hint="Without a name, the calendar shows as the website of its link. Each calendar needs its own name."
           autoComplete="off"
           maxLength={40}
           value={name}
@@ -313,7 +384,7 @@ function ConnectForm({ first }: { first: boolean }) {
             {connect.isPending ? "Reading your calendar…" : first ? "Connect calendar" : "Add calendar"}
           </Button>
           {!first && (
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            <Button type="button" variant="ghost" onClick={close}>
               Cancel
             </Button>
           )}
