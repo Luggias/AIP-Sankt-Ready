@@ -1,11 +1,12 @@
-"""The connected calendar (CS 1): busy times, proposed slots, warnings. FR-31 to FR-34, FR-38.
+"""The connected calendars (CS 1): busy times, proposed slots, warnings. FR-31 to FR-34, FR-38.
 
-A student connects their calendar by pasting the link of a published calendar (.ics): in Outlook
+A student connects a calendar by pasting the link of a published calendar (.ics): in Outlook
 "Publish a calendar" with "Can view when I'm busy", in Google the "secret address in iCal format",
-in iCloud a public calendar. No sign-in with Microsoft or Google: the HSG tenant does not let
+in iCloud a public calendar. Up to three (#50, weekly of 2.12.2026); the student is busy when any
+of them says so. No sign-in with Microsoft or Google: the HSG tenant does not let
 students grant calendar rights to third-party apps (calendar spike, docs/plan-cs1.md).
 
-- FR-32: the tick job reads the link every 10 minutes and stores only the start and end of busy
+- FR-32: the tick job reads each link every 10 minutes and stores only the start and end of busy
   times in the next four weeks. Titles, participants and contents are read by the parser but never
   stored or logged; Outlook's "busy only" link does not even contain them.
 - FR-38: busy times that match one of the student's own sessions exactly (the invitation they
@@ -42,10 +43,10 @@ from zoneinfo import ZoneInfo
 
 import certifi
 import httpcore
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Row, delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import AvailabilityWindow, Booking, BookingStatus, BusyTime, CalendarSettings, Slot
+from app.models import AvailabilityWindow, Booking, BookingStatus, BusyTime, CalendarSource, Slot
 from app.services import ics_parse
 from app.services.ics_parse import Busy as Busy
 from app.services.ics_parse import SourceError as SourceError  # callers catch busy.SourceError
@@ -71,11 +72,37 @@ Interval = tuple[datetime, datetime]
 
 
 def normalise_url(url: str) -> str:
-    """webcal:// is https:// for our purpose (Apple and Outlook show links that way)."""
+    """The form in which a link is stored and compared (#50). webcal:// is https:// for our
+    purpose (Apple and Outlook show links that way). Scheme and host in lower case and without
+    the port 443: "HTTPS://Calendar.Example.com:443/x.ics" is the same calendar as
+    "https://calendar.example.com/x.ics" (review of #60 by CS 2: it took two of the three places
+    and was read twice in every tick). Path and query stay as they are: the secret in them can
+    differ in case only. A link that _check_host refuses anyway stays as it was.
+
+    Re-review of #60 by CS 2: also without a dot at the end of the host ("example.com." is the
+    same host), a host in letters beyond ASCII in the form of the DNS ("bücher.ch" is
+    "xn--bcher-kva.ch", as getaddrinfo looks it up anyway), and without a #fragment, which is never
+    sent to the server."""
     url = url.strip()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://") :]
-    return url
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:  # a port that is no number
+        return url
+    if parts.scheme.lower() != "https" or not parts.hostname or "@" in parts.netloc:
+        return url
+    if ":" in parts.hostname:  # IPv6
+        host = f"[{parts.hostname}]"
+    else:
+        try:  # lower case already; the codec of getaddrinfo
+            host = parts.hostname.rstrip(".").encode("idna").decode("ascii")
+        except UnicodeError:  # an empty or too long label: _check_host decides
+            return url
+    if port not in (None, 443):
+        host = f"{host}:{port}"
+    return parts._replace(scheme="https", netloc=host, fragment="").geturl()
 
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address
@@ -371,75 +398,100 @@ def parse_busy(
     return ics_parse.parse_isolated(ics, start, end, user, wait)
 
 
-def sync(db: Session, settings: CalendarSettings, now: datetime) -> None:
-    """Read the connected calendar again and replace the stored busy times. A failure keeps the
-    old busy times and records the reason, which the calendar page shows.
+def sync(db: Session, source: CalendarSource | Row, now: datetime) -> bool:
+    """Read a connected calendar again and replace its busy times; those of the student's other
+    calendars stay (#50). ``source``: the calendar, or a row with its id, url and connected_at.
+    A failure keeps the old busy times and records the reason, which the calendar page shows next
+    to this calendar. False if the calendar was removed and nothing was stored, so the tick does
+    not count it as read (review of #60 by CS 2).
 
-    Reading takes up to 10 seconds. If the student disconnected or pasted a new link meanwhile,
-    nothing is written: the tick wrote the busy times of the old link back (review of PR #14 by
-    CS 2). The row is locked and read again, so a disconnect waits until this is stored.
-
-    The same link connected again counts as a change too (review of PR #41 by CS 2): the connect
-    has just read it, and the tick would write its older result over that, or an error right
-    after the student connected. And the tick loads the calendars that are due at its start: a
-    link removed or replaced since then is not read at all."""
-    link = (settings.source_url, settings.source_connected_at)
-    # None: removed, seen in a copy that was loaded again after a commit of the tick
-    if link[0] is None or _connected(db, settings.student_id) != link:
+    Reading takes up to 10 seconds. If the student removed the calendar meanwhile, nothing is
+    written: the tick wrote the busy times of a removed link back (review of PR #14 by CS 2). The
+    row is locked and read again, so a removal waits until this is stored. A link removed and
+    connected again is a new row, told apart also by the time it was connected, since SQLite
+    gives a deleted row's id to the next one (review of PR #41 by CS 2: the tick wrote its older
+    result over what the connect had just read). And the tick loads the calendars that are due at
+    its start: a calendar removed since then is not read at all."""
+    source_id, link, connected_at = source.id, source.url, source.connected_at
+    if connected_at_of(db, source_id) != connected_at:
         db.rollback()
-        return
+        return False
     db.commit()  # no transaction stays open while the link is read
     busy: list[Interval] | None = None
     try:
-        busy = parse_busy(fetch(link[0], "tick"), now, now + HORIZON, "tick")
+        busy = parse_busy(fetch(link, "tick"), now, now + HORIZON, "tick")
     except ics_parse.Busy:  # not the calendar's fault: read later, no error on its page
         raise
     except SourceError as error:
         message = str(error)[:200]
     current = db.scalar(
-        select(CalendarSettings)
-        .where(CalendarSettings.student_id == settings.student_id)
+        select(CalendarSource)
+        .where(CalendarSource.id == source_id)
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if current is None or (current.source_url, current.source_connected_at) != link:
+    if current is None or current.connected_at != connected_at:
         db.rollback()
-        return
+        return False
     if busy is None:
-        current.source_error = message
+        current.error = message
         db.commit()
-        return
+        return True
     store(db, current, busy, now)
+    return True
 
 
-def _connected(db: Session, student_id: int) -> tuple[str | None, datetime | None]:
-    """The student's link and when it was connected, as stored now (not the copy in ``db``)."""
-    row = db.execute(
-        select(CalendarSettings.source_url, CalendarSettings.source_connected_at).where(
-            CalendarSettings.student_id == student_id
-        )
-    ).first()
-    return (row.source_url, row.source_connected_at) if row else (None, None)
+def connected_at_of(db: Session, source_id: int) -> datetime | None:
+    """When the calendar with this id was connected, as stored now (not the copy in ``db``);
+    None if it is no longer connected."""
+    return db.scalar(select(CalendarSource.connected_at).where(CalendarSource.id == source_id))
 
 
-def failing(settings: CalendarSettings | None, now: datetime) -> bool:
-    """The connected calendar could not be read for FAILING_AFTER: ``source_synced_at`` stays at the
-    last successful read, ``source_error`` holds the reason of the last failure."""
+def failing(source: CalendarSource, now: datetime) -> bool:
+    """The calendar could not be read for FAILING_AFTER: ``synced_at`` stays at the last
+    successful read, ``error`` holds the reason of the last failure."""
     return (
-        settings is not None
-        and settings.source_url is not None
-        and settings.source_error is not None
-        and settings.source_synced_at is not None
-        and now - settings.source_synced_at >= FAILING_AFTER
+        source.error is not None
+        and source.synced_at is not None
+        and now - source.synced_at >= FAILING_AFTER
     )
 
 
-def store(db: Session, settings: CalendarSettings, busy: list[Interval], now: datetime) -> None:
-    """Replace the student's busy times with ``busy``."""
-    db.execute(delete(BusyTime).where(BusyTime.student_id == settings.student_id))
-    db.add_all(BusyTime(student_id=settings.student_id, starts=s, ends=e) for s, e in busy)
-    settings.source_synced_at = now
-    settings.source_error = None
+def host_of(url: str) -> str:
+    """The host of a link, which the page shows so the student knows which calendar it is; never
+    the link itself, which is secret."""
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def label(name: str | None, url: str) -> str:
+    """How the page and the mails call a calendar (#50): the student's name for it, or else the
+    host of its link."""
+    return name or host_of(url)
+
+
+def sources_of(db: Session, student_id: int) -> list[CalendarSource]:
+    """The student's connected calendars, in the order they were connected."""
+    return list(
+        db.scalars(
+            select(CalendarSource)
+            .where(CalendarSource.student_id == student_id)
+            .order_by(CalendarSource.id)
+        )
+    )
+
+
+def store(db: Session, source: CalendarSource, busy: list[Interval], now: datetime) -> None:
+    """Replace the busy times of this calendar with ``busy``."""
+    db.execute(delete(BusyTime).where(BusyTime.source_id == source.id))
+    db.add_all(
+        BusyTime(student_id=source.student_id, source_id=source.id, starts=s, ends=e)
+        for s, e in busy
+    )
+    source.synced_at = now
+    source.error = None
     db.commit()
 
 

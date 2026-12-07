@@ -193,6 +193,98 @@ def check_tracks(engine: Engine, owner: int, start: datetime) -> set[int]:
     return made
 
 
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_50_the_link_from_before_becomes_the_first_calendar_with_its_busy_times(monkeypatch):
+    """#50: the link in calendar_settings becomes a row of calendar_sources, with its state in
+    the tick, and its busy times point to it; busy times without a link are dropped. Down again,
+    each student's first calendar goes back, and the busy times of the others are deleted."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "3d3aa480ce63")
+        now = datetime.now(UTC).replace(microsecond=0)
+        start = now + timedelta(days=2)
+        link = "https://calendar.example/anna.ics"
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            db.execute(
+                text(
+                    "INSERT INTO calendar_settings (student_id, source_url, source_connected_at, "
+                    "source_synced_at, source_error, source_failing_mailed_at, source_seconds) "
+                    "VALUES (:anna, :link, :connected, :synced, 'Too slow.', :synced, 1.5), "
+                    "(:ben, NULL, NULL, NULL, NULL, NULL, NULL)"
+                ),
+                {
+                    "anna": anna,
+                    "ben": ben,
+                    "link": link,
+                    "connected": now - timedelta(days=3),
+                    "synced": now - timedelta(hours=30),
+                },
+            )
+            for student in (anna, ben):  # Ben's without a link
+                db.execute(
+                    text("INSERT INTO busy_times (student_id, starts, ends) VALUES (:id, :s, :e)"),
+                    {"id": student, "s": start, "e": start + timedelta(hours=1)},
+                )
+        command.upgrade(config, "3e5fadf1234b")
+        with in_schema.connect() as db:
+            [source] = db.execute(
+                text(
+                    "SELECT id, student_id, url, name, connected_at, synced_at, error, "
+                    "failing_mailed_at, seconds FROM calendar_sources"
+                )
+            ).all()
+            busy = db.execute(text("SELECT student_id, source_id FROM busy_times")).all()
+        synced = now - timedelta(hours=30)
+        assert tuple(source)[1:] == (
+            anna,
+            link,
+            None,
+            now - timedelta(days=3),
+            synced,
+            "Too slow.",
+            synced,
+            1.5,
+        )
+        assert busy == [(anna, source.id)]
+
+        with in_schema.begin() as db:
+            second = db.scalar(
+                text(
+                    "INSERT INTO calendar_sources (student_id, url, connected_at) "
+                    "VALUES (:anna, 'https://calendar.example/work.ics', now()) RETURNING id"
+                ),
+                {"anna": anna},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO busy_times (student_id, source_id, starts, ends) "
+                    "VALUES (:anna, :second, :s, :e)"
+                ),
+                {
+                    "anna": anna,
+                    "second": second,
+                    "s": start + timedelta(hours=5),
+                    "e": start + timedelta(hours=6),
+                },
+            )
+        command.downgrade(config, "3d3aa480ce63")
+        with in_schema.connect() as db:
+            back = db.execute(
+                text(
+                    "SELECT student_id, source_url, source_error, source_seconds "
+                    "FROM calendar_settings ORDER BY student_id"
+                )
+            ).all()
+            busy = db.execute(text("SELECT student_id, starts FROM busy_times")).all()
+        assert back == [(anna, link, "Too slow.", 1.5), (ben, None, None, None)]
+        assert busy == [(anna, start)]
+
+
 @contextmanager
 def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
     """A schema of its own for the test of one migration, so the schema of the other tests stays

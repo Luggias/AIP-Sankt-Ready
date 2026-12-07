@@ -102,7 +102,11 @@ def test_requests_that_hold_their_connection_still_count():
     same moment, each holding its own connection, waited for a 16th that never came free (30 s,
     measured with uvicorn), and the app stood still. On a pool of its own (db.counting_sessions)
     they count at once. Here the requests have 4 connections, all held by 4 requests that count
-    at the same moment."""
+    at the same moment.
+
+    Each request keeps its connection until all four have counted. Otherwise the first to time
+    out gave its connection back, and one that began waiting a little later (CI under load) got
+    it in time and counted (failed once on the CI of #60)."""
     requests = create_engine(POSTGRES_URL, pool_size=4, max_overflow=0, pool_timeout=2)
     tag = f"test-{uuid4().hex[:8]}"
     limiter = RateLimiter(100, DAY, shared=tag)
@@ -111,12 +115,14 @@ def test_requests_that_hold_their_connection_still_count():
         rate_limit.count_in_database(make)
         results: list[bool] = []
         start = threading.Barrier(4)
+        counted = threading.Barrier(4, timeout=10)
 
         def request() -> None:
             with Session(requests) as db:
                 db.execute(select(1))  # holds its connection, like a request with a session
                 start.wait()
                 results.append(limiter.try_hit("all"))
+                counted.wait()  # none gives its connection back while another still waits
 
         threads = [threading.Thread(target=request) for _ in range(4)]
         began = time.monotonic()
