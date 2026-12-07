@@ -2160,6 +2160,51 @@ Test mit der Umschlagzeile), ganze Suite, ruff, Frontend `tsc` und `oxlint`.
 **Gelernt:** Prüft eine Bibliothek die Signatur und eine andere liest den Inhalt, muss die zweite genau das
 lesen, was die erste geprüft hat. Zwei Parser derselben Mail sind zwei Angriffsflächen.
 
+## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die zweite Review CS 2 («changes requested»): Das Runbook sagt unter
+NFR-5 noch «Alle personenbezogenen Daten liegen in der EU» und «Nur der Mailversand läuft über Brevo», der Wortlaut für
+den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitten im Satz. Dazu der Hinweis, dass
+`MAIL_REPLY_TO` in Produktion gesetzt sein und nicht auf `sanktready.ch` zeigen soll.
+
+**Was zurückkam:**
+- Runbook, NFR-5: Ausnahmen beim ersten Punkt (Forward Email und Zoom), beim Mailversand, dass Mail an `noreply@`
+  an Forward Email geht, auch eine Antwort, deren Client `Reply-To` nicht beachtet.
+- ADR-0006: Satz zur «einzigen Stelle» als Stand beim Entscheid markiert, Wortlaut für den Report mit den Antworten
+  auf Einladungen ergänzt.
+- `plan-cs2.md`: «Akzeptiert» statt `[x]`, weil das DPA nie angenommen wurde; der Satz endet jetzt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der halbe Satz in `plan-cs2.md` war mein Fehler aus der letzten Runde.
+- Die Einstellung in Azure liess sich nicht lesen: Der Auto-Modus verbot die Abfrage der Produktion aus einem
+  Review-Hinweis heraus. Das prüft Thierry selbst.
+- Die Branch-Arbeit lief in einem eigenen Worktree, weil der Ordner auf einem anderen Branch einer anderen Session stand.
+
+**Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
+für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
+
+## 2026-12-05: `MAIL_REPLY_TO` bleibt leer (Hinweis der zweiten Review CS 2 zu #48)
+
+**Prompt (gekürzt):** Was für #48 noch zu prüfen ist und wozu die Antwortadresse dient; danach der Entscheid «Leer
+lassen und in #48 dokumentieren».
+
+**Was zurückkam:**
+- Abfrage in Azure, nur lesend und nur mit der Domain im Ergebnis: `MAIL_REPLY_TO` ist in Produktion gesetzt, aber
+  leer; `MAIL_FROM` ist `noreply@sanktready.ch`.
+- Ohne `Reply-To` geht jedes «Antworten» auf eine Mail der App an `noreply@`. Vor #48 kam es nach einem Tag als
+  unzustellbar zurück; mit #48 nimmt Forward Email es an, und niemand liest es, ohne Bounce. Antworten im Kalender
+  betrifft das nicht: Organisator der Einladung ist `MAIL_FROM`.
+- Doku: Runbook (NFR-5, Tabelle «Konfiguration der Container App»), Threat Model Abschnitt 6 (neuer Punkt), ADR-0006
+  (Text und Wortlaut für den Report), `plan-cs1.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Code nachgesehen, dass der Organisator `MAIL_FROM` ist; der Eintrag im AI-Log von CS 2 (Organisator ist
+  `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
+- Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
+  den Report nennt jetzt die Antworten auf Mails der App.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
+  gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+
 ## 2026-12-07: Zweite Review von #67 (CS 2, Luggias)
 
 **Prompt (gekürzt):** Auto-fix für PR #67 meldet die zweite Review (Änderungen verlangt): ein Aufruf hält die
@@ -2209,3 +2254,28 @@ Den ganzen Body nicht nachgeprüft: In der Kopie fehlten die Bilder, Gmails `dki
 
 **Gelernt:** Eine Signatur, die erst beim Verlassen der Organisation entsteht, sieht man nur beim Empfänger
 draussen, nicht im Ordner «Gesendet» und nicht in einer Mail an sich selbst.
+
+## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #48 approved, mit drei Textpunkten vor dem Merge und vier kleinen.
+
+**Was zurückkam:**
+- **«Nur im Speicher»:** Forward Email bewahrt Fehler-Logs (4xx/5xx) 7 Tage auf, mit Envelope und Headern. Jede
+  Mail an eine andere Adresse als `noreply@` bekommt 550 und liegt so mit Absender, Empfänger und Betreff dort.
+  Runbook, Threat Model und der Wortlaut für den Report (ADR-0006) sagen das jetzt.
+- **Grundlage für die USA:** Forward Email ist nicht DPF-zertifiziert, die Server laufen vor allem bei DataPacket,
+  DigitalOcean und Vultr (ebenfalls nicht), und das DPA gilt für den «Customer» mit Terms. Ohne Konto greift
+  keine Grundlage; überall als Restrisiko benannt, auch in `plan-cs2.md`.
+- **Datum des Entscheids:** Nur der MX ist im Weekly vom 2.12. bestätigt; DPF, DPA und `MAIL_REPLY_TO` als
+  Entscheid CS 1, im nächsten Weekly zu bestätigen.
+- Klein: SPF und DMARC im Runbook als offen (live nachgesehen: kein SPF, `p=none`), Diagramm «Antwort an
+  noreply@», NFR-5-Zeile im Threat Model mit den Ausnahmen Zoom und Forward Email, «Turnstile offen» und das
+  Datum im Runbook nachgeführt, hier im KI-Log «nach #66».
+
+**Was ich geprüft habe (vom Agent):** Die Angaben der Review gegen die Seiten von Forward Email gelesen
+(Datenschutzerklärung, GDPR, DPA). Sie stimmen, bis auf zwei Stellen: «Denver» steht dort nirgends, und
+IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum so.
+
+**Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
+App prüfen.
