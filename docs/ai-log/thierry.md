@@ -2106,6 +2106,113 @@ die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Check
   nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
   gestellt.
 
+## 2026-12-02: Issue #50, bis zu 3 Kalender pro Person (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Fang mit #50 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `calendar_sources`, eine Zeile pro Kalender (Link, Name, Zeitpunkt des Verbindens,
+  letztes Lesen, Fehler, Mail zum Ausfall, Dauer im Tick), und `busy_times.source_id` mit `ON DELETE CASCADE`.
+  Migration `3e5fadf1234b`: Der Link von vorher wird der erste Kalender, mit seinen belegten Zeiten und seinem
+  Stand im Tick; zurück behält jede Person ihren ersten Kalender.
+- API: `POST /api/calendar/sources` und `DELETE /api/calendar/sources/{id}`, die Liste mit Name und Host in
+  `GET /api/calendar`, nie mit dem Link; die alten Routen sind weg. Ein vierter Kalender und derselbe Link ein
+  zweites Mal geben 409, geprüft vor dem Abruf und nach dem Lesen nochmals unter Sperre. Der Name ist eine
+  Zeile mit höchstens 40 Zeichen.
+- Tick: liest jeden Kalender für sich und ersetzt nur dessen belegte Zeiten; ein Fehler bleibt beim
+  Kalender. Hinweis in der Übersicht und Mail «nicht lesbar» pro Kalender, mit Namen oder Host.
+- Frontend: Liste der Kalender mit Name, Host, letztem Lesen, Fehler und «Remove»; Formular mit Name
+  (optional), nach dem dritten Kalender ein Satz statt des Formulars. «Calendar» ist aus der Hauptleiste ins
+  Kontomenü gezogen, zwischen «Profile» und «Blacklist».
+- Doku: `docs/calendar.md` (bis zu 3 Kalender, Entfernen pro Kalender, Hinweis und Mail pro Kalender,
+  Kontomenü, Messung des Ticks, FR-31 neu formuliert, ein offener Punkt zu grossen Outlook-Kalendern),
+  `docs/threat-model.md` (Kalender-Links und die Zeilen zum Abruf: bis zu 3 Links pro Person),
+  `docs/test-plan.md` (Zeile zu #50), `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die neuen
+  Spaltennamen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests für 3 Kalender und einen abgelehnten vierten, denselben Link zweimal, einen Kalender, der
+  inzwischen verbunden wurde, den Namen, fremde Kalender, belegte Zeiten aus zwei Kalendern zusammen, einen
+  kaputten Link neben einem guten, die Mail pro Kalender und die Migration auf Postgres. Die bestehenden Tests
+  zu Kalender, Mails, Suche und Nebenläufigkeit sind auf die neuen Routen umgestellt.
+- Beim Testen gefunden und korrigiert: SQLite vergibt die ID eines gelöschten Kalenders neu, und der Tick
+  schrieb so die belegten Zeiten eines entfernten Links zum neuen Kalender. Jetzt zählt ein Kalender nur mit
+  gleicher ID und gleichem Zeitpunkt des Verbindens als derselbe, auch beim Notieren der Dauer. Ausserdem
+  brach der Tick ab (`ObjectDeletedError`), wenn eine andere Person während des Ticks einen Kalender
+  entfernte; er liest die fälligen Kalender jetzt als einfache Zeilen. Und der Downgrade der Migration bezog
+  seine Unterabfrage auf die falsche Tabelle (Fehler von Postgres); mit einem eigenen Alias geht es.
+- Gegenproben: Limit, Prüfung auf denselben Link, zweite Prüfung unter Sperre, Prüfung des Besitzers beim
+  Entfernen, Ersetzen pro Kalender, Vergleich von `connected_at` nach dem Lesen und beim Notieren der Dauer,
+  Zuordnung der belegten Zeiten in der Migration und Löschen im Downgrade: Ohne sie schlägt jedes Mal ein
+  Test fehl. Der Vergleich von `connected_at` vor dem Lesen fiel keinem Test auf; der Test zu einem während
+  des Ticks entfernten Link hat jetzt den Fall «ersetzt», und ohne den Vergleich schlägt er fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1014 grün, `alembic check` sauber; auf SQLite 981
+  grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: drei Google-Kalender verbunden, zwei mit
+  Namen; derselbe Link als `webcal://` abgelehnt; nach dem dritten kein Formular mehr, ein vierter über die
+  API 409; der Link steht nie in der Antwort; Entfernen eines Kalenders; Kontomenü; der Hinweis in der
+  Übersicht nennt jeden nicht lesbaren Kalender; auf 375 px kein Überlauf.
+- Gemessen, ob der Tick noch in seine 10 Minuten passt: im Container mit 0,25 vCPU und 512 MiB wie auf
+  Azure. 12 Google-Kalender in einem Tick 6,8 bis 7,6 s, rund 0,6 s pro Kalender; ein Tick schafft so rund
+  100 kleine Kalender und endet nach höchstens rund 85 s. `SYNC_BUDGET` bleibt vorerst bei 60 s. Dabei
+  gefunden: Ein grosser Outlook-Kalender (40 Wochenserien seit 2010 und 2000 Termine) braucht auf 0,25 vCPU
+  über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
+  geändert.
+
+## 2026-12-02: Issue #54, Session verschieben, gemeinsam absagen, früher beenden (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Fang mit #54 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `session_proposals` (ein offener Vorschlag pro Session, Art «time» oder «cancel», neue
+  Zeit, wer, wann), `bookings.ended_at` und der Grund `agreed` für Absagen. Migration `5b8e2c7d9f14`; zurück
+  werden Absagen im Einvernehmen zu `by_student`.
+- API in `app/api/session_changes.py`: Vorschlag machen, ablehnen oder zurückziehen, annehmen, und
+  `POST /api/bookings/{id}/end`. Annehmen gilt nur für die Version, die man gesehen hat (`created_at`). Eine
+  neue Zeit prüft der Server wie beim Veröffentlichen (Zukunft, 90 Tage, Viertelstunde), dazu
+  Überschneidungen mit Slots und Sessions beider, Sperren und `can_move`, beim Annehmen nochmals unter den
+  Sperren beider Personen. Angenommen wandert `slots.start`, die Kalender bekommen eine neue SEQUENCE, die
+  Erinnerungen von FR-9 und FR-12 kommen ab dem neuen Beginn nochmals, und vorausbezahlte Absagen von FR-12
+  gehen für die alte Frist zurück. Eine Absage im Einvernehmen gibt keinen Punkt, auch unter 24 h; hat die
+  Person mit dem Slot sie vorgeschlagen, wird der Slot zurückgezogen wie in FR-10.
+- `app/services/rules.py`: `can_move` und `cancellation_points(agreed_by_both=…)` mit Platzhaltern, bis
+  BWL 2 sie im eigenen Modul hat; ihre Funktion zählt, sobald sie da ist.
+- Mails: Vorschlag, neue Zeit (mit Einladung) und Absage im Einvernehmen (mit Kalender-Absage), alle über
+  `session_mail.send` und damit innerhalb der Limits von #32 und der Reviews von PR #35.
+- Videocall: Nach dem Ende gibt `/call` kein Token mehr («The call has ended.»). Im Call beendet der Host
+  die Session für alle über das SDK, sonst verlässt man sie; die andere Seite merkt es über eine Abfrage alle
+  5 s, und beide landen auf der Seite zum Bewerten.
+- Frontend: auf der Session-Seite «Move or cancel together» (Tag und Beginn, «Propose new time»,
+  «Propose to cancel»), der offene Vorschlag mit Annehmen, Ablehnen oder Zurückziehen, «End session for
+  both» und der Hinweis, wann die Session beendet wurde; im Call derselbe Knopf mit Rückfrage an Ort und Stelle.
+- Doku: `docs/calendar.md` (neue Zeit, Absage im Einvernehmen, früheres Ende, Mail-Limits),
+  `docs/threat-model.md` (neue Zeile mit dem Rest, der akzeptiert ist), `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die drei neuen Mails zum Prüfen.
+
+**Was ich geprüft oder korrigiert habe:**
+- 18 neue Testfunktionen in `tests/api/test_session_changes.py` und ein Test der Migration hin und zurück.
+- Beim Testen gefunden und korrigiert: Die Mails zur neuen Zeit gingen zuerst an die Person mit dem Slot,
+  nicht an die, die vorgeschlagen hat. Der Test zu den Limits erwartete 10 Mails für Vorschläge, es waren 9,
+  weil die Mail der Buchung auf dieselben 10 pro Paar zählt; der Test erwartet jetzt 9 und sagt warum.
+- Gegenproben mit 22 Mutanten (Überschneidungen, zweite Prüfung beim Annehmen, Erinnerungen, Frist,
+  SEQUENCE, Punkte, Version, Ablauf, Token nach dem Ende, Übersicht, Sperre, 90 Tage): Eine fiel zuerst keinem
+  Test auf, die Absage im Einvernehmen ohne neue SEQUENCE an die Kalender. Der Test prüft sie jetzt, danach
+  schlägt bei jeder Mutante ein Test fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1040 grün, `alembic check` sauber; auf SQLite
+  1006 grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit Testkonten in einer eigenen Datenbank: neue Zeit vorgeschlagen und angenommen, Absage
+  vorgeschlagen und zugestimmt, Session früher beendet, Call-Seite nach dem Ende. Dabei gefunden und
+  korrigiert: Nach einer Verschiebung zeigte das Formular noch Tag und Zeit von vorher (jetzt neu pro
+  Beginn), und eine Zeile der Mail zur Absage im Einvernehmen war zu lang.
+- Im laufenden Zoom-Call (03.12.2026, lokal mit den Zoom-Schlüsseln aus `.env`, zwei Testkonten in zwei
+  Tabs auf `localhost` und `127.0.0.1`, ohne Kamera und Mikrofon): Beendet die Person mit dem Slot, schliesst
+  Zoom die Session für beide, und beide sind nach höchstens 3 s auf der Seite zum Bewerten. Beendet die
+  andere Person, ist sie nach 1 s dort und der Host nach höchstens 8 s, über die Abfrage alle 5 s. Danach
+  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
+  Erinnerung und keine Frist von FR-12 (Frage von BWL 2 in #57). Wer die Session kurz nach dem Beginn
+  beendet, kann die andere Person danach fälschlich als No-Show melden; FR-26 bleibt laut Issue unverändert,
+  das ging schon vorher (Threat Model, A12).
+
 ## 2026-12-03: Review CS 2 zu #48 (Forward Email)
 
 **Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
@@ -2158,6 +2265,24 @@ Absender).
 - Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
   Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
   weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Zeittest zu den gehaltenen Verbindungen, rot auf der CI von #60 (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Der Check «backend» von #60 schlug fehl.
+
+**Was zurückkam:**
+- Gefunden: `test_requests_that_hold_their_connection_still_count` (aus #35) zeigt zuerst das alte Verhalten,
+  4 Anfragen halten alle 4 Verbindungen und zählen auf demselben Pool, alle laufen nach 2 s ab. Auf der CI kam
+  `[False, False, False, True]`: Die erste Anfrage, die ablief, gab ihre Verbindung zurück, und eine, die etwas
+  später zu warten begann, bekam sie noch rechtzeitig. Kein Fehler in der App und nichts aus #50.
+- `tests/db/test_rate_counts.py`: Jede Anfrage hält ihre Verbindung, bis alle vier gezählt haben (zweite
+  Barriere, mit Timeout). Was der Test schützt, bleibt gleich.
+
+**Was ich geprüft oder korrigiert habe:**
+- Den Fehler der CI nachgestellt: Eine Anfrage beginnt 0,5 s später zu warten. Ohne die Korrektur kommt
+  genau `[False, False, False, True]`, mit ihr ist der Test grün.
+- Die Datei 5-mal hintereinander gegen eine eigene, frisch migrierte Postgres-Datenbank: jedes Mal 7 grün.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1042 grün.
 
 ## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
 
@@ -2256,6 +2381,27 @@ der Freigabe, 3 kleine, eine Notiz).
 - Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
   Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
 
+## 2026-12-05: Merge von #47 in #54, Mail zur neuen Zeit wie die Setup-Mail (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #61 hat Merge-Konflikte mit `cs1/calendar-sources` (dort neu:
+`main` nach #47).
+
+**Was zurückkam:**
+- Konflikte nur in der Doku: im Test-Plan die Zeile von #54 und die Zeile FR-36, 37 mit den Tests von #47; im Plan
+  von CS 2 beide Punkte (Antworten auf Einladungen aus #47, die Mails von #54).
+- Gefunden beim Durchsehen: #47 schreibt in jede Mail mit Einladung oder Update den Satz `NO_ANSWER` (keine
+  Antwort nötig, Ablehnen in Outlook storniert nicht) und bricht diese Mails bei 72 Zeichen um. Die Mail zur
+  angenommenen neuen Zeit aus #54 schickt ein Update, hatte aber beides nicht. `session_moved_mail` macht es jetzt
+  wie `setup_changed_mail`.
+- Tests in `tests/api/test_session_changes.py`: Satz in Mailtext und Kalendereintrag beim Verschieben; neuer
+  Test zum Umbruch, nach dem Muster des Tests von #47 (gleiche Wörter und Absätze, Link auf eigener Zeile).
+- Die Mail zur Absage im Einvernehmen bleibt wie die anderen Absagen: CANCEL hat nichts abzulehnen, und #47
+  bricht die Absagen nicht um.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.
+
 ## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
 
 **Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
@@ -2281,6 +2427,84 @@ IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum 
 **Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
 App prüfen.
 
+## 2026-12-07: Review von CS 2 zu #60, alle Punkte im PR (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #60 (doppelte Links in anderer Schreibweise,
+Namen mit Sonderzeichen, Fehler bleibt nach «Cancel» stehen, eine Mail pro Kalender, Reihenfolge im Tick, Tests
+für die Prüfung unter Sperre).
+
+**Was zurückkam:**
+- `app/services/busy.py`: `normalise_url` schreibt Schema und Host klein und lässt `:443` weg, Pfad und Query
+  bleiben; gespeicherte Links werden in dieser Form verglichen, auch solche von vorher. `sync` sagt, ob es
+  gespeichert hat; ein entfernter oder ersetzter Kalender zählt im Tick nicht mehr als gelesen.
+- `app/api/calendar.py`: Namen in NFC, Leerzeichen jeder Art zu einem zusammengefasst, 40 Zeichen danach gezählt;
+  Steuer-, Format- und Zeilentrennzeichen abgelehnt, ausser den Verbindern in Emoji. Zwei Kalender dürfen nicht
+  gleich heissen (Name oder Host, ohne Gross- und Kleinschreibung), auch nicht, wenn der zweite während des Lesens
+  dazukommt. Neu `PATCH /api/calendar/sources/{id}` zum Umbenennen.
+- `app/services/jobs.py`, `app/services/email.py`: eine gesammelte Mail pro Person für alle ausfallenden Kalender,
+  einmal gezählt; der Tick liest zuerst den ersten Kalender jeder Person, dann die zweiten (innerhalb von Fehler,
+  langsam, schnell).
+- `frontend/src/pages/calendar.tsx`: Umbenennen, Rückfrage vor dem Entfernen, «Cancel» leert das Formular samt
+  Fehler, Hinweis «Each calendar needs its own name».
+- Tests (`test_60_*`, Mail- und Postgres-Test mit zwei Kalendern), `docs/threat-model.md`, `docs/plan-cs1.md`,
+  `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Szene «knapp unter SLOW» aus der Review fängt eine Grenze pro Person für langsame Kalender nicht; deshalb
+  die Runde pro Person, im Bedrohungsmodell begründet.
+- Das Edit-Werkzeug schrieb `\u…`-Escapes als unsichtbare Zeichen in Code und Tests; mit einem Skript wieder als
+  Escapes geschrieben und mit `grep -P` geprüft.
+- Gegenproben, alle rot: 15 Mutanten (u. a. Host nicht klein, `:443` behalten, Pfad klein, alte Links nicht
+  normalisiert, Format-Zeichen erlaubt, Länge vor den Leerzeichen, Namen mit Schreibweise verglichen, Umbenennen
+  ohne Prüfung, eine Mail pro Kalender, ohne Runde pro Person) und unter der Sperre nur die Anzahl geprüft.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: Umbenennen, vergebener Name 409, Rückfrage und
+  «Keep it», derselbe Link in Grossschreibung mit `:443` 409, «Cancel» leert, zweiter Outlook-Link ohne Namen 409,
+  375 px ohne Überlauf.
+
+## 2026-12-07: Review von CS 2 zu #61, alle Punkte im PR (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #61 mit verlangten Änderungen («Join the call»
+nach dem Ende, Ticks von FR-9 und FR-12 gegen eine gleichzeitige Verschiebung, Slot mit früheren Buchungen,
+Teams-Meeting, Punkte und Umbruch der Mails, zwei Punkte zur Seite).
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Review von #60 hereingeholt: Konflikt nur in `app/services/email.py`
+  (die Mails von #54 und die gesammelte Kalender-Mail von #60 bleiben beide) und in der Doku.
+- `app/services/video_call.py`, `app/api/bookings.py`, `app/api/setup.py`: Das Fenster des Calls schliesst mit
+  dem früheren Ende; Übersicht und Session-Seite bieten den Call danach nicht mehr an.
+- `app/services/jobs.py`: FR-9 und FR-12 sperren nur die Buchung und lesen den Slot danach neu (`_slot_of`). FR-9
+  prüft den Beginn unter der Sperre nochmals, FR-12 gibt die bezahlten Mails zurück, wenn sich der Beginn geändert
+  hat, und die zweite Erinnerungsmail entfällt, wenn die Session dazwischen verschoben wurde.
+- `app/api/session_changes.py`: Hat der Slot frühere, stornierte Buchungen, zieht die Session auf eine eigene
+  Slot-Zeile, und die alte wird zurückgezogen, damit deren Punkte ihre Zeit behalten (NFR-4). Mit Teams-Meeting
+  sagt die Mail zur neuen Zeit, dass das Meeting zur alten Zeit bleibt. `ended_by` hält fest, wer beendet hat.
+- `app/schemas.py`: `ProposalAnswerIn` lehnt unbekannte Felder ab; `SetupOut` mit `agreed_cancel_points` und
+  `ended_by`.
+- `app/services/email.py`: Vorschlag und Absage nennen die Punkte, die die Regel von BWL 2 gibt (heute 0), und
+  sind bei 72 umbrochen; auch der Absage-Vorschlag nennt die Frist.
+- `frontend/src/pages/session.tsx`: «Propose new time» erst nach einer Änderung; Punkte-Hinweis aus
+  `agreed_cancel_points`; «This session was ended by you» bzw. «by Ben».
+- Migration von #54 (noch nicht auf `main`) um `bookings.ended_by` mit Fremdschlüssel ergänzt; sechs neue Tests in
+  `tests/api/test_session_changes.py`, einer in `tests/db/test_nfr3_concurrency.py`, Migrationstest, Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der erste Ansatz sperrte Buchung und Slot in einer Abfrage mit Join. Der neue Postgres-Test zeigte: Wartet die
+  Abfrage auf die Sperre der Verschiebung, liefert sie die Buchung neu, den Slot aber im alten Stand. Deshalb der
+  Slot in einer eigenen Abfrage nach der Sperre; der Mutant mit dem Join ist rot.
+- Punkt 7b (`always` und `urgent` beim Absagen an die vorschlagende Person) gelassen und im Code begründet: Wie bei
+  `bookings.cancel` geht die Mail an die Person, die nicht geklickt hat.
+- Die Migration von #54 geändert statt eine neue anzuhängen, weil sie noch auf keinem geteilten Stand ist. Lokale
+  Datenbanken, die sie schon hatten: `alembic downgrade 3e5fadf1234b`, dann wieder `upgrade head`.
+- Gegenproben, alle rot: 18 Mutanten auf SQLite (u. a. Fenster ohne Ende, Call nach dem Ende angeboten, FR-9 ohne
+  Prüfung unter der Sperre, zweite Mail nach Verschiebung, FR-12 ohne Vergleich des Beginns, immer am Ort
+  verschoben, Mail ohne Teams-Satz, fremde Felder erlaubt, feste «keine Punkte», nicht umbrochen, `ended_by` nicht
+  gespeichert) und 2 auf Postgres (Slot aus dem Join der Sperre, Migration ohne Fremdschlüssel). Ein Mutant zum
+  Umbruch der Absage-Mail war falsch gebaut und blieb grün; ersetzt durch «Absage nicht umbrochen», rot.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: «Propose new time» deaktiviert, nach einer anderen
+  Zeit aktiv, zurück auf die alte Zeit wieder deaktiviert; Hinweis «nobody gets a blacklist point»; «End session
+  for both» führt zur Bewertung, die Seite sagt «ended by you», bei Anna «ended by Ben», der Call «has
+  ended», in der Übersicht unter «Past sessions».
+
 ## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
 
 **Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
@@ -2305,3 +2529,71 @@ kommen auch sie in den PR selbst.
   nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
   slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
 - ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von #60 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #60 approved,
+mit sechs Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Umbenennen gegen Entfernen:** `rename` sperrt die Zeile wie `disconnect` (nach den Einstellungen; Entfernen
+  und Tick sperren nie die Einstellungen, also wartet keiner auf den anderen). Entfernt ein anderer Tab den
+  Kalender zugleich, gibt es 404 statt 500 (`StaleDataError`).
+- **Unsichtbare Namen:** Hangul-Füller, Grapheme Joiner und Ähnliche (die Default_Ignorable-Buchstaben aus
+  `names.py`) und das Braille-Leerzeichen sind abgelehnt. Verbinder und Varianten-Selektoren bleiben, weil Emoji
+  sie brauchen, zählen aber nicht als sichtbar und fallen beim Vergleich weg: «Uni» mit Verbinder ist «Uni».
+- **Mails zu verschiedenen Zeiten:** Die Mail nennt jeden Kalender, der gerade nicht lesbar ist, auch einen
+  unter 24 h oder einen schon gemeldeten, und markiert alle. Der Einleitungssatz sagt deshalb nicht mehr «for a
+  day or more»; pro Kalender steht, seit wann.
+- **`normalise_url`:** ohne Punkt am Ende des Hosts, Host als Punycode (der Codec von `getaddrinfo`, der
+  SSRF-Zaun prüft also dieselbe Adresse wie vorher), ohne `#Fragment`.
+- **Länge im Frontend und Tab:** Die Namensfelder begrenzen auf 80 statt 40, die 40 zählt der Server. Ein
+  eingefügter Tab wird ein Leerzeichen.
+- **`PATCH {}`:** Beim Umbenennen muss `name` mitkommen (422 sonst); `null` oder leer zeigt weiter den Host.
+- Tests (`test_60_*` in Kalender-, Mail- und Busy-Tests, ein Postgres-Test für Umbenennen gegen Entfernen),
+  `docs/calendar.md` (auch die Stellen der ersten Review, die dort noch fehlten), `docs/threat-model.md`,
+  `docs/test-plan.md`, `docs/plan-cs1.md`.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben, alle rot: Umbenennen ohne Zeilensperre (auf Postgres 500), Tab abgelehnt, ohne Prüfung auf
+  Unsichtbares, ohne Prüfung auf etwas Sichtbares, Verbinder beim Vergleich behalten, Name im `PATCH` freiwillig,
+  Punkt am Host behalten, kein Punycode, Fragment behalten, Mail nur mit neu ausfallenden Kalendern.
+- SQLite-Tests der Kalender, Mails und Links grün, Postgres-Tests (`tests/db`) auf einer eigenen, danach
+  gelöschten Datenbank grün; ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von #61 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #61 approved,
+sobald `active_session` den Slot nicht mehr über den Join liest, dazu vier kleine Punkte; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Approval von #60 hereingeholt: Konflikte nur in der Doku (Stand in
+  `docs/calendar.md`, je ein Eintrag in `docs/plan-cs1.md` und `docs/test-plan.md`, beide behalten).
+- `app/api/setup.py`: `active_session(lock=True)` sperrt nur die Buchung und liest den Slot danach mit
+  `populate_existing`, byte-gleich mit #62, damit der Merge dort nichts kostet. So zählt eine Absage, die auf
+  eine Verschiebung wartet, ab dem neuen Beginn, und ein Setup schickt keine Einladung mit der alten Zeit.
+- `app/services/jobs.py`: `suspension_cancellations` ebenso (`_slot_of`); eine Session, die eben auf eine eigene
+  Slot-Zeile gezogen ist, wird im selben Tick abgesagt.
+- `app/api/setup.py`, `app/api/session_changes.py`, `app/schemas.py`: `agreed_cancel_points(slot, proposed_at)`
+  zählt für den Moment des Vorschlags; der Vorschlag trägt seine Punkte (`ProposalOut.points`), Mail, Seite und
+  die Absage beim Annehmen nehmen dieselben. `frontend/src/pages/session.tsx` zeigt die Punkte des Vorschlags.
+- `ChangeSession`: hat seit #54 `key={data.start}`, nimmt nach einer Verschiebung also die neue Zeit als
+  Startwert; keine Änderung, in der Antwort erklärt.
+- `migrations/versions/…_5b8e2c7d9f14_…`: Der Downgrade löscht `ended_by` und seinen Fremdschlüssel mit
+  `IF EXISTS`. So geht eine Datenbank mit der ersten Version der Migration hinunter und wieder hinauf.
+- Ein SQLite-Test, drei Postgres-Tests, Doku. Der Hinweis zur Migration gehört in die PR-Beschreibung.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der neue Postgres-Test zur Absage scheiterte zuerst am Test selbst: Der Beginn 20 h voraus lag nicht auf der
+  Viertelstunde, also lehnte der Server den Vorschlag ab. Und das Aufräumen der Fixture kannte nur die erste
+  Slot-Zeile; es löscht jetzt alle Slots der Testpersonen, auch die, die eine Verschiebung angelegt hat.
+- Der Hinweis zur Migration aus meinem Kommentar zur Review stimmte nicht. In einer eigenen Datenbank mit
+  der ersten Version (aus 06787b3) scheiterte `alembic downgrade 3e5fadf1234b` am fehlenden
+  `fk_bookings_ended_by_users`, und Postgres nahm den ganzen Downgrade zurück. Mit `IF EXISTS` gingen dort
+  Downgrade und Upgrade durch, danach mit `ended_by`. Der neue Migrationstest stellt die erste Version nach.
+- Gegenproben, alle aus dem richtigen Grund rot: `active_session` mit Join (1 Punkt statt 0),
+  `suspension_cancellations` mit Join (Tick 0 statt 1), Punkte zum Zeitpunkt jetzt überall, nur beim Annehmen
+  oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte, Downgrade ohne `IF EXISTS`.
+- SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
+  im Hook.

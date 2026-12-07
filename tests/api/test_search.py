@@ -231,7 +231,14 @@ def test_a_slot_when_my_calendar_is_busy_gets_a_note(
     ben = student(outbox, "Ben Beispiel")
     busy_slot, free_slot = publish(ben, 2, 13), publish(ben, 2, 16)
     me = searcher.get("/api/me").json()["id"]
-    db.add(m.BusyTime(student_id=me, starts=in_days(2, 14), ends=in_days(2, 15)))
+    source = m.CalendarSource(
+        student_id=me, url="https://cal.example/me.ics", connected_at=in_days(0)
+    )
+    db.add(source)
+    db.flush()
+    db.add(
+        m.BusyTime(student_id=me, source_id=source.id, starts=in_days(2, 14), ends=in_days(2, 15))
+    )
     db.commit()
     [match] = searcher.get("/api/search", params=BASE).json()["matches"]
     flags = {slot["id"]: slot["calendar_busy"] for slot in match["slots"]}

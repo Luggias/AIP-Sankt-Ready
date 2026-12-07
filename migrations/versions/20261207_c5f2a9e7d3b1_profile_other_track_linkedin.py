@@ -4,7 +4,7 @@ Both optional and empty for existing profiles. A profile with "Other" but no tex
 (schemas.ProfileOut); the text is asked for when the profile is saved next (ProfileIn).
 
 Revision ID: c5f2a9e7d3b1
-Revises: 3d3aa480ce63
+Revises: 5b8e2c7d9f14
 Create Date: 2026-12-07 10:00:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "c5f2a9e7d3b1"
-down_revision: str | Sequence[str] | None = "3d3aa480ce63"
+down_revision: str | Sequence[str] | None = "5b8e2c7d9f14"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

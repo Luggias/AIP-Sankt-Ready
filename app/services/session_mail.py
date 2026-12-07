@@ -158,7 +158,12 @@ def give_back_deadline(booking: Booking, start: datetime) -> None:
     2 * N of mails_total (200) and of session_mails_total (120) are held for mails that do not
     go, 20 of each for 10 such bookings. Given back at the agreement, they would have to be paid
     again when it is taken back, and over the budget the deadline could then not cancel."""
-    if booking.setup_reminded_at is None:
-        return
+    if booking.setup_reminded_at is not None:
+        give_back_deadline_at(start)
+
+
+def give_back_deadline_at(start: datetime) -> None:
+    """The same for a session that moved (#54): its reminder was sent, its deadline mails paid
+    for the old ``start``; the tick reminds again for the new one and pays again."""
     for limiter, key, weight, at in deadline_paid_ahead(start):
         limiter.undo(key, weight, at)

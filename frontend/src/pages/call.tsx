@@ -8,6 +8,11 @@
  * accepted, it goes straight to our own preview (components/call-preview.tsx: camera, microphone,
  * "Join"), not the toolkit's; the choice made there is applied once in the call. The call fills
  * the window and can go full screen.
+ *
+ * #54: either of the two ends the session for both ("End session for both", next to the call). The
+ * server then gives no token any more; the student with the slot (Zoom's host) ends the Zoom session
+ * for both, the other leaves it. The other page notices it either way, by the toolkit or by asking
+ * the server every 5 seconds, and both go on to the rating.
  */
 import { Maximize, Minimize } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
@@ -17,7 +22,7 @@ import { CallPreview, type MediaChoice } from "@/components/call-preview"
 import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { api, ApiError } from "@/lib/api"
-import { forgetCallDevices } from "@/lib/call"
+import { forgetCallDevices, useNow } from "@/lib/call"
 import type { Setup } from "@/lib/slots"
 import { formatMoment } from "@/lib/time"
 
@@ -30,6 +35,8 @@ interface CallToken {
 const param = new URLSearchParams(window.location.search).get("session") ?? ""
 const bookingId = /^\d{1,9}$/.test(param) ? Number(param) : null
 const sessionPage = bookingId === null ? "/overview" : `/sessions/${bookingId}`
+const ratePage = bookingId === null ? "/overview" : `/sessions/${bookingId}/rate`
+const fetchSetup = () => api<Setup>(`/bookings/${bookingId}/setup`)
 
 type Toolkit = typeof import("@zoom/videosdk-ui-toolkit").default
 
@@ -70,6 +77,34 @@ function retryMessage(error: unknown) {
   return noAnswer ? "Sankt Ready could not be reached. Check your connection and try again." : ""
 }
 
+// #54: the running call, for leaving it. One call per page: the page is loaded in full for it.
+let running: { toolkit: Toolkit; host: boolean } | null = null
+let leaving = false
+
+/**
+ * #54: out of the call and on to ``page``, once. ``forAll``: the session was ended for both, and the
+ * host (the student with the slot) closes the Zoom session for both, through Zoom's client like the
+ * toolkit's own "End for all" (zoomClient below). The other leaves it; their page follows anyway.
+ */
+async function leaveTo(page: string, forAll = false) {
+  if (leaving) return
+  leaving = true
+  try {
+    const client = forAll && running?.host ? (window as unknown as { zmClient?: ZoomClient }).zmClient : undefined
+    if (client) await client.leave(true)
+    else await running?.toolkit.leaveSession()
+  } catch (error) {
+    console.warn("Video call: leaving failed", error) // the next page closes the connection anyway
+  }
+  window.location.assign(page)
+}
+
+/** #54: end the session for both on the server, then leave the call. */
+async function endForBoth() {
+  await api<Setup>(`/bookings/${bookingId}/end`, { method: "POST" })
+  await leaveTo(ratePage, true)
+}
+
 /** Not logged in (any more): the login leads back to the session page, which has the join button. */
 function toLogin() {
   forgetCallDevices() // the session ended: nothing of the last call stays (lib/call.ts)
@@ -82,6 +117,9 @@ export function CallPage() {
   )
   const container = useRef<HTMLDivElement>(null)
   const [callTitle, setCallTitle] = useState("")
+  // #54: from the start until the planned end, the session can be ended for both
+  const [planned, setPlanned] = useState<{ start: number; end: number } | null>(null)
+  const now = useNow()
   const fullScreen = useFullScreen()
 
   // A 401 also on the token, above all on "Join" after a logout in another tab: to the login as on
@@ -91,9 +129,10 @@ export function CallPage() {
 
   useEffect(() => {
     if (bookingId === null) return
-    api<Setup>(`/bookings/${bookingId}/setup`).then(
+    fetchSetup().then(
       (setup) => {
-        if (!setup.video_call) setState({ step: "error", message: "This session has no video call in Sankt Ready." })
+        if (setup.ended_at) window.location.assign(ratePage) // #54: ended early, on to the rating
+        else if (!setup.video_call) setState({ step: "error", message: "This session has no video call in Sankt Ready." })
         else if (Date.now() < Date.parse(setup.call_opens_at))
           setState({ step: "error", message: `The call opens at ${formatMoment(setup.call_opens_at)}.` })
         else if (Date.now() > Date.parse(setup.call_closes_at)) setState({ step: "error", message: "The call has ended." })
@@ -170,11 +209,20 @@ export function CallPage() {
           feedback: { enable: false },
         },
       })
+      running = { toolkit: uitoolkit, host: setup.role === "owner" }
+      const start = Date.parse(setup.start)
+      setPlanned({ start, end: start + setup.duration_minutes * 60_000 })
       // Only after joinSession: before it, the toolkit has no session to listen to.
       let closed = false
       uitoolkit.onSessionClosed(() => {
         closed = true
-        window.location.assign(sessionPage)
+        if (leaving) return // leaveTo goes on by itself
+        leaving = true
+        // #54: closed by the partner who ended the session for both, or left as before
+        fetchSetup().then(
+          (latest) => window.location.assign(latest.ended_at ? ratePage : sessionPage),
+          () => window.location.assign(sessionPage),
+        )
       })
       await applyChoice(uitoolkit, choice, () => closed)
     } catch (error) {
@@ -184,6 +232,23 @@ export function CallPage() {
 
   const inCall = state.step === "in-call"
   const full = inCall && fullScreen.active
+  const endable = inCall && planned !== null && now >= planned.start && now < planned.end
+
+  // #54: the partner ended the session for both and left, or ended it on the session page: the
+  // server says so. Every 5 seconds while in the call; a failed request just waits for the next.
+  useEffect(() => {
+    if (!inCall) return
+    const timer = window.setInterval(() => {
+      fetchSetup().then(
+        (setup) => {
+          if (setup.ended_at) void leaveTo(ratePage)
+        },
+        () => undefined,
+      )
+    }, 5_000)
+    return () => window.clearInterval(timer)
+  }, [inCall])
+
   return (
     <div className={full ? "call-page flex h-svh flex-col" : "call-page flex min-h-svh flex-col"} data-full={full || undefined}>
       {!full && (
@@ -192,7 +257,8 @@ export function CallPage() {
             <Logo className="size-6 text-primary" />
             Sankt Ready
           </span>
-          <span className="flex items-center gap-4">
+          <span className="flex flex-wrap items-center justify-end gap-4">
+            {endable && <EndForBoth />}
             {inCall && fullScreen.supported && (
               <BarButton onClick={fullScreen.enter}>
                 <Maximize aria-hidden className="size-4!" />
@@ -245,10 +311,13 @@ export function CallPage() {
           {full && (
             <div className="flex! items-center! justify-between! gap-4! px-4! py-2! text-white!">
               <span className="text-sm! opacity-80">{callTitle}</span>
-              <BarButton onClick={fullScreen.exit} dark>
-                <Minimize aria-hidden className="size-4!" />
-                Exit full screen
-              </BarButton>
+              <span className="flex! items-center! gap-4!">
+                {endable && <EndForBoth dark />}
+                <BarButton onClick={fullScreen.exit} dark>
+                  <Minimize aria-hidden className="size-4!" />
+                  Exit full screen
+                </BarButton>
+              </span>
             </div>
           )}
           <div className="relative min-h-0 flex-1">
@@ -265,12 +334,23 @@ export function CallPage() {
  * A button next to the call. Its look is forced (the ! of Tailwind): once the call runs, the
  * toolkit's global styles sit outside our cascade layers and reset buttons (call.css).
  */
-function BarButton({ onClick, dark = false, children }: { onClick: () => void; dark?: boolean; children: ReactNode }) {
+function BarButton({
+  onClick,
+  dark = false,
+  disabled = false,
+  children,
+}: {
+  onClick: () => void
+  dark?: boolean
+  disabled?: boolean
+  children: ReactNode
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex! cursor-pointer! items-center! gap-1.5! rounded-full! border! px-3! py-1.5! text-sm! font-medium! ${
+      disabled={disabled}
+      className={`inline-flex! cursor-pointer! items-center! gap-1.5! rounded-full! border! px-3! py-1.5! text-sm! font-medium! disabled:cursor-default! disabled:opacity-60! ${
         dark
           ? "border-white/40! bg-white/10! text-white! hover:bg-white/20!"
           : "border-input! bg-background! text-foreground! hover:bg-muted!"
@@ -278,6 +358,53 @@ function BarButton({ onClick, dark = false, children }: { onClick: () => void; d
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * #54: "End session for both", asked once more in place (a pop-up of ours would sit under the
+ * toolkit's styles, see BarButton). An error of the server (not started, already over) shows here.
+ */
+function EndForBoth({ dark = false }: { dark?: boolean }) {
+  const [asking, setAsking] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+
+  async function end() {
+    setBusy(true)
+    try {
+      await endForBoth()
+    } catch (failed) {
+      setError(message(failed))
+      setBusy(false)
+    }
+  }
+
+  if (!asking) {
+    return (
+      <BarButton
+        dark={dark}
+        onClick={() => {
+          setError("")
+          setAsking(true)
+        }}
+      >
+        End session for both
+      </BarButton>
+    )
+  }
+  return (
+    <span role="group" aria-label="End the session for both" className="flex! flex-wrap! items-center! gap-2!">
+      <span role={error ? "alert" : undefined} className={`text-sm! ${error ? "text-destructive!" : ""}`}>
+        {error || "End it for both of you?"}
+      </span>
+      <BarButton dark={dark} disabled={busy} onClick={end}>
+        {busy ? "Ending…" : "Yes, end it"}
+      </BarButton>
+      <BarButton dark={dark} disabled={busy} onClick={() => setAsking(false)}>
+        Keep going
+      </BarButton>
+    </span>
   )
 }
 
