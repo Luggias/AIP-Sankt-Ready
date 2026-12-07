@@ -946,6 +946,36 @@ def test_66_if_the_change_does_not_reach_the_student_the_decline_stands(
     assert marks(db, booking_id)[0] is True
 
 
+@pytest.mark.parametrize("reaches_ben", [True, False])
+def test_66_a_new_time_both_agree_to_brings_the_entry_back_like_a_setup_change(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, reaches_ben
+):
+    """#54 met #66 in the merge of main: the moved session is a new version of the entry, so it
+    takes the decline back; if its mail does not reach the student, the decline stands."""
+    anna, ben, booking_id, start = booked
+    ben.post(HOOK, json=decline(booking_id, key))
+    body = {"kind": "time", "start": (start + timedelta(days=1)).isoformat()}
+    proposal = anna.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    outbox.mails.clear()
+    sent = outbox.send
+
+    def not_to_ben(mail):
+        if mail.to == BEN:
+            raise ConnectionError("Brevo is down")
+        sent(mail)
+
+    if not reaches_ben:
+        monkeypatch.setattr(outbox, "send", not_to_ben)
+    answer = {"created_at": proposal["created_at"]}
+    assert ben.post(f"/api/bookings/{booking_id}/proposal/accept", json=answer).status_code == 200
+    if reaches_ben:
+        [to_ben] = [m for m in outbox.mails if m.to == BEN]
+        assert to_ben.calendar is not None and to_ben.calendar.method == "REQUEST"
+    assert marks(db, booking_id)[0] is not reaches_ben
+    page = ben.get(f"/api/bookings/{booking_id}/setup").json()
+    assert page["entry_declined"] is not reaches_ben
+
+
 def test_66_turning_invitations_off_takes_the_decline_back(
     booked, key, lookups, db: Session, outbox: Outbox
 ):

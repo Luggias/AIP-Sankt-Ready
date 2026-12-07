@@ -765,25 +765,190 @@ def setup_changed_mail(
     )
 
 
-def calendar_failing_mail(to: str, since: datetime, reason: str, link: str) -> Mail:
-    """Package H (idea of CS 2 for #24): the connected calendar has not been read for 24 h, once
-    per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data."""
+def _points(n: int, who: str) -> str:
+    """#54: who gets the blacklist points of an agreed cancellation, as BWL 2's rule gives them
+    (review of #61 by CS 2: the mails said "nobody" whatever the rule said)."""
+    return f"{who} {n} blacklist point{'s' if n > 1 else ''} for it"
+
+
+def proposal_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    *,
+    new_start: datetime | None,
+    expires: datetime,
+    points: int = 0,
+) -> Mail:
+    """#54: the partner proposes a new start (``new_start``) or, without one, to cancel. Nothing
+    changes until the student accepts; without an answer it lapses at ``expires``, which both
+    kinds say (review of #61 by CS 2). ``points``: what the partner who proposed to cancel gets if
+    the student accepts now (setup.agreed_cancel_points); the student gets none. Wrapped at 72
+    like the other mails of #54; the link stays whole on its own line."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if new_start is not None:
+        subject = f"{partner} proposes a new time for your mock interview"
+        asked = (
+            f"{partner} proposes to move your session on {_when(start)} (Zurich time) to "
+            f"{_when(new_start)}, with the same length and format."
+        )
+    else:
+        subject = f"{partner} proposes to cancel your mock interview"
+        outcome = (
+            f"it is cancelled, and {_points(points, partner + ' gets')}; you get none."
+            if points
+            else "it is cancelled without points for either of you."
+        )
+        asked = (
+            f"{partner} proposes to cancel your session on {_when(start)} (Zurich time). "
+            f"If you agree, {outcome}"
+        )
+    body = (
+        _wrap(f"{asked} Accept or decline it here:")
+        + f"\n\n{link}\n\n"
+        + _wrap(f"Without an answer by {_when(expires)} (Zurich time), the session stays as it is.")
+        + "\n"
+    )
+    return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
+# #54: a moved session keeps a Teams meeting at the old time (Sankt Ready cannot change it either)
+TEAMS_MEETING_MOVES = (
+    "The Teams meeting for this session stays at the old time. If you created it, move it to the "
+    "new time in Teams, so it moves for both of you; its link stays the same."
+)
+
+
+def session_moved_mail(
+    to: str,
+    partner: str,
+    old_start: datetime,
+    new_start: datetime,
+    link: str,
+    by_me: bool,
+    calendar: CalendarPart | None,
+    *,
+    teams: bool = False,
+) -> Mail:
+    """#54, FR-37: a proposed new time was accepted; both get the updated calendar entry. The
+    one who proposed it learns that it was accepted. Like setup_changed_mail since #47: wrapped
+    at 72, and the update says that no answer is needed. ``teams``: the setup is a Teams meeting,
+    which stays at the old time (review of #61 by CS 2), as a cancellation says too."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if by_me:
+        subject = "Your mock interview was moved"
+        body = (
+            _wrap(
+                f"you accepted the new time of your session with {partner}: it now starts on "
+                f"{_when(new_start)} instead of {_when(old_start)} (Zurich time)."
+            )
+            + "\n"
+        )
+    else:
+        subject = f"{partner} accepted the new time"
+        body = _wrap(
+            f"{partner} accepted your proposal: your session now starts on "
+            f"{_when(new_start)} instead of {_when(old_start)} (Zurich time)."
+        )
+        body += f"\n\n{link}\n"  # not wrapped: a link must stay in one piece
+    if calendar:  # the update is an invitation again, with Accept and Decline (#47)
+        body += "\n" + _wrap(f"Your calendar entry is updated. {NO_ANSWER}") + "\n"
+    if teams:
+        body += "\n" + _wrap(TEAMS_MEETING_MOVES) + "\n"
+    return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
+def cancel_agreed_mail(
+    to: str,
+    partner: str,
+    start: datetime,
+    by_me: bool,
+    calendar: CalendarPart | None,
+    *,
+    slot_open: bool = False,
+    teams: bool = False,
+    points: int = 0,
+) -> Mail:
+    """#54, FR-10, FR-37: both agreed to cancel the session. ``by_me``: the mail to the one who
+    agreed last, only to remove their entry; the other one proposed it. ``points``: what the one
+    who proposed it gets (BWL 2's rule, 0 so far). ``slot_open``: the mail goes to the owner of
+    the slot, which can be booked again. ``teams``: as in booking_cancelled_mail. Wrapped at 72
+    (review of #61 by CS 2: a fixed line break before "(Zurich time)" did not fit every name)."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    if by_me:
+        subject = "You cancelled your mock interview"
+        done = f"you agreed to cancel your session with {partner} on {_when(start)} (Zurich time)."
+        outcome = (
+            f"{_points(points, partner + ' gets')}, as the one who proposed it." if points else ""
+        )
+    else:
+        subject = "Your mock interview was cancelled"
+        done = f"{partner} agreed to cancel your session on {_when(start)} (Zurich time)."
+        outcome = f"{_points(points, 'You get')}, as the one who proposed it." if points else ""
+    lines = [f"{done} {outcome or 'Nobody gets points for this.'}"]
+    if calendar:
+        lines.append("The entry is removed from your calendar.")
+    lines.append(
+        "Your slot is open again, so someone else can book it."
+        if slot_open
+        else "You can book another slot at any time."
+    )
+    if teams:
+        lines.append(TEAMS_MEETING_STAYS.strip())
+    body = "".join(_wrap(line) + "\n" for line in lines)
+    return Mail(to=to, subject=subject, calendar=calendar, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
+@dataclass(frozen=True)
+class FailingCalendar:
+    """One calendar in calendar_failing_mail."""
+
+    name: str  # as the student named it, or the host of its link (busy.label); never the link
+    since: datetime  # its last successful read
+    reason: str  # of its last failure: the app's own message (busy.SourceError)
+
+
+def calendar_failing_mail(to: str, calendars: list[FailingCalendar], link: str) -> Mail:
+    """Package H (idea of CS 2 for #24): connected calendars have not been read for 24 h, once
+    per failure. ``reason`` is the app's own message (busy.SourceError), never calendar data.
+    ``name``: which of the student's calendars (#50), as they named it or the host of its link;
+    their own text, so quoted. All of a student's failing calendars in one mail (review of #60
+    by CS 2), in the order of the calendar page; also those that fail for less than a day yet
+    (re-review of #60), so each says since when."""
+    several = len(calendars) > 1
+    told = [
+        f"{quoted(c.name, one_line=True)}\n\n"
+        + _wrap(f"Not read since {_when(c.since)} (Zurich time). The last reason was:")
+        + f"\n\n{quoted(c.reason, one_line=True)}"
+        for c in calendars
+    ]
+    s = "s" if several else ""
+    which = "these connected calendars" if several else "this connected calendar"
+    they, their = ("they work", "their") if several else ("it works", "its")
     return Mail(
         to=to,
-        subject="Your calendar could not be read",
+        subject=f"Your calendar{s} could not be read",
         text=(
             "Hello,\n\n"
-            "Sankt Ready has not read your connected calendar successfully since\n"
-            f"{_when(since)} (Zurich time). The last reason was:\n\n"
-            f"{quoted(reason, one_line=True)}\n\n"
-            "Until it works again, Sankt Ready uses your busy times from that day: new\n"
-            "appointments are missing, so proposed slots and the note when someone books\n"
-            "you can be wrong.\n\n"
-            "Check the link on your calendar page, or disconnect the calendar if you no\n"
-            "longer use it:\n\n"
-            f"{link}\n\n"
-            "You get this e-mail once; the next one only if it stops working again.\n\n"
-            "Sankt Ready"
+            + _wrap(f"Sankt Ready cannot read {which} at the moment:")
+            + "\n\n"
+            + "\n\n".join(told)
+            + "\n\n"
+            + _wrap(
+                f"Until {they} again, Sankt Ready uses the busy times of {their} last successful "
+                "read: new appointments are missing, so proposed slots and the note when someone "
+                "books you can be wrong."
+            )
+            + "\n\n"
+            + _wrap(
+                f"Check the link{s} on your calendar page, or remove a calendar you no longer use:"
+            )
+            + f"\n\n{link}\n\n"
+            + _wrap(
+                "You get this e-mail once; the next one only if a calendar stops working again."
+            )
+            + "\n\nSankt Ready"
         ),
     )
 

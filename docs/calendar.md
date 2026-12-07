@@ -1,6 +1,8 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-11-29, Branch `cs1/calendar` (PR #14), mit der Review von CS 2
+- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60; davor
+  2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu
+  3 Kalender pro Person) und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -22,11 +24,12 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
 
 | Teil | FR | Wie | Code |
 |---|---|---|---|
-| Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert: Update mit höherer `SEQUENCE`. Storno (durch eine Person oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
+| Einladungen per Mail | FR-36, FR-37 | Buchung: Einladung (iMIP `REQUEST`) an beide. Setup geändert oder neue Zeit angenommen (#54): Update mit höherer `SEQUENCE`. Storno (durch eine Person, beide im Einvernehmen oder den Tick-Job): `CANCEL`. Eine UID pro Buchung, darum ersetzt der Kalender seinen Eintrag. | `app/services/calendar.py`, `app/services/session_mail.py` |
 | Eigener Feed | FR-36 (Zusatz) | Geheimer Abo-Link pro Person, `GET /api/feed/{token}.ics`, ohne Login (Kalenderprogramme können sich nicht anmelden). Gespeichert ist nur der Hash des Tokens; ein neuer Link stoppt den alten. Solange der Feed aktiv ist, lassen sich die Einladungen abstellen, sonst steht jede Session doppelt im Kalender. Der Kalender folgt der Einstellung auch für schon gebuchte Sessions (Review PR #14, CS 2, dritte Runde): Beim Abstellen entfernt je eine Mail den Eintrag aus der Einladung (`CANCEL`, die Session steht ja im Feed), beim Einschalten oder Stoppen des Feeds kommt für jede kommende Session ohne Eintrag die Einladung. Pro Buchung ist gespeichert, wer einen Eintrag aus einer Einladung hat (`owner_invited`, `booker_invited`); eine Absage geht an diese Personen, egal wie sie jetzt eingestellt sind. Markiert wird vor dem Versand, solange die Buchung gesperrt ist, damit ein gleichzeitiges Storno die Absage schickt; geht die Mail nicht raus, wird die Markierung zurückgenommen (vierte Runde), aber nur, solange seither keine neuere Version rausging (`calendar_sequence`): Die könnte den Eintrag gebracht haben, und eine Absage zu viel schadet nicht, eine fehlende schon (fünfte Runde). Ging eine Entfernung nicht raus, kommt die Markierung immer zurück. Der Feed-Link steht nicht im Access-Log: uvicorn schreibt `/api/feed/***`, auch bei `/api/feed//…`. | `app/api/calendar.py` |
-| Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Der Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen. | `app/services/busy.py`, `app/api/calendar.py` |
+| Kalender lesen | FR-31–34, FR-38 | Die Person fügt den Link eines veröffentlichten Kalenders ein (Outlook «Can view when I'm busy», Google «Secret address in iCal format», iCloud öffentlicher Kalender) und stimmt ausdrücklich zu. Bis zu 3 Kalender pro Person, je mit einem Namen nach Wahl (#50); belegt ist, wer in einem davon belegt ist. Ein Link wird sofort gelesen und danach alle 10 Minuten vom Tick-Job. Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen, pro Kalender. | `app/services/busy.py`, `app/api/calendar.py` |
 
-**Seiten:** `/calendar` zum Verbinden des Kalenders, für den Feed und die Einladungen. Die Vorschläge (FR-33) und
+**Seiten:** `/calendar` zum Verbinden der Kalender, für den Feed und die Einladungen. Seit #50 steht die Seite
+im Kontomenü zwischen «Profile» und «Blacklist», nicht mehr in der Hauptleiste. Die Vorschläge (FR-33) und
 der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, Weekly vom 2.12.2026).
 
 ### Einzelheiten
@@ -49,10 +52,14 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
 - **Hinweis beim Buchen** (Idee von CS 2, Review PR #14): Auf «Book a slot» bekommt ein freier Slot denselben
   dezenten Hinweis («Note: your calendar shows you busy then»), wenn der verbundene Kalender der suchenden
   Person dann belegt ist. Bekannt nur für die nächsten vier Wochen (FR-32); Buchen bleibt möglich.
-- **Kalender lange nicht lesbar** (Idee von CS 2, Review PR #14): Konnte der verbundene Kalender 24 Stunden lang
-  nicht gelesen werden, zeigt die Übersicht einen Hinweis mit Link zur Kalenderseite; sonst gälten veraltete
-  belegte Zeiten unbemerkt. Erkannt ohne neue Spalte: `source_synced_at` bleibt beim letzten Erfolg stehen,
-  `source_error` hält den Grund. Die Mail dazu übernimmt CS 2 in Paket H.
+- **Kalender lange nicht lesbar** (Idee von CS 2, Review PR #14): Konnte ein verbundener Kalender 24 Stunden
+  lang nicht gelesen werden, zeigt die Übersicht einen Hinweis mit Link zur Kalenderseite; sonst gälten
+  veraltete belegte Zeiten unbemerkt. Erkannt ohne eigene Spalte: `synced_at` des Kalenders bleibt beim
+  letzten Erfolg stehen, `error` hält den Grund. Die Mail dazu kam von CS 2 in Paket H. Seit #50 gilt beides
+  pro Kalender: Der Hinweis nennt jeden Kalender, der nicht lesbar ist, mit seinem Namen («Your calendar
+  “Uni” has not been read since …»). Die Mail kommt einmal pro Person (Review von #60) und nennt jeden
+  Kalender, der gerade nicht lesbar ist, auch einen, der noch keinen Tag ausfällt, mit Namen oder Host und
+  seit wann, nie mit dem Link; danach bekommt keiner davon eine eigene Mail (Re-Review von #60).
 - **Erinnerung im Eintrag** (Idee von CS 2, Review PR #14): Einladung und Feed enthalten einen Alarm 30 Minuten
   vor Beginn (`VALARM`), ohne zusätzliche Mail. Nicht jeder Kalender übernimmt den Alarm aus einer Einladung,
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
@@ -70,8 +77,9 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     wahr, anders als im Issue vorgeschlagen: Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno
     muss ihn weiter entfernen (in Outlook findet die Absage nichts, das schadet nicht). Eine gefälschte Antwort
     könnte so auch keinen Eintrag für immer im Kalender lassen. Die nächste Änderung des Setups schickt den
-    Eintrag ohnehin an alle mit Eintrag; sie nimmt die Markierung zurück, ebenso der Knopf und das
-    Ab- oder Einschalten der Einladungen (`calendar.set_entry`). Geht die Mail nicht raus, bleibt die
+    Eintrag ohnehin an alle mit Eintrag; sie nimmt die Markierung zurück, ebenso eine angenommene neue
+    Zeit (#54, beim Merge von `main` ergänzt), der Knopf und das Ab- oder Einschalten der Einladungen
+    (`calendar.set_entry`). Geht die Mail nicht raus, bleibt die
     Markierung, solange keine neuere Version rausging (`calendar.restore_decline`, wie `release_entry`).
   - **Echtheit:** Die URL steht öffentlich im TXT-Eintrag, und Forward Email signiert Webhooks nur im bezahlten
     Plan. Die App prüft darum die Mail selbst (`app/services/replies.py`), in dieser Reihenfolge:
@@ -125,11 +133,92 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     könnte Header zitieren).
   - **Nicht geparst mit icalendar:** Gelesen werden vier Eigenschaften einer Komponente mit einem kleinen Parser
     für Content Lines (RFC 5545, 3.1), linear in der Länge, ohne Wiederholungen aufzulösen.
-- **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
-  keine Kalenderdaten.
+- **FR-31, Entfernen:** Löscht den Link eines Kalenders und seine belegten Zeiten; die der anderen Kalender
+  bleiben (#50). Die Fenster bleiben: Sie sind eigene Angaben, keine Kalenderdaten.
+- **Bis zu 3 Kalender** (#50, Weekly vom 2.12.2026): z. B. Uni, Arbeit und Verein.
+  - Tabelle `calendar_sources`, eine Zeile pro Kalender: Link, Name (höchstens 40 Zeichen, nachdem jede Art
+    von Leerzeichen, auch ein Tab, zu einem geworden ist; eine Zeile ohne Steuer- und Formatzeichen ausser
+    den Verbindern in Emoji, ohne Hangul-Füller und Braille-Leerzeichen und mit mindestens einem Zeichen,
+    das man sieht; leer zeigt die Seite den Host des Links), Zeitpunkt des Verbindens, letztes gutes Lesen,
+    Fehler, Mail zum Ausfall und Dauer im Tick. Jede belegte Zeit gehört zu einem Kalender
+    (`busy_times.source_id`, `ON DELETE CASCADE`). Die Einstellungen (`calendar_settings`) halten nur noch
+    Feed, Einladungen und Fenster.
+  - API: `POST /api/calendar/sources` (201) verbindet, `DELETE /api/calendar/sources/{id}` (204) entfernt
+    einen, `PATCH /api/calendar/sources/{id}` benennt ihn um, ohne den Link neu zu lesen (Review von #60;
+    der Name muss mitkommen, `null` oder leer heisst «Host zeigen», Re-Review von #60). Umbenennen sperrt
+    die Zeile wie Entfernen: Entfernt ein anderer Tab den Kalender zugleich, gibt es 404 statt 500. Ein fremder Kalender gibt 404, wie einer, den es nicht gibt. `GET /api/calendar` listet die
+    Kalender mit Name, Host, letztem Lesen und Fehler, nie mit dem Link. Die alten Routen
+    `PUT/DELETE /api/calendar/source` gibt es nicht mehr.
+  - Ein vierter Kalender gibt 409 («You can connect up to 3 calendars. Remove one first.»), derselbe Link ein
+    zweites Mal auch («This calendar is already connected.», auch als `webcal://`). Gespeichert und
+    verglichen wird der Link in einer Form: Schema und Host klein, ohne `:443`, ohne Punkt am Ende des
+    Hosts, der Host als Punycode, ohne `#Fragment`; Pfad und Query bleiben, wie sie sind (Review und
+    Re-Review von #60). Zwei Kalender heissen nie gleich, Name oder Host, ohne Rücksicht auf Gross- und
+    Kleinschreibung und auf Zeichen, die nichts zeigen (Verbinder, Varianten-Selektoren). Geprüft vor dem Abruf,
+    damit kein Versuch verloren geht, und nach dem Lesen nochmals, mit gesperrten Einstellungen der Person:
+    So zählt auch ein Kalender, den ein anderer Versuch inzwischen verbunden hat.
+  - Ein Fehler bleibt beim Kalender. Der Tick ersetzt die belegten Zeiten pro Kalender, ein kaputter Link
+    lässt die belegten Zeiten der anderen stehen.
+  - Ein neu verbundener Link ist immer eine neue Zeile. «Derselbe Kalender» heisst gleiche Zeile und gleicher
+    Zeitpunkt des Verbindens: SQLite vergibt die ID eines gelöschten Kalenders neu, und der Tick las sonst
+    einen eben ersetzten Link noch einmal oder schrieb dessen belegte Zeiten zum neuen (gefunden mit den
+    Tests).
+  - Migration `3e5fadf1234b`: Der Link von vorher wird der erste Kalender, mit seinen belegten Zeiten, dem
+    Fehler und der Dauer im Tick, ohne Namen. Belegte Zeiten ohne Link sollte es nicht geben (Trennen
+    löschte sie); gibt es doch welche, fallen sie weg. Zurück behält jede Person ihren ersten Kalender, die
+    belegten Zeiten der anderen werden gelöscht (Test gegen Postgres).
+- **Neue Zeit, Absage im Einvernehmen, früheres Ende** (#54, Weekly vom 2.12.2026,
+  `app/api/session_changes.py`):
+  - Auf der Seite einer Session schlägt eine der beiden Personen einen neuen Beginn vor (gleiche Länge und
+    gleiches Format) oder eine Absage. Pro Session gilt ein offener Vorschlag (Tabelle `session_proposals`);
+    ein neuer ersetzt den alten. Die andere Person bekommt eine Mail ohne Kalenderteil und nimmt auf der
+    Seite an oder lehnt ab; wer vorgeschlagen hat, kann zurückziehen. Ablehnen und Zurückziehen schicken
+    keine Mail, die Session bleibt einfach. Ein Vorschlag verfällt beim Beginn der Session, eine neue Zeit
+    auch bei ihrem eigenen Beginn (der frühere der beiden).
+  - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
+    Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
+    der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann
+    nichts vorschlagen. Angenommen bekommt der Slot den neuen Beginn, und beide bekommen das Update des
+    Eintrags (`REQUEST`, gleiche UID, höhere `SEQUENCE`), wer noch keinen Eintrag hat und Einladungen will,
+    einen neuen. Der Feed zeigt die neue Zeit von selbst. Das Setup und die Zustimmungen bleiben, die Zeit
+    gehört nicht dazu. Hat der Slot frühere, stornierte Buchungen (FR-10 gibt ihn wieder frei), zieht die
+    Session auf eine eigene Slot-Zeile, und die alte wird zurückgezogen: Sonst zeigte ein Punkt einer
+    früheren Buchung auf der Blacklist-Seite die neue Zeit (NFR-4, Review von #61 durch CS 2). Ein
+    Teams-Meeting bleibt zur alten Zeit; die Mail zur neuen Zeit sagt es, wie die Absagen.
+  - Die Erinnerungen folgen der neuen Zeit: Die Erinnerung von FR-9 und die von FR-12 kommen neu, die Frist
+    von FR-12 zählt ab dem neuen Beginn. Die für die alte Frist vorausbezahlten zwei Absagen gibt die App
+    zurück (`session_mail.give_back_deadline_at`); die neue Erinnerung zahlt sie wieder. Liegt der neue
+    Beginn weniger als 36 Stunden voraus, kommt keine Erinnerung mehr und es gilt keine Frist, wie heute bei
+    einer Buchung in dieser Zeit (siehe Mail-Limits unten). Das beantwortet die Frage von BWL 2 in #57 für
+    die App; BWL 2 kann es in `setup_status` anders regeln. Die zwei Ticks prüfen den Beginn nach dem
+    Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
+    Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
+    FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
+    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2). Ebenso die Routen der Session, die
+    die Buchung sperren (`setup.active_session(lock=True)`: Absage, Setup, Zustimmung, Vorschlag, Ende,
+    Call), und die Absage wegen Sperre (FR-29): Eine Absage, die auf eine Verschiebung wartet, zählt ab
+    dem neuen Beginn, ein Setup schickt keine Einladung mit der alten Zeit, und eine Session, die eben auf
+    eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
+    durch CS 2).
+  - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
+    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
+    die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
+    Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
+    Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
+    Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
+    den die Mail nicht genannt hat (Approval von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
+    ist der Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
+    (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
+  - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende
+    (`bookings.ended_at` und `ended_by`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token
+    mehr, auch die Übersicht bietet ihn nicht mehr an, und die Session-Seite sagt, wer beendet hat (Review
+    von #61 durch CS 2). Die Seiten zählen die Session als vergangen und führen zur Bewertung. Einträge im
+    Kalender, der Slot und FR-26
+    bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
-  - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. So kann eine
+  - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. Vorschläge und
+    angenommene neue Zeiten (#54) zählen wie Setup-Mails, Absagen im Einvernehmen wie Absagen. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
     von allen anderen bekommt.
   - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon
@@ -178,7 +267,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Person, die sie auslöst (siebte Runde): Sonst brauchten 2 oder 3 Konten, die über ein paar Tage
     Sessions sammeln und dann die Einladungen ausschalten, die 40 für alle auf.
   - Die 30 reichen für etwa 3 bis 4 Sessions pro Tag: Buchen kostet 4 (je ein Eintrag für beide), jedes
-    Speichern des Setups 2 (Update an beide). Darüber fällt eine Mail still weg, auch die Bestätigung an die
+    Speichern des Setups 2 (Update an beide), ein Vorschlag 1 und eine angenommene neue Zeit 2 (#54). Darüber fällt eine Mail still weg, auch die Bestätigung an die
     Partnerin (FR-8) oder die Bitte um Zustimmung (FR-12); die Seiten zeigen den Stand trotzdem. Bei
     50 Personen ist das vertretbar; mehr Spielraum gäbe nur ein grösseres Kontingent bei Brevo.
   - Wer die Einladungen einschaltet, bekommt höchstens 15 Einträge pro Tag erneut (je 2 auf die 30); bei mehr
@@ -292,8 +381,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     können die 65 noch füllen, danach Resets an zwei erratbare Adressen mit Konto die 15; eine Prüfung, dass
     ein Mensch fragt (Turnstile), gibt es nicht: Das Risiko ist im Weekly vom 2.12.2026 akzeptiert
     (`docs/threat-model.md`, Abschnitt 6).
-- **Verbinden:** höchstens 10 Versuche pro Person und Stunde, auch fehlgeschlagene (Review). Geprüft und
-  gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
+- **Verbinden:** höchstens 10 Versuche pro Person und Stunde, für alle Kalender zusammen, auch
+  fehlgeschlagene (Review). Geprüft und gezählt in einem Schritt (`try_hit`), damit gleichzeitige Versuche nicht alle durchkommen (Review PR #14,
   CS 2). Jeder Fehler beim Abruf wird eine Meldung, nie ein 500; im Tick-Job hält ein kaputter Kalender die
   anderen nicht auf. Ist gerade kein Abruf frei oder der Prozess zum Lesen besetzt, kommt 429, bevor
   etwas geladen wird, und der Versuch zählt nicht (sechste Runde). Nach einem Abruf wartet der Versuch bis
@@ -312,7 +401,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   Verbinden 20 Sekunden und der Tick 10 (achte Runde): Ein Kalender, der 10 bis 20 Sekunden lädt, liess sich
   verbinden, scheiterte aber in jedem Tick; jetzt gelten für beide 10. Kalender, die zuletzt länger als
   2,5 Sekunden brauchten, kommen im Tick nach den schnellen: Echte Feeds antworten in unter 2 Sekunden,
-  und jede Sekunde fehlt den anderen Kalendern. Die Dauer steht in der Datenbank (`source_seconds`), als
+  und jede Sekunde fehlt den anderen Kalendern. Die Dauer steht in der Datenbank (`seconds` des Kalenders), als
   schlechtester Wert, der mit jedem Lesen auf 80 % sinkt: Ein langsames Lesen von 21 Sekunden zählt für
   die 9 schnellen danach (#32: im Speicher und nur das letzte Lesen, ab 5 Sekunden, hielten Kalender mit
   4,9 Sekunden, mit schnell und langsam im Wechsel oder mit einem Neustart alle 3 Ticks ehrliche Kalender
@@ -320,8 +409,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   und dann langsam antwortete). Ein Link, den der Tick noch nie gelesen hat, gilt als langsam; beim
   Verbinden und Trennen beginnt die Dauer neu (Review PR #35: sonst bekam jedes neue Konto einmal 21
   Sekunden vorne; das Lesen beim Verbinden zählt nicht, wer verbindet, weiss, wann es kommt). Ein Tick, der
-  dabei las, schreibt seine Dauer nur zum Link, den er gelesen hat: gleicher Link und gleicher Zeitpunkt des
-  Verbindens, wie in `busy.sync` (Review PR #41: auch derselbe Link neu verbunden beginnt neu). Die langsamen
+  dabei las, schreibt seine Dauer nur zum Link, den er gelesen hat: gleicher Kalender und gleicher Zeitpunkt
+  des Verbindens, wie in `busy.sync` (Review PR #41: auch derselbe Link neu verbunden beginnt neu). Die langsamen
   Kalender teilen sich höchstens 20 der 60 Sekunden eines Ticks; die übrigen liest ein späterer Tick
   (Review PR #35: simuliert ergaben 10 bis 15 Konten 50 bis 60 Minuten Verzug, FR-32 verlangt 15). Höchstens 3 Abrufe
   für die Seiten und einer für den Tick laufen gleichzeitig, weil jeder bis 5 MB im Webserver hält; Versuche
@@ -430,19 +519,41 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   sollte, statt den ganzen Kalender abzulehnen (Review #45, zweite Runde).
 - **Trennen während des Lesens** (Review PR #14, CS 2, dritte Runde): Der Tick liest den Link bis zu
   10 Sekunden. Weder der Tick noch das Verbinden halten dabei eine Transaktion oder Verbindung der Datenbank
-  offen (vierte Runde). Danach lädt er die Einstellungen neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn noch
-  derselbe Link verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten
-  Zeiten zurück. «Derselbe» heisst: gleicher Link und gleicher Zeitpunkt des Verbindens
-  (`source_connected_at`). Wer trennt und denselben Link neu verbindet, während der Tick liest, bekam sonst
-  dessen älteres Ergebnis, oder gleich nach dem Verbinden einen Fehler (Review PR #41, CS 2). Ebenso prüft der
-  Tick vor dem Lesen, ob der Link noch derselbe ist: Er lädt die fälligen Kalender am Anfang, und ein eben
-  entfernter Link wurde sonst noch einmal gelesen.
+  offen (vierte Runde). Danach lädt er den Kalender neu und gesperrt (`FOR UPDATE`) und speichert nur, wenn
+  er noch verbunden ist; sonst schrieb er nach dem Trennen oder einem neuen Link die alten belegten Zeiten
+  zurück. «Derselbe» heisst: gleicher Kalender und gleicher Zeitpunkt des Verbindens (`connected_at`); seit
+  #50 ist ein neu verbundener Link eine neue Zeile. Wer trennt und denselben Link neu verbindet, während der
+  Tick liest, bekam sonst dessen älteres Ergebnis, oder gleich nach dem Verbinden einen Fehler (Review PR #41,
+  CS 2). Ebenso prüft der Tick vor dem Lesen, ob der Kalender noch derselbe ist: Er lädt die fälligen
+  Kalender am Anfang, und ein eben entfernter oder ersetzter Link wurde sonst noch einmal gelesen. Das
+  Entfernen sperrt die Zeile des Kalenders zuerst, wie der Tick, und wartet so auf ihn statt eines Deadlocks.
 - **Tick-Job** (Review PR #14, CS 2): zuerst die Fristen von FR-12, dann die Kalender, höchstens 60 Sekunden pro
   Tick. Der Rest kommt im nächsten Tick dran, die ältesten zuerst; Kalender, die beim letzten Mal nicht
   lesbar waren, zuletzt.
+- **Gemessen für #50** (CS 1, 02.12.2026), weil bis zu 3 Kalender pro Person den Tick bis 3-mal so lang
+  machen. Im Container wie auf Azure (`python:3.13-slim`, 0,25 vCPU, 512 MiB), gegen Postgres, auf einem
+  Laptop mit ARM; die x86-Kerne von Azure können langsamer sein.
+  - 12 öffentliche Google-Kalender (je rund 320 Termine) in einem Tick: 6,8 bis 7,6 s, also rund 0,6 s pro
+    Kalender mit Abruf.
+  - Nur das Lesen, Outlook-Zeitzone: 10 Wochenserien und 300 Termine (112 KB) 0,4 s; 20 Serien und
+    1000 Termine (371 KB) 1,2 s; 20 Serien und 2000 Termine (741 KB) 3,5 bis 4,5 s; 40 Wochenserien seit 2010
+    rund 5 s (auf dem Laptop ohne Limit 0,9 s). 40 solche Serien und 2000 Termine brauchen über 8 s und werden
+    abgelehnt («takes too long to read»), siehe «Offen».
+  - Ein Tick schafft so bei 0,6 s pro Kalender rund 100 Kalender, bei 1,5 s rund 40. Kalender über 2,5 s
+    teilen sich 20 s, bei 5 s also rund 5 pro Tick. Bei 50 Personen mit im Schnitt 1 bis 2 kleinen Kalendern
+    (50 bis 100) reicht ein Tick. Haben alle 3 (150), bleibt rund ein Drittel für den nächsten Tick, und diese
+    Kalender sind bis 20 Minuten alt statt 10 (FR-32 verlangt höchstens 15).
+  - Der Tick selbst passt immer in seine 10 Minuten: Nach 60 s beginnt er keinen Kalender mehr und endet so
+    spätestens nach rund 85 s (ein Kalender braucht höchstens 10 s zum Laden und 11 s zum Lesen). Das liegt
+    unter den 90 s, die der Job wartet (`curl --max-time 90` in `infra/azure-setup.sh`), und unter den 240 s
+    des Ingress.
+  - Darum bleiben es vorerst 60 s. Reicht das nicht (Messung auf Azure, viele Personen mit 3 Kalendern),
+    ginge `SYNC_BUDGET` auf 120 s, zusammen mit `--max-time 150` beim Job. Ein Tick dauerte dann höchstens
+    rund 145 s, immer noch unter den 240 s des Ingress.
 - **Der Kalender-Link ist vertraulich** (Review PR #14, CS 2): Wer ihn hat, sieht die belegten Zeiten der Person,
   bei Google auch die Titel. Er steht in der Datenbank (bei Azure verschlüsselt gespeichert, lesbar nur mit
-  den Zugangsdaten der Datenbank), nie in den Logs, nie in einer Antwort der API, und wird beim Trennen gelöscht.
+  den Zugangsdaten der Datenbank), nie in den Logs, nie in einer Antwort der API, und wird beim Entfernen des
+  Kalenders gelöscht. Die Kalenderseite zeigt nur den Namen und den Host des Links (#50).
   Zusätzlich in der App verschlüsselt ist er nicht (Entscheid CS 1: dafür bräuchte es eine neue Bibliothek und
   einen Schlüssel, der sich nicht mehr wechseln lässt, ohne alle Links zu verlieren). CS 2 führt ihn im
   Threat Model als sensible Daten.
@@ -451,9 +562,10 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
 
 Vorschlag CS 1, von der Gruppe zu bestätigen:
 
-> **FR-31:** The system shall let a student connect one external calendar (Microsoft 365/Outlook, Apple/iCloud
-> Calendar or Google Calendar) by the link of the published calendar after giving explicit consent, and
-> disconnect it at any time, which deletes all stored access data and calendar information of that student.
+> **FR-31:** The system shall let a student connect up to three external calendars (Microsoft 365/Outlook,
+> Apple/iCloud Calendar or Google Calendar) by the links of the published calendars after giving explicit
+> consent, and remove each of them at any time, which deletes its stored link and the calendar information
+> read from it. (Up to three since the weekly of 2.12.2026, #50.)
 
 > **FR-36:** The system shall, when a slot is booked, send each student a calendar invitation by e-mail with
 > date, time, partner's name, interview focus, meeting format and the meeting place or online link, which
@@ -470,8 +582,9 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
   davon. Outlooks Link «Can view when I'm busy» enthält gar keine Titel.
 - **Abonnierte Feeds** lädt Outlook nur alle paar Stunden, Google alle 8 bis 24 Stunden neu; Apple lässt 5
   Minuten zu. Für FR-37 zählen darum die Einladungen per Mail.
-- Der Tick-Job liest die verbundenen Kalender nacheinander, höchstens 60 Sekunden pro Tick. Bei vielen Personen
-  wäre das parallel zu machen; bis dahin kommen sie über mehrere Ticks dran.
+- Der Tick-Job liest die verbundenen Kalender nacheinander, höchstens 60 Sekunden pro Tick, gemessen rund
+  100 kleine Kalender (siehe «Gemessen für #50»). Bei vielen Personen wäre das parallel zu machen; bis dahin
+  kommen sie über mehrere Ticks dran.
 - **Teams-Meetings** (Knopf «Create a Teams meeting», Branch `cs1/teams-link`): Wer eines erstellt, hat die
   Session zweimal im Kalender, einmal als Einladung von Sankt Ready und einmal als Teams-Meeting mit eigener UID.
   Nach einem Storno entfernt Sankt Ready nur seine Einladung; das Teams-Meeting kann es ohne Graph-Rechte nicht
@@ -491,3 +604,7 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
 3. **FR-8 (CS 2):** Die Mail nach der Buchung ist jetzt die Mail mit der Einladung (`booked_mail`). CS 2 kann
    sie zur Bestätigung von FR-8 umschreiben; die Stelle in `book()` war mit CS 2 abgesprochen (Review PR #5).
 4. ~~**FR-29 (Sperre):**~~ erledigt (29.11.2026): Stornos wegen einer Sperre schicken die Absage für den Kalender mit, wie jedes andere Storno (`jobs.suspension_cancellations`, Test in `tests/api/test_suspension.py`).
+5. **Grosse Outlook-Kalender auf Azure** (gemessen für #50): Auf 0,25 vCPU wird ein Kalender mit 40 Wochenserien
+   seit 2010 und 2000 Terminen abgelehnt, weil das Lesen über 8 s dauert. Mit einem echten Kalender der HSG
+   auf Azure prüfen, wie gross solche Kalender sind. Ist das ein Problem, wären die 8 s oder die CPU des
+   Containers zu erhöhen.

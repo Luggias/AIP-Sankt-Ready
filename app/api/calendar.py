@@ -1,5 +1,6 @@
 """The student's calendar (CS 1): own feed to subscribe to, invitations by mail (FR-36), the
-connected calendar with its busy times and the proposed slots (FR-31 to FR-33).
+connected calendars with their busy times (up to three since #50) and the proposed slots (FR-31 to
+FR-33).
 
 The feed link works without login, because calendar programs cannot log in. It holds a secret of
 256 random bits; only its hash is stored, like login sessions. A new link replaces the old one,
@@ -8,18 +9,26 @@ so a link that got out can be stopped. How the calendar works overall: app/servi
 
 import logging
 import threading
+import unicodedata
 from datetime import datetime, time, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser, public
 from app.db import DbSession, ReleasingRoute, release, utcnow
-from app.models import AvailabilityWindow, BookingStatus, BusyTime, CalendarSettings, Slot
-from app.services import busy, calendar, ics_parse, rate_limit, replies, session_mail
+from app.models import (
+    AvailabilityWindow,
+    BookingStatus,
+    BusyTime,
+    CalendarSettings,
+    CalendarSource,
+    Slot,
+)
+from app.services import busy, calendar, ics_parse, names, rate_limit, replies, session_mail
 from app.services.email import (
     EmailSender,
     calendar_entry_mail,
@@ -51,22 +60,92 @@ class WindowIO(BaseModel):
         return self
 
 
+MAX_SOURCES = 3  # #50, weekly of 2.12.2026
+
+
+class SourceOut(BaseModel):
+    """FR-31, FR-32: a connected calendar. The link itself is never sent back: it is secret."""
+
+    id: int
+    name: str | None  # chosen by the student; without one the page shows the host
+    host: str  # of the link, so the student knows which calendar it is
+    synced_at: datetime | None  # the last successful read
+    error: str | None  # of the last read
+    failing: bool  # not read for 24 h or more; the overview shows a note (idea of CS 2)
+
+
 class CalendarOut(BaseModel):
     feed: bool  # an own feed link exists
     invitations: bool  # FR-36: invitations by mail
     feed_url: str | None = None  # only right after creating it; afterwards only the hash is known
-    # FR-31, FR-32: the connected calendar (the link itself is never sent back: it is secret)
-    connected: bool = False
-    synced_at: datetime | None = None  # the last successful read
-    error: str | None = None
-    failing: bool = False  # not read for 24 h or more; the overview shows a note (idea of CS 2)
+    # FR-31, FR-32: the connected calendars (#50: up to MAX_SOURCES)
+    sources: list[SourceOut] = []
+    max_sources: int = MAX_SOURCES
+    connected: bool = False  # at least one
+    failing: bool = False  # one of them is failing
     # FR-33
     windows: list[WindowIO] = []
     minutes: int | None = None
     format: Format | None = None
 
 
-class SourceIn(BaseModel):
+NAME_LENGTH = 40
+# Format characters that stay in a name: the joiners in emoji made of several (a woman and a
+# laptop make a technologist) and in some scripts.
+JOINERS = {"\u200c", "\u200d"}
+REFUSED = {"Cc", "Cf", "Cs", "Zl", "Zp"}  # control, format, surrogate, line and paragraph breaks
+# Re-review of #60 by CS 2: characters that show nothing. Refused: the Hangul fillers, the
+# grapheme joiner and the like (the Default_Ignorable letters names.py refuses in a person's
+# name) and the Braille blank. The variation selectors are among those letters, but emoji need
+# them (a red heart), like the joiners: these stay, count as nothing to see and are left out when
+# two names are compared, so "Uni" with a joiner at the end is "Uni".
+_SELECTORS = {*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)}
+BLANK = {chr(c) for c in names._INVISIBLE - _SELECTORS} | {"\u2800"}
+UNSEEN = JOINERS | {chr(c) for c in _SELECTORS}
+
+
+def clean_name(value: str | None) -> str | None:
+    """#50: the name of a calendar, one short line; empty is None (the page shows the host).
+    Review of #60 by CS 2: isprintable() refused the protected space (Option+Space on the Mac)
+    and emoji, and 40 characters were counted before the strip. Now line breaks, control and
+    format characters are refused (bidirectional overrides among them), every space counts as one
+    space, and the length is counted after that. Re-review: a pasted tab is a space too, and a
+    name needs something to see (BLANK, UNSEEN)."""
+    value = unicodedata.normalize("NFC", value or "")
+    if any(unicodedata.category(c) in REFUSED and c not in JOINERS | {"\t"} for c in value):
+        raise ValueError("The name cannot contain line breaks or control characters.")
+    if any(c in BLANK for c in value):
+        raise ValueError("The name cannot contain characters that show nothing.")
+    name = " ".join(value.split())
+    if len(name) > NAME_LENGTH:
+        raise ValueError(f"The name can have up to {NAME_LENGTH} characters.")
+    if name and not name_key(name).strip():
+        raise ValueError("The name needs a letter, digit or sign that can be seen.")
+    return name or None
+
+
+def name_key(name: str) -> str:
+    """How two names of calendars are compared: in any case and without the characters that show
+    nothing but stay in a name (UNSEEN)."""
+    return "".join(c for c in name if c not in UNSEEN).casefold()
+
+
+class SourceNameIn(BaseModel):
+    """#50: "Uni", "Work"; null or empty, the page shows the host of the link. Also alone, to
+    rename a calendar without connecting it again (review of #60 by CS 2); then the name must be
+    given, since a PATCH with {} cleared it (re-review of #60 by CS 2)."""
+
+    # The length is checked by clean_name, after the spaces; this only bounds what is read.
+    name: str | None = Field(max_length=400)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str | None) -> str | None:
+        return clean_name(value)
+
+
+class SourceIn(SourceNameIn):
+    name: str | None = Field(default=None, max_length=400)  # optional when connecting
     url: str = Field(max_length=2000)
     # FR-31: explicit consent to reading the busy times
     consent: bool
@@ -115,14 +194,25 @@ def _out(db, student_id: int, feed_url: str | None = None) -> CalendarOut:
     settings = calendar.settings_of(db, student_id)
     feed = settings is not None and settings.feed_token_hash is not None
     windows = [WindowIO(**vars(w)) for w in busy.windows_of(db, student_id)]
+    now = utcnow()
+    sources = [
+        SourceOut(
+            id=source.id,
+            name=source.name,
+            host=busy.host_of(source.url),
+            synced_at=source.synced_at,
+            error=source.error,
+            failing=busy.failing(source, now),
+        )
+        for source in busy.sources_of(db, student_id)
+    ]
     return CalendarOut(
         feed=feed,
         invitations=not feed or settings.invitations,
         feed_url=feed_url,
-        connected=settings is not None and settings.source_url is not None,
-        synced_at=settings.source_synced_at if settings else None,
-        error=settings.source_error if settings else None,
-        failing=busy.failing(settings, utcnow()),
+        sources=sources,
+        connected=bool(sources),
+        failing=any(source.failing for source in sources),
         windows=windows,
         minutes=settings.proposal_minutes if settings else None,
         format=settings.proposal_format if settings else None,
@@ -228,16 +318,18 @@ def set_invitations(
     return _out(db, user.id)
 
 
-@router.put("/calendar/source")
+@router.post("/calendar/sources", status_code=status.HTTP_201_CREATED)
 def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
-    """FR-31: connect the calendar by the link of a published calendar. It is read right away; a
-    link that cannot be read is not stored."""
+    """FR-31: connect a calendar by the link of a published calendar, up to MAX_SOURCES (#50). It
+    is read right away; a link that cannot be read is not stored."""
     if not body.consent:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             "Agree that Sankt Ready reads your busy times first.",
         )
     student_id = user.id
+    url = busy.normalise_url(body.url)
+    _check_room(busy.sources_of(db, student_id), url, body.name)  # before the read: no try lost
     # One try per student at a time: tries sent together would each hold a thread of the API
     # for up to 30 seconds (fifth round). Not counted as a try.
     with _CONNECTING_LOCK:
@@ -249,16 +341,64 @@ def connect(body: SourceIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     finally:
         with _CONNECTING_LOCK:
             _CONNECTING.discard(student_id)
-    url = busy.normalise_url(body.url)
+    # Checked again under the lock of the student's settings: two connects at the same moment
+    # (two replicas during a new revision) cannot make a fourth, the same link twice or the same
+    # name twice.
+    _lock_settings(db, student_id)
+    _check_room(busy.sources_of(db, student_id), url, body.name)
     now = utcnow()
-    settings = _settings(db, student_id)
-    settings.source_url = url
-    settings.source_connected_at = now
-    # A new link has not been read by the tick yet: slow until it has (jobs.py, review of PR #35
-    # by CS 2). The read above does not count: whoever connects knows when it comes.
-    settings.source_seconds = None
-    busy.store(db, settings, times, now)
+    # seconds None: a new link has not been read by the tick yet, so it counts as slow until it
+    # has (jobs.py, review of PR #35 by CS 2). The read above does not count: whoever connects
+    # knows when it comes.
+    source = CalendarSource(student_id=student_id, url=url, name=body.name, connected_at=now)
+    db.add(source)
+    db.flush()
+    busy.store(db, source, times, now)
     return _out(db, student_id)
+
+
+def _lock_settings(db, student_id: int) -> None:
+    """The student's settings, created if needed and locked until the commit: connects and
+    renames of one student's calendars wait for each other."""
+    _settings(db, student_id)
+    db.scalar(
+        select(CalendarSettings)
+        .where(CalendarSettings.student_id == student_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _check_room(sources: list[CalendarSource], url: str, name: str | None) -> None:
+    """#50: at most MAX_SOURCES calendars, each once and each with its own name. ``url`` in the
+    form of busy.normalise_url; the stored links are compared in that form too, since a link
+    stored before the review of #60 may differ in case."""
+    if any(busy.normalise_url(source.url) == url for source in sources):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This calendar is already connected.")
+    if len(sources) >= MAX_SOURCES:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You can connect up to {MAX_SOURCES} calendars. Remove one first.",
+        )
+    _check_name(sources, name, url)
+
+
+def _check_name(others: list[CalendarSource], name: str | None, url: str) -> None:
+    """Review of #60 by CS 2: two calendars without a name from the same provider (the HSG
+    Outlook and a private one) both showed as outlook.office365.com. Each calendar is shown by
+    a name of its own, the student's or the host of its link, whatever the case and the characters
+    that show nothing (name_key, re-review of #60 by CS 2)."""
+    label = name_key(busy.label(name, url))
+    if not any(name_key(busy.label(other.name, other.url)) == label for other in others):
+        return
+    if name:
+        detail = f"You already have a calendar called {name}. Choose another name."
+    else:
+        detail = (
+            f"You already have a calendar from {busy.host_of(url)}. Give this one a name, "
+            "for example Uni or Work."
+        )
+    raise HTTPException(status.HTTP_409_CONFLICT, detail)
 
 
 _CONNECTING: set[int] = set()
@@ -305,19 +445,49 @@ def _read(db, student_id: int, link: str) -> list[busy.Interval]:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
 
 
-@router.delete("/calendar/source", status_code=status.HTTP_204_NO_CONTENT)
-def disconnect(user: CurrentUser, db: DbSession) -> None:
-    """FR-31: disconnect; the link and every busy time are deleted. The windows stay: they are
-    the student's own input, not calendar data."""
-    settings = calendar.settings_of(db, user.id)
-    if settings is not None:
-        settings.source_url = None
-        settings.source_connected_at = None
-        settings.source_synced_at = None
-        settings.source_error = None
-        settings.source_seconds = None
-    db.execute(delete(BusyTime).where(BusyTime.student_id == user.id))
+@router.delete("/calendar/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def disconnect(source_id: int, user: CurrentUser, db: DbSession) -> None:
+    """FR-31: remove a calendar; its link and its busy times are deleted, those of the other
+    calendars stay (#50). The windows stay: they are the student's own input, not calendar data.
+
+    The row is locked first, like the tick does (busy.sync), so a removal while the tick saves
+    this calendar waits for it instead of a deadlock (review of PR #14 by CS 2)."""
+    source = db.scalar(
+        select(CalendarSource)
+        .where(CalendarSource.id == source_id, CalendarSource.student_id == user.id)
+        .with_for_update()
+    )
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found.")
+    db.execute(delete(BusyTime).where(BusyTime.source_id == source_id))
+    db.delete(source)
     db.commit()
+
+
+@router.patch("/calendar/sources/{source_id}")
+def rename(source_id: int, body: SourceNameIn, user: CurrentUser, db: DbSession) -> CalendarOut:
+    """#50, review of #60 by CS 2: a calendar gets a new name, or none (then the host of its
+    link), without removing and connecting it again. Under the lock of connect, so the names
+    stay distinct also when both happen at the same moment.
+
+    Re-review of #60 by CS 2: the row is locked too, as disconnect locks it. A removal in another
+    tab between the select and the commit gave a StaleDataError (500); now it waits for the
+    rename, or comes first and the rename answers 404. Settings before the row: disconnect and
+    the tick lock rows only, never the settings, so no two wait for each other."""
+    _lock_settings(db, user.id)
+    source = db.scalar(
+        select(CalendarSource)
+        .where(CalendarSource.id == source_id, CalendarSource.student_id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found.")
+    others = [s for s in busy.sources_of(db, user.id) if s.id != source_id]
+    _check_name(others, body.name, source.url)
+    source.name = body.name
+    db.commit()
+    return _out(db, user.id)
 
 
 @router.put("/calendar/availability")
@@ -337,7 +507,7 @@ def proposals(user: CurrentUser, db: DbSession) -> list[ProposalOut]:
     """FR-33: free times inside the windows that do not overlap the calendar, the student's own
     slots or their sessions. The student picks which to publish (POST /api/slots)."""
     settings = calendar.settings_of(db, user.id)
-    if settings is None or settings.source_url is None:
+    if settings is None or not busy.sources_of(db, user.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Connect your calendar first.")
     if not settings.proposal_minutes or not settings.proposal_format:
         return []

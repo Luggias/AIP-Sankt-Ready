@@ -186,12 +186,18 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung, Update und die
   Mails mit neuer Einladung sagen jetzt, dass keine Antwort nötig ist und Ablehnen nicht storniert. Empfang auf
   `sanktready.ch`: erledigt mit #48 (CS 1, Issue #46, Runbook «MX auf Forward Email»)
+- [ ] #54 (CS 1, Branch `cs1/session-proposals`): drei neue Mails in `app/services/email.py`,
+  `proposal_mail` (neue Zeit oder Absage vorgeschlagen), `session_moved_mail` (neue Zeit angenommen, mit
+  Einladung) und `cancel_agreed_mail` (Absage im Einvernehmen, ohne Punkt); Texte prüfen. Nach einer neuen
+  Zeit kommen die Erinnerungen von FR-9 und FR-12 ab dem neuen Beginn nochmals (`reminded_at` und
+  `setup_reminded_at` zurückgesetzt)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
-  Spalte `calendar_settings.source_failing_mailed_at`): einmal pro Ausfall, die nächste erst nach
+  Spalte `calendar_settings.source_failing_mailed_at`, seit #50 `calendar_sources.failing_mailed_at` pro
+  Kalender): einmal pro Ausfall, die nächste erst nach
   einem erfolgreichen Lesen; Hinweis in der Übersicht und `CalendarOut.failing` aus #24
 - [x] Jede Mail des Ticks höchstens einmal, mit Markierung in der DB unter Zeilensperre: FR-9
   (`reminded_at`), FR-12 (`setup_reminded_at`, CS 1), FR-27 (`suspension_notices`, mit Wiederholung),
-  Kalender (`source_failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
+  Kalender (`failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
 - **Akzeptiert**, kein DPA abgelegt: Forward Email für NFR-5 (#46, CS 1, aus der Review von #48, 3.12.2026).
