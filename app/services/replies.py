@@ -29,12 +29,13 @@ student only if all of this holds, in this order:
   students and got the entry by mail, the SEQUENCE is not higher than the last version sent, and
   the decline is not marked yet.
 
-Review of #67 by Luggias, twice: the checks read the very headers and body that dkimpy verifies
-(``read``; Python's email parser also ended a line at a bare CR, dkimpy only at LF). Python parses
-only a bounded number of short headers (``_Bounded``; its parser takes quadratic time on many
-``;``). The signature is checked before the database is asked, so whether the DNS is asked tells
-nothing about who has a session with whom; and it is always HSG's domain, never one of the caller's
-choosing.
+Reviews of #67 by Luggias: the checks read the very headers and body that dkimpy verifies (``read``;
+Python's email parser also ended a line at a bare CR, dkimpy only at LF). Python parses only a
+bounded number of short headers and MIME parts (``_Bounded``; its parser takes quadratic time on
+many ``;``), and dkimpy checks only short signatures of a mail with a bounded number of headers
+(``MAX_SIGNATURE``, ``MAX_HEADERS``; it takes quadratic time on long ones). The signature is
+checked before the database is asked, so whether the DNS is asked tells nothing about who has a
+session with whom; and it is always HSG's domain, never one of the caller's choosing.
 
 Every call is answered 200, also when it is dropped or fails: anything else makes Forward Email
 defer the mail, and after days the sender's server would bounce it (#46). NFR-5: nothing of the
@@ -51,7 +52,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from email import message_from_bytes
-from email.message import Message
+from email.message import EmailMessage, Message
 from email.policy import EmailPolicy
 
 import dkim
@@ -67,11 +68,26 @@ from app.services.email import EmailSender, entry_declined_mail
 
 log = logging.getLogger(__name__)
 
-# Bytes of one webhook call. Forward Email's JSON holds the mail more than once (raw, text, html,
-# headers); a reply from Microsoft 365 is some 20 KB, most of it headers (review of #67: 1 MB).
-MAX_BODY = 128_000
+# Bytes of one webhook call. Forward Email's JSON holds the mail more than once (raw, headers,
+# headerLines, text, html); a reply from Microsoft 365 is some 20 KB, most of it headers, so its
+# X-MS headers come about three times. 256 KB leaves room for a comment and a logo (review of #67:
+# 1 MB, then 128 KB; third round: 256 KB once nothing grows faster than the mail).
+MAX_BODY = 256_000
 MAX_HEADER = 1_000  # characters of one header that Python parses (PARSED), unfolded
 MAX_PARSED = 30  # such headers in one mail, in all its MIME parts; a reply has about 15
+# Third review of #67 by Luggias: dkimpy takes quadratic time on a long h= (re.split), on many
+# names in h= against many headers (select_headers) and on a b tag with many folded lines
+# (RE_BTAG), all forged before any key is checked. These bound each: a signature of Microsoft 365
+# is some 600 bytes with 7 names, a reply has some 60 headers and 3 MIME parts.
+MAX_HEADERS = 200  # headers of the mail itself (dkimpy's split)
+MAX_SIGNATURE = 1_500  # bytes of a DKIM-Signature that is checked; a longer one is skipped
+MAX_SIGNED_NAMES = 30  # names in its h=; more: skipped
+MAX_MIME_PARTS = 100  # MIME parts Python builds of one mail (a reply has 3, with a logo a few more)
+# The longest run of spaces and tabs in the body. dkimpy's relaxed canonicalization of the body
+# takes quadratic time on a long one (100 000 spaces took 9 s), also with a wrong bh=, once the key
+# of selector1 is found (found while fixing the third review of #67). Quoted-printable and base64,
+# as Microsoft 365 sends a reply, have lines of at most 76 characters.
+MAX_BLANKS = 200
 MAX_PARTS = 5  # iCalendar parts of one mail that are read (Outlook sends one)
 MAX_ICS = 64_000  # bytes of one iCalendar part
 MAX_SIGNATURES = 3  # aligned DKIM signatures that are checked, each with a DNS lookup
@@ -80,6 +96,7 @@ DNS_SECONDS = 5
 UID = re.compile(r"booking-([0-9]{1,9})@[^\s@]+")
 SEQUENCE = re.compile(r"[0-9]{1,9}")
 LINE_END = re.compile(rb"\r\n|\r|\n")
+BLANKS = re.compile(rb"[\t ]+")  # linear: a run ends where the next byte is no blank
 # Python reads the first of two, dkimpy verifies the last (from the bottom, RFC 6376, 5.4.2): one
 # put in front could make a signed body read as something else.
 ONCE = ("From", "Content-Type", "Content-Transfer-Encoding", "MIME-Version")
@@ -117,13 +134,29 @@ class _TooMuch(ValueError):
     """A header of ``PARSED`` is too long, or there are too many (``_Bounded``)."""
 
 
+class _TooManyParts(ValueError):
+    """More than MAX_MIME_PARTS MIME parts (``_Bounded``)."""
+
+
+def _part(policy: "_Bounded") -> EmailMessage:
+    """Each MIME part Python builds, counted before it is built (third review of #67: 12 500 empty
+    parts took 1.8 s)."""
+    policy.parts[0] -= 1
+    if policy.parts[0] < 0:
+        raise _TooManyParts()
+    return EmailMessage(policy=policy)
+
+
 class _Bounded(EmailPolicy):
     """policy.default, but the reading stops at a header of ``PARSED`` longer than MAX_HEADER, or at
     more than MAX_PARSED of them, in any MIME part, before Python parses it (review of #67 by
     Luggias): its parser takes quadratic time on a Content-Type with many ``;`` (20 000 took 5 s),
-    also folded into short lines. One instance per mail: ``left`` counts down."""
+    also folded into short lines. It also stops at more than MAX_MIME_PARTS parts. One instance per
+    mail: ``left`` and ``parts`` count down."""
 
     left: list[int] | None = None
+    parts: list[int] | None = None
+    message_factory = staticmethod(_part)  # the parser calls it with policy=self
 
     def header_source_parse(self, sourcelines: list[str]) -> tuple[str, str]:
         name, value = super().header_source_parse(sourcelines)
@@ -217,7 +250,7 @@ def message_of(verifier: dkim.DKIM) -> Message:
     """Python's reading of the headers and body that dkimpy split: what the checks read is what the
     signature covers (review of #67). Bounded (``_Bounded``)."""
     head = b"".join(name + b":" + value for name, value in verifier.headers)
-    bounded = _Bounded(left=[MAX_PARSED])
+    bounded = _Bounded(left=[MAX_PARSED], parts=[MAX_MIME_PARTS])
     return message_from_bytes(head + b"\r\n" + verifier.body, policy=bounded)
 
 
@@ -227,11 +260,17 @@ def read(raw: bytes) -> Mail | str:
         verifier = dkim.DKIM(raw, timeout=DNS_SECONDS)
     except (dkim.DKIMException, IndexError):  # IndexError: the first line continues a header
         return "no message"
+    if len(verifier.headers) > MAX_HEADERS:  # select_headers in dkimpy (third review of #67)
+        return "headers too long or too many"
+    if max(map(len, BLANKS.findall(verifier.body)), default=0) > MAX_BLANKS:
+        return "blanks too long"
     try:
         message = message_of(verifier)
         return Mail(verifier, calendar_texts(message), sender(message), doubled(message))
     except _TooMuch:
         return "headers too long or too many"
+    except _TooManyParts:
+        return "too many MIME parts"
     except RecursionError:  # Python's parser on deeply nested comments in a header
         return "headers too deep"
 
@@ -239,25 +278,27 @@ def read(raw: bytes) -> Mail | str:
 def calendar_texts(message: Message) -> list[str]:
     """The iCalendar parts of the mail, as text: ``text/calendar`` in the mail itself, as Outlook
     sends it (an alternative of the text). Not in an attachment and not in a mail inside it
-    (``message/*``, a forwarded one; review of #67): forwarding a prepared mail must not decline."""
+    (``message/*``, a forwarded one; review of #67): forwarding a prepared mail must not decline.
+    Each part's Content-Type is parsed once (Python parses a header anew at every get; third review
+    of #67), and the parts wait on a stack, not at the front of a list."""
     texts: list[str] = []
     parts = [message]
     while parts and len(texts) < MAX_PARTS:
-        part = parts.pop(0)
-        inside = part.get_content_maintype() == "message"
-        if inside or part.get_content_disposition() == "attachment":
+        part = parts.pop()
+        kind = part.get_content_type()
+        if kind.startswith("message/") or part.get_content_disposition() == "attachment":
             continue
         if part.is_multipart():
-            parts[:0] = part.get_payload()  # in the order of the mail
+            parts.extend(reversed(part.get_payload()))  # the first is read next: the mail's order
             continue
-        if part.get_content_type() != "text/calendar":
+        if kind != "text/calendar":
             continue
         payload = part.get_payload(decode=True) or b""
         if len(payload) > MAX_ICS:
             continue
         try:
             texts.append(payload.decode(part.get_content_charset() or "utf-8", "replace"))
-        except LookupError:  # an unknown charset
+        except (LookupError, UnicodeError):  # an unknown charset, or one like idna that fails
             texts.append(payload.decode("utf-8", "replace"))
     return texts
 
@@ -291,18 +332,24 @@ def signed_by(verifier: dkim.DKIM, address: str) -> bool:
     alignment as in DMARC, without the public suffix list: no key can be published for a domain
     one does not own), which signs the headers of ``SIGNED`` and the whole body. Signatures of
     other domains are not looked up at all, so nobody can make the app query a domain of their
-    choosing.
+    choosing. A signature longer than MAX_SIGNATURE or with more than MAX_SIGNED_NAMES names in h=
+    is skipped before anything parses it (third review of #67: dkimpy takes quadratic time on it).
     ``verifier``: the mail as ``read`` split it."""
     domain = address.rpartition("@")[2].rstrip(".").lower()
     signatures = [value for name, value in verifier.headers if name.lower() == b"dkim-signature"]
     tried = 0
     for index, value in enumerate(signatures):
+        if len(value) > MAX_SIGNATURE:
+            continue
         try:
             tags = parse_tag_value(value)
         except InvalidTagValueList:  # not a DKIMException
             continue
         signer = tags.get(b"d", b"").decode("ascii", "replace").rstrip(".").lower()
-        signed = {h.strip().lower() for h in tags.get(b"h", b"").split(b":")}
+        names = tags.get(b"h", b"").split(b":")
+        signed = {h.strip().lower() for h in names}
+        if len(names) > MAX_SIGNED_NAMES:
+            continue
         if b"l" in tags or not signed >= SIGNED or "." not in signer:
             continue
         if domain != signer and not domain.endswith("." + signer):
@@ -313,8 +360,8 @@ def signed_by(verifier: dkim.DKIM, address: str) -> bool:
         try:
             if verifier.verify(idx=index, dnsfunc=dns_txt):
                 return True
-        except dkim.DKIMException:
-            continue
+        except Exception:  # dkimpy's errors and others, such as dnspython's LabelTooLong for a
+            continue  # selector over 63 characters: this one does not count (third review of #67)
     return False
 
 

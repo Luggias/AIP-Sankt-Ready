@@ -7,6 +7,7 @@ place of the DNS lookup (replies.dns_txt) and record which names were looked up.
 """
 
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -17,7 +18,9 @@ from email import message_from_bytes, policy
 from email.message import EmailMessage, MIMEPart
 
 import dkim
+import dns.name
 import pytest
+from dkim.canonicalization import CanonicalizationPolicy
 from fastapi.testclient import TestClient
 from icalendar import Calendar
 from sqlalchemy.orm import Session
@@ -626,6 +629,134 @@ def test_66_python_parses_a_bounded_number_of_short_headers():
     assert replies.read(b"From: " + b"(" * 600 + b"\r\n\r\nx") == "headers too deep"
 
 
+# --- What dkimpy takes long on (third review of #67 by Luggias) ------------------------------
+# All forged before any signature is checked; each case took seconds to minutes without its bound.
+
+FORGED = b"DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=student.unisg.ch; s=selector1; "
+
+
+def _body_hash(raw: bytes) -> bytes:
+    """bh= of the body of ``raw`` (relaxed), as a forger computes it."""
+    body = raw.partition(b"\r\n\r\n")[2]
+    canonical = CanonicalizationPolicy.from_c_value(b"relaxed/relaxed").canonicalize_body(body)
+    return base64.b64encode(hashlib.sha256(canonical).digest())
+
+
+def _quick(raw: bytes) -> bool | str:
+    """What the app makes of the mail (read, then signed_by for Ben), within 1 s."""
+    started = datetime.now(UTC)
+    mail = replies.read(raw)
+    result = mail if isinstance(mail, str) else replies.signed_by(mail.verifier, BEN)
+    assert datetime.now(UTC) - started < timedelta(seconds=1)
+    return result
+
+
+def test_66_a_long_signature_is_not_checked(lookups):
+    """dkimpy splits h= with a regular expression in quadratic time, before the key: 110 000
+    blanks took 12 s. A signature over MAX_SIGNATURE bytes is skipped before anything parses it;
+    so is one with a b tag over many folded lines (RE_BTAG, 38 000 lines took 72 s)."""
+    raw = message(outlook_ics(calendar.uid(1)))
+    split = FORGED + b"h=from:content-type:mime-version:a" + b" " * 60_000 + b"b; bh=AAAA; b=AAAA"
+    folds = FORGED + b"h=from:content-type:mime-version; bh=" + _body_hash(raw)
+    folds += b"; b=AAAA; z= b" + b"\r\n " * 8_000 + b"x"
+    for forged in (split, folds):
+        assert _quick(forged + b"\r\n" + raw) is False
+    assert lookups == []
+    short = FORGED + b"h=from:content-type:mime-version; bh=AAAA; b=AAAA"
+    assert _quick(short + b"\r\n" + raw) is False and len(lookups) == 1  # checked: the bound only
+
+
+def test_66_a_signature_with_many_names_or_a_mail_with_many_headers_is_not_checked(lookups):
+    """dkimpy looks for each name of h= among all headers (select_headers): 15 000 names against
+    15 000 headers took 16 s. Over MAX_SIGNED_NAMES names the signature is skipped, over
+    MAX_HEADERS headers the mail is not read."""
+    raw = message(outlook_ics(calendar.uid(1)))
+
+    def forged(names: int) -> bytes:
+        extra = b"".join(b":n%d" % i for i in range(names - 3))
+        return FORGED + b"h=from:content-type:mime-version" + extra + b"; bh=AAAA; b=AAAA\r\n"
+
+    assert _quick(forged(replies.MAX_SIGNED_NAMES + 1) + raw) is False and lookups == []
+    assert _quick(forged(replies.MAX_SIGNED_NAMES) + raw) is False and len(lookups) == 1
+    headers = len(dkim.DKIM(raw).headers)
+    filler = b"y: 1\r\n" * (replies.MAX_HEADERS - headers)
+    assert not isinstance(replies.read(filler + raw), str)
+    assert _quick(b"y: 1\r\n" + filler + raw) == "headers too long or too many"
+    many = b"".join(b":n%d" % i for i in range(15_000))
+    bomb = FORGED + b"h=from:content-type:mime-version" + many + b"; bh=AAAA; b=AAAA\r\n"
+    assert _quick(bomb + b"n1:\r\n" * 15_000 + raw) == "headers too long or too many"
+
+
+def test_66_a_body_with_a_long_run_of_blanks_is_not_read(lookups):
+    """Found while fixing the third review: dkimpy's relaxed canonicalization of the body takes
+    quadratic time on a long run of spaces or tabs (100 000 took 9 s), once the key is found,
+    whatever bh= says. Real replies come in base64 or quoted-printable, lines of 76 at most."""
+    raw = message(outlook_ics(calendar.uid(1)))
+    forged = FORGED + b"h=from:content-type:mime-version; bh=AAAA; b=AAAA\r\n"
+    assert _quick(forged + raw + b" \t" * 30_000 + b"x\r\n") == "blanks too long"
+    assert lookups == []
+    within = forged + raw + (b" " * replies.MAX_BLANKS + b"x\r\n") * 100
+    assert _quick(within) is False and len(lookups) == 1  # read and checked
+
+
+def test_66_a_mail_with_too_many_mime_parts_is_not_read():
+    """12 500 empty MIME parts took 1.8 s (third review of #67): Python builds at most
+    MAX_MIME_PARTS of them, the mail itself counted."""
+    top = f"From: {BEN}\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n".encode()
+
+    def parts(n: int) -> bytes:
+        return top + b"--b\r\n\r\n" * n + b"--b--\r\n"
+
+    assert not isinstance(replies.read(parts(replies.MAX_MIME_PARTS - 1)), str)
+    assert replies.read(parts(replies.MAX_MIME_PARTS)) == "too many MIME parts"
+    assert _quick(parts(12_500)) == "too many MIME parts"
+
+
+def test_66_what_dkimpy_would_take_long_on_is_dropped_with_a_warning(
+    client: TestClient, lookups, caplog
+):
+    """Over these bounds a real reply would be lost: worth seeing in the log."""
+    caplog.set_level(logging.INFO)
+    raw = message(outlook_ics(calendar.uid(1)))
+    top = f"From: {BEN}\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n".encode()
+    for mail in (raw + b" " * 1_000 + b"x\r\n", top + b"--b\r\n\r\n" * 200 + b"--b--\r\n"):
+        assert client.post(HOOK, json=hook(mail)).status_code == 200
+    records = [r for r in caplog.records if r.getMessage().startswith("Calendar reply")]
+    assert [(r.getMessage(), r.levelno) for r in records] == [
+        ("Calendar reply: blanks too long", logging.WARNING),
+        ("Calendar reply: too many MIME parts", logging.WARNING),
+    ]
+
+
+def test_66_a_signature_that_fails_in_another_way_does_not_stop_the_next(
+    key, lookups, monkeypatch: pytest.MonkeyPatch
+):
+    """dnspython's LabelTooLong (a selector over 63 characters) is no DKIMException (third
+    review of #67): it stopped the whole check with an error, the signature after it unchecked."""
+    fake = replies.dns_txt
+
+    def strict(name: bytes, timeout: int = 5) -> bytes | None:
+        if any(len(label) > 63 for label in name.split(b".")):
+            raise dns.name.LabelTooLong
+        return fake(name, timeout)
+
+    monkeypatch.setattr(replies, "dns_txt", strict)
+    raw = signed(message(outlook_ics(calendar.uid(1))), key)
+    long = FORGED.replace(b"s=selector1", b"s=" + b"x" * 64)
+    assert verified(long + b"h=from:content-type:mime-version; bh=AAAA; b=AAAA\r\n" + raw)
+
+
+def test_66_a_calendar_part_in_a_charset_that_fails_is_read_as_utf8():
+    """``charset=idna`` raises UnicodeError, no LookupError (third review of #67)."""
+    ics = outlook_ics(calendar.uid(1))
+    raw = message(ics).replace(
+        b'Content-Type: text/calendar; method="REPLY"',
+        b'Content-Type: text/calendar; method="REPLY"; charset="idna"',
+    )
+    assert b'charset="idna"' in raw
+    assert replies.read(raw).calendars == [ics]
+
+
 @pytest.mark.parametrize("missing", [b"content-type", b"mime-version"])
 def test_66_a_signature_without_content_type_does_not_count(
     booked, key, lookups, db: Session, outbox: Outbox, missing
@@ -1015,6 +1146,19 @@ def test_66_calendar_parts_are_read_within_their_limits():
         inline(ics.encode())
     texts = replies.calendar_texts(mail)
     assert texts == [ics] * replies.MAX_PARTS  # too large: skipped; unknown charset: as UTF-8
+
+
+def test_66_calendar_parts_are_read_in_the_order_of_the_mail():
+    """The first reply counts (handle): parts nested in an alternative come before the parts
+    after it (the parts wait on a stack since the third review of #67)."""
+    first, second, third = (outlook_ics(f"u{i}") for i in range(3))
+    mail = message_from_bytes(message(first), policy=policy.SMTP)
+    mail.make_mixed()
+    for ics in (second, third):
+        part = MIMEPart(policy=policy.SMTP)
+        part.set_content(ics.encode(), maintype="text", subtype="calendar")
+        mail.attach(part)
+    assert replies.calendar_texts(mail) == [first, second, third]
 
 
 @pytest.mark.parametrize(

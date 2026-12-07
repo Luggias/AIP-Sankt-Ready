@@ -112,15 +112,29 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     `;` quadratische Zeit (20 000 brauchten 5 s, auch in kurze Zeilen gefaltet), und er lief vor allen
     Prüfungen. Jetzt liest er höchstens 30 der Header, die er parst (`From`, `Content-Type`,
     `Content-Transfer-Encoding`, `MIME-Version`, `Content-Disposition`), in allen MIME-Teilen zusammen, je
-    höchstens 1000 Zeichen; sonst bricht das Lesen ab, bevor er parst. Der schlimmste Fall darin dauert unter
-    einer halben Sekunde. Andere Header, wie die langen `X-MS-…` von Microsoft, parst er nicht.
+    höchstens 1000 Zeichen; sonst bricht das Lesen ab, bevor er parst. Andere Header, wie die langen
+    `X-MS-…` von Microsoft, parst er nicht. Seit der dritten Review baut er höchstens 100 MIME-Teile, und
+    der `Content-Type` jedes Teils wird nur einmal geparst (Python parst einen Header bei jedem Lesen neu):
+    Der schlimmste Fall darin dauert 0,34 s am Laptop.
+  - **Begrenzt für dkimpy** (dritte Review von #67): Auch dkimpy braucht quadratische Zeit, und alles davon
+    lässt sich fälschen, bevor eine Signatur geprüft ist: für ein langes `h=` (vor dem Schlüssel, 110 000
+    Leerzeichen 12 s), für viele Namen in `h=` gegen viele Header (15 000 gegen 15 000: 16 s), für einen
+    `b`-Tag über viele gefaltete Zeilen (38 000: 72 s) und, beim Beheben gefunden, für eine lange Folge von
+    Leerzeichen oder Tabs im Text, auch mit falschem `bh=` (100 000: 9 s). Darum prüft die App nur
+    Signaturen bis 1500 Bytes mit höchstens 30 Namen in `h=` (die von Microsoft 365 hat etwa 600 Bytes und
+    7 Namen), und sie liest keine Mail mit mehr als 200 Headern (eine Antwort hat etwa 60) oder mit mehr als
+    200 Leerzeichen oder Tabs am Stück im Text (Microsoft 365 schickt Base64 oder Quoted-Printable, Zeilen
+    von höchstens 76 Zeichen). Der schlimmste Fall innerhalb aller Grenzen, mit drei Signaturen: 0,45 s am
+    Laptop, in Produktion (0,25 vCPU) etwa 2 s. Scheitert eine Signatur anders als mit einem Fehler von
+    dkimpy (etwa ein Selektor über 63 Zeichen), zählt sie nicht, und die nächste wird geprüft.
   - **Weitergeleitete Mail:** Wer die HSG-Mail an Gmail weiterleitet und dort ablehnt, antwortet von der
     privaten Adresse. Die App kennt sie nicht und verwirft die Antwort still («not an HSG address»).
   - **Antwort immer 200**, auch bei Fehlern und Verworfenem: Sonst stellt Forward Email die Mail zurück, und
     nach Tagen käme sie als unzustellbar zurück (#46). Die Antwort verrät nichts über das Ergebnis.
   - **Limits:** gelesen werden höchstens 100 Aufrufe pro Stunde und IP (`calendar_replies_by_ip`) und 300 für alle
-    (`calendar_replies`), höchstens 128 KB pro Aufruf (das JSON von Forward Email enthält die Mail mehrmals; eine
-    Antwort von Microsoft 365 hat etwa 20 KB, meist Header). Zuerst pro IP (Review von #67): Eine Maschine kann
+    (`calendar_replies`), höchstens 256 KB pro Aufruf (das JSON von Forward Email enthält die Mail mehrmals; eine
+    Antwort von Microsoft 365 hat etwa 20 KB, meist Header, die darin etwa dreimal vorkommen; 256 statt 128 KB
+    seit der dritten Review, damit eine Ablehnung mit Kommentar und Logo Platz hat). Zuerst pro IP (Review von #67): Eine Maschine kann
     die Aufrufe aller nicht aufbrauchen; Forward Email schickt von wenigen Servern. Die Mail nach einer Ablehnung
     kommt einmal pro erhaltenem Eintrag und zählt auf `mails_total`, `session_mails_total`,
     `student_session_mails_total`, `session_mails_by_sender`, höchstens 2 pro Person und Tag

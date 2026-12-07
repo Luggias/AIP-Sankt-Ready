@@ -476,8 +476,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      Lücke aus der Review von #67 wieder): Ablehnungen bleiben dann ohne Wirkung wie vor #66, bis eine andere
      Prüfung entschieden ist. Die Warnungen `over the limit of its IP` und
      `over the limit of all calls` heissen: mehr als 100 Aufrufe in einer Stunde von einer IP (auch die von
-     Forward Email, wenn jemand viele Mails an `noreply@` schickt) oder 300 von allen; `too large` und
-     `headers too …`: eine Mail über 128 KB oder mit zu langen oder zu vielen Headern. Ablehnungen gehen so
+     Forward Email, wenn jemand viele Mails an `noreply@` schickt) oder 300 von allen; `too large`,
+     `headers too …`, `too many MIME parts` und `blanks too long`: eine Mail über 256 KB, mit zu langen
+     oder zu vielen Headern, mit mehr als 100 MIME-Teilen oder mit mehr als 200 Leerzeichen am Stück. Ablehnungen gehen so
      verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür nichts.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"

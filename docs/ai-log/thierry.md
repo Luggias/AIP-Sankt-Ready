@@ -2741,3 +2741,40 @@ kommen auch sie in den PR selbst.
 - Postgres in einer eigenen, danach gelöschten Datenbank: Migration bis zum Kopf, `alembic check` ohne
   Änderungen, `e4a7c9d2f1b6` hinunter und wieder hinauf, `tests/db` und die ganze Suite grün; SQLite, ruff,
   oxlint und `tsc` im Hook.
+
+## 2026-12-07: Dritte Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die dritte Review (Änderungen verlangt): Der CPU-DoS ist in
+dkimpy weitergewandert (langes `h=`, viele Namen gegen viele Header, `b`-Tag über viele gefaltete Zeilen),
+dazu vier kleine Punkte (viele MIME-Teile, Fehler ausserhalb von dkimpy, `MAX_BODY`, Migration) und eine
+Frage zu Apple.
+
+**Was zurückkam:**
+- Alle drei Fälle nachgestellt, klein skaliert: doppelte Länge, vierfache Zeit. Behoben wie vorgeschlagen:
+  Signaturen über 1500 Bytes oder mit mehr als 30 Namen in `h=` werden übersprungen, bevor etwas sie parst;
+  Mails mit mehr als 200 Headern nicht gelesen. Die Fälle von Luggias dauern jetzt 0,00 bis 0,06 s.
+- **Beim Beheben gefunden:** Die relaxte Kanonisierung des Texts in dkimpy (`[\t ]+\r\n`) braucht für eine
+  lange Folge von Leerzeichen ohne Zeilenende quadratische Zeit (100 000: 9 s, 200 000: 35 s), sobald der
+  Schlüssel von `selector1` gefunden ist, auch mit falschem `bh=`. Jetzt liest die App keine Mail mit mehr als
+  200 Leerzeichen oder Tabs am Stück im Text; die Prüfung selbst ist linear.
+- **Viele MIME-Teile:** Python baut höchstens 100 Teile (gezählt in der `message_factory` der Policy, bevor
+  ein Teil entsteht). `calendar_texts` parst den `Content-Type` jedes Teils nur einmal, die Teile warten auf
+  einem Stapel statt vorne in einer Liste.
+- **Fehler:** pro Signatur `except Exception` (dnspythons `LabelTooLong`), beim Zeichensatz
+  `(LookupError, UnicodeError)` (`idna`).
+- **`MAX_BODY`** 256 KB. Einen echten Webhook gibt es noch nicht zu messen; die Kosten wachsen jetzt nur noch
+  linear mit der Grösse.
+- Neue Ablehnungen (`too many MIME parts`, `blanks too long`) als Warnung im Log, wie die anderen, die eine
+  echte Ablehnung verwerfen könnten; Runbook, Threat Model, `docs/calendar.md`, Test-Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Acht neue Tests mit Zeitgrenze, je gegen den Fake-DNS mit Schlüssel unter `selector1`; Gegenproben, alle aus
+  dem richtigen Grund rot: ohne jede der Grenzen (Länge, Namen, Header, Leerzeichen, MIME-Teile), nur
+  `DKIMException` oder nur `LookupError` gefangen, Leerzeichen oder MIME-Teile nicht als Warnung. Die
+  umgekehrte Reihenfolge der Teile blieb zuerst grün; neuer Test, jetzt rot.
+- Der schlimmste Fall innerhalb aller Grenzen (drei Signaturen, 200 Header, 30 teure Header, 253 KB): 0,45 s am
+  Laptop, davon 0,34 s Pythons Parser. «Unter einer halben Sekunde» stimmte vorher nicht (Luggias: 0,3 bis
+  0,7 s für die Header allein); Threat Model korrigiert.
+
+**Gelernt:** Nach einem Fund dieser Art lohnt es, alle regulären Ausdrücke auf dem Weg einer gefälschten Mail
+durchzusehen, nicht nur die genannten: Der schlimmste Fall war einer, den keine Review genannt hatte.

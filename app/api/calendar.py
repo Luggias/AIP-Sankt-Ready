@@ -556,7 +556,7 @@ def feed(token: Token, db: DbSession) -> Response:
     )
 
 
-WORTH_SEEING = ("declined", "over the limit", "too large", "headers too")
+WORTH_SEEING = ("declined", "over the limit", "too large", "headers too", "too many", "blanks")
 
 
 async def _reply_body(request: Request) -> bytes | str:
