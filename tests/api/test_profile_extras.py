@@ -140,6 +140,16 @@ def test_51_a_text_to_other_with_a_link_is_refused(anna: TestClient):
     assert anna.put(URL, json=body | {"other_track": "\u0958" * 40}).status_code == 422
 
 
+def test_51_a_name_that_nfc_makes_too_long_is_refused(anna: TestClient):
+    """Found in the review of #51: the name had the same gap as the text to «Other»."""
+    name = "Ab " + "\u0958" * 60 + " Cd"  # 66 characters, 126 after NFC; the column holds 120
+    response = anna.put(URL, json=PROFILE | {"name": name})
+    assert response.status_code == 422
+    assert "at most 120 characters" in response.text
+    fits = "Ab " + "\u0958" * 50 + " Cd"  # 106 after NFC
+    assert anna.put(URL, json=PROFILE | {"name": fits}).status_code == 200
+
+
 def test_51_who_drops_other_loses_the_text(anna: TestClient):
     anna.put(URL, json=PROFILE | {"tracks": ["other"], "other_track": "Marketing"})
     response = anna.put(URL, json=PROFILE | {"tracks": ["law"], "other_track": "Marketing"})

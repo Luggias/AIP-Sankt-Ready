@@ -119,6 +119,9 @@ class ProfileIn(_ProfileFields):
             raise ValueError("Enter your full name: first and last name.")
         # NFC: "ü" typed as u and its accent is stored as the one letter, as names.py expects
         name = unicodedata.normalize("NFC", " ".join(value.split()))
+        # Text120 counts before NFC, which can make a name longer ("क़" is two code points)
+        if len(name) > 120:
+            raise ValueError("Use at most 120 characters for your name.")
         if not names.is_a_name(name):
             raise ValueError(NOT_A_NAME)
         return name
