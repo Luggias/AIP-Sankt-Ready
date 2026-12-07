@@ -444,10 +444,14 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      200, stellt Forward Email die Mail zurück (421) und versucht es tagelang; die App antwortet darum immer
      200. **Reihenfolge:** erst deployen, dann den TXT ändern. **Prüfen:** in Outlook (HSG) eine Einladung
      ablehnen; nach wenigen Minuten kommt die Mail «… still takes place», und im Log steht
-     `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). Die Warnung
-     `Calendar reply: over the limit of all calls` heisst: mehr als 300 Aufrufe in einer Stunde, Ablehnungen
-     gehen bis dahin verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür
-     nichts.
+     `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). Steht dort
+     `Calendar reply: not signed`, deckt die Signatur der HSG nicht `From`, `Content-Type` und `MIME-Version`
+     ab, die die App verlangt: im Quelltext der Antwort (Outlook, «Nachrichtenquelle anzeigen») `h=` in
+     `DKIM-Signature` nachsehen und `replies.SIGNED` anpassen. Die Warnungen `over the limit of its IP` und
+     `over the limit of all calls` heissen: mehr als 100 Aufrufe in einer Stunde von einer IP (auch die von
+     Forward Email, wenn jemand viele Mails an `noreply@` schickt) oder 300 von allen; `too large` und
+     `headers too …`: eine Mail über 128 KB oder mit zu langen oder zu vielen Headern. Ablehnungen gehen so
+     verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür nichts.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

@@ -11,9 +11,10 @@ import json
 import logging
 import math
 import random
+import re
 from datetime import UTC, datetime, timedelta
-from email import policy
-from email.message import EmailMessage
+from email import message_from_bytes, policy
+from email.message import EmailMessage, MIMEPart
 
 import dkim
 import pytest
@@ -214,8 +215,12 @@ def message(ics: str, sender: str = BEN, attach: bool = False) -> bytes:
     return mail.as_bytes()
 
 
+# What Microsoft 365 signs (h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:...)
+M365 = [b"from", b"date", b"subject", b"message-id", b"content-type", b"mime-version"]
+
+
 def signed(raw: bytes, key, domain: str = "student.unisg.ch", **options) -> bytes:
-    headers = options.pop("include_headers", [b"from", b"to", b"subject", b"date", b"message-id"])
+    headers = options.pop("include_headers", M365)
     signature = dkim.sign(
         raw, b"selector1", domain.encode(), key[0], include_headers=headers, **options
     )
@@ -225,7 +230,7 @@ def signed(raw: bytes, key, domain: str = "student.unisg.ch", **options) -> byte
 def verified(raw: bytes, address: str = BEN) -> bool:
     """signed_by on the mail as handle reads it (replies.read)."""
     mail = replies.read(raw)
-    return mail is not None and replies.signed_by(mail[0], address)
+    return not isinstance(mail, str) and replies.signed_by(mail.verifier, address)
 
 
 def hook(raw: bytes) -> dict:
@@ -330,9 +335,8 @@ def test_66_a_signature_that_could_not_count_is_not_looked_up(key, lookups, make
 
 def test_66_at_most_three_signatures_are_looked_up(key, lookups):
     raw = message(outlook_ics("u"))
-    headers = [b"from", b"subject"]
     unknown = [
-        dkim.sign(raw, f"gone{i}".encode(), b"student.unisg.ch", key[0], include_headers=headers)
+        dkim.sign(raw, f"gone{i}".encode(), b"student.unisg.ch", key[0], include_headers=M365)
         for i in range(5)
     ]
     assert not verified(b"".join(unknown) + raw, BEN)
@@ -535,8 +539,6 @@ def test_66_a_header_that_says_how_to_read_the_body_counts_only_once(
 ):
     """Python reads the first of two, dkimpy verifies the last: one put in front could read a
     signed body as something else. Dropped even with the same value."""
-    from email import message_from_bytes
-
     _, ben, booking_id, _ = booked
     raw = signed(message(outlook_ics(calendar.uid(booking_id))), key)
     own = message_from_bytes(raw, policy=policy.default)[name]
@@ -550,15 +552,16 @@ def test_66_a_header_that_says_how_to_read_the_body_counts_only_once(
 def test_66_the_checks_read_the_headers_and_body_that_dkimpy_verifies():
     """Also where the two parsers differ with CRLF only: an envelope line as the last header is
     for Python's parser the first line of the body, dkimpy skips it."""
-    verifier, parsed = replies.read(b"Subject: x\r\nFrom envelope\r\n\r\nBEGIN:VCALENDAR\r\n")
-    assert parsed.get_payload() == verifier.body.decode() == "BEGIN:VCALENDAR\r\n"
-    assert [(n.decode(), v.decode().strip()) for n, v in verifier.headers] == parsed.items()
+    mail = replies.read(b"Content-Type: text/calendar\r\nFrom envelope\r\n\r\nBEGIN:VCALENDAR\r\n")
+    assert mail.calendars == [mail.verifier.body.decode()] == ["BEGIN:VCALENDAR\r\n"]
+    parsed = replies.message_of(mail.verifier)
+    assert [(n.decode(), v.decode().strip()) for n, v in mail.verifier.headers] == parsed.items()
 
 
-@pytest.mark.parametrize("name", replies.ONCE)
+@pytest.mark.parametrize(
+    "name", ["From", "Content-Type", "Content-Transfer-Encoding", "MIME-Version"]
+)  # written out, not replies.ONCE (review of #67: a name taken out of it went unnoticed)
 def test_66_each_of_these_headers_may_come_once(name):
-    from email import message_from_bytes
-
     def doubled(head: str) -> bool:
         parsed = message_from_bytes(f"{head}\r\nbody".encode(), policy=policy.default)
         return replies.doubled(parsed)
@@ -567,8 +570,150 @@ def test_66_each_of_these_headers_may_come_once(name):
     assert doubled(f"{name}: a\r\nSubject: x\r\n{name.lower()}: b\r\n")
 
 
-def test_66_a_reply_of_a_student_without_the_entry_is_dropped(
+def _outcomes(caplog) -> list[str]:
+    return [m for m in caplog.messages if m.startswith("Calendar reply: ")]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        b"Content-Type: text/calendar" + b";" * 50_000,  # in one line
+        b"Content-Type: text/calendar\r\n " + b"\r\n ".join([b";" * 80] * 625),  # folded
+    ],
+)
+def test_66_a_header_with_many_semicolons_is_not_parsed(
+    booked, key, lookups, db: Session, outbox: Outbox, header, caplog
+):
+    """Review of #67 by Luggias: Python's parser takes quadratic time on them (20 000 took 5 s), and
+    it ran before any check: one call within the old 1 MB could have kept the app busy for hours.
+    Here in the calendar part, not only at the top."""
+    _, ben, booking_id, _ = booked
+    raw = signed(message(outlook_ics(calendar.uid(booking_id))), key)
+    raw = raw.replace(b"Content-Type: text/calendar", header + b"\r\nX-Was: text/calendar", 1)
+    caplog.set_level(logging.INFO)
+    started = datetime.now(UTC)
+    assert ben.post(HOOK, json=hook(raw)).status_code == 200
+    assert datetime.now(UTC) - started < timedelta(seconds=1)
+    assert _outcomes(caplog) == ["Calendar reply: headers too long or too many"]
+    assert outbox.mails == [] and lookups == []
+
+
+def test_66_python_parses_a_bounded_number_of_short_headers():
+    """The worst case within the bounds: MAX_PARSED headers of MAX_HEADER characters, each a
+    Content-Type full of ';', is read quickly; one more header is not read."""
+    part = (
+        b"--b\r\nContent-Type: text/calendar" + b";" * (replies.MAX_HEADER - 30) + b"\r\n\r\nx\r\n"
+    )
+    top = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n"
+    started = datetime.now(UTC)
+    mail = replies.read(top + part * (replies.MAX_PARSED - 1) + b"--b--\r\n")
+    assert datetime.now(UTC) - started < timedelta(seconds=2)
+    assert mail.calendars == ["x"] * replies.MAX_PARTS
+    assert replies.read(top + part * replies.MAX_PARSED + b"--b--\r\n") == (
+        "headers too long or too many"
+    )
+    # nested comments make Python's parser recurse
+    assert replies.read(b"From: " + b"(" * 600 + b"\r\n\r\nx") == "headers too deep"
+
+
+@pytest.mark.parametrize("missing", [b"content-type", b"mime-version"])
+def test_66_a_signature_without_content_type_does_not_count(
+    booked, key, lookups, db: Session, outbox: Outbox, missing
+):
+    """Review of #67: a real mail of Ben as text/plain with the lines of a reply in it (a forward),
+    read as text/calendar once its Content-Type is replaced. Microsoft 365 signs Content-Type and
+    MIME-Version; a signature without them is not even looked up."""
+    _, ben, booking_id, _ = booked
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["From"] = f"Ben Beispiel <{BEN}>"
+    mail["Subject"] = "Fwd: Mock interview"
+    mail.set_content(outlook_ics(calendar.uid(booking_id)))
+    relabel = re.compile(rb"Content-Type: text/plain[^\r]*")
+    calendar_type = b"Content-Type: text/calendar; method=REPLY"
+    headers = [h for h in M365 if h != missing]
+    ben.post(
+        HOOK,
+        json=hook(
+            relabel.sub(calendar_type, signed(mail.as_bytes(), key, include_headers=headers))
+        ),
+    )
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False and lookups == []
+    # signed with them, the replaced Content-Type breaks the signature
+    ben.post(HOOK, json=hook(relabel.sub(calendar_type, signed(mail.as_bytes(), key))))
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False
+    assert lookups == [b"selector1._domainkey.student.unisg.ch."]
+
+
+def _forwarded(booking_id: int, how: str) -> bytes:
+    """A mail of Ben with a prepared reply in it, which he forwards: as a mail inline or attached,
+    or the .ics alone attached."""
+    ics = outlook_ics(calendar.uid(booking_id))
+    mail = EmailMessage(policy=policy.SMTP)
+    mail["From"] = f"Ben Beispiel <{BEN}>"
+    mail["Subject"] = "Fwd: Please have a look"
+    mail.set_content("See below.\n")
+    prepared = message_from_bytes(message(ics), policy=policy.SMTP)
+    if how == "forwarded inline":
+        part = MIMEPart(policy=policy.SMTP)
+        part.set_content(prepared)  # message/rfc822 without a disposition
+        mail.make_mixed()
+        mail.attach(part)
+    elif how == "forwarded as attachment":
+        mail.add_attachment(prepared)
+    else:
+        mail.add_attachment(ics.encode(), maintype="text", subtype="calendar", filename="x.ics")
+    return mail.as_bytes()
+
+
+@pytest.mark.parametrize("how", ["forwarded inline", "forwarded as attachment", ".ics attached"])
+def test_66_a_reply_in_a_forwarded_mail_or_an_attachment_does_not_count(
+    booked, key, lookups, db: Session, outbox: Outbox, how, caplog
+):
+    """Review of #67: signed by Ben's own server, with Content-Type, but not his answer: someone
+    sent him a prepared mail and he forwarded it. Only a text/calendar part of the mail itself
+    counts."""
+    _, ben, booking_id, _ = booked
+    caplog.set_level(logging.INFO)
+    ben.post(HOOK, json=hook(signed(_forwarded(booking_id, how), key)))
+    assert outbox.mails == [] and marks(db, booking_id)[0] is False
+    assert _outcomes(caplog) == ["Calendar reply: no reply"] and lookups == []
+
+
+def test_66_whether_the_dns_is_asked_does_not_tell_who_has_a_session(
     booked, key, lookups, db: Session, outbox: Outbox
+):
+    """Review of #67: with a signature of one's own (any selector), the DNS was asked only if the
+    booking was active and the address one of its students. Now the signature comes before the
+    database: the same lookups for all three."""
+    _, _, booking_id, _ = booked
+
+    def probe(uid: str, attendee: str) -> dict:
+        raw = signed(message(outlook_ics(uid, attendee=attendee), sender=attendee), key)
+        return hook(raw.replace(b"s=selector1", b"s=probe"))
+
+    client = TestClient(app)
+    client.post(HOOK, json=probe(calendar.uid(booking_id), BEN))  # Ben has this session
+    client.post(HOOK, json=probe(calendar.uid(booking_id + 1), BEN))  # no such booking
+    client.post(HOOK, json=probe(calendar.uid(booking_id), CARA))  # Cara is not in it
+    assert lookups == [b"probe._domainkey.student.unisg.ch."] * 3
+    assert outbox.mails == []
+
+
+def test_66_a_reply_of_an_address_outside_hsg_is_not_looked_up(
+    booked, key, lookups, db: Session, outbox: Outbox, caplog
+):
+    """FR-1: every account has an HSG address. So the domain whose key is asked is always HSG's,
+    never one the caller chose (evil.example publishes a valid key in these tests)."""
+    _, _, booking_id, _ = booked
+    other = "ben@evil.example"
+    raw = message(outlook_ics(calendar.uid(booking_id), attendee=other), sender=other)
+    caplog.set_level(logging.INFO)
+    TestClient(app).post(HOOK, json=hook(signed(raw, key, "evil.example")))
+    assert _outcomes(caplog) == ["Calendar reply: not an HSG address"] and lookups == []
+
+
+def test_66_a_reply_of_a_student_without_the_entry_is_dropped(
+    booked, key, lookups, db: Session, outbox: Outbox, caplog
 ):
     """Ben subscribed to his feed and turned invitations off: the entry was removed, so a decline
     of the old one says nothing."""
@@ -576,9 +721,10 @@ def test_66_a_reply_of_a_student_without_the_entry_is_dropped(
     ben.post("/api/calendar/feed")
     ben.put("/api/calendar/invitations", json={"invitations": False})
     outbox.mails.clear()
+    caplog.set_level(logging.INFO)
     ben.post(HOOK, json=decline(booking_id, key, sequence=0))
     assert outbox.mails == [] and marks(db, booking_id) == (False, False, False)
-    assert lookups == []  # dropped before DKIM, not only when marking
+    assert "Calendar reply: not an invited student" in caplog.messages
 
 
 def test_66_a_reply_after_a_cancellation_or_the_start_is_dropped(
@@ -626,11 +772,15 @@ def test_66_every_call_is_answered_200_also_when_reading_fails(
 
 
 def test_66_too_many_calls_or_a_body_too_large_are_not_read(
-    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, caplog
 ):
     _, ben, booking_id, _ = booked
+    caplog.set_level(logging.INFO)
     big = decline(booking_id, key) | {"html": "x" * replies.MAX_BODY}
     assert ben.post(HOOK, json=big).status_code == 200
+    # a real reply could be that large: worth seeing (review of #67, MAX_BODY now 128 KB)
+    [record] = [r for r in caplog.records if r.getMessage() == "Calendar reply: too large"]
+    assert record.levelno == logging.WARNING
     monkeypatch.setattr(rate_limit.calendar_replies, "limit", 2)  # this call and the one above
     assert ben.post(HOOK, json={}).status_code == 200
     assert ben.post(HOOK, json=decline(booking_id, key)).status_code == 200
@@ -650,7 +800,8 @@ def test_66_one_machine_cannot_use_up_the_calls_of_all(
     flood = {"X-Forwarded-For": "203.0.113.9"}
     for _ in range(3):
         assert ben.post(HOOK, json={}, headers=flood).status_code == 200
-    assert caplog.messages.count("Calendar reply: over the limit of its IP") == 2
+    refused = [r for r in caplog.records if r.getMessage().endswith("over the limit of its IP")]
+    assert [r.levelno for r in refused] == [logging.WARNING] * 2  # Forward Email's IP (review)
     forward_email = {"X-Forwarded-For": "198.51.100.7"}
     ben.post(HOOK, json=decline(booking_id, key), headers=forward_email)
     assert [m.to for m in outbox.mails] == [BEN]  # the refused calls did not count for all
@@ -810,13 +961,18 @@ def test_66_the_webhook_body_is_the_json_of_forward_email():
 def test_66_calendar_parts_are_read_within_their_limits():
     mail = EmailMessage(policy=policy.SMTP)
     mail.set_content("text")
+    mail.make_mixed()
     ics = outlook_ics("u")
-    mail.add_attachment(b"x" * (replies.MAX_ICS + 1), maintype="text", subtype="calendar")
-    mail.add_attachment(
-        ics.encode(), maintype="text", subtype="calendar", params={"charset": "no-such-charset"}
-    )
+
+    def inline(data: bytes, **params: str) -> None:
+        part = MIMEPart(policy=policy.SMTP)
+        part.set_content(data, maintype="text", subtype="calendar", params=params)
+        mail.attach(part)
+
+    inline(b"x" * (replies.MAX_ICS + 1))
+    inline(ics.encode(), charset="no-such-charset")
     for _ in range(replies.MAX_PARTS + 2):
-        mail.add_attachment(ics.encode(), maintype="application", subtype="ics")
+        inline(ics.encode())
     texts = replies.calendar_texts(mail)
     assert texts == [ics] * replies.MAX_PARTS  # too large: skipped; unknown charset: as UTF-8
 
@@ -828,11 +984,12 @@ def test_66_calendar_parts_are_read_within_their_limits():
         f"From: {BEN}, {CARA}\r\n",  # two addresses
         "From: Ben Beispiel\r\n",  # no address
         "",  # none
+        # an encoded word that spells Ben's address, no address (review of #67)
+        f"From: =?utf-8?b?{base64.b64encode(BEN.encode()).decode()}?=\r\n",
+        "From: undisclosed-recipients:;\r\n",  # a group without one
     ],
 )
 def test_66_the_sender_is_one_address_in_one_from_header(headers):
-    from email import message_from_bytes
-
     parsed = message_from_bytes(f"{headers}Subject: x\r\n\r\nbody".encode(), policy=policy.default)
     assert replies.sender(parsed) is None
 
@@ -865,20 +1022,22 @@ def test_66_a_mail_without_a_reply_is_dropped(booked, key, lookups, db: Session,
 def test_66_two_replies_at_the_same_moment_send_one_mail(
     booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, caplog
 ):
-    """Both pass the checks before the lock; the second finds the mark under it."""
+    """Both have a valid signature; the database is read only under the lock of the booking, so
+    the second finds the mark of the first."""
     _, ben, booking_id, _ = booked
-    check = replies.signed_by
+    lock = calendar.locked_booking
 
-    def other_reply_first(verifier, address: str) -> bool:
-        monkeypatch.setattr(replies, "signed_by", check)
+    def other_reply_first(session: Session, booking: int):
+        monkeypatch.setattr(calendar, "locked_booking", lock)
         ben.post(HOOK, json=decline(booking_id, key))  # the other one, while this one waits
-        return check(verifier, address)
+        return lock(session, booking)
 
-    monkeypatch.setattr(replies, "signed_by", other_reply_first)
+    monkeypatch.setattr(calendar, "locked_booking", other_reply_first)
     caplog.set_level(logging.INFO)
     ben.post(HOOK, json=decline(booking_id, key))
     assert len(outbox.mails) == 1
-    assert "Calendar reply: changed meanwhile" in caplog.messages
+    assert caplog.messages.count("Calendar reply: declined") == 1
+    assert "Calendar reply: declined before" in caplog.messages
 
 
 def test_66_a_decline_is_not_restored_after_a_later_version(booked, key, lookups, db: Session):

@@ -42,8 +42,6 @@ export function SessionPage() {
   const setup = useSetup(bookingId)
   // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
   const [dirty, setDirty] = useState(false)
-  // #66: the entry went out again, so the hint on the decline is gone (review of #67)
-  const [entrySent, setEntrySent] = useState(false)
 
   if (bookingId === null) {
     return (
@@ -90,12 +88,7 @@ export function SessionPage() {
           <PersonSummary prefix="With" person={data.partner} />
         </section>
         <Status setup={data} dirty={dirty} />
-        {data.editable && data.entry_declined && <DeclinedEntry setup={data} onSent={() => setEntrySent(true)} />}
-        {data.editable && !data.entry_declined && entrySent && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Sent. Check your inbox.
-          </p>
-        )}
+        {data.editable && <DeclinedEntry setup={data} />}
         {data.editable ? (
           <SetupForm setup={data} onDirty={setDirty} />
         ) : (
@@ -146,10 +139,19 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
 
 /**
  * #66: the student declined the calendar invitation (Outlook then removes the entry and its
- * reminder). The session still takes place; the entry can come again, once per decline.
+ * reminder). The session still takes place; the entry can come again, once per decline. Mounted
+ * also without a decline, so that the answer to the click stays once the hint is gone (review of
+ * #67: a callback of `mutate` is not called after its component is gone).
  */
-function DeclinedEntry({ setup, onSent }: { setup: Setup; onSent: () => void }) {
+function DeclinedEntry({ setup }: { setup: Setup }) {
   const again = useSendEntryAgain(setup.booking_id)
+  if (!setup.entry_declined) {
+    return again.isSuccess ? (
+      <p role="status" className="text-sm text-muted-foreground">
+        Sent. Check your inbox.
+      </p>
+    ) : null
+  }
   return (
     <div role="status" className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
       <p>
@@ -160,7 +162,7 @@ function DeclinedEntry({ setup, onSent }: { setup: Setup; onSent: () => void }) 
         size="sm"
         variant="outline"
         disabled={again.isPending}
-        onClick={() => again.mutate(undefined, { onSuccess: onSent })}
+        onClick={() => again.mutate(undefined)}
       >
         {again.isPending ? "Sending…" : "Add it to my calendar again"}
       </Button>

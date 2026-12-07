@@ -2159,3 +2159,36 @@ Test mit der Umschlagzeile), ganze Suite, ruff, Frontend `tsc` und `oxlint`.
 
 **Gelernt:** Prüft eine Bibliothek die Signatur und eine andere liest den Inhalt, muss die zweite genau das
 lesen, was die erste geprüft hat. Zwei Parser derselben Mail sind zwei Angriffsflächen.
+
+## 2026-12-07: Zweite Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die zweite Review (Änderungen verlangt): ein Aufruf hält die
+CPU stundenlang besetzt (quadratisches Parsen von `Content-Type`, blockierend), `Content-Type` muss nicht
+signiert sein (blockierend), dazu sechs weitere Punkte (From zweimal gelesen, Antwort in weitergeleiteter Mail,
+ein überlebender Mutant, Log-Stufe des IP-Limits, Timing-Orakel über den DNS, Rückmeldung im Frontend).
+
+**Was zurückkam:**
+- **Quadratisches Parsen:** nachgemessen (5 000, 10 000, 20 000 `;`: 0,3, 1,2, 4,8 s). Ein reines Längenlimit
+  reichte nicht: 64 MIME-Teile mit je 2000 Zeichen brauchten noch 3,5 s. Jetzt bricht eine eigene Policy das
+  Lesen ab, bevor Python parst: höchstens 30 geparste Header (`From`, `Content-Type`, …) zu je 1000 Zeichen,
+  schlimmster Fall unter einer halben Sekunde. Andere Header (die langen `X-MS-…` von Microsoft) bleiben
+  ungeparst, sonst fiele jede echte Antwort weg. Dabei gefunden: tief verschachtelte Kommentare im `From`
+  brachten Pythons Parser zu `RecursionError`; jetzt gefangen. `MAX_BODY` 128 KB.
+- **Content-Type signiert:** `From`, `Content-Type` und `MIME-Version` müssen in `h=` stehen. In einer
+  veröffentlichten Signatur von Exchange Online nachgesehen (c7solutions, Juni 2026); an einer echten
+  HSG-Antwort noch nicht geprüft (Runbook: was bei «not signed» zu tun ist). Der Test-Helfer signiert jetzt wie
+  Microsoft 365.
+- **Timing-Orakel:** Die Signatur kommt jetzt vor der Datenbank, und nur HSG-Adressen zählen (FR-1), also
+  fragt die App den DNS nur für die HSG. Die Datenbank wird danach einmal unter der Sperre geprüft; die
+  doppelte Prüfung («changed meanwhile») fällt weg.
+- Der Rest wie vorgeschlagen: `From` über `.addresses` ohne Fehler, nur eigene `text/calendar`-Teile (kein
+  Anhang, kein `message/*`), die vier Namen im Test ausgeschrieben, Warnung auch beim IP-Limit, bei zu grossen
+  Mails und zu vielen Headern, `DeclinedEntry` bleibt eingehängt (die Rückmeldung kommt aus dem Zustand der
+  Mutation statt aus einem Callback).
+
+**Geprüft (vom Agent):** 15 Gegenproben, je ein Test rot (ohne Grenzen dauerte der Test 46 s, bis seine
+Zeitgrenze fehlschlug), ganze Suite, ruff, Frontend `tsc` und `oxlint`. Nicht im Browser geprüft (eine zweite
+Session im selben Ordner).
+
+**Gelernt:** Ein Limit auf die Grösse begrenzt nicht die Zeit, wenn ein Parser quadratisch ist: Es braucht ein
+Limit pro Einheit, die er quadratisch verarbeitet, und eines auf ihre Anzahl.

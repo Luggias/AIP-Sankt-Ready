@@ -15,20 +15,26 @@ no harm.
 
 **Only the student's own mail server can make a reply count.** The webhook URL is public (it stands
 in the TXT record), and Forward Email signs webhooks only on a paid plan. A reply counts for one
-student only if all of this holds, in this order (the cheap checks first):
+student only if all of this holds, in this order:
 
-- the mail has an iCalendar part with METHOD:REPLY, one VEVENT and one ATTENDEE;
-- its UID is a booking of this app (``calendar.uid``), active and not started, and its SEQUENCE is
-  not higher than the last version sent;
-- the ATTENDEE is the address of one of the two students, who got the entry by mail;
-- the From header is that same address, and no header that says how to read the body comes twice;
-- the raw mail carries a valid DKIM signature of the domain of that address, or of a parent domain
-  (``student.unisg.ch`` signs as itself, Gmail as ``gmail.com``), which covers From and the whole
-  body (no ``l=``). Its key is looked up in DNS only now, and only for that domain.
+- the mail has a ``text/calendar`` part of its own (not in an attachment or a forwarded mail) with
+  METHOD:REPLY, one VEVENT and one ATTENDEE, and its UID has the form of a booking of this app
+  (``calendar.uid``);
+- the ATTENDEE is an HSG address (FR-1: every account has one), it declined, the From header is that
+  same address, and no header that says how to read the body comes twice;
+- the raw mail carries a valid DKIM signature of ``student.unisg.ch`` or of ``unisg.ch`` (HSG's
+  Microsoft 365 signs as the domain of the address), which covers From, Content-Type, MIME-Version
+  and the whole body (no ``l=``). Its key is looked up in DNS only now;
+- then, under the lock of the booking: it is active and not started, the ATTENDEE is one of its two
+  students and got the entry by mail, the SEQUENCE is not higher than the last version sent, and
+  the decline is not marked yet.
 
-These checks read the very headers and body that dkimpy verifies (``read``, review of #67 by
-Luggias): before, Python's email parser also ended a line at a bare CR, dkimpy only at LF, and one
-line in front of any mail that unisg.ch signed hid a From and a forged reply from the signature.
+Review of #67 by Luggias, twice: the checks read the very headers and body that dkimpy verifies
+(``read``; Python's email parser also ended a line at a bare CR, dkimpy only at LF). Python parses
+only a bounded number of short headers (``_Bounded``; its parser takes quadratic time on many
+``;``). The signature is checked before the database is asked, so whether the DNS is asked tells
+nothing about who has a session with whom; and it is always HSG's domain, never one of the caller's
+choosing.
 
 Every call is answered 200, also when it is dropped or fails: anything else makes Forward Email
 defer the mail, and after days the sender's server would bounce it (#46). NFR-5: nothing of the
@@ -44,25 +50,29 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from email import message_from_bytes, policy
+from email import message_from_bytes
 from email.message import Message
-from email.utils import getaddresses
+from email.policy import EmailPolicy
 
 import dkim
 from dkim.dnsplug import get_txt
 from dkim.util import InvalidTagValueList, parse_tag_value
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import release
 from app.models import Booking, BookingStatus, Slot
+from app.schemas import HSG_DOMAIN
 from app.services import calendar, rate_limit, rules
 from app.services.email import EmailSender, entry_declined_mail
 
 log = logging.getLogger(__name__)
 
-MAX_BODY = 1_000_000  # bytes of one webhook call; a reply with its invitation is a few KB
-MAX_PARTS = 5  # iCalendar parts of one mail that are read (Gmail sends two, Outlook one)
+# Bytes of one webhook call. Forward Email's JSON holds the mail more than once (raw, text, html,
+# headers); a reply from Microsoft 365 is some 20 KB, most of it headers (review of #67: 1 MB).
+MAX_BODY = 128_000
+MAX_HEADER = 1_000  # characters of one header that Python parses (PARSED), unfolded
+MAX_PARSED = 30  # such headers in one mail, in all its MIME parts; a reply has about 15
+MAX_PARTS = 5  # iCalendar parts of one mail that are read (Outlook sends one)
 MAX_ICS = 64_000  # bytes of one iCalendar part
 MAX_SIGNATURES = 3  # aligned DKIM signatures that are checked, each with a DNS lookup
 DNS_SECONDS = 5
@@ -73,6 +83,12 @@ LINE_END = re.compile(rb"\r\n|\r|\n")
 # Python reads the first of two, dkimpy verifies the last (from the bottom, RFC 6376, 5.4.2): one
 # put in front could make a signed body read as something else.
 ONCE = ("From", "Content-Type", "Content-Transfer-Encoding", "MIME-Version")
+# The headers that Python's parser reads: the reading below and its own (Content-Type, to find the
+# MIME parts). Only these are bounded; others, like Microsoft's long X-MS headers, stay unparsed.
+PARSED = frozenset(name.lower() for name in (*ONCE, "Content-Disposition"))
+# In h= of the signature: who sent it and how to read the body. A Content-Type that is not signed
+# could be replaced (review of #67); DKIM signs a missing header as empty, so none can be added.
+SIGNED = frozenset({b"from", b"content-type", b"mime-version"})
 
 
 @dataclass(frozen=True)
@@ -84,6 +100,38 @@ class Reply:
     sequence: int
     attendee: str
     partstat: str
+
+
+@dataclass(frozen=True)
+class Mail:
+    """What the checks need of one mail (``read``): the signatures (``verifier``), its iCalendar
+    parts as text, its sender and whether a header of ``ONCE`` comes twice."""
+
+    verifier: dkim.DKIM
+    calendars: list[str]
+    sender: str | None
+    doubled: bool
+
+
+class _TooMuch(ValueError):
+    """A header of ``PARSED`` is too long, or there are too many (``_Bounded``)."""
+
+
+class _Bounded(EmailPolicy):
+    """policy.default, but the reading stops at a header of ``PARSED`` longer than MAX_HEADER, or at
+    more than MAX_PARSED of them, in any MIME part, before Python parses it (review of #67 by
+    Luggias): its parser takes quadratic time on a Content-Type with many ``;`` (20 000 took 5 s),
+    also folded into short lines. One instance per mail: ``left`` counts down."""
+
+    left: list[int] | None = None
+
+    def header_source_parse(self, sourcelines: list[str]) -> tuple[str, str]:
+        name, value = super().header_source_parse(sourcelines)
+        if name.lower() in PARSED:
+            self.left[0] -= 1
+            if len(value) > MAX_HEADER or self.left[0] < 0:
+                raise _TooMuch(name)
+        return name, value
 
 
 def _property(line: str) -> tuple[str, dict[str, str], str] | None:
@@ -165,27 +213,44 @@ def raw_message(body: bytes) -> bytes | None:
     return LINE_END.sub(b"\r\n", raw.encode("utf-8", "replace"))
 
 
-def read(raw: bytes) -> tuple[dkim.DKIM, Message] | None:
-    """The mail as dkimpy splits it into headers and body, and as Python's email parser reads the
-    same headers and body: what the checks read is what the signature covers (review of #67).
-    None if dkimpy cannot split it."""
+def message_of(verifier: dkim.DKIM) -> Message:
+    """Python's reading of the headers and body that dkimpy split: what the checks read is what the
+    signature covers (review of #67). Bounded (``_Bounded``)."""
+    head = b"".join(name + b":" + value for name, value in verifier.headers)
+    bounded = _Bounded(left=[MAX_PARSED])
+    return message_from_bytes(head + b"\r\n" + verifier.body, policy=bounded)
+
+
+def read(raw: bytes) -> Mail | str:
+    """All that the checks read of the mail, in one place; or why it cannot be read."""
     try:
         verifier = dkim.DKIM(raw, timeout=DNS_SECONDS)
     except (dkim.DKIMException, IndexError):  # IndexError: the first line continues a header
-        return None
-    head = b"".join(name + b":" + value for name, value in verifier.headers)
-    return verifier, message_from_bytes(head + b"\r\n" + verifier.body, policy=policy.default)
+        return "no message"
+    try:
+        message = message_of(verifier)
+        return Mail(verifier, calendar_texts(message), sender(message), doubled(message))
+    except _TooMuch:
+        return "headers too long or too many"
+    except RecursionError:  # Python's parser on deeply nested comments in a header
+        return "headers too deep"
 
 
 def calendar_texts(message: Message) -> list[str]:
-    """The iCalendar parts of the mail, as text: Outlook sends ``text/calendar`` as an
-    alternative, Gmail adds the same as an ``application/ics`` attachment."""
-    texts = []
-    for part in message.walk():
-        if part.is_multipart() or part.get_content_type() not in (
-            "text/calendar",
-            "application/ics",
-        ):
+    """The iCalendar parts of the mail, as text: ``text/calendar`` in the mail itself, as Outlook
+    sends it (an alternative of the text). Not in an attachment and not in a mail inside it
+    (``message/*``, a forwarded one; review of #67): forwarding a prepared mail must not decline."""
+    texts: list[str] = []
+    parts = [message]
+    while parts and len(texts) < MAX_PARTS:
+        part = parts.pop(0)
+        inside = part.get_content_maintype() == "message"
+        if inside or part.get_content_disposition() == "attachment":
+            continue
+        if part.is_multipart():
+            parts[:0] = part.get_payload()  # in the order of the mail
+            continue
+        if part.get_content_type() != "text/calendar":
             continue
         payload = part.get_payload(decode=True) or b""
         if len(payload) > MAX_ICS:
@@ -194,20 +259,21 @@ def calendar_texts(message: Message) -> list[str]:
             texts.append(payload.decode(part.get_content_charset() or "utf-8", "replace"))
         except LookupError:  # an unknown charset
             texts.append(payload.decode("utf-8", "replace"))
-        if len(texts) == MAX_PARTS:
-            break
     return texts
 
 
 def sender(message: Message) -> str | None:
-    """The one address in the one From header, in lower case."""
+    """The one address in the one From header, in lower case, as Python's parser reads it and
+    without defects. Not the decoded text read again (review of #67): an encoded word that spells
+    an address is no address."""
     values = message.get_all("From") or []
     if len(values) != 1:
         return None
-    pairs = getaddresses([str(values[0])])
-    if len(pairs) != 1 or "@" not in pairs[0][1]:
+    header = values[0]
+    addresses = getattr(header, "addresses", ())
+    if header.defects or len(addresses) != 1 or "@" not in addresses[0].addr_spec:
         return None
-    return pairs[0][1].strip().lower()
+    return addresses[0].addr_spec.lower()
 
 
 def dns_txt(name: bytes, timeout: int = DNS_SECONDS) -> bytes | None:
@@ -223,8 +289,9 @@ def doubled(message: Message) -> bool:
 def signed_by(verifier: dkim.DKIM, address: str) -> bool:
     """A valid DKIM signature of the domain of ``address`` or of a parent domain (relaxed
     alignment as in DMARC, without the public suffix list: no key can be published for a domain
-    one does not own), which signs From and the whole body. Signatures of other domains are not
-    looked up at all, so nobody can make the app query a domain of their choosing.
+    one does not own), which signs the headers of ``SIGNED`` and the whole body. Signatures of
+    other domains are not looked up at all, so nobody can make the app query a domain of their
+    choosing.
     ``verifier``: the mail as ``read`` split it."""
     domain = address.rpartition("@")[2].rstrip(".").lower()
     signatures = [value for name, value in verifier.headers if name.lower() == b"dkim-signature"]
@@ -236,7 +303,7 @@ def signed_by(verifier: dkim.DKIM, address: str) -> bool:
             continue
         signer = tags.get(b"d", b"").decode("ascii", "replace").rstrip(".").lower()
         signed = {h.strip().lower() for h in tags.get(b"h", b"").split(b":")}
-        if b"l" in tags or b"from" not in signed or "." not in signer:
+        if b"l" in tags or not signed >= SIGNED or "." not in signer:
             continue
         if domain != signer and not domain.endswith("." + signer):
             continue
@@ -256,24 +323,49 @@ def handle(db: Session, mailer: EmailSender, body: bytes, now: datetime) -> str:
     and told), "declined, no mail" (marked, the mail was over its limits or failed) or why it was
     dropped. Nothing of the reply in it (NFR-5)."""
     raw = raw_message(body)
-    mail = None if raw is None else read(raw)
-    if mail is None:
+    if raw is None:
         return "no message"
-    verifier, message = mail
-    replies = [r for r in map(parse_reply, calendar_texts(message)) if r is not None]
+    mail = read(raw)
+    if isinstance(mail, str):
+        return mail
+    replies = [r for r in map(parse_reply, mail.calendars) if r is not None]
     if not replies:
         return "no reply"
     reply = replies[0]
     match = UID.fullmatch(reply.uid)
     if match is None or calendar.uid(int(match[1])) != reply.uid:
         return "not a booking"
-    booking_id = int(match[1])
-    row = db.execute(
-        select(Booking, Slot).join(Slot, Slot.id == Booking.slot_id).where(Booking.id == booking_id)
-    ).first()
-    if row is None or row.Booking.status != BookingStatus.ACTIVE or row.Slot.start <= now:
+    if not reply.attendee.endswith(HSG_DOMAIN):
+        return "not an HSG address"
+    if reply.partstat != "DECLINED":
+        return "not declined"
+    if mail.doubled:
+        return "header twice"
+    if mail.sender != reply.attendee:
+        return "other sender"
+    # Before the database (review of #67): whether the DNS is asked must not tell who has a session
+    # with whom. Nothing is held during the lookup (db.release).
+    release(db)
+    if not signed_by(mail.verifier, reply.attendee):
+        return "not signed"
+    booking = calendar.locked_booking(db, int(match[1]))
+    slot = None if booking is None else db.get(Slot, booking.slot_id)
+    outcome = _invited(db, booking, slot, reply, now)
+    if isinstance(outcome, str):
+        db.rollback()
+        return outcome
+    calendar.set_declined(booking, outcome, True)
+    db.commit()
+    return "declined" if _tell(db, mailer, booking, slot, outcome, now) else "declined, no mail"
+
+
+def _invited(
+    db: Session, booking: Booking | None, slot: Slot | None, reply: Reply, now: datetime
+) -> int | str:
+    """The student whose decline this is, or why it is none; under the lock of the booking, once
+    the signature is valid."""
+    if booking is None or booking.status != BookingStatus.ACTIVE or slot.start <= now:
         return "no active session"
-    booking, slot = row.Booking, row.Slot
     student = next(
         (
             s
@@ -286,29 +378,9 @@ def handle(db: Session, mailer: EmailSender, body: bytes, now: datetime) -> str:
         return "not an invited student"
     if reply.sequence > booking.calendar_sequence:
         return "unknown version"
-    if reply.partstat != "DECLINED":
-        return "not declined"
     if calendar.declined(booking, student):
         return "declined before"
-    if doubled(message):
-        return "header twice"
-    if sender(message) != reply.attendee:
-        return "other sender"
-    release(db)  # no connection held during the DNS lookup (db.release)
-    if not signed_by(verifier, reply.attendee):
-        return "not signed"
-    booking = calendar.locked_booking(db, booking_id)
-    if (
-        booking is None
-        or booking.status != BookingStatus.ACTIVE
-        or not calendar.has_entry(booking, student)
-        or calendar.declined(booking, student)
-    ):
-        db.rollback()  # cancelled, removed or told in the meantime
-        return "changed meanwhile"
-    calendar.set_declined(booking, student, True)
-    db.commit()
-    return "declined" if _tell(db, mailer, booking, slot, student, now) else "declined, no mail"
+    return student
 
 
 def _tell(

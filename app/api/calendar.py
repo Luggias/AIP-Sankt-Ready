@@ -386,6 +386,9 @@ def feed(token: Token, db: DbSession) -> Response:
     )
 
 
+WORTH_SEEING = ("declined", "over the limit", "too large", "headers too")
+
+
 async def _reply_body(request: Request) -> bytes | str:
     """The body of a webhook call, or why it is not read: over the calls an hour of its IP or of
     all (rate_limit.calendar_replies_by_ip, calendar_replies; counted before reading, the one
@@ -429,8 +432,9 @@ def calendar_reply(
             # #67 by Luggias)
             log.error("Reading a calendar reply failed: %s", type(error).__name__)
             outcome = "failed"
-    # only the outcome, nothing of the reply (NFR-5); a decline is rare and worth seeing, and so
-    # is a flood that keeps the replies of all out
-    worth_seeing = outcome.startswith("declined") or outcome == "over the limit of all calls"
-    log.log(logging.WARNING if worth_seeing else logging.INFO, "Calendar reply: %s", outcome)
+    # only the outcome, nothing of the reply (NFR-5); worth seeing: a decline (rare), and a limit
+    # that may have dropped a real one. Forward Email posts from a few IPs, so a flood by mail
+    # fills the limit of its IP, not the one of all (review of #67).
+    level = logging.WARNING if outcome.startswith(WORTH_SEEING) else logging.INFO
+    log.log(level, "Calendar reply: %s", outcome)
     return {}

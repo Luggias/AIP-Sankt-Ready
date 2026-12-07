@@ -59,8 +59,9 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
   bekommt eine Mail «Your mock interview with … still takes place» (absagen nur auf Sankt Ready, mit dem Preis
   nach FR-10), und die Session-Seite zeigt den Hinweis mit dem Knopf **«Add it to my calendar again»**
   (`POST /api/bookings/{id}/calendar-entry`: der Eintrag mit höherer `SEQUENCE`, auf den Limits der eigenen
-  Mails wie das Einschalten der Einladungen; danach «Sent. Check your inbox.»). «Angenommen», «Vielleicht» und alles andere wird verworfen wie
-  bisher. Eine Antwort storniert nie: Ein Klick im Kalender ist keine Absage nach FR-10.
+  Mails wie das Einschalten der Einladungen; danach «Sent. Check your inbox.»). «Angenommen», «Vielleicht»
+  und alles andere wird verworfen wie bisher. Eine Antwort storniert nie: Ein Klick im Kalender ist keine
+  Absage nach FR-10.
   - **Markierung:** `owner_declined`, `booker_declined` pro Buchung. `owner_invited`/`booker_invited` bleiben
     wahr, anders als im Issue vorgeschlagen: Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno
     muss ihn weiter entfernen (in Outlook findet die Absage nichts, das schadet nicht). Eine gefälschte Antwort
@@ -69,35 +70,53 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     Ab- oder Einschalten der Einladungen (`calendar.set_entry`). Geht die Mail nicht raus, bleibt die
     Markierung, solange keine neuere Version rausging (`calendar.restore_decline`, wie `release_entry`).
   - **Echtheit:** Die URL steht öffentlich im TXT-Eintrag, und Forward Email signiert Webhooks nur im bezahlten
-    Plan. Die App prüft darum die Mail selbst (`app/services/replies.py`): UID einer aktiven, noch nicht
-    begonnenen Buchung dieser App, `SEQUENCE` nicht höher als die letzte gesendete, genau ein `ATTENDEE` mit der
-    Adresse einer der beiden Personen, die den Eintrag per Mail hat, `From` dieselbe Adresse, und eine gültige
-    **DKIM-Signatur** der Domain dieser Adresse oder einer übergeordneten (`student.unisg.ch` signiert als sich
-    selbst, Schlüssel `selector1`/`selector2`, 1024 Bit), die `From` und den ganzen Text abdeckt (kein `l=`).
-    Den Schlüssel fragt die App erst nach allen anderen Prüfungen im DNS ab, nur für diese Domain und für
-    höchstens 3 Signaturen. Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie,
-    nur ihr Setup.
+    Plan. Die App prüft darum die Mail selbst (`app/services/replies.py`), in dieser Reihenfolge:
+    1. ein eigener `text/calendar`-Teil der Mail (nicht in einem Anhang und nicht in einer weitergeleiteten
+       Mail, `message/*`) mit `METHOD:REPLY`, einem Termin und genau einem `ATTENDEE`, die UID in der Form
+       einer Buchung dieser App;
+    2. `ATTENDEE` eine HSG-Adresse (FR-1: jedes Konto hat eine), «Abgelehnt», `From` dieselbe Adresse;
+    3. eine gültige **DKIM-Signatur** von `student.unisg.ch` oder `unisg.ch` (Microsoft 365 der HSG signiert
+       mit der Domain der Adresse, Schlüssel `selector1`/`selector2`, 1024 Bit) über `From`, `Content-Type`,
+       `MIME-Version` und den ganzen Text (kein `l=`). Microsoft 365 signiert
+       `From:Date:Subject:Message-ID:Content-Type:MIME-Version:…`; ein fehlender Header gilt bei DKIM als
+       leer signiert, also lässt sich auch keiner hinzufügen. Höchstens 3 Signaturen, je eine DNS-Abfrage;
+    4. erst dann die Datenbank, unter der Sperre der Buchung: aktiv und nicht begonnen, `ATTENDEE` eine der
+       beiden Personen mit Eintrag, `SEQUENCE` nicht höher als die letzte gesendete, noch nicht markiert.
+
+    Die Signatur kommt vor der Datenbank (Review von #67): Ob die App den DNS fragt, verrät so nicht, wer mit
+    wem eine Session hat, und gefragt wird immer nur die Domain der HSG. Eine Antwort auf eine ältere Version
+    zählt: Die Zeit einer Session ändert sich nie, nur ihr Setup.
   - **Dieselbe Mail für Prüfungen und Signatur** (Review von #67 durch Luggias): Pythons `email` beendet eine
     Zeile auch an einem einzelnen CR, dkimpy nur an LF. Eine Zeile vor einer beliebigen von `unisg.ch`
     signierten Mail (etwa einem Newsletter) versteckte so ein `From` und eine gefälschte Antwort vor der
     Signatur. Jetzt hat die Mail nur CRLF als Zeilenende, und die Prüfungen lesen genau die Header und den Text,
     die dkimpy prüft (`replies.read`). `From`, `Content-Type`, `Content-Transfer-Encoding` und `MIME-Version`
-    dürfen nur einmal vorkommen: Python liest den ersten, dkimpy prüft den letzten.
+    dürfen nur einmal vorkommen: Python liest den ersten, dkimpy prüft den letzten. `From` gilt nur, wie
+    Pythons Parser die Adresse liest und ohne Fehler (ein kodiertes Wort, das eine Adresse buchstabiert, ist
+    keine).
+  - **Begrenztes Parsen** (zweite Review von #67): Pythons Parser braucht für einen `Content-Type` mit vielen
+    `;` quadratische Zeit (20 000 brauchten 5 s, auch in kurze Zeilen gefaltet), und er lief vor allen
+    Prüfungen. Jetzt liest er höchstens 30 der Header, die er parst (`From`, `Content-Type`,
+    `Content-Transfer-Encoding`, `MIME-Version`, `Content-Disposition`), in allen MIME-Teilen zusammen, je
+    höchstens 1000 Zeichen; sonst bricht das Lesen ab, bevor er parst. Der schlimmste Fall darin dauert unter
+    einer halben Sekunde. Andere Header, wie die langen `X-MS-…` von Microsoft, parst er nicht.
   - **Weitergeleitete Mail:** Wer die HSG-Mail an Gmail weiterleitet und dort ablehnt, antwortet von der
-    privaten Adresse. Die App kennt sie nicht und verwirft die Antwort still («not an invited student»).
+    privaten Adresse. Die App kennt sie nicht und verwirft die Antwort still («not an HSG address»).
   - **Antwort immer 200**, auch bei Fehlern und Verworfenem: Sonst stellt Forward Email die Mail zurück, und
     nach Tagen käme sie als unzustellbar zurück (#46). Die Antwort verrät nichts über das Ergebnis.
-  - **Limits:** gelesen werden höchstens 100 Aufrufe pro Stunde und IP (`calendar_replies_by_ip`) und 300 für
-    alle (`calendar_replies`), höchstens 1 MB pro Aufruf. Zuerst pro IP (Review von #67): Eine Maschine kann die
-    Aufrufe aller nicht aufbrauchen; Forward Email schickt von wenigen Servern. Die Mail nach einer Ablehnung
+  - **Limits:** gelesen werden höchstens 100 Aufrufe pro Stunde und IP (`calendar_replies_by_ip`) und 300 für alle
+    (`calendar_replies`), höchstens 128 KB pro Aufruf (das JSON von Forward Email enthält die Mail mehrmals; eine
+    Antwort von Microsoft 365 hat etwa 20 KB, meist Header). Zuerst pro IP (Review von #67): Eine Maschine kann
+    die Aufrufe aller nicht aufbrauchen; Forward Email schickt von wenigen Servern. Die Mail nach einer Ablehnung
     kommt einmal pro erhaltenem Eintrag und zählt auf `mails_total`, `session_mails_total`,
     `student_session_mails_total`, `session_mails_by_sender`, höchstens 2 pro Person und Tag
     (`decline_mails_by_student`, Review von #67: Ablehnen, Knopf, wieder ablehnen) und 10 für alle
     (`decline_mails_total`). Über dem Limit bleibt die Markierung ohne Mail; die Seite zeigt sie trotzdem.
-  - **NFR-5:** Gespeichert wird nur die Markierung, geloggt nur das Ergebnis («Calendar reply: declined» und
-    «… over the limit of all calls» als Warnung, alles andere als Info), nie eine Adresse oder etwas aus der
-    Antwort. Scheitert das Lesen, steht nur der Typ des Fehlers im Log, kein Traceback (er könnte Header
-    zitieren).
+  - **NFR-5:** Gespeichert wird nur die Markierung, geloggt nur das Ergebnis, nie eine Adresse oder etwas aus der
+    Antwort. Als Warnung: «declined» und alles, was eine echte Ablehnung verworfen haben könnte (ein Limit der
+    Aufrufe, auch das pro IP, denn Forward Email schickt von wenigen Servern; zu gross; zu lange oder zu viele
+    Header); alles andere als Info. Scheitert das Lesen, steht nur der Typ des Fehlers im Log, kein Traceback (er
+    könnte Header zitieren).
   - **Nicht geparst mit icalendar:** Gelesen werden vier Eigenschaften einer Komponente mit einem kleinen Parser
     für Content Lines (RFC 5545, 3.1), linear in der Länge, ohne Wiederholungen aufzulösen.
 - **FR-31, Trennen:** Löscht den Link und alle belegten Zeiten. Die Fenster bleiben: Sie sind eigene Angaben,
