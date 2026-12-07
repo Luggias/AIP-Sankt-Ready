@@ -5,7 +5,8 @@ to send the entry again, and the student gets one mail that the session still ta
 for every existing booking: until now the replies were dropped (#46).
 
 Revision ID: e4a7c9d2f1b6
-Revises: 5b8e2c7d9f14 (was b3e8d1f4a6c2, then 3d3aa480ce63; #59, #60 and #61 came first on main)
+Revises: c5f2a9e7d3b1 (was b3e8d1f4a6c2, then 3d3aa480ce63, then 5b8e2c7d9f14; #59, #60, #61 and #68
+came first on main)
 Create Date: 2026-12-03 12:00:00
 
 """
@@ -17,7 +18,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = 'e4a7c9d2f1b6'
-down_revision: str | Sequence[str] | None = '5b8e2c7d9f14'
+down_revision: str | Sequence[str] | None = 'c5f2a9e7d3b1'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

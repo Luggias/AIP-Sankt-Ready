@@ -13,8 +13,25 @@ export interface Person {
   tracks: string[]
   languages: string[]
   target_firms: string[]
+  other_track?: string | null // #51: shown as "Other (Marketing)"
   scores?: Scores | null // FR-15: averages, null below 3 ratings
   ratings_count?: number | null // how many ratings the scores come from
+}
+
+/** #51: the card in the search shows more than a person elsewhere (app/schemas.py PersonCardOut). */
+export interface PersonCard extends Person {
+  semester: number
+  gpa: Gpa | null
+  internships_tier1: number
+  internships_tier2: number
+  internships_tier3: number
+  linkedin_url: string | null
+}
+
+/** A track as shown to people: "Other (Marketing)" with the text the student gave (#51). */
+export function trackLabel(track: string, otherTrack?: string | null): string {
+  const name = TRACKS.find((t) => t.value === track)?.label ?? track
+  return track === "other" && otherTrack ? `${name} (${otherTrack})` : name
 }
 
 export interface MySlot {
@@ -44,7 +61,7 @@ export interface FreeSlot {
 
 /** FR-6: a student who fits the search, with their free slots, earliest first. */
 export interface Match {
-  person: Person
+  person: PersonCard
   slots: FreeSlot[]
 }
 

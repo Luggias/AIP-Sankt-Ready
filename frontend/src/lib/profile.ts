@@ -52,8 +52,47 @@ export function validateAbout(p: ProfileDraft): ProfileErrors {
   return e
 }
 
+// #51, the rule of app/services/names.py is_a_track_name: a name, with digits, "&" and "/".
+export const OTHER_TRACK_MAX = 40
+const NOT_A_TRACK_NAME =
+  "Use letters, spaces and ' - & / for the track, at most 4 digits; a dot only at the end of a word."
+
+export function isATrackName(typed: string): boolean {
+  const text = typed.trim().split(/\s+/).join(" ").normalize("NFC")
+  // no phone number or code on the card: at most 4 digits in the whole text, at least one letter
+  if ((text.match(/[0-9]/g)?.length ?? 0) > 4 || !/\p{L}/u.test(text)) return false
+  return text.normalize("NFKC") === text && isAName(text.replace(/[0-9&/]/g, "a"))
+}
+
 export function validateGoals(p: ProfileDraft): ProfileErrors {
-  return p.tracks.length ? {} : { tracks: "Choose at least one track." }
+  const e: ProfileErrors = {}
+  if (!p.tracks.length) e.tracks = "Choose at least one track."
+  if (p.tracks.includes("other")) {
+    // as the server counts: spaces collapsed, NFC, code points (not UTF-16 units)
+    const text = (p.other_track ?? "").trim().split(/\s+/).join(" ").normalize("NFC")
+    if (!text) e.other_track = "Say which other track, e.g. Marketing."
+    else if ([...text].length > OTHER_TRACK_MAX) e.other_track = `At most ${OTHER_TRACK_MAX} characters.`
+    else if (!isATrackName(text)) e.other_track = NOT_A_TRACK_NAME
+  }
+  return e
+}
+
+// #51: a link to a LinkedIn profile, as app/services/linkedin.py accepts it; the server stores it
+// as https://www.linkedin.com/in/<name> and has the last word.
+const LINKEDIN = /^(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2}){3,100}\/?(?:[?#]\S*)?$/i
+
+const LINKEDIN_MAX = 400 // MAX_LENGTH of app/services/linkedin.py, of what is typed
+
+export function validateBackground(p: ProfileDraft): ProfileErrors {
+  const typed = (p.linkedin_url ?? "").trim()
+  // letters beyond ASCII ("jürg-müller") as the server stores them: UTF-8, %XX
+  // refused like the server does: any space (also beyond ASCII) and a lone half of a UTF-16 pair,
+  // which has no UTF-8 (encodeURIComponent would throw)
+  const unusable = /[\s\uD800-\uDFFF]/u.test(typed)
+  const link = unusable ? "" : typed.replace(/\P{ASCII}/gu, (c) => encodeURIComponent(c))
+  return typed && (unusable || [...typed].length > LINKEDIN_MAX || !LINKEDIN.test(link))
+    ? { linkedin_url: "Paste the link to your LinkedIn profile, e.g. https://www.linkedin.com/in/your-name." }
+    : {}
 }
 
 

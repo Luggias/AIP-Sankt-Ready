@@ -1,4 +1,4 @@
-"""Rate limits for login, e-mails and the CV upload (threat model of CS 2).
+"""Rate limits for login, e-mails, the CV upload and the search (threat model of CS 2).
 
 Two facts shape the limits (review of package B):
 
@@ -535,6 +535,12 @@ calendar_connects_by_student = RateLimiter(10, HOUR)
 # counts.
 call_tokens_by_student = RateLimiter(60, HOUR)
 
+# The search (FR-5) shows a card per match with GPA, semester, internships per tier and LinkedIn
+# (#51), up to 50 per call. Without a limit one account could go through all filters by script and
+# collect a table of everyone with a free slot (review CS 1 of #68). Each filter change is one
+# search; 300 an hour is far more than a person clicks, and stops a script after a few rounds.
+searches_by_student = RateLimiter(300, HOUR)
+
 ALL = [
     confirm_by_link,
     cv_requests_by_ip,
@@ -577,4 +583,5 @@ ALL = [
     decline_mails_total,
     calendar_connects_by_student,
     call_tokens_by_student,
+    searches_by_student,
 ]
