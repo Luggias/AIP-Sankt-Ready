@@ -362,6 +362,37 @@ def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
 
 
 @pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_54_a_database_with_the_first_version_of_the_migration_goes_down_and_up(monkeypatch):
+    """Approval of #61 by CS 2: the review of #61 added bookings.ended_by to this migration after
+    it had run on local databases, which then fail at every query on bookings. The way out the PR
+    names, `alembic downgrade 3e5fadf1234b` and `upgrade head`, works for them too: the first
+    version had everything but ended_by and its foreign key (git diff 06787b3)."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.begin() as db:  # the first version of the migration
+            db.execute(text("ALTER TABLE bookings DROP CONSTRAINT fk_bookings_ended_by_users"))
+            db.execute(text("ALTER TABLE bookings DROP COLUMN ended_by"))
+        command.downgrade(config, "3e5fadf1234b")
+        command.upgrade(config, "5b8e2c7d9f14")
+        with in_schema.connect() as db:
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings'"
+                )
+            ).all()
+            keys = db.scalars(
+                text(
+                    "SELECT constraint_name FROM information_schema.table_constraints "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings' "
+                    "AND constraint_type = 'FOREIGN KEY'"
+                )
+            ).all()
+        assert "ended_at" in columns and "ended_by" in columns
+        assert "fk_bookings_ended_by_users" in keys
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
 def test_a12_changes_to_a_frozen_setup_and_joins_to_the_call_come_and_go(monkeypatch):
     """A12: one waiting change per session and one join per student and session; both tables
     start empty and are dropped again on the way down."""
