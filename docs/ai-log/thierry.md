@@ -2462,3 +2462,28 @@ Model, Wettlauf zwischen Token und Meldung, Blacklist zu oft «vorläufig», Tes
   umbrochen, alter Betreff) und 2 auf Postgres (Bewertung ohne Sperre, Slot aus dem Join der Sperre).
 - Im Eintrag zur Review von #60 stand «mit `grep -P` geprüft»; das grep von macOS kennt `-P` nicht, geprüft hatte
   ich mit einem kleinen Python-Skript. Dort korrigiert.
+
+## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #59 approved, mit drei Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Migrationstest:** Auf Postgres löscht `DROP COLUMN track` den Constraint mit, die Prüfung «Constraint weg»
+  konnte also nicht rot werden; sie fällt weg. Neu nimmt ein Slot jeden Track aus `domain.types.Track` an und
+  lehnt `admin` ab, nach dem ersten Upgrade und nach Downgrade und Upgrade (`check_tracks`).
+- **«Published N slots» bleibt stehen:** Ein Klick auf «Show free slots» leert die Rückmeldung und die Auswahl
+  (`submittedAt` der Mutation, Zustand beim Rendern angepasst). Nach dem Veröffentlichen bleibt sie wie bisher.
+- **Screenreader:** `Choices` verbindet Hinweis und Fehler über `aria-describedby` mit der Gruppe (wie `Field`).
+  Die letzte gewählte Sprache ist `aria-disabled` statt `disabled`, also per Tastatur erreichbar, und ein Klick
+  ändert nichts. Die Region `role="status"` ist immer eingehängt, leer mit `sr-only` (keine leere Zeile im Grid).
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben zum Migrationstest, beide rot: `TRACKS` ohne `'other'` (IntegrityError beim Einfügen) und ohne
+  `create_check_constraint` («DID NOT RAISE»). Auf dem lokalen Postgres grün.
+- Im Browser mit einem Testkonto in einer eigenen, danach gelöschten Datenbank: Hinweis bei Track und Sprachen über
+  `aria-describedby`; die letzte Sprache hat `aria-disabled`, bekommt den Fokus, Klick und Leertaste ändern
+  nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
+  slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
+- ruff, oxlint und `tsc` sauber.
