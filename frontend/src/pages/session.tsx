@@ -77,7 +77,14 @@ export function SessionPage() {
         {data.online && data.video_call && <OpenCall setup={data} />}
         <section aria-label="When and with whom" className="grid gap-1">
           <p className="text-sm text-muted-foreground">{formatDay(data.start)}</p>
-          <SessionTime start={data.start} minutes={data.duration_minutes} format={data.format} online={data.online} />
+          <SessionTime
+            start={data.start}
+            minutes={data.duration_minutes}
+            format={data.format}
+            online={data.online}
+            track={data.track}
+            languages={data.languages}
+          />
           {data.online && data.location.startsWith("https://") && (
             <p className="text-sm">
               <MeetingLink href={data.location} />

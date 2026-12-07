@@ -6,7 +6,10 @@ merged, and `alembic upgrade head` then stops the CI and the start of the contai
 branch merged later sets its `down_revision` to the head of the other one.
 """
 
+import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -15,9 +18,11 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, make_url, text
+from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
+from domain.types import Track
 
 ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
@@ -33,19 +38,8 @@ def test_the_migrations_have_exactly_one_head():
 def test_35_the_migration_pays_ahead_for_bookings_reminded_before_it(monkeypatch):
     """Fourth review of PR #35 by CS 2: no test found a change to this payment. Bookings reminded
     before b3e8d1f4a6c2 paid for their reminders only; the migration pays their two cancellations
-    ahead, for the hour of the deadline, on mails and session_mails. Run in a schema of its own,
-    from 7a1c4e9b2f30 up, so the schema of the other tests stays as it is."""
-    schema = f"migration_{uuid4().hex[:8]}"
-    admin = create_engine(POSTGRES_URL)
-    with admin.begin() as connection:
-        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
-    url = make_url(POSTGRES_URL).update_query_dict({"options": f"-csearch_path={schema}"})
-    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
-    get_settings.cache_clear()  # migrations/env.py reads the URL from the settings
-    config = Config()  # no alembic.ini: its logging setup would mute the loggers of other tests
-    config.set_main_option("script_location", str(ROOT / "migrations"))
-    in_schema = create_engine(url)
-    try:
+    ahead, for the hour of the deadline, on mails and session_mails. From 7a1c4e9b2f30 up."""
+    with own_schema(monkeypatch) as (config, in_schema):
         command.upgrade(config, "7a1c4e9b2f30")
         start = (datetime.now(UTC) + timedelta(days=2)).replace(minute=30, second=0, microsecond=0)
         with in_schema.begin() as db:
@@ -85,6 +79,136 @@ def test_35_the_migration_pays_ahead_for_bookings_reminded_before_it(monkeypatch
             rows = set(db.execute(text("SELECT name, hour, n FROM rate_counts")).all())
         deadline = (start - timedelta(hours=24)).replace(minute=0)
         assert rows == {("mails", deadline, 2), ("session_mails", deadline, 2)}
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_49_slots_from_before_get_the_profiles_languages_and_its_only_track(monkeypatch):
+    """#49: existing slots get the languages of their owner's profile, and its track if it has only
+    one. With several the track stays empty, and the search checks the profile as before.
+
+    Review CS 2 of #59: deleted and booked slots get them too (the overview and the rating show
+    them), and the downgrade takes both columns away and keeps every slot and booking; the
+    migration runs up again afterwards. Approval of #59: the check takes every track of the code
+    and refuses any other, after the first upgrade and after down and up again (dropping the
+    column drops the constraint on Postgres, so only an insert shows that the upgrade made it)."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "b3e8d1f4a6c2")
+        start = datetime.now(UTC) + timedelta(days=2)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            for student, tracks, languages in (
+                (anna, ["consulting"], ["de", "en"]),
+                (ben, ["law", "consulting"], ["en"]),
+            ):
+                db.execute(
+                    text(
+                        "INSERT INTO profiles (student_id, name, programme, semester, tracks, "
+                        "languages, internships_tier1, internships_tier2, internships_tier3, "
+                        "internship_firms, target_firms) VALUES (:id, 'X', 'BWL', 3, "
+                        "CAST(:tracks AS jsonb), CAST(:languages AS jsonb), 0, 0, 0, '[]', '[]')"
+                    ),
+                    {
+                        "id": student,
+                        "tracks": json.dumps(tracks),
+                        "languages": json.dumps(languages),
+                    },
+                )
+            slots = {
+                name: db.scalar(
+                    text(
+                        "INSERT INTO slots (owner_id, start, duration_minutes, format, online, "
+                        "deleted_at) VALUES (:owner, :start, 90, 'case_study', true, :deleted) "
+                        "RETURNING id"
+                    ),
+                    {
+                        "owner": owner,
+                        "start": start + timedelta(hours=hours),
+                        "deleted": datetime.now(UTC) if name == "deleted" else None,
+                    },
+                )
+                for name, owner, hours in (
+                    ("free", anna, 0),
+                    ("deleted", anna, 3),
+                    ("booked", anna, 6),
+                    ("several tracks", ben, 0),
+                )
+            }
+            db.execute(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active')"
+                ),
+                {"slot": slots["booked"], "ben": ben},
+            )
+        command.upgrade(config, "3d3aa480ce63")
+        with in_schema.connect() as db:
+            rows = db.execute(text("SELECT id, track, languages FROM slots")).all()
+        consulting = ("consulting", ["de", "en"])
+        assert {slot: (track, languages) for slot, track, languages in rows} == {
+            slots["free"]: consulting,
+            slots["deleted"]: consulting,
+            slots["booked"]: consulting,
+            slots["several tracks"]: (None, ["en"]),
+        }
+        checked = check_tracks(in_schema, anna, start)
+
+        command.downgrade(config, "b3e8d1f4a6c2")
+        with in_schema.connect() as db:
+            columns = set(
+                db.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = 'slots'"
+                    )
+                )
+            )
+            kept = set(db.scalars(text("SELECT id FROM slots")))
+            booking = db.execute(text("SELECT slot_id, status FROM bookings")).one()
+        assert not {"track", "languages"} & columns
+        assert kept == set(slots.values()) | checked
+        assert tuple(booking) == (slots["booked"], "active")
+        command.upgrade(config, "3d3aa480ce63")
+        check_tracks(in_schema, anna, start + timedelta(days=1))
+
+
+def check_tracks(engine: Engine, owner: int, start: datetime) -> set[int]:
+    """#49, approval of #59: a slot takes every track of the code and no other one. Returns the
+    slots it inserted."""
+    insert = text(
+        "INSERT INTO slots (owner_id, start, duration_minutes, format, online, track) "
+        "VALUES (:owner, :start, 90, 'case_study', true, :track) RETURNING id"
+    )
+    made = set()
+    with engine.begin() as db:
+        for i, track in enumerate(Track):
+            at = start + timedelta(hours=10 + i)
+            made.add(db.scalar(insert, {"owner": owner, "start": at, "track": track.value}))
+    with pytest.raises(IntegrityError, match="ck_slots_slot_track"), engine.begin() as db:
+        db.execute(insert, {"owner": owner, "start": start + timedelta(hours=30), "track": "admin"})
+    return made
+
+
+@contextmanager
+def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
+    """A schema of its own for the test of one migration, so the schema of the other tests stays
+    as it is: the alembic config and an engine for that schema, dropped afterwards."""
+    schema = f"migration_{uuid4().hex[:8]}"
+    admin = create_engine(POSTGRES_URL)
+    with admin.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    url = make_url(POSTGRES_URL).update_query_dict({"options": f"-csearch_path={schema}"})
+    monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+    get_settings.cache_clear()  # migrations/env.py reads the URL from the settings
+    config = Config()  # no alembic.ini: its logging setup would mute the loggers of other tests
+    config.set_main_option("script_location", str(ROOT / "migrations"))
+    in_schema = create_engine(url)
+    try:
+        yield config, in_schema
     finally:
         in_schema.dispose()
         get_settings.cache_clear()

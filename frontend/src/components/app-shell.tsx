@@ -1,7 +1,8 @@
 import type { ReactNode } from "react"
 
 import { SiteHeader } from "@/components/site-header"
-import type { Format } from "@/lib/auth"
+import type { Format, Track } from "@/lib/auth"
+import { languageName } from "@/lib/languages"
 import { formatScore, SCORE_FIELDS, type Scores } from "@/lib/ratings"
 import { label, type Person } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
@@ -32,24 +33,33 @@ export function EmptyState({ title, children }: { title: string; children: React
 /**
  * When a session takes place, in the viewer's time zone. For a viewer outside St. Gallen
  * (exchange semester), the St. Gallen time follows, because the partner is usually there.
+ * Since #49 also the track and the languages of the slot; slots published before have neither.
  */
 export function SessionTime({
   start,
   minutes,
   format,
   online,
+  track = null,
+  languages = [],
 }: {
   start: string
   minutes: number
   format: Format
   online: boolean
+  track?: Track | null
+  languages?: string[]
 }) {
+  const details = [
+    label(format),
+    track && label(track),
+    languages.map(languageName).join(", "),
+    online ? "Online" : "In person",
+  ]
   return (
     <p className="text-lg tabular-nums">
       {formatTimeRange(start, minutes)}
-      <span className="ml-3 text-sm text-muted-foreground">
-        {label(format)} · {online ? "Online" : "In person"}
-      </span>
+      <span className="ml-3 text-sm text-muted-foreground">{details.filter(Boolean).join(" · ")}</span>
       {isAbroad && (
         <span className="mt-0.5 block text-sm text-muted-foreground">
           {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}

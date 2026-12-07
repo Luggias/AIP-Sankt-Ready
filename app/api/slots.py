@@ -4,7 +4,8 @@ Rules for publishing [CS 1, confirmed in Session 2]: the start lies in the futur
 before: people may meet in person or only need the link) and at most 90 days ahead, on a quarter
 hour; one format per slot with a duration that fits it (domain.types.DURATIONS); a slot must not
 clash with the student's own slots or with sessions they booked; at most 30 open slots per
-student.
+student. Since #49 (weekly of 2.12.2026) a slot is for one track of the student's profile and for
+some of its languages (topic below); the search compares these instead of the profile.
 
 Concurrency: publishing and booking first lock the student's own row (`lock_student`), so two
 requests of the same person (a double click) run one after the other and the clash check
@@ -22,6 +23,7 @@ from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
 from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
 from app.services import busy, rules
+from domain.types import Track
 
 router = APIRouter(tags=["slots"], route_class=ReleasingRoute)
 
@@ -47,6 +49,26 @@ def person(
         scores=scores,
         ratings_count=count if scores else None,
     )
+
+
+def topic(body: SlotIn, profile: Profile | None) -> tuple[Track, list[str]]:
+    """#49: the track and languages of a new slot, checked against the profile, as the form
+    offers them. Left out: the only track of the profile (the form preselects it) and all of its
+    languages (the form selects them all)."""
+    if profile is None:
+        raise HTTPException(CONFLICT, "Create your profile first.")
+    tracks = [Track(t) for t in profile.tracks]
+    track = body.track
+    if track is None:
+        if len(tracks) != 1:
+            raise HTTPException(INVALID, "Choose the track this slot is for.")
+        track = tracks[0]
+    if track not in tracks:
+        raise HTTPException(INVALID, "Choose one of the tracks in your profile.")
+    languages = profile.languages if body.languages is None else body.languages
+    if not set(languages) <= set(profile.languages):
+        raise HTTPException(INVALID, "Choose languages from your profile.")
+    return track, list(languages)
 
 
 def _end(slot: Slot) -> datetime:
@@ -109,6 +131,8 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             duration_minutes=slot.duration_minutes,
             # A setup decides online or in person, as in the overview (review of PR #8).
             online=slot.online if setup_online is None else setup_online,
+            track=slot.track,
+            languages=slot.languages,
             booked=booking is not None,
             booked_by=person(profile) if profile else None,
             calendar_clash=slot.id in clashes,
@@ -131,6 +155,7 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         raise HTTPException(INVALID, "Choose a start on the quarter hour.")
     if user.id in rules.suspended_students(db, now):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot publish.")
+    track, languages = topic(body, db.get(Profile, user.id))
 
     lock_student(db, user.id)
     open_slots = db.scalar(
@@ -150,6 +175,8 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         start=start,
         format=body.format,
         duration_minutes=body.duration_minutes,
+        track=track,
+        languages=languages,
         online=body.online,
     )
     db.add(slot)
@@ -160,6 +187,8 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         format=slot.format,
         duration_minutes=slot.duration_minutes,
         online=slot.online,
+        track=slot.track,
+        languages=slot.languages,
         booked=False,
     )
 

@@ -1,8 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
-import type { Format, Gpa, Track } from "@/lib/auth"
+import { type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 export interface Person {
@@ -20,6 +21,8 @@ export interface MySlot {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   booked: boolean
@@ -32,6 +35,8 @@ export interface FreeSlot {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   calendar_busy: boolean // my connected calendar is busy then (next four weeks only)
@@ -64,6 +69,8 @@ export interface Session {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   role: "booker" | "owner"
@@ -103,6 +110,8 @@ export interface Setup extends SetupFields {
   booking_id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
@@ -150,23 +159,63 @@ export function useSearch(criteria: Criteria | undefined) {
 export const useOverview = () =>
   useQuery({ queryKey: keys.overview, queryFn: () => api<Overview>("/overview") })
 
-/** After any change, everything that shows slots or sessions is fetched again. */
+/**
+ * After any change, everything that shows slots or sessions is fetched again, also the proposals
+ * from the calendar (FR-33): they leave out the times of one's slots and sessions, and since #49
+ * they are on the same page as the form.
+ */
 function useRefresh() {
   const client = useQueryClient()
   return () => {
     client.invalidateQueries({ queryKey: ["slots"] })
     client.invalidateQueries({ queryKey: keys.overview })
+    client.invalidateQueries({ queryKey: ["proposals"] })
   }
 }
 
 export function usePublishSlot() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: (body: { start: string; format: Format; duration_minutes: number; online: boolean }) =>
+    mutationFn: (body: {
+      start: string
+      format: Format
+      duration_minutes: number
+      online: boolean
+      track: Track // #49: one of the profile's tracks
+      languages: string[] // #49: some of the profile's languages, at least one
+    }) =>
       api<MySlot>("/slots", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: refresh,
   })
 }
+
+/**
+ * #49 (weekly of 2.12.2026): what a slot is for, chosen from the profile. Exactly one track,
+ * preselected when the profile has only one; the languages the session can be held in, all of the
+ * profile's preselected and at least one. The server checks both against the profile again.
+ *
+ * Only the student's changes are kept, the rest follows the profile: it may still be loading, or
+ * change in another tab.
+ */
+export function useSlotTopic() {
+  const profile = useMe().data?.profile
+  const tracks = profile?.tracks ?? []
+  const all = profile?.languages ?? []
+  const [picked, setPicked] = useState<Track>()
+  const [dropped, setDropped] = useState<string[]>([])
+  const track = picked && tracks.includes(picked) ? picked : tracks.length === 1 ? tracks[0] : undefined
+  const kept = all.filter((l) => !dropped.includes(l))
+  return {
+    tracks,
+    all,
+    track,
+    languages: kept.length ? kept : all,
+    setTrack: setPicked,
+    setLanguages: (next: string[]) => setDropped(all.filter((l) => !next.includes(l))),
+  }
+}
+
+export type SlotTopic = ReturnType<typeof useSlotTopic>
 
 export function useDeleteSlot() {
   const refresh = useRefresh()

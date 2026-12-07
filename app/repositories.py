@@ -95,7 +95,10 @@ def owners_not_bookable(db: Session, student_id: int, now: datetime) -> set[int]
 
 
 def to_domain_slot(slot: Slot, booked: bool) -> d.Slot:
-    """`booked` is derived: a slot is booked while it has an active booking."""
+    """`booked` is derived: a slot is booked while it has an active booking. Track and languages
+    (#49) go to BWL 1's find_partners (#56): the track as a Track (the column gives one; a text
+    would never equal it), the languages as a frozenset (the JSON column gives a list, and the
+    frozen Slot must stay hashable). A slot from before #49 has None and an empty set."""
     return d.Slot(
         slot_id=slot.id,
         owner_id=slot.owner_id,
@@ -104,6 +107,8 @@ def to_domain_slot(slot: Slot, booked: bool) -> d.Slot:
         format=slot.format,
         online=slot.online,
         booked=booked,
+        track=slot.track,
+        languages=frozenset(slot.languages or ()),
     )
 
 
