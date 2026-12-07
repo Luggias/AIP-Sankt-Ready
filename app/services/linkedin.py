@@ -13,7 +13,8 @@ only those letters are encoded. "/IN/" counts as "/in/".
 import re
 from urllib.parse import quote, urlsplit
 
-MAX_LENGTH = 300  # of what is typed; the stored link is at most about 330 characters
+MAX_LENGTH = 400  # of what is typed; above the longest stored link (28 + 100 × "%XX" = 328),
+# so a stored link is always accepted again when the profile is saved (#68 review)
 _HOST = re.compile(r"(?:[a-z]{2,3}\.)?linkedin\.com")
 # LinkedIn's custom names: 3 to 100 letters, digits and hyphens; older ones have "_" too.
 _NAME = re.compile(r"(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2}){3,100}")
@@ -25,6 +26,8 @@ def normalize(typed: str) -> str | None:
     """The link in its one form, or None if it is no link to a LinkedIn profile."""
     text = typed.strip()
     if not text or len(text) > MAX_LENGTH or any(c.isspace() for c in text):
+        return None
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in text):  # half of a UTF-16 pair: no UTF-8 for quote
         return None
     if not _SCHEME.match(text):
         text = "https://" + text

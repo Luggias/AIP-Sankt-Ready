@@ -5,7 +5,7 @@ import { Choices, Field } from "@/components/form"
 import type { Gpa, ProfileDraft } from "@/lib/auth"
 import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
-import { GPAS, OTHER_TRACK_MAX } from "@/lib/profile"
+import { GPAS } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /*
@@ -105,7 +105,6 @@ export function GoalFields({ profile, update, err }: FieldsProps) {
         <Field
           label="Which other track?"
           placeholder="e.g. Marketing"
-          maxLength={OTHER_TRACK_MAX}
           className="max-w-sm"
           value={profile.other_track ?? ""}
           error={err("other_track")}

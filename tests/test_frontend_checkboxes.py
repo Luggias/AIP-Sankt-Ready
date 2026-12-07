@@ -17,7 +17,7 @@ EXEMPT = {("components/form.tsx", 'type={multiple ? "checkbox"')}
 
 def native_checkboxes(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
-    where = str(path.relative_to(SRC))
+    where = path.relative_to(SRC).as_posix()
     return [
         f"{where}:{text.count(chr(10), 0, found.start()) + 1}"
         for found in NATIVE.finditer(text)

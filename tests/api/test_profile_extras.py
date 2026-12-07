@@ -66,6 +66,19 @@ def test_51_a_percent_encoded_name_is_kept():
     )
 
 
+def test_51_the_longest_stored_link_is_accepted_again():
+    # 50 letters beyond ASCII (two %XX each): 328 characters once stored, and a later save
+    # sends those 328 back (#68 review)
+    stored = linkedin.normalize("linkedin.com/in/" + "ü" * 50)
+    assert stored is not None and len(stored) == 328
+    assert linkedin.normalize(stored) == stored
+
+
+def test_51_half_a_utf16_pair_is_refused_not_an_error():
+    assert linkedin.normalize("linkedin.com/in/anna\ud800muster") is None
+    assert linkedin.normalize("linkedin.com/in/anna-muster?x=\udc00") is None
+
+
 @pytest.mark.parametrize(
     "typed",
     [
