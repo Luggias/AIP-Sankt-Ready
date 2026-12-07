@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 import app.models as m
 from app.schemas import NOT_A_TRACK_NAME, ProfileOut
-from app.services import linkedin, names
+from app.services import linkedin, names, rate_limit
 from app.services.cv import CvSuggestions, clean
 from tests.api.conftest import PROFILE, Outbox, sign_up
 from tests.api.test_search import BASE, publish, student
@@ -111,7 +111,9 @@ def test_51_a_link_to_another_site_is_refused(anna: TestClient):
 # --- "Other" --------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["Marketing", "M&A", "Tech/Product", "Web3", "Asset Management"])
+@pytest.mark.parametrize(
+    "text", ["Marketing", "M&A", "Tech/Product", "Web3", "Asset Management", "M&A 2027", "Big4"]
+)
 def test_51_the_text_to_other_allows_digits_ampersand_and_slash(text: str):
     assert names.is_a_track_name(text)
 
@@ -120,6 +122,24 @@ def test_51_the_text_to_other_allows_digits_ampersand_and_slash(text: str):
     "text", ["evil.ch", "see https://x", "a:b", "Ｍarketing", "x​y", "50%", "a@b"]
 )
 def test_51_the_text_to_other_makes_no_link(text: str):
+    assert not names.is_a_track_name(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "WhatsApp 0791234567",
+        "Code 123456",
+        "Call 079 123 45 67",
+        "1",
+        "2027",
+        "&&&",
+        "///",
+        "1 & 2",
+    ],
+)
+def test_51_the_text_to_other_holds_no_number_and_has_a_letter(text: str):
+    """Review CS 1 of #68: at most 4 digits (in the whole text: groups too), a letter."""
     assert not names.is_a_track_name(text)
 
 
@@ -213,6 +233,20 @@ def test_51_the_search_shows_the_card(anna: TestClient, outbox: Outbox):
     tiers = [person[f"internships_tier{i}"] for i in (1, 2, 3)]
     assert sum(tiers) == 3
     assert "internship_firms" not in person
+
+
+def test_68_the_search_has_a_limit_per_person(
+    anna: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+):
+    """Review CS 1 of #68: no table of all cards by script. Counted per person, not per IP."""
+    monkeypatch.setattr(rate_limit.searches_by_student, "limit", 2)
+    ben = student(outbox, "Ben Beispiel")
+    for _ in range(2):
+        assert anna.get("/api/search", params=BASE).status_code == 200
+    refused = anna.get("/api/search", params=BASE)
+    assert refused.status_code == 429
+    assert "Too many searches" in refused.text
+    assert ben.get("/api/search", params=BASE).status_code == 200  # Ben has his own count
 
 
 def test_51_other_answers_keep_person_out(anna: TestClient, outbox: Outbox):

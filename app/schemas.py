@@ -64,7 +64,8 @@ NOT_A_NAME = (
 # #51: the text to the track "Other", the rule of a name with digits, "&" and "/" (names.py).
 OTHER_TRACK_MAX = 40
 NOT_A_TRACK_NAME = (
-    "Use only letters, digits, spaces and ' - & / for the track; a dot only at the end of a word."
+    "Use letters, spaces and ' - & / for the track, at most 4 digits; a dot only at the end of a"
+    " word."
 )
 
 

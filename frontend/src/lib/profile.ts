@@ -54,10 +54,13 @@ export function validateAbout(p: ProfileDraft): ProfileErrors {
 
 // #51, the rule of app/services/names.py is_a_track_name: a name, with digits, "&" and "/".
 export const OTHER_TRACK_MAX = 40
-const NOT_A_TRACK_NAME = "Use only letters, digits, spaces and ' - & / for the track; a dot only at the end of a word."
+const NOT_A_TRACK_NAME =
+  "Use letters, spaces and ' - & / for the track, at most 4 digits; a dot only at the end of a word."
 
 export function isATrackName(typed: string): boolean {
   const text = typed.trim().split(/\s+/).join(" ").normalize("NFC")
+  // no phone number or code on the card: at most 4 digits in the whole text, at least one letter
+  if ((text.match(/[0-9]/g)?.length ?? 0) > 4 || !/\p{L}/u.test(text)) return false
   return text.normalize("NFKC") === text && isAName(text.replace(/[0-9&/]/g, "a"))
 }
 

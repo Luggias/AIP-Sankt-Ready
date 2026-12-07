@@ -22,7 +22,7 @@ at 30 open slots each (1500) it does not come to that (review CS 2 of #59).
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.api.slots import card
@@ -31,7 +31,7 @@ from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
 from app.repositories import owners_not_bookable, to_domain_profile, to_domain_slot
 from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
-from app.services import busy, rules
+from app.services import busy, rate_limit, rules
 from domain.matching import Criteria
 
 router = APIRouter(tags=["search"], route_class=ReleasingRoute)
@@ -42,6 +42,11 @@ MAX_CANDIDATE_SLOTS = 3000
 
 @router.get("/search")
 def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession) -> SearchOut:
+    # Before the query: a refused search costs the database nothing (searches_by_student).
+    if not rate_limit.searches_by_student.try_hit(str(user.id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many searches. Try again in an hour."
+        )
     now = utcnow()
     suspended = rules.suspended_students(db, now)
     active = (Booking.slot_id == Slot.id) & (Booking.status == BookingStatus.ACTIVE)
