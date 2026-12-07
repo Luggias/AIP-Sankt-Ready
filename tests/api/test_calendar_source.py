@@ -908,13 +908,19 @@ def test_50_a_calendar_connected_meanwhile_counts_for_the_limit(
     "name",
     [
         "Uni\nWork",
-        "Uni\tWork",
         "Uni\x00",
         "Uni\u2028Work",  # line separator
         "Uni\u202ekroW",  # right-to-left override: shows as "UniWork" backwards
         "Uni\u200bWork",  # zero width space
         "x" * 41,
         " " * 10 + "x" * 41,
+        # re-review of #60 by CS 2: names that show nothing
+        "\u3164",  # Hangul filler
+        "Uni\u3164",
+        "\u2800",  # Braille blank
+        "\u200d",  # a joiner alone
+        "\u200d \u200c",
+        "\ufe0f",  # a variation selector alone
     ],
 )
 def test_50_a_name_is_one_short_line(anna, server, name):
@@ -929,6 +935,8 @@ def test_50_a_name_is_one_short_line(anna, server, name):
         ("  Uni   Work ", "Uni Work"),
         ("Code \U0001f469\u200d\U0001f4bb", "Code \U0001f469\u200d\U0001f4bb"),  # with a joiner
         (" " * 10 + "x" * 40 + " " * 10, "x" * 40),  # 40 counted after the spaces
+        ("Uni\tWork", "Uni Work"),  # a pasted tab is a space (re-review of #60)
+        ("\u2764\ufe0f Club", "\u2764\ufe0f Club"),  # a red heart, with its selector
     ],
 )
 def test_60_a_name_with_a_protected_space_an_emoji_or_spaces_around(
@@ -1011,6 +1019,9 @@ SECRET = "https://calendar.example.com/published/secret.ics"
         "HTTPS://Calendar.Example.com:443/published/secret.ics",
         "https://calendar.example.com:443/published/secret.ics",
         "webcal://CALENDAR.example.com/published/secret.ics",
+        # re-review of #60 by CS 2
+        "https://calendar.example.com./published/secret.ics",
+        "https://calendar.example.com/published/secret.ics#today",
     ],
 )
 def test_60_the_same_link_in_other_case_or_with_port_443_is_refused(
@@ -1126,6 +1137,28 @@ def test_60_a_calendar_can_be_renamed(
     assert len(server.urls) == 2  # not read again
     assert len(busy_rows(db)) == 2  # one busy time of each, kept
     assert [s.name for s in sources(db)] == ["HSG", None]
+
+
+def test_60_names_that_differ_only_in_what_shows_nothing_are_the_same(anna, server):
+    """Re-review of #60 by CS 2: "Uni" and "Uni" with a joiner at the end were two names that
+    look the same."""
+    assert connect(anna, url=UNI, name="Uni").status_code == 201
+    answer = connect(anna, url=WORK, name="uni\u200d")
+    assert answer.status_code == 409
+    assert answer.json()["detail"].startswith("You already have a calendar called uni")
+    assert len(server.urls) == 1
+
+
+def test_60_a_rename_must_give_the_name(anna, server, db: Session):
+    """Re-review of #60 by CS 2: a PATCH with {} cleared the name, since it was None by default.
+    null or "" still clears it on purpose."""
+    connect(anna, url=UNI, name="Uni")
+    [uni] = (s.id for s in sources(db))
+    path = f"/api/calendar/sources/{uni}"
+    assert anna.patch(path, json={}).status_code == 422
+    db.expire_all()
+    assert sources(db)[0].name == "Uni"
+    assert anna.patch(path, json={"name": ""}).json()["sources"][0]["name"] is None
 
 
 def test_60_the_tick_reads_the_first_calendar_of_everyone_before_anyones_second(

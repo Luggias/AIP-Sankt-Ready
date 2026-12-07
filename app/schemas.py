@@ -438,6 +438,9 @@ class ProposalOut(BaseModel):
     by_me: bool
     created_at: datetime  # send back when accepting or declining (like the setup's version)
     expires_at: datetime  # the earlier of the current and the new start
+    # ``cancel``: the points of the one who proposed it, fixed when it was proposed (approval of
+    # #61 by CS 2, setup.agreed_cancel_points)
+    points: int = 0
 
 
 class ProposalAnswerIn(BaseModel):

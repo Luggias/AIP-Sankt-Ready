@@ -226,14 +226,18 @@ def _proposal_out(proposal: SessionProposal | None, slot: Slot, user_id: int) ->
         by_me=proposal.proposer_id == user_id,
         created_at=proposal.created_at,
         expires_at=proposal_expires(proposal, slot),
+        points=(agreed_cancel_points(slot, proposal.created_at) if proposal.start is None else 0),
     )
 
 
-def agreed_cancel_points(slot: Slot, now: datetime) -> int:
+def agreed_cancel_points(slot: Slot, proposed_at: datetime) -> int:
     """#54: the points of a cancellation both agree to, for the one who proposed it (BWL 2's
-    rule, 0 so far). The proposal, its mail and the page say what it is now (review of #61 by
-    CS 2: they said "without points" in any case)."""
-    return rules.cancellation_points(now, slot.start, agreed_by_both=True)
+    rule, 0 so far). The proposal, its mail and the page say them (review of #61 by CS 2: they
+    said "without points" in any case). Counted for the moment of the proposal, also when it is
+    accepted later: if BWL 2 counts points by time (#57), the one asked could otherwise wait
+    until the cancellation costs the other a point the mail did not mention (approval of #61 by
+    CS 2)."""
+    return rules.cancellation_points(proposed_at, slot.start, agreed_by_both=True)
 
 
 def _free_cancel_until(slot: Slot) -> datetime | None:

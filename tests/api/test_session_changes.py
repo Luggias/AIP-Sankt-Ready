@@ -465,6 +465,7 @@ def test_a_point_bwl2_gives_for_an_agreed_cancellation_goes_to_who_proposed_it(
     assert "Anna Muster gets 1 blacklist point for it; you get none." in flat(asked.text)
     assert "without points" not in flat(asked.text)
     assert setup_of(ben, booking_id)["agreed_cancel_points"] == 1
+    assert setup_of(ben, booking_id)["proposal"]["points"] == 1
     outbox.mails.clear()
     assert accept(ben, booking_id, setup_of(ben, booking_id)["proposal"]).status_code == 200
     [point] = db.scalars(select(m.Point))
@@ -474,6 +475,31 @@ def test_a_point_bwl2_gives_for_an_agreed_cancellation_goes_to_who_proposed_it(
     said = "Anna Muster gets 1 blacklist point for it, as the one who proposed it."
     assert said in flat(to_ben.text)
     assert all("Nobody gets points" not in mail.text for mail in (to_anna, to_ben))
+
+
+def test_the_points_of_an_agreed_cancellation_are_those_of_when_it_was_proposed(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    """Approval of #61 by CS 2: if BWL 2 counts points by time (#57), the one asked could wait
+    until the cancellation costs the other a point, although the proposal and its mail said none.
+    The points are those of the moment it was proposed; a new proposal would count from now."""
+    anna, ben, booking_id, _ = booked
+    propose(anna, booking_id, kind="cancel")
+    [proposal] = db.scalars(select(m.SessionProposal))
+    proposal.created_at -= timedelta(days=2)  # proposed two days ago, without a point then
+    db.commit()
+    since = datetime.now(UTC) - timedelta(hours=1)
+    # a rule by time: a point for cancelling within the last hour, as if the start came close
+    monkeypatch.setattr(rules, "cancellation_points", lambda at, start, **k: int(at > since))
+    setup = setup_of(ben, booking_id)
+    assert setup["proposal"]["points"] == 0
+    assert setup["agreed_cancel_points"] == 1  # a cancellation proposed now would cost one
+    outbox.mails.clear()
+    assert accept(ben, booking_id, setup["proposal"]).status_code == 200
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.CANCELLED
+    assert list(db.scalars(select(m.Point))) == []
+    assert all("Nobody gets points" in mail.text for mail in outbox.mails)
 
 
 def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outbox):

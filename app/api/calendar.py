@@ -27,7 +27,7 @@ from app.models import (
     CalendarSource,
     Slot,
 )
-from app.services import busy, calendar, ics_parse, rate_limit, session_mail
+from app.services import busy, calendar, ics_parse, names, rate_limit, session_mail
 from app.services.email import (
     EmailSender,
     calendar_entry_mail,
@@ -92,6 +92,14 @@ NAME_LENGTH = 40
 # laptop make a technologist) and in some scripts.
 JOINERS = {"\u200c", "\u200d"}
 REFUSED = {"Cc", "Cf", "Cs", "Zl", "Zp"}  # control, format, surrogate, line and paragraph breaks
+# Re-review of #60 by CS 2: characters that show nothing. Refused: the Hangul fillers, the
+# grapheme joiner and the like (the Default_Ignorable letters names.py refuses in a person's
+# name) and the Braille blank. The variation selectors are among those letters, but emoji need
+# them (a red heart), like the joiners: these stay, count as nothing to see and are left out when
+# two names are compared, so "Uni" with a joiner at the end is "Uni".
+_SELECTORS = {*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)}
+BLANK = {chr(c) for c in names._INVISIBLE - _SELECTORS} | {"\u2800"}
+UNSEEN = JOINERS | {chr(c) for c in _SELECTORS}
 
 
 def clean_name(value: str | None) -> str | None:
@@ -99,22 +107,34 @@ def clean_name(value: str | None) -> str | None:
     Review of #60 by CS 2: isprintable() refused the protected space (Option+Space on the Mac)
     and emoji, and 40 characters were counted before the strip. Now line breaks, control and
     format characters are refused (bidirectional overrides among them), every space counts as one
-    space, and the length is counted after that."""
+    space, and the length is counted after that. Re-review: a pasted tab is a space too, and a
+    name needs something to see (BLANK, UNSEEN)."""
     value = unicodedata.normalize("NFC", value or "")
-    if any(unicodedata.category(c) in REFUSED and c not in JOINERS for c in value):
+    if any(unicodedata.category(c) in REFUSED and c not in JOINERS | {"\t"} for c in value):
         raise ValueError("The name cannot contain line breaks or control characters.")
+    if any(c in BLANK for c in value):
+        raise ValueError("The name cannot contain characters that show nothing.")
     name = " ".join(value.split())
     if len(name) > NAME_LENGTH:
         raise ValueError(f"The name can have up to {NAME_LENGTH} characters.")
+    if name and not name_key(name).strip():
+        raise ValueError("The name needs a letter, digit or sign that can be seen.")
     return name or None
 
 
+def name_key(name: str) -> str:
+    """How two names of calendars are compared: in any case and without the characters that show
+    nothing but stay in a name (UNSEEN)."""
+    return "".join(c for c in name if c not in UNSEEN).casefold()
+
+
 class SourceNameIn(BaseModel):
-    """#50: "Uni", "Work"; left out or empty, the page shows the host of the link. Also alone, to
-    rename a calendar without connecting it again (review of #60 by CS 2)."""
+    """#50: "Uni", "Work"; null or empty, the page shows the host of the link. Also alone, to
+    rename a calendar without connecting it again (review of #60 by CS 2); then the name must be
+    given, since a PATCH with {} cleared it (re-review of #60 by CS 2)."""
 
     # The length is checked by clean_name, after the spaces; this only bounds what is read.
-    name: str | None = Field(default=None, max_length=400)
+    name: str | None = Field(max_length=400)
 
     @field_validator("name")
     @classmethod
@@ -123,6 +143,7 @@ class SourceNameIn(BaseModel):
 
 
 class SourceIn(SourceNameIn):
+    name: str | None = Field(default=None, max_length=400)  # optional when connecting
     url: str = Field(max_length=2000)
     # FR-31: explicit consent to reading the busy times
     consent: bool
@@ -363,9 +384,10 @@ def _check_room(sources: list[CalendarSource], url: str, name: str | None) -> No
 def _check_name(others: list[CalendarSource], name: str | None, url: str) -> None:
     """Review of #60 by CS 2: two calendars without a name from the same provider (the HSG
     Outlook and a private one) both showed as outlook.office365.com. Each calendar is shown by
-    a name of its own, the student's or the host of its link, whatever the case."""
-    label = busy.label(name, url).casefold()
-    if not any(busy.label(other.name, other.url).casefold() == label for other in others):
+    a name of its own, the student's or the host of its link, whatever the case and the characters
+    that show nothing (name_key, re-review of #60 by CS 2)."""
+    label = name_key(busy.label(name, url))
+    if not any(name_key(busy.label(other.name, other.url)) == label for other in others):
         return
     if name:
         detail = f"You already have a calendar called {name}. Choose another name."
@@ -444,13 +466,23 @@ def disconnect(source_id: int, user: CurrentUser, db: DbSession) -> None:
 def rename(source_id: int, body: SourceNameIn, user: CurrentUser, db: DbSession) -> CalendarOut:
     """#50, review of #60 by CS 2: a calendar gets a new name, or none (then the host of its
     link), without removing and connecting it again. Under the lock of connect, so the names
-    stay distinct also when both happen at the same moment."""
+    stay distinct also when both happen at the same moment.
+
+    Re-review of #60 by CS 2: the row is locked too, as disconnect locks it. A removal in another
+    tab between the select and the commit gave a StaleDataError (500); now it waits for the
+    rename, or comes first and the rename answers 404. Settings before the row: disconnect and
+    the tick lock rows only, never the settings, so no two wait for each other."""
     _lock_settings(db, user.id)
-    sources = busy.sources_of(db, user.id)
-    source = next((s for s in sources if s.id == source_id), None)
+    source = db.scalar(
+        select(CalendarSource)
+        .where(CalendarSource.id == source_id, CalendarSource.student_id == user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if source is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Calendar not found.")
-    _check_name([s for s in sources if s.id != source_id], body.name, source.url)
+    others = [s for s in busy.sources_of(db, user.id) if s.id != source_id]
+    _check_name(others, body.name, source.url)
     source.name = body.name
     db.commit()
     return _out(db, user.id)

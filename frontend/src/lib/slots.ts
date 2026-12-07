@@ -114,6 +114,7 @@ export interface Proposal {
   by_me: boolean
   created_at: string // sent back when accepting or declining, like the setup's version
   expires_at: string // the earlier of the session's start and the new start
+  points: number // a cancellation: the points of the one who proposed it, fixed when proposed
 }
 
 /** A12: a change to the frozen setup, waiting for the partner; the agreed setup applies meanwhile. */
@@ -146,7 +147,7 @@ export interface Setup extends SetupFields {
   call_closes_at: string // 30 minutes after the planned end, or when the session was ended early (#54)
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
   proposal: Proposal | null // #54: the open proposal, if any
-  agreed_cancel_points: number // #54: what a cancellation both agree to gives the one who proposed it, now
+  agreed_cancel_points: number // #54: what a cancellation proposed now gives the one who proposes it
   ended_at: string | null // #54: one of the two ended the session early
   ended_by: "me" | "partner" | null // and who; null if that account is gone
   setup_frozen: boolean // A12: both agreed and it starts within 24 h, so a change waits for the partner

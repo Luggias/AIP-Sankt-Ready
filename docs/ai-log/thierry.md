@@ -2642,6 +2642,68 @@ kommen auch sie in den PR selbst.
   slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
 - ruff, oxlint und `tsc` sauber.
 
+## 2026-12-07: Approval von #60 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #60 approved,
+mit sechs Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Umbenennen gegen Entfernen:** `rename` sperrt die Zeile wie `disconnect` (nach den Einstellungen; Entfernen
+  und Tick sperren nie die Einstellungen, also wartet keiner auf den anderen). Entfernt ein anderer Tab den
+  Kalender zugleich, gibt es 404 statt 500 (`StaleDataError`).
+- **Unsichtbare Namen:** Hangul-Füller, Grapheme Joiner und Ähnliche (die Default_Ignorable-Buchstaben aus
+  `names.py`) und das Braille-Leerzeichen sind abgelehnt. Verbinder und Varianten-Selektoren bleiben, weil Emoji
+  sie brauchen, zählen aber nicht als sichtbar und fallen beim Vergleich weg: «Uni» mit Verbinder ist «Uni».
+- **Mails zu verschiedenen Zeiten:** Die Mail nennt jeden Kalender, der gerade nicht lesbar ist, auch einen
+  unter 24 h oder einen schon gemeldeten, und markiert alle. Der Einleitungssatz sagt deshalb nicht mehr «for a
+  day or more»; pro Kalender steht, seit wann.
+- **`normalise_url`:** ohne Punkt am Ende des Hosts, Host als Punycode (der Codec von `getaddrinfo`, der
+  SSRF-Zaun prüft also dieselbe Adresse wie vorher), ohne `#Fragment`.
+- **Länge im Frontend und Tab:** Die Namensfelder begrenzen auf 80 statt 40, die 40 zählt der Server. Ein
+  eingefügter Tab wird ein Leerzeichen.
+- **`PATCH {}`:** Beim Umbenennen muss `name` mitkommen (422 sonst); `null` oder leer zeigt weiter den Host.
+- Tests (`test_60_*` in Kalender-, Mail- und Busy-Tests, ein Postgres-Test für Umbenennen gegen Entfernen),
+  `docs/calendar.md` (auch die Stellen der ersten Review, die dort noch fehlten), `docs/threat-model.md`,
+  `docs/test-plan.md`, `docs/plan-cs1.md`.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben, alle rot: Umbenennen ohne Zeilensperre (auf Postgres 500), Tab abgelehnt, ohne Prüfung auf
+  Unsichtbares, ohne Prüfung auf etwas Sichtbares, Verbinder beim Vergleich behalten, Name im `PATCH` freiwillig,
+  Punkt am Host behalten, kein Punycode, Fragment behalten, Mail nur mit neu ausfallenden Kalendern.
+- SQLite-Tests der Kalender, Mails und Links grün, Postgres-Tests (`tests/db`) auf einer eigenen, danach
+  gelöschten Datenbank grün; ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von #61 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #61 approved,
+sobald `active_session` den Slot nicht mehr über den Join liest, dazu vier kleine Punkte; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Approval von #60 hereingeholt: Konflikte nur in der Doku (Stand in
+  `docs/calendar.md`, je ein Eintrag in `docs/plan-cs1.md` und `docs/test-plan.md`, beide behalten).
+- `app/api/setup.py`: `active_session(lock=True)` sperrt nur die Buchung und liest den Slot danach mit
+  `populate_existing`, byte-gleich mit #62, damit der Merge dort nichts kostet. So zählt eine Absage, die auf
+  eine Verschiebung wartet, ab dem neuen Beginn, und ein Setup schickt keine Einladung mit der alten Zeit.
+- `app/services/jobs.py`: `suspension_cancellations` ebenso (`_slot_of`); eine Session, die eben auf eine eigene
+  Slot-Zeile gezogen ist, wird im selben Tick abgesagt.
+- `app/api/setup.py`, `app/api/session_changes.py`, `app/schemas.py`: `agreed_cancel_points(slot, proposed_at)`
+  zählt für den Moment des Vorschlags; der Vorschlag trägt seine Punkte (`ProposalOut.points`), Mail, Seite und
+  die Absage beim Annehmen nehmen dieselben. `frontend/src/pages/session.tsx` zeigt die Punkte des Vorschlags.
+- `ChangeSession`: hat seit #54 `key={data.start}`, nimmt nach einer Verschiebung also die neue Zeit als
+  Startwert; keine Änderung, in der Antwort erklärt.
+- Ein SQLite-Test, zwei Postgres-Tests, Doku. Der Hinweis zur Migration gehört in die PR-Beschreibung.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der neue Postgres-Test zur Absage scheiterte zuerst am Test selbst: Der Beginn 20 h voraus lag nicht auf der
+  Viertelstunde, also lehnte der Server den Vorschlag ab. Und das Aufräumen der Fixture kannte nur die erste
+  Slot-Zeile; es löscht jetzt alle Slots der Testpersonen, auch die, die eine Verschiebung angelegt hat.
+- Gegenproben, alle aus dem richtigen Grund rot: `active_session` mit Join (1 Punkt statt 0),
+  `suspension_cancellations` mit Join (Tick 0 statt 1), Punkte zum Zeitpunkt jetzt überall, nur beim Annehmen
+  oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte.
+- SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
+  im Hook.
+
 ## 2026-12-07: Re-Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
 
 **Prompt (gekürzt):** Auto-fix der Desktop-App: Re-Review von CS 2 zu #62 mit verlangten Änderungen. Blockierend:

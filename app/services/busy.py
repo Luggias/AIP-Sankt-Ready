@@ -77,7 +77,12 @@ def normalise_url(url: str) -> str:
     the port 443: "HTTPS://Calendar.Example.com:443/x.ics" is the same calendar as
     "https://calendar.example.com/x.ics" (review of #60 by CS 2: it took two of the three places
     and was read twice in every tick). Path and query stay as they are: the secret in them can
-    differ in case only. A link that _check_host refuses anyway stays as it was."""
+    differ in case only. A link that _check_host refuses anyway stays as it was.
+
+    Re-review of #60 by CS 2: also without a dot at the end of the host ("example.com." is the
+    same host), a host in letters beyond ASCII in the form of the DNS ("bücher.ch" is
+    "xn--bcher-kva.ch", as getaddrinfo looks it up anyway), and without a #fragment, which is never
+    sent to the server."""
     url = url.strip()
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://") :]
@@ -88,10 +93,16 @@ def normalise_url(url: str) -> str:
         return url
     if parts.scheme.lower() != "https" or not parts.hostname or "@" in parts.netloc:
         return url
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname  # lower case
+    if ":" in parts.hostname:  # IPv6
+        host = f"[{parts.hostname}]"
+    else:
+        try:  # lower case already; the codec of getaddrinfo
+            host = parts.hostname.rstrip(".").encode("idna").decode("ascii")
+        except UnicodeError:  # an empty or too long label: _check_host decides
+            return url
     if port not in (None, 443):
         host = f"{host}:{port}"
-    return parts._replace(scheme="https", netloc=host).geturl()
+    return parts._replace(scheme="https", netloc=host, fragment="").geturl()
 
 
 Address = ipaddress.IPv4Address | ipaddress.IPv6Address

@@ -1,8 +1,9 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Reviews von CS 2 zu #61 und #62 und Re-Review zu #62 (eingefrorenes Setup,
-  A12); davor 2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und
-  #50 (bis zu 3 Kalender pro Person) und PR #14 mit der Review von CS 2
+- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
+  Review und Re-Review von CS 2 zu #62 (eingefrorenes Setup, A12); davor 2026-12-02, #54 (neue Zeit
+  oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu 3 Kalender pro Person) und
+  PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -57,24 +58,34 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   veraltete belegte Zeiten unbemerkt. Erkannt ohne eigene Spalte: `synced_at` des Kalenders bleibt beim
   letzten Erfolg stehen, `error` hält den Grund. Die Mail dazu kam von CS 2 in Paket H. Seit #50 gilt beides
   pro Kalender: Der Hinweis nennt jeden Kalender, der nicht lesbar ist, mit seinem Namen («Your calendar
-  “Uni” has not been read since …»), und jeder bekommt seine eigene Mail, mit Namen oder Host, nie dem Link.
+  “Uni” has not been read since …»). Die Mail kommt einmal pro Person (Review von #60) und nennt jeden
+  Kalender, der gerade nicht lesbar ist, auch einen, der noch keinen Tag ausfällt, mit Namen oder Host und
+  seit wann, nie mit dem Link; danach bekommt keiner davon eine eigene Mail (Re-Review von #60).
 - **Erinnerung im Eintrag** (Idee von CS 2, Review PR #14): Einladung und Feed enthalten einen Alarm 30 Minuten
   vor Beginn (`VALARM`), ohne zusätzliche Mail. Nicht jeder Kalender übernimmt den Alarm aus einer Einladung,
   manche nehmen ihre eigene Standard-Erinnerung; mit echten Postfächern zu prüfen (Offen, Punkt 2).
 - **FR-31, Entfernen:** Löscht den Link eines Kalenders und seine belegten Zeiten; die der anderen Kalender
   bleiben (#50). Die Fenster bleiben: Sie sind eigene Angaben, keine Kalenderdaten.
 - **Bis zu 3 Kalender** (#50, Weekly vom 2.12.2026): z. B. Uni, Arbeit und Verein.
-  - Tabelle `calendar_sources`, eine Zeile pro Kalender: Link, Name (höchstens 40 Zeichen, eine Zeile ohne
-    Steuerzeichen; leer zeigt die Seite den Host des Links), Zeitpunkt des Verbindens, letztes gutes Lesen,
+  - Tabelle `calendar_sources`, eine Zeile pro Kalender: Link, Name (höchstens 40 Zeichen, nachdem jede Art
+    von Leerzeichen, auch ein Tab, zu einem geworden ist; eine Zeile ohne Steuer- und Formatzeichen ausser
+    den Verbindern in Emoji, ohne Hangul-Füller und Braille-Leerzeichen und mit mindestens einem Zeichen,
+    das man sieht; leer zeigt die Seite den Host des Links), Zeitpunkt des Verbindens, letztes gutes Lesen,
     Fehler, Mail zum Ausfall und Dauer im Tick. Jede belegte Zeit gehört zu einem Kalender
     (`busy_times.source_id`, `ON DELETE CASCADE`). Die Einstellungen (`calendar_settings`) halten nur noch
     Feed, Einladungen und Fenster.
   - API: `POST /api/calendar/sources` (201) verbindet, `DELETE /api/calendar/sources/{id}` (204) entfernt
-    einen. Ein fremder Kalender gibt 404, wie einer, den es nicht gibt. `GET /api/calendar` listet die
+    einen, `PATCH /api/calendar/sources/{id}` benennt ihn um, ohne den Link neu zu lesen (Review von #60;
+    der Name muss mitkommen, `null` oder leer heisst «Host zeigen», Re-Review von #60). Umbenennen sperrt
+    die Zeile wie Entfernen: Entfernt ein anderer Tab den Kalender zugleich, gibt es 404 statt 500. Ein fremder Kalender gibt 404, wie einer, den es nicht gibt. `GET /api/calendar` listet die
     Kalender mit Name, Host, letztem Lesen und Fehler, nie mit dem Link. Die alten Routen
     `PUT/DELETE /api/calendar/source` gibt es nicht mehr.
   - Ein vierter Kalender gibt 409 («You can connect up to 3 calendars. Remove one first.»), derselbe Link ein
-    zweites Mal auch («This calendar is already connected.», auch als `webcal://`). Geprüft vor dem Abruf,
+    zweites Mal auch («This calendar is already connected.», auch als `webcal://`). Gespeichert und
+    verglichen wird der Link in einer Form: Schema und Host klein, ohne `:443`, ohne Punkt am Ende des
+    Hosts, der Host als Punycode, ohne `#Fragment`; Pfad und Query bleiben, wie sie sind (Review und
+    Re-Review von #60). Zwei Kalender heissen nie gleich, Name oder Host, ohne Rücksicht auf Gross- und
+    Kleinschreibung und auf Zeichen, die nichts zeigen (Verbinder, Varianten-Selektoren). Geprüft vor dem Abruf,
     damit kein Versuch verloren geht, und nach dem Lesen nochmals, mit gesperrten Einstellungen der Person:
     So zählt auch ein Kalender, den ein anderer Versuch inzwischen verbunden hat.
   - Ein Fehler bleibt beim Kalender. Der Tick ersetzt die belegten Zeiten pro Kalender, ein kaputter Link
@@ -114,11 +125,19 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
     Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
     FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
-    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2).
+    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2). Ebenso die Routen der Session, die
+    die Buchung sperren (`setup.active_session(lock=True)`: Absage, Setup, Zustimmung, Vorschlag, Ende,
+    Call), und die Absage wegen Sperre (FR-29): Eine Absage, die auf eine Verschiebung wartet, zählt ab
+    dem neuen Beginn, ein Setup schickt keine Einladung mit der alten Zeit, und eine Session, die eben auf
+    eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
+    durch CS 2).
   - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
     vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
     die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
-    Review von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
+    Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
+    Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
+    Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
+    den die Mail nicht genannt hat (Approval von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
     ist der Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
     (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
   - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende

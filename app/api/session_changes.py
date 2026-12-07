@@ -28,7 +28,8 @@ Proposals [CS 1]:
   ``agreed_by_both``), also less than 24 h before the start. Who proposed it counts as the one who
   cancelled: the booker, and the slot is open again; the owner, and it is withdrawn. The normal
   cancellation (bookings.py) stays possible at any time. The proposal, its mail and the page say
-  the points BWL 2's rule gives at that moment, not a fixed "none" (review of #61 by CS 2).
+  the points BWL 2's rule gives at that moment, not a fixed "none" (review of #61 by CS 2), and
+  accepting later keeps them (approval of #61 by CS 2, setup.agreed_cancel_points).
 
 Ending early: either student ends the session for both, between its start and its planned end
 (``bookings.ended_at``). The call then gives no token any more (call.py), and the pages count the
@@ -187,7 +188,7 @@ def propose(
         calendar.session_link(booking.id),
         new_start=start,
         expires=proposal_expires(proposal, slot),
-        points=agreed_cancel_points(slot, now) if start is None else 0,
+        points=agreed_cancel_points(slot, proposal.created_at) if start is None else 0,
     )
     release(db)  # nothing held while it is counted and sent (db.release)
     session_mail.send(mailer, mail, sender=user.id, kind="invitation", booking_id=booking.id)
@@ -341,8 +342,9 @@ def _cancel(
     now: datetime,
 ) -> None:
     """Both agreed: cancelled like FR-10 (bookings.cancel), by the one who proposed it, without a
-    point while BWL 2's rule gives none."""
-    points = agreed_cancel_points(slot, now)
+    point while BWL 2's rule gives none. The points of the moment it was proposed, which its mail
+    said (approval of #61 by CS 2)."""
+    points = agreed_cancel_points(slot, proposal.created_at)
     proposer = proposal.proposer_id
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_at = now
