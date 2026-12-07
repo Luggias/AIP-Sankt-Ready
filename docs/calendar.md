@@ -1,6 +1,6 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Review von CS 2 zu #61, Review und Re-Review von CS 2 zu #60; davor
+- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60; davor
   2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu
   3 Kalender pro Person) und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
@@ -124,11 +124,19 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
     Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
     FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
-    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2).
+    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2). Ebenso die Routen der Session, die
+    die Buchung sperren (`setup.active_session(lock=True)`: Absage, Setup, Zustimmung, Vorschlag, Ende,
+    Call), und die Absage wegen Sperre (FR-29): Eine Absage, die auf eine Verschiebung wartet, zählt ab
+    dem neuen Beginn, ein Setup schickt keine Einladung mit der alten Zeit, und eine Session, die eben auf
+    eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
+    durch CS 2).
   - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
     vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
     die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
-    Review von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
+    Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
+    Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
+    Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
+    den die Mail nicht genannt hat (Approval von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
     ist der Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
     (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
   - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende

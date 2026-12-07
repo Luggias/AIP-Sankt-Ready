@@ -506,8 +506,9 @@ function ProposalStatus({ setup }: { setup: Setup }) {
   const [open, setOpen] = useState(false)
   const partner = firstName(setup.partner.name)
   const busy = accept.isPending || drop.isPending
-  // The points as BWL 2's rule gives them now, for the one who proposed it (review of #61 by CS 2)
-  const points = setup.agreed_cancel_points
+  // The points as BWL 2's rule gave them when it was proposed, for the one who proposed it; they
+  // stay when it is accepted later (reviews of #61 by CS 2)
+  const points = proposal.points
   const what =
     proposal.kind === "time"
       ? `to move the session to ${proposedTime(proposal.start!, setup.duration_minutes)}`

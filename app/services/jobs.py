@@ -439,16 +439,19 @@ def suspension_cancellations(
     )
     ids = db.scalars(due).all() if until else []  # none suspended: only the notices below
     for booking_id in ids:
-        row = db.execute(
-            select(Booking, Slot)
-            .join(Slot, Slot.id == Booking.slot_id)
+        # The booking alone, then its slot in a query of its own (_slot_of): with the slot in the
+        # join, a session moved to a new slot row (#54) while this waited for the lock was not
+        # found and only cancelled in the next tick (approval of #61 by CS 2).
+        booking = db.scalar(
+            select(Booking)
             .where(Booking.id == booking_id, Booking.status == BookingStatus.ACTIVE)
-            .with_for_update(of=Booking)
-        ).first()
-        if row is None:  # cancelled in the meantime
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if booking is None:  # cancelled in the meantime
             db.rollback()
             continue
-        booking, slot = row
+        slot = _slot_of(db, booking)
         booking.status = BookingStatus.CANCELLED
         booking.cancelled_at = now
         booking.cancel_reason = CancelReason.SUSPENSION  # FR-29: no points for anyone
