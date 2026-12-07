@@ -119,10 +119,50 @@ def has_entry(booking: Booking, student_id: int) -> bool:
 
 
 def set_entry(booking: Booking, student_id: int, value: bool) -> None:
+    """A new entry or its removal also takes back a decline (#66): the calendar gets the session
+    again, or has nothing left to decline."""
     if student_id == booking.booker_id:
         booking.booker_invited = value
     else:
         booking.owner_invited = value
+    set_declined(booking, student_id, False)
+
+
+def declined(booking: Booking, student_id: int) -> bool:
+    """#66: the student declined the invitation in their calendar (a signed reply,
+    app/services/replies.py), and no entry went to them since."""
+    return booking.booker_declined if student_id == booking.booker_id else booking.owner_declined
+
+
+def set_declined(booking: Booking, student_id: int, value: bool) -> None:
+    if student_id == booking.booker_id:
+        booking.booker_declined = value
+    else:
+        booking.owner_declined = value
+
+
+def take_back_declines(booking: Booking, students: list[int]) -> list[int]:
+    """#66: the students who declined and now get the entry again with the next mail (a setup
+    change, or "Add it to my calendar again"). Under the lock of the booking, before the mail goes
+    out; ``restore_decline`` puts the mark back if it is not sent."""
+    again = [s for s in students if declined(booking, s)]
+    for student_id in again:
+        set_declined(booking, student_id, False)
+    return again
+
+
+def restore_decline(db: Session, booking_id: int, student_id: int, sequence: int) -> None:
+    """The mail of version ``sequence`` that was to bring the entry back was not sent: the calendar
+    still has none. Only while no later version went out, which may have brought it (like
+    ``release_entry``)."""
+    booking = locked_booking(db, booking_id)
+    if (
+        booking is not None
+        and booking.calendar_sequence == sequence
+        and has_entry(booking, student_id)
+    ):
+        set_declined(booking, student_id, True)
+    db.commit()
 
 
 def claim_entries(db: Session, booking: Booking, students: tuple[int, ...]) -> list[int]:

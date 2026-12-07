@@ -611,6 +611,17 @@ def calendar_entry_removed_mail(
     )
 
 
+def _cancel_cost(free_until: datetime, now: datetime) -> str:
+    """FR-10 with the actual time (rules.free_cancel_until); booked less than 24 h ahead, there is
+    no free window at all (code review of package H, part 2)."""
+    if free_until <= now:
+        return "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point."
+    return (
+        f"Cancelling is free until {_when(free_until)} (Zurich time); after that it gives "
+        "you 1 blacklist point."
+    )
+
+
 def _where_in_calendar(calendar: CalendarPart | None) -> str:
     if calendar:
         return f"The session is in the calendar invitation of this e-mail. {NO_ANSWER}"
@@ -643,15 +654,7 @@ def booked_mail(
     else:
         subject = f"{partner} booked your slot"
         first = f"{partner} booked your slot: a {session} on {_when(start)} (Zurich time)."
-    # FR-10 with the actual time (rules.free_cancel_until); booked less than 24 h ahead, there is
-    # no free window at all (code review of package H, part 2).
-    if free_until <= now:
-        cost = "It starts in less than 24 hours, so cancelling now gives you 1 blacklist point."
-    else:
-        cost = (
-            f"Cancelling is free until {_when(free_until)} (Zurich time); after that it gives "
-            "you 1 blacklist point."
-        )
+    cost = _cancel_cost(free_until, now)
     paragraphs = [
         f"{first} {_where_in_calendar(calendar)}",
         "Next, agree on the setup (online or in person, focus, preparation) on the session page:",
@@ -1063,6 +1066,56 @@ def calendar_failing_mail(to: str, calendars: list[FailingCalendar], link: str) 
             + f"\n\n{link}\n\n"
             + _wrap(
                 "You get this e-mail once; the next one only if a calendar stops working again."
+            )
+            + "\n\nSankt Ready"
+        ),
+    )
+
+
+def entry_declined_mail(
+    to: str, partner: str, start: datetime, link: str, *, free_until: datetime, now: datetime
+) -> Mail:
+    """#66: the student declined the invitation in their calendar. Outlook then removes the entry
+    and its reminder, but a click in the calendar is no cancellation under FR-10: the session takes
+    place, and the partner is not told. Once per entry the student got (app/services/replies.py);
+    the session page offers to send it again."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    # not at hyphens or inside words, like booked_mail (review of #33)
+    wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
+    paragraphs = [
+        f"you declined the calendar invitation for your session with {partner} on "
+        f"{_when(start)} (Zurich time). The session still takes place: declining it in your "
+        f"calendar does not cancel it, and {partner} still expects you.",
+        f"If you cannot come, cancel it on the session page, so that {partner} knows. "
+        f"{_cancel_cost(free_until, now)} To get the entry back into your calendar, choose "
+        '"Add it to my calendar again" there:',
+    ]
+    return Mail(
+        to=to,
+        subject=f"Your mock interview with {partner} still takes place",
+        text=(
+            "Hello,\n\n"
+            + "\n\n".join(map(wrap, paragraphs))
+            + f"\n\n{link}\n\n"  # not wrapped: a link must stay in one piece
+            + "Sankt Ready"
+        ),
+    )
+
+
+def entry_again_mail(to: str, partner: str, start: datetime, calendar: CalendarPart) -> Mail:
+    """#66: the entry again, which the student declined in their calendar and asked for on the
+    session page."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    wrap = partial(textwrap.fill, width=72, break_on_hyphens=False, break_long_words=False)
+    return Mail(
+        to=to,
+        subject=f"In your calendar again: mock interview with {partner}",
+        calendar=calendar,
+        text=(
+            "Hello,\n\n"
+            + wrap(
+                "as you asked on Sankt Ready, this is the calendar entry for your session with "
+                f"{partner} on {_when(start)} (Zurich time) again."
             )
             + "\n\nSankt Ready"
         ),

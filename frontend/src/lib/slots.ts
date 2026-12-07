@@ -167,6 +167,7 @@ export interface Setup extends SetupFields {
   agreed_cancel_points: number // #54: what a cancellation proposed now gives the one who proposes it
   ended_at: string | null // #54: one of the two ended the session early
   ended_by: "me" | "partner" | null // and who; null if that account is gone
+  entry_declined: boolean // #66: this student declined the calendar invitation; offer to send it again
   setup_frozen: boolean // A12: both agreed and it starts within 24 h, so a change waits for the partner
   setup_proposal: SetupProposal | null // A12: the open change to the frozen setup, if any
 }
@@ -337,6 +338,10 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/** #66: the calendar entry again, after the student declined it in their calendar. */
+export const useSendEntryAgain = (bookingId: number) =>
+  useSetupChange(bookingId, () => api<Setup>(`/bookings/${bookingId}/calendar-entry`, { method: "POST" }))
 
 /** #54: propose a new start or to cancel; replaces an open proposal. */
 export const usePropose = (bookingId: number) =>

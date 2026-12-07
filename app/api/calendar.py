@@ -7,12 +7,13 @@ The feed link works without login, because calendar programs cannot log in. It h
 so a link that got out can be stopped. How the calendar works overall: app/services/calendar.py.
 """
 
+import logging
 import threading
 import unicodedata
 from datetime import datetime, time, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -27,7 +28,7 @@ from app.models import (
     CalendarSource,
     Slot,
 )
-from app.services import busy, calendar, ics_parse, names, rate_limit, session_mail
+from app.services import busy, calendar, ics_parse, names, rate_limit, replies, session_mail
 from app.services.email import (
     EmailSender,
     calendar_entry_mail,
@@ -37,6 +38,7 @@ from app.services.email import (
 from app.services.security import hash_token, new_token
 from domain.types import DURATIONS, Format
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["calendar"], route_class=ReleasingRoute)
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
@@ -552,3 +554,57 @@ def feed(token: Token, db: DbSession) -> Response:
             "Content-Disposition": 'inline; filename="sankt-ready.ics"',
         },
     )
+
+
+WORTH_SEEING = ("declined", "over the limit", "too large", "headers too", "too many", "blanks")
+
+
+async def _reply_body(request: Request) -> bytes | str:
+    """The body of a webhook call, or why it is not read: over the calls an hour of its IP or of
+    all (rate_limit.calendar_replies_by_ip, calendar_replies; counted before reading, the one
+    refusing counts neither), or over replies.MAX_BODY."""
+    if not rate_limit.try_hit_all(
+        (rate_limit.calendar_replies_by_ip, rate_limit.client_ip(request)),
+        (rate_limit.calendar_replies, "all"),
+    ):
+        if rate_limit.calendar_replies.blocked("all"):
+            return "over the limit of all calls"
+        return "over the limit of its IP"
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > replies.MAX_BODY:
+        return "too large"
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > replies.MAX_BODY:
+            return "too large"
+    return bytes(body)
+
+
+@router.post("/calendar/replies")
+@public
+def calendar_reply(
+    body: Annotated[bytes | str, Depends(_reply_body)], db: DbSession, mailer: Mailer
+) -> dict[str, str]:
+    """#66: Forward Email posts every mail to noreply@ here (webhook, runbook), above all the
+    answers to calendar invitations. Public: the URL stands in the TXT record of the domain, so
+    the reply itself must prove where it comes from (app/services/replies.py). Always 200, also
+    when the call is dropped or fails, otherwise Forward Email defers the mail and the sender's
+    server bounces it after days (#46); the answer says nothing about what became of it."""
+    if isinstance(body, str):
+        outcome = body
+    else:
+        try:
+            outcome = replies.handle(db, mailer, body, utcnow())
+        except Exception as error:
+            db.rollback()
+            # NFR-5: only the type; a traceback of reading a mail may quote its headers (review of
+            # #67 by Luggias)
+            log.error("Reading a calendar reply failed: %s", type(error).__name__)
+            outcome = "failed"
+    # only the outcome, nothing of the reply (NFR-5); worth seeing: a decline (rare), and a limit
+    # that may have dropped a real one. Forward Email posts from a few IPs, so a flood by mail
+    # fills the limit of its IP, not the one of all (review of #67).
+    level = logging.WARNING if outcome.startswith(WORTH_SEEING) else logging.INFO
+    log.log(level, "Calendar reply: %s", outcome)
+    return {}

@@ -349,8 +349,11 @@ def test_the_same_change_as_the_partners_open_one_accepts_it(agreed, db: Session
     assert (first.to, first.subject) == (BEN, "Anna Muster accepted your change to the setup")
 
 
-def test_what_a_change_to_the_frozen_setup_needs(agreed):
+def test_what_a_change_to_the_frozen_setup_needs(agreed, monkeypatch):
     anna, ben, booking_id, _ = agreed
+    # without Zoom keys, also where a local .env has them (merge of main into #67)
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "")
     response = save(ben, booking_id, LINK | {"location": ""})
     assert (response.status_code, response.json()["detail"]) == (
         422,

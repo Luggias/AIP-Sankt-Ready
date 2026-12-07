@@ -298,6 +298,8 @@ def _move(
     claimed = calendar.claim_entries(db, booking, students)
     sequence = booking.calendar_sequence
     entries = [s for s in students if calendar.has_entry(booking, s)]  # under the lock
+    # #66: the update brings a declined entry back, like a setup change (setup.save_setup)
+    again = calendar.take_back_declines(booking, entries)
     db.commit()
     if reminded:  # the deadline's mails were paid for the old start (session_mail)
         session_mail.give_back_deadline_at(old_start)
@@ -333,6 +335,8 @@ def _move(
         )
         if student in claimed and not sent:
             calendar.release_entry(db, booking.id, student, sequence)
+        if student in again and not sent:  # the calendar still has no entry: the decline stands
+            calendar.restore_decline(db, booking.id, student, sequence)
     return slot
 
 

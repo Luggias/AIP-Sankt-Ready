@@ -2293,6 +2293,48 @@ für die USA, `postmaster@`.
 Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
 Absender).
 
+## 2026-12-03: Antworten auf Einladungen auswerten (#66, Branch `cs1/calendar-replies`)
+
+**Werkzeug:** Claude Code (Claude Opus 5.5)
+**Prompt (gekürzt):**
+> Implementier Issue 66 auf neuem branch
+
+**Was zurückkam:**
+- Branch `cs1/calendar-replies` auf `cs1/noreply-mx` (#48, noch offen), weil das Runbook zu Forward Email nur dort
+  steht. Nach dem Merge von #48 bleibt im PR nur #66.
+- `POST /api/calendar/replies` (öffentlich, Webhook von Forward Email), `app/services/replies.py` (Parser für
+  `METHOD:REPLY`, DKIM mit `dkimpy`, Prüfungen in der Reihenfolge billig vor DNS), Markierung `owner_declined`,
+  `booker_declined` (Migration `e4a7c9d2f1b6`), Mail «… still takes place», Knopf «Send the entry again» auf der
+  Session-Seite (`POST /api/bookings/{id}/calendar-entry`), Limits `calendar_replies` und `decline_mails_total`.
+- Doku: `docs/calendar.md`, Runbook (neuer TXT-Wert, erst nach dem Deploy setzen; NFR-5; Bild), Threat Model,
+  Testplan.
+
+**Abweichungen vom Issue (vom Agent vorgeschlagen, zu bestätigen):**
+- `has_entry` bleibt wahr. Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno muss ihn weiter
+  entfernen; mit `has_entry` falsch bliebe er nach einem Storno für immer im Kalender, auch nach einer
+  gefälschten Antwort. Die nächste Änderung schickt den Eintrag ohnehin an alle mit Eintrag.
+- Echtheit ohne Signatur des Webhooks: Den Schlüssel gibt es laut FAQ von Forward Email nur im bezahlten Plan.
+  Die App prüft stattdessen die DKIM-Signatur der Mail selbst (`raw` im Webhook). `student.unisg.ch` signiert mit
+  eigener Domain (`selector1`, 1024 Bit, im DNS nachgesehen).
+- Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie, nur ihr Setup.
+
+**Geprüft (vom Agent):**
+- 71 neue Tests mit echten DKIM-Signaturen; der Schlüssel entsteht im Test (kein privater Schlüssel im Repo,
+  gitleaks). Gegenproben: jede Prüfung einzeln abgeschaltet, je ein Test rot. Eine Prüfung (`has_entry`) fing
+  zuerst nur die zweite Prüfung unter der Sperre; der Test verlangt jetzt auch «kein DNS-Abruf».
+- Ganze Suite grün, `alembic check` und `tests/db` auf Postgres, Frontend `tsc` und `oxlint`.
+- Im Browser auf einer eigenen lokalen Datenbank: Hinweis auf der Session-Seite, Klick auf «Send the entry again»
+  schickt den Eintrag (REQUEST) und blendet den Hinweis aus; der Webhook antwortet 200 auf Unsinn.
+- Nicht geprüft: echte Antworten von Outlook, Gmail und Apple (erst nach dem Wechsel des TXT-Eintrags).
+
+**Fehler / Debugging (vom Agent gefunden):** Ein Test mit einem kaputten `DKIM-Signature`-Header schlug fehl:
+`parse_tag_value` wirft `InvalidTagSpec`, das nicht von `DKIMException` erbt. Im Endpoint hätte der äussere Fang
+das mit 200 abgefangen, aber eine gültige Signatur danach wäre nicht mehr geprüft worden. Jetzt gefangen, mit
+Test, dass eine gültige Signatur nach einer kaputten zählt.
+
+**Gelernt:** Wenn der Absender eines Webhooks nicht unterschreiben kann, kann es manchmal die Nachricht selbst:
+Die DKIM-Signatur der Mail beweist, dass sie vom Mailserver der Person kommt, egal wer sie an die URL schickt.
+
 ## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
 
 **Prompt (gekürzt):** map track and languages in to_domain_slot in #59
@@ -2355,6 +2397,34 @@ Absender).
 - Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
 - Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
   `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
+
+## 2026-12-05: Review von #67 durch Luggias (Antworten auf Einladungen)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die Review von Luggias (Änderungen verlangt): Die DKIM-Prüfung
+lässt sich mit einzelnen CR umgehen (blockierend), eine Person kann die Ablehnungs-Mails aller aufbrauchen,
+300 leere Aufrufe schalten den Webhook ab, dazu sechs Kleinigkeiten. Davor: gitleaks hielt die PEM-Zeilen im
+Test für einen privaten Schlüssel.
+
+**Was zurückkam:**
+- **CR-Umgehung:** zuerst als Test nachgestellt (vor der Korrektur rot: Ben bekam die Mail). Korrektur in zwei
+  Schichten: nur CRLF als Zeilenende (`raw_message`), und Python liest genau die Header und den Text, die dkimpy
+  geteilt hat (`replies.read`), statt der Mail selbst. Die zweite Schicht deckt auch eine Umschlagzeile
+  `From …` als letzten Header ab, die Python zum Text zählt und dkimpy überspringt (eigener Test).
+- Zusätzlich vom Agent: `From`, `Content-Type`, `Content-Transfer-Encoding` und `MIME-Version` nur einmal
+  (Python liest den ersten, dkimpy prüft den letzten). Rest im Threat Model: Gmail signiert `Content-Type`
+  nicht; wer eine signierte Weiterleitung einer präparierten Mail hat, kann ihren Text als Antwort lesen lassen.
+- Limits: `decline_mails_by_student` (2 pro Tag), `calendar_replies_by_ip` (100 pro Stunde) vor dem Limit
+  aller; ist das Limit aller voll, steht eine Warnung im Log (Runbook).
+- Kleinigkeiten: «Try again later», Rückmeldung «Sent. Check your inbox.», Knopf «Add it to my calendar
+  again» (Seite und Mail), Zeile zu weitergeleiteter Mail in `docs/calendar.md`, im Log nur der Typ eines
+  Fehlers, Test für `restore_decline` ohne Eintrag.
+- gitleaks: PEM-Zeilen im Test zusammengesetzt, der Fund in `3cbb9da` mit Begründung in `.gitleaksignore`.
+
+**Geprüft (vom Agent):** Gegenproben für jede Korrektur (je ein Test rot, auch «Python liest `raw`» dank dem
+Test mit der Umschlagzeile), ganze Suite, ruff, Frontend `tsc` und `oxlint`.
+
+**Gelernt:** Prüft eine Bibliothek die Signatur und eine andere liest den Inhalt, muss die zweite genau das
+lesen, was die erste geprüft hat. Zwei Parser derselben Mail sind zwei Angriffsflächen.
 
 ## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
 
@@ -2454,6 +2524,55 @@ der Freigabe, 3 kleine, eine Notiz).
 - Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
   Mail an die vorschlagende.
 
+## 2026-12-07: Zweite Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die zweite Review (Änderungen verlangt): ein Aufruf hält die
+CPU stundenlang besetzt (quadratisches Parsen von `Content-Type`, blockierend), `Content-Type` muss nicht
+signiert sein (blockierend), dazu sechs weitere Punkte (From zweimal gelesen, Antwort in weitergeleiteter Mail,
+ein überlebender Mutant, Log-Stufe des IP-Limits, Timing-Orakel über den DNS, Rückmeldung im Frontend).
+
+**Was zurückkam:**
+- **Quadratisches Parsen:** nachgemessen (5 000, 10 000, 20 000 `;`: 0,3, 1,2, 4,8 s). Ein reines Längenlimit
+  reichte nicht: 64 MIME-Teile mit je 2000 Zeichen brauchten noch 3,5 s. Jetzt bricht eine eigene Policy das
+  Lesen ab, bevor Python parst: höchstens 30 geparste Header (`From`, `Content-Type`, …) zu je 1000 Zeichen,
+  schlimmster Fall unter einer halben Sekunde. Andere Header (die langen `X-MS-…` von Microsoft) bleiben
+  ungeparst, sonst fiele jede echte Antwort weg. Dabei gefunden: tief verschachtelte Kommentare im `From`
+  brachten Pythons Parser zu `RecursionError`; jetzt gefangen. `MAX_BODY` 128 KB.
+- **Content-Type signiert:** `From`, `Content-Type` und `MIME-Version` müssen in `h=` stehen. In einer
+  veröffentlichten Signatur von Exchange Online nachgesehen (c7solutions, Juni 2026); an einer echten
+  HSG-Antwort noch nicht geprüft (Runbook: was bei «not signed» zu tun ist). Der Test-Helfer signiert jetzt wie
+  Microsoft 365.
+- **Timing-Orakel:** Die Signatur kommt jetzt vor der Datenbank, und nur HSG-Adressen zählen (FR-1), also
+  fragt die App den DNS nur für die HSG. Die Datenbank wird danach einmal unter der Sperre geprüft; die
+  doppelte Prüfung («changed meanwhile») fällt weg.
+- Der Rest wie vorgeschlagen: `From` über `.addresses` ohne Fehler, nur eigene `text/calendar`-Teile (kein
+  Anhang, kein `message/*`), die vier Namen im Test ausgeschrieben, Warnung auch beim IP-Limit, bei zu grossen
+  Mails und zu vielen Headern, `DeclinedEntry` bleibt eingehängt (die Rückmeldung kommt aus dem Zustand der
+  Mutation statt aus einem Callback).
+
+**Geprüft (vom Agent):** 15 Gegenproben, je ein Test rot (ohne Grenzen dauerte der Test 46 s, bis seine
+Zeitgrenze fehlschlug), ganze Suite, ruff, Frontend `tsc` und `oxlint`. Nicht im Browser geprüft (eine zweite
+Session im selben Ordner).
+
+**Gelernt:** Ein Limit auf die Grösse begrenzt nicht die Zeit, wenn ein Parser quadratisch ist: Es braucht ein
+Limit pro Einheit, die er quadratisch verarbeitet, und eines auf ihre Anzahl.
+
+## 2026-12-07: `h=` der HSG-Signatur geprüft (#67)
+
+**Prompt (gekürzt):** «`h=` in der HSG-Signatur prüfe ich selbst, wie?» Danach zwei Quelltexte eingefügt: eine
+Mail an mich selbst und dieselbe an eine Adresse ausserhalb der HSG.
+
+**Was zurückkam:** Die Mail an mich selbst hatte keine Signatur (`AuthAs: Internal`; Exchange signiert nur,
+was die HSG verlässt). Die externe: `d=student.unisg.ch`, `s=selector1`,
+`h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`, kein `l=`, Gmail
+`dkim=pass`. Der Agent hat den Filter aus `signed_by` auf diese Signatur angewendet (nimmt sie an) und im DNS
+nachgesehen: `selector1._domainkey.student.unisg.ch` zeigt auf einen aktiven Schlüssel der HSG.
+
+**Was ich entschieden habe:** In Doku und PR nachtragen; der Test-Helfer signiert jetzt genau diese Header.
+Den ganzen Body nicht nachgeprüft: In der Kopie fehlten die Bilder, Gmails `dkim=pass` gilt für das Original.
+
+**Gelernt:** Eine Signatur, die erst beim Verlassen der Organisation entsteht, sieht man nur beim Empfänger
+draussen, nicht im Ordner «Gesendet» und nicht in einer Mail an sich selbst.
 ## 2026-12-05: Merge von #47 in A12, Mail zur angenommenen Änderung wie die Setup-Mail (Branch `cs1/setup-freeze`)
 
 **Prompt (gekürzt):** Auto-fix der Desktop-App: #62 hat Merge-Konflikte mit `cs1/session-proposals` (dort neu:
@@ -2710,6 +2829,88 @@ kommen auch sie in den PR selbst.
 - SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
   im Hook.
 
+## 2026-12-07: Merge von `main` nach #60 und #61 in #67 (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #67 hat Merge-Konflikte mit `main`, nachdem #60 (bis zu
+3 Kalender) und #61 (#54: neue Zeit, Absage im Einvernehmen, früheres Ende) gemergt sind.
+
+**Was zurückkam:**
+- Konflikte in sieben Dateien, beide Seiten behalten: Importe in `app/api/calendar.py`; Felder der
+  Session-Seite (`SetupOut`, `slots.ts`) und Hooks im Frontend; in `app/api/setup.py` heisst `_out` auf `main`
+  jetzt `setup_out`, die Route «Add it to my calendar again» ruft diesen Namen; in `docs/calendar.md` weicht
+  «FR-31, Trennen» dem «Entfernen» von #50; im AI-Log beide Einträge.
+- Migration `e4a7c9d2f1b6` (Ablehnungen) hängt jetzt an `5b8e2c7d9f14` statt an `3d3aa480ce63`, sonst hätte
+  `main` zwei Köpfe.
+- Ohne Konflikt, aber zusammen nötig: Die angenommene neue Zeit von #54 schickt eine neue Version des Eintrags.
+  Wie eine Setup-Änderung nimmt sie jetzt eine Ablehnung zurück und stellt sie wieder her, wenn ihre Mail die
+  Person nicht erreicht (`take_back_declines`, `restore_decline` in `session_changes._move`). Sonst hätte die
+  Seite nach der Verschiebung weiter «declined» gezeigt, obwohl der Kalender den Eintrag wieder hat.
+
+**Was ich geprüft habe (vom Agent):**
+- Einträge in Doku und AI-Log gezählt: unsere plus die von `main`, ohne die ersetzte Zeile «Trennen».
+- Neuer Test mit beiden Fällen, Gegenproben (ohne Zurücknehmen, ohne Wiederherstellen) je rot.
+- Postgres in einer eigenen, danach gelöschten Datenbank: Migration bis zum Kopf, `alembic check` ohne
+  Änderungen, `e4a7c9d2f1b6` hinunter und wieder hinauf, `tests/db` und die ganze Suite grün; SQLite, ruff,
+  oxlint und `tsc` im Hook.
+
+## 2026-12-07: Dritte Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die dritte Review (Änderungen verlangt): Der CPU-DoS ist in
+dkimpy weitergewandert (langes `h=`, viele Namen gegen viele Header, `b`-Tag über viele gefaltete Zeilen),
+dazu vier kleine Punkte (viele MIME-Teile, Fehler ausserhalb von dkimpy, `MAX_BODY`, Migration) und eine
+Frage zu Apple.
+
+**Was zurückkam:**
+- Alle drei Fälle nachgestellt, klein skaliert: doppelte Länge, vierfache Zeit. Behoben wie vorgeschlagen:
+  Signaturen über 1500 Bytes oder mit mehr als 30 Namen in `h=` werden übersprungen, bevor etwas sie parst;
+  Mails mit mehr als 200 Headern nicht gelesen. Die Fälle von Luggias dauern jetzt 0,00 bis 0,06 s.
+- **Beim Beheben gefunden:** Die relaxte Kanonisierung des Texts in dkimpy (`[\t ]+\r\n`) braucht für eine
+  lange Folge von Leerzeichen ohne Zeilenende quadratische Zeit (100 000: 9 s, 200 000: 35 s), sobald der
+  Schlüssel von `selector1` gefunden ist, auch mit falschem `bh=`. Jetzt liest die App keine Mail mit mehr als
+  200 Leerzeichen oder Tabs am Stück im Text; die Prüfung selbst ist linear.
+- **Viele MIME-Teile:** Python baut höchstens 100 Teile (gezählt in der `message_factory` der Policy, bevor
+  ein Teil entsteht). `calendar_texts` parst den `Content-Type` jedes Teils nur einmal, die Teile warten auf
+  einem Stapel statt vorne in einer Liste.
+- **Fehler:** pro Signatur `except Exception` (dnspythons `LabelTooLong`), beim Zeichensatz
+  `(LookupError, UnicodeError)` (`idna`).
+- **`MAX_BODY`** 256 KB. Einen echten Webhook gibt es noch nicht zu messen; die Kosten wachsen jetzt nur noch
+  linear mit der Grösse.
+- Neue Ablehnungen (`too many MIME parts`, `blanks too long`) als Warnung im Log, wie die anderen, die eine
+  echte Ablehnung verwerfen könnten; Runbook, Threat Model, `docs/calendar.md`, Test-Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Acht neue Tests mit Zeitgrenze, je gegen den Fake-DNS mit Schlüssel unter `selector1`; Gegenproben, alle aus
+  dem richtigen Grund rot: ohne jede der Grenzen (Länge, Namen, Header, Leerzeichen, MIME-Teile), nur
+  `DKIMException` oder nur `LookupError` gefangen, Leerzeichen oder MIME-Teile nicht als Warnung. Die
+  umgekehrte Reihenfolge der Teile blieb zuerst grün; neuer Test, jetzt rot.
+- Der schlimmste Fall innerhalb aller Grenzen (drei Signaturen, 200 Header, 30 teure Header, 253 KB): 0,45 s am
+  Laptop, davon 0,34 s Pythons Parser. «Unter einer halben Sekunde» stimmte vorher nicht (Luggias: 0,3 bis
+  0,7 s für die Header allein); Threat Model korrigiert.
+
+**Gelernt:** Nach einem Fund dieser Art lohnt es, alle regulären Ausdrücke auf dem Weg einer gefälschten Mail
+durchzusehen, nicht nur die genannten: Der schlimmste Fall war einer, den keine Review genannt hatte.
+
+## 2026-12-07: Eine echte Ablehnung für #67 (Frage von Luggias zu Apple)
+
+**Prompt (gekürzt):** Luggias fragte, ob Apple die Antwort mit `Content-Disposition: attachment` schickt. Ich
+hatte am iPhone abgelehnt, als die App das noch nicht empfangen konnte; die erste Antwort an Luggias sagte
+darum zu viel. Danach eine Einladung von Gmail an die HSG-Adresse, am iPhone abgelehnt, das Original aus Gmail
+eingefügt.
+
+**Was zurückkam:**
+- Eine Korrektur auf #67, dann das Ergebnis: `multipart/alternative` mit `text/calendar; method=REPLY` in
+  Base64, ohne `Content-Disposition`; geschrieben von Exchange (`PRODID:Microsoft Exchange Server 2010`), nicht
+  von Apple; `ATTENDEE` bei 77 Oktetten mitten in der Adresse gefaltet.
+- `outlook_ics` faltet jetzt wie Exchange, mit dem Namen in Anführungszeichen; ein neuer Test.
+
+**Was ich geprüft habe (vom Agent):**
+- Das Mail lokal durch `raw_message`, `read`, `parse_reply` und `signed_by` mit dem echten DNS: alles
+  bestanden, nur die UID gehört zu keiner Buchung (Gmail hat eingeladen). Beim Kopieren ging eine Leerzeile
+  vor der letzten MIME-Grenze verloren; erst mit ihr stimmte der Hash in `bh=`.
+- Gegenprobe: ohne das Falten in `outlook_ics` ist der neue Test rot.
+
+**Gelernt:** Vor dem Posten eines Testergebnisses klären, was der Test gezeigt hat und ob das Getestete schon
+live ist.
 ## 2026-12-07: Re-Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
 
 **Prompt (gekürzt):** Auto-fix der Desktop-App: Re-Review von CS 2 zu #62 mit verlangten Änderungen. Blockierend:
@@ -2780,6 +2981,65 @@ werden.
   verschwindet. Darum die Meldung ausserhalb der Karte.
 - ruff, oxlint und `tsc` sauber; die Tests auf SQLite im Hook, Migration und `tests/db` auf einer eigenen
   Postgres-Datenbank.
+
+## 2026-12-07: #68 und #62 gemergt, `main` danach in #67 (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** «können wir pr 68 mergen?», dann «Ja, mergen»; während der Arbeit: «PR 62 wurde soeben neu
+reviewed, bitte kleine punkte noch umsetzen und dann auch mergen».
+
+**Was zurückkam:**
+- #68 gemergt (approved, CI grün, `main` drin, Migration an `5b8e2c7d9f14`). Danach `main` in #67, Migration
+  `e4a7c9d2f1b6` an `c5f2a9e7d3b1`.
+- #62: die Kleinigkeiten aus dem Approval (Eintrag oben), CI grün, gemergt. Danach `main` in #67: Konflikte in
+  fünf Dateien, beide Seiten behalten (Importe und Routen in `app/api/setup.py`, die Felder von `SetupOut` und
+  `slots.ts`, AI-Log; im Test-Plan die Zeile #66 von hier und die Zeile FR-13 von `main`). Migration
+  `e4a7c9d2f1b6` hängt jetzt an `8c4f1a7e2d63`.
+- Ohne Konflikt, aber zusammen nötig, wie bei #54: Eine angenommene Änderung am eingefrorenen Setup
+  (`setup._apply_change`) schickt eine neue Version des Eintrags. Sie nimmt jetzt eine Ablehnung zurück und
+  stellt sie wieder her, wenn ihre Mail die Person nicht erreicht.
+- `test_what_a_change_to_the_frozen_setup_needs` (von #62) nahm an, dass es keine Zoom-Schlüssel gibt; mit
+  einer lokalen `.env`, die welche hat, war er rot. Er schaltet sie jetzt selbst aus, wie
+  `tests/api/test_ratings_call.py`.
+
+**Was ich geprüft habe (vom Agent):**
+- Neuer Test mit beiden Fällen (die Mail erreicht Ben oder nicht); Gegenproben ohne Zurücknehmen und ohne
+  Wiederherstellen je rot.
+- Nachtrag zu #62: Der Hinweis auf der Seite im Browser geprüft (eigene, danach gelöschte Datenbank, die
+  Konten aus `scripts/seed_local.py`): Ben zieht seine Änderung zurück, nachdem Anna sie angenommen hat; der
+  DELETE gibt 409, die Karte geht, die Meldung steht an ihrer Stelle, und mit der nächsten Änderung ist sie
+  wieder weg.
+- Beim Auflösen hat mein Skript den dritten Konflikt in `setup.py` zuerst für die Importe gehalten (beide
+  enthielten `entry_again_mail`) und Code verloren; gesehen an der Liste der Funktionen, Datei neu aus dem
+  Konflikt aufgelöst, vor jedem Commit.
+- Migration auf einer eigenen Postgres-Datenbank hinauf, bis `8c4f1a7e2d63` hinunter und wieder hinauf,
+  `tests/db`; SQLite, ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von CS 2 zu #67, die Kleinigkeiten im PR (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App für #67 (mit Review-Kommentaren); gesehen beim Prüfen nach dem
+Merge von #62. Luggias hat #67 approved, «gern vor dem Merge (klein)»: Eine Mail in allen Grenzen braucht noch
+0,84 bis 0,88 s in `read()`. dkimpy hängt gefaltete Zeilen quadratisch an, bevor `MAX_HEADERS` greift
+(84 000 Faltungen 0,35 s); Pythons Parser braucht innerhalb von `MAX_HEADER` × `MAX_PARSED` bis 0,65 s,
+Vorschlag `MAX_HEADER = 300`. Der Zeittest kann auf GitHub rot werden. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- `read` zählt die Zeilen bis zur ersten leeren (`header_lines`, linear, auch an LF wie dkimpy) und liest
+  über 2000 keine Mail, bevor dkimpy sie zerlegt. Die echte Ablehnung hat 51 Header auf 10 KB.
+- `MAX_HEADER` 300 statt 1000; der längste PARSED-Header der echten Ablehnung hat 95 Zeichen.
+- Beim Nachmessen gefunden: `sender` und `doubled` parsten jedes `From` mit `get_all`, nur um sie zu zählen,
+  jedes zweimal (29 `From` voller `a,` auch mit 300 Zeichen 0,26 s). Jetzt zählt `count` die rohen Header,
+  und nur das eine `From` wird geparst.
+- Innerhalb von 300 Zeichen rekursiert Pythons Parser nicht mehr zu tief (300 Kommentare brauchen etwa 620
+  Frames); `except RecursionError` bleibt für einen tieferen Stack, der Test senkt dafür die Grenze.
+- Zeittest mit 1 s statt 2 s; der Test für die gefaltete Signatur (`RE_BTAG`) mit 1000 statt 8000 Zeilen,
+  damit er weiter `MAX_SIGNATURE` prüft und nicht die neue Zeilengrenze.
+
+**Was ich geprüft habe (vom Agent):**
+- Gemessen am Laptop: 84 000 Faltungen 0,001 s statt 0,2 s; 2000 Zeilen 0,002 s; 29 `Content-Type` voller
+  `;` 0,06 s, voller `(` 0,2 s (vorher 0,4 bis 0,6 s); der schlimmste Fall in allen Grenzen mit drei
+  Signaturen unter `selector1`, 235 KB JSON: Median 0,23 s, höchstens 0,4 s.
+- Gegenproben (7 Mutanten, Liste im Test-Plan): je ein Test rot, die Datei danach wieder gleich.
+- Alle Tests der Antworten, ruff; der ganze Hook beim Commit.
 
 ## 2026-12-07: #54, Antwort auf einen Vorschlag, der nicht mehr offen ist (Branch `cs1/proposal-gone`)
 
