@@ -1,5 +1,5 @@
 import { CalendarIcon } from "lucide-react"
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react"
+import { type KeyboardEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Calendar } from "@/components/ui/calendar"
 import { Label } from "@/components/ui/label"
@@ -73,6 +73,8 @@ const QUARTERS = Array.from({ length: 96 }, (_, i) => {
   const minutes = i * 15
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`
 })
+// The quarter hour a time stands at, or the next one ("14:07" is at 14:15).
+const quarterOf = (time: string) => Math.max(0, QUARTERS.findIndex((t) => t >= time))
 
 /** Time field: type freely ("14", "1415", "9.30") or pick from the quarter hours. */
 export function TimeInput({
@@ -87,8 +89,11 @@ export function TimeInput({
   const id = useId()
   const [text, setText] = useState<string | null>(null) // null: not typing
   const [active, setActive] = useState(0)
+  // Arrow keys moved the highlight: Enter takes it, also when the text is a complete time.
+  const [moved, setMoved] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const list = useRef<HTMLUListElement>(null)
 
   // Typing again after a choice must replace the time, not append to it ("16:15" + "9" was
   // "16:159", which is no time, so the old value stayed). Selecting the text does that.
@@ -97,19 +102,44 @@ export function TimeInput({
       if (document.activeElement === input.current) input.current?.select()
     })
 
+  // #49 (weekly of 2.12.2026): every quarter hour of the day, not only the next eight. The list
+  // opens at the current time; typing still narrows it down.
   const suggestions = useMemo(() => {
     if (text === null) return []
-    // Untouched field: the quarter hours around the current time, starting at its hour.
-    if (text === value) return QUARTERS.filter((t) => t >= `${value.slice(0, 2)}:00`).slice(0, 8)
     const digits = text.replace(/\D/g, "")
-    if (!digits) return QUARTERS.filter((t) => t >= "07:00" && t <= "21:00").slice(0, 8)
+    if (text === value || !digits) return QUARTERS
     // "9" finds 09:00 and 09:15 …, "14" finds 14:00 …, "143" finds 14:30 and 14:45.
     return QUARTERS.filter((t) => {
       const hhmm = t.replace(":", "")
       return hhmm.startsWith(digits) || hhmm.startsWith(`0${digits}`)
-    }).slice(0, 8)
+    })
   }, [text, value])
   const open = text !== null && suggestions.length > 0
+
+  // Opening shows the current time at the top of the list; the arrow keys keep the highlighted
+  // time in view. Scrolled by hand, so the page itself does not move.
+  const opened = useRef(false)
+  useLayoutEffect(() => {
+    const option = open ? document.getElementById(`${id}-${active}`) : null
+    if (!list.current || !option) {
+      opened.current = false
+      return
+    }
+    const box = list.current
+    const top = option.offsetTop - 6 // the list's padding
+    if (!opened.current) box.scrollTop = top
+    else if (top < box.scrollTop) box.scrollTop = top
+    else if (option.offsetTop + option.offsetHeight + 6 > box.scrollTop + box.clientHeight)
+      box.scrollTop = option.offsetTop + option.offsetHeight + 6 - box.clientHeight
+    opened.current = true
+  }, [open, active, suggestions, id])
+
+  function start() {
+    setText(value)
+    setActive(quarterOf(value))
+    setMoved(false)
+    selectAll()
+  }
 
   function commit(choice?: string) {
     // Nothing typed, or the field emptied: keep the time, no error (review of PR #5).
@@ -128,13 +158,15 @@ export function TimeInput({
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "ArrowDown" && open) {
       setActive((a) => (a + 1) % suggestions.length)
+      setMoved(true)
     } else if (event.key === "ArrowUp" && open) {
       setActive((a) => (a - 1 + suggestions.length) % suggestions.length)
+      setMoved(true)
     } else if (event.key === "Enter") {
       // A complete time ("14:07", "1407", "930") is taken as typed and rounded up;
-      // a fragment ("14") takes the highlighted suggestion.
-      const complete = text !== null && /[:.hH]|^\s*\d{3,4}\s*$/.test(text)
-      commit(complete ? undefined : suggestions[active])
+      // a fragment ("14") or a time chosen with the arrow keys takes the highlighted one.
+      const complete = !moved && text !== null && /[:.hH]|^\s*\d{3,4}\s*$/.test(text)
+      commit(complete || !open ? undefined : suggestions[active])
     } else if (event.key === "Escape") {
       setText(null)
     } else {
@@ -162,21 +194,15 @@ export function TimeInput({
           value={text ?? value}
           // The time stays visible and is only selected, so typing replaces it (CS 1: the
           // field used to empty itself as soon as you clicked into it).
-          onFocus={() => {
-            setText(value)
-            setActive(0)
-            selectAll()
-          }}
+          onFocus={start}
           onMouseUp={() => {
-            if (text === null) {
-              setText(value)
-              setActive(0)
-              selectAll()
-            }
+            if (text === null) start()
           }}
           onChange={(e) => {
             setText(e.target.value)
-            setActive(0)
+            // Emptied: the whole day, still at the current time; typed: the first time that fits.
+            setActive(e.target.value.replace(/\D/g, "") ? 0 : quarterOf(value))
+            setMoved(false)
             setInvalid(false)
           }}
           onKeyDown={onKeyDown}
@@ -185,6 +211,7 @@ export function TimeInput({
         />
         {open && (
           <ul
+            ref={list}
             id={`${id}-list`}
             role="listbox"
             className="absolute inset-x-0 top-full z-20 mt-2 max-h-64 overflow-auto rounded-2xl border bg-popover p-1.5 shadow-[0_12px_32px_-12px_rgb(29_26_32/0.25)]"

@@ -11,7 +11,7 @@ students grant calendar rights to third-party apps (calendar spike, docs/plan-cs
 - FR-38: busy times that match one of the student's own sessions exactly (the invitation they
   accepted) do not count.
 - FR-33: weekly windows and a duration give proposed slots that fit the calendar.
-- FR-34: a free published slot that clashes with a busy time gets a quiet note on "My slots"
+- FR-34: a free published slot that clashes with a busy time gets a quiet note on "Publish slots"
   (no mail: CS 1, 25.11.2026).
 
 The server fetches a link the student typed, so the fetch is fenced (server-side request forgery):

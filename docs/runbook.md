@@ -1,6 +1,6 @@
 # Runbook: Sankt Ready auf Azure
 
-Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
+Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stack), ADR-0002 (Hosting)
 
 ## Auf einen Blick
 
@@ -10,13 +10,42 @@ Stand: 29.11.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Sta
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch` |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und verwirft sie (#46) |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
+  Ausnahmen, beide unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
+  und werden verworfen, und der freiwillige Videocall gibt Zoom (USA) Verbindungs- und Nutzungsdaten.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
-- Nur der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo.
+- Der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo. Mail
+  an `noreply@` geht nicht an Brevo, sondern an Forward Email (nächster Punkt): Antworten auf Einladungen und jede
+  Antwort auf eine Mail der App, denn `MAIL_REPLY_TO` ist in Produktion bewusst leer (Abschnitt «Konfiguration der
+  Container App»).
+- **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
+  Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
+  Server in den USA) und verwirft sie: kein Postfach, keine Weiterleitung. Weder die App noch jemand von uns
+  erhält die Antworten. Abwägung im Threat Model, Abschnitt 6.
+  - **Was Forward Email behält** (Datenschutzerklärung, `forwardemail.net/en/privacy`, gelesen am 7.12.2026):
+    Weitergeleitete Mail nur im Speicher, Fehler-Logs mit Headern 7 Tage. Jede Antwort mit 4xx oder 5xx
+    landet 7 Tage im Log, mit Envelope und Headern (ohne Text und Anhänge) und womöglich IP und Hostname des
+    sendenden Servers. Mail an `noreply@` bekommt 250 und kommt nicht ins Log, jede andere Adresse aber 550
+    (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
+    Betreff 7 Tage dort, bei einer Antwort auf eine Einladung meist mit dem Namen der anderen Person im
+    Betreff.
+  - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
+    Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
+    und Ende, Ort oder Meeting-Link, der Link zur Session und in der Beschreibung Fokus und Vorbereitung, so
+    wie die beiden sie geschrieben haben. Ob Outlook die Beschreibung mitschickt oder die Einladung anhängt,
+    haben wir nicht gesehen, weil die Antworten nirgends ankommen; wir rechnen darum mit allem.
+  - **Keine Grundlage für die USA** (gelesen am 7.12.2026, Review CS 2 zu #48): Forward Email nennt für sich
+    keine Zertifizierung unter dem Data Privacy Framework (DPF); seine GDPR-Seite (`forwardemail.net/en/gdpr`)
+    nennt noch das alte Privacy Shield. Als DPF-zertifiziert führt sie Cloudflare, GitHub, Google und Stripe,
+    die Server laufen aber vor allem bei DataPacket (USA/UK), DigitalOcean und Vultr (USA), alle drei ohne
+    DPF. Das DPA (`forwardemail.net/en/dpa`) passt für die Schweiz nur die Standardvertragsklauseln der EU an
+    (kein eigener Zusatz) und gilt für den «Customer», der die Terms angenommen hat. Wir nutzen den
+    Gratis-Plan ohne Konto und haben weder Terms noch DPA angenommen: Für die Übermittlung in die USA greift
+    also keine Grundlage. Als Restrisiko akzeptiert (Threat Model, Abschnitt 6).
 - Der CV-Upload (FR-19) schickt das PDF an Claude auf **Amazon Bedrock**, über das Profil
   `eu.anthropic.claude-sonnet-4-6`: Es rechnet nur in EU-Regionen. Die App speichert das PDF nicht; Bedrock speichert laut AWS weder Eingaben noch Antworten und trainiert nicht damit (ADR-0005).
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
@@ -48,6 +77,7 @@ flowchart LR
   app -- "HTTPS API" --> brevo[Brevo<br/>EU]
   user -. "Videocall mit Token der App<br/>(ADR-0006)" .-> zoom[Zoom Video SDK<br/>Medien DE/NL]
   brevo --> inbox([HSG-Postfach])
+  inbox -. "Antwort an noreply@<br/>(MX, #46)" .-> fe[Forward Email<br/>USA, verwirft]
   gh[GitHub Actions] -- "Image" --> ghcr[(GHCR)]
   ghcr -- "Pull mit Token" --> app
   gh -- "OIDC, Managed Identity<br/>id-sanktready-deploy" --> app
@@ -136,7 +166,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `BREVO_API_KEY` | Secret `brevo-api-key` | von CS 1 mit `infra/set-secrets.sh` gesetzt |
 | `MAIL_BACKEND` | Klartext | `brevo` |
 | `SMTP_USER`, `SMTP_PASSWORD` | Secrets (noch nicht gesetzt) | Brevo-SMTP-Relay für Kalender-Einladungen, die Outlook selbst einträgt; dann `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true` (`docs/calendar.md`) |
-| `MAIL_REPLY_TO` | Klartext | Postfach, das jemand liest |
+| `MAIL_REPLY_TO` | Klartext | **in Produktion bewusst leer** (Entscheid CS 1, 5.12.2026, Review CS 2 zu #48): Antworten auf Mails der App gehen an `noreply@`, das kein Postfach ist. Niemand liest sie, und es kommt kein Bounce (Threat Model, Abschnitt 6). Sollen sie jemanden erreichen: ein Postfach, das jemand liest, nicht auf `sanktready.ch` (dort bekommt jede andere Adresse 550); `az containerapp update -g rg-sanktready -n ca-sanktready --set-env-vars "MAIL_REPLY_TO=…"` |
 | `ENVIRONMENT` | Klartext | `production` (API-Doku aus, NFR-1) |
 | `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
 | `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |
@@ -390,17 +420,38 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+   | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
+   | TXT | `@` | `forward-email=/^noreply$/:!` | Forward Email: `noreply@` annehmen (250) und verwerfen |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
-   - Kein SPF und kein MX: Brevo braucht sie nicht, und auf `sanktready.ch` gibt es kein Postfach.
-     **Folge (1.12.2026):** Outlook schickt die Zusage auf eine Kalender-Einladung trotz `RSVP=FALSE` an den
-     Organisator `noreply@sanktready.ch`, versucht ohne MX den A-Eintrag (die App) auf Port 25 und meldet nach
-     einem Tag «unzustellbar». Offen (CS 1, Issue #46): Empfang auf `sanktready.ch`, der diese Antworten annimmt und
-     verwirft oder weiterleitet. Werden sie weitergeleitet, enthalten sie Name, Adresse und Daten der Session;
-     das Postfach gehört dann unter NFR-5 oben.
+   - **Kein SPF, DMARC `p=none`** (offen, Review CS 2 zu #48, am 7.12.2026 live nachgesehen): Brevo braucht
+     kein SPF, aber so kann jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnen sie
+     nicht ab. Geplant: auf `@` den TXT `v=spf1 -all` (die Domain selbst verschickt nichts), danach `_dmarc` auf
+     `p=quarantine`. Vorher an einer Mail der App den `Return-Path` prüfen: Steht dort eine Adresse von Brevo,
+     prüfen Empfänger SPF bei Brevo, und `-all` auf unserer Domain ändert für sie nichts.
+   - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
+     an den A-Eintrag (die App, kein Port 25) und meldete nach einem Tag «unzustellbar». Jetzt nimmt Forward
+     Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an
+     `noreply@` verwirft es (`!`: Antwort 250, nichts wird zugestellt), andere Adressen lehnt es in derselben
+     Verbindung mit `550 5.1.1 … does not exist` ab. Den Bounce schreibt also der Server des Absenders, nicht
+     Forward Email, und gefälschte Absender bekommen von Forward Email nichts (kein Backscatter; im Quellcode
+     von Forward Email, `helpers/on-data.js` und `helpers/get-forwarding-addresses.js`, Stand 3.12.2026).
+     Auch `postmaster@` und `abuse@` bekommen 550, obwohl RFC 5321 (4.5.1) `postmaster@` verlangt, sobald die
+     Domain Mail annimmt: bewusst akzeptiert, denn eine Weiterleitung stünde öffentlich im TXT-Eintrag, und
+     ein Postfach gehörte unter NFR-5.
+     Gratis-Plan, nur über DNS, ohne Konto; die Regel steht öffentlich im TXT-Eintrag. Laut FAQ nimmt Forward
+     Email nur Mails an, die SPF oder DKIM bestehen, wie die von Outlook. DKIM, DMARC und der Brevo-TXT bleiben,
+     der Versand über Brevo ändert sich nicht. Zurück: die beiden MX und den TXT löschen. Antworten auswerten
+     statt verwerfen: #66.
+     Getestet am 2.12.2026: Eine Mail an `noreply@` kam nicht zurück; eine an `test-46@` kam nach wenigen Minuten
+     mit `550 5.1.1 … does not exist` zurück, also erreicht die Mail Forward Email und nicht mehr die App. Am
+     3.12.2026 nachgeprüft (Review CS 2): Beim `RCPT TO` antwortet Forward Email für jede Adresse mit 250.
+     Verworfen: Brevo Inbound (braucht eine andere Domain als der Absender), Metanet (Weiterleitung nur mit
+     Business Mail, kostet), ein eigener Empfang in Azure (das Environment hat kein VNet, also kein Port 25),
+     Null-MX (sofort ein Fehler statt nach einem Tag).
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
@@ -416,10 +467,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
 3. Domain in Brevo bestätigen, danach `APP_BASE_URL=https://sanktready.ch` und
    `MAIL_FROM=noreply@sanktready.ch` setzen (vorher lehnt Brevo den Absender ab).
 
-**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und veröffentlicht ihn als CDS-Eintrag. Bei
-der Registry steht noch kein DS-Eintrag (Stand 28.11.2026), die Zone wird also noch nicht geprüft. Laut
-Metanet ist die Aktivierung «in Bearbeitung» und dauert nach einem Transfer bis zu 40 Tage; sie
-geschieht automatisch, zu tun ist nichts. Prüfen, ob der DS-Eintrag da ist:
+**DNSSEC:** Metanet signiert die Zone (Schlüssel 47569) und hat ihn als CDS-Eintrag veröffentlicht. Am
+28.11.2026 stand noch kein DS-Eintrag bei der Registry; am 2.12.2026 steht er (47569, Algorithmus 13),
+die Zone wird also geprüft. Metanet hat ihn selbst eingetragen. Prüfen, ob der DS-Eintrag da ist:
 ```bash
 dig +norecurse +noall +answer DS sanktready.ch @a.nic.ch
 ```

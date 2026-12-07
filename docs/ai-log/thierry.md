@@ -2005,3 +2005,303 @@ Vorschläge, dazu zwei Punkte aus der ersten Freigabe.
 **Fehler / Debugging (vom Agent gefunden):** Die erste Gegenprobe zu `INTERVAL=0` nahm nur die neue Prüfung
 heraus und blieb grün: Die Schätzung teilte dann durch 0 und lehnte so trotzdem ab. Richtig ist der Vergleich mit
 der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
+
+## 2026-12-02: Review von PR #47 und Antworten auf Einladungen (#46, Branch `cs1/noreply-mx`)
+
+**Prompt (gekürzt):** «review pr 47», dann «comment with all the findings so lukas can fix», dann «check issue
+#46 and fix it». Auf die Frage nach dem Weg: «I want to forward the email via the MX entry», nach dem Blick ins
+Metanet-Panel «Forward Email (US)», dann «Drop instead of forward», «Only noreply@».
+
+**Was zurückkam:**
+- **#47:** `/code-review` (xhigh), vier Punkte als Review CS 1 auf `470d3f6` kommentiert; der wichtigste: die
+  Mail zum Update des Setups sagt nicht, dass keine Antwort nötig ist.
+- **#46:** Mit `dig` bestätigt, dass `sanktready.ch` keinen MX hat. Verworfen: Brevo Inbound (die Domain muss
+  sich vom Absender unterscheiden), ein Empfang in Azure (kein VNet, also kein Port 25), Metanet (im Panel nur
+  DNS-Einträge, Weiterleitung nur mit Business Mail), Cloudflare (Nameserver wechseln, mit DNSSEC).
+- Bei Metanet zwei MX (`mx1`/`mx2.forwardemail.net`, Priorität 0) und den TXT `forward-email=/^noreply$/:!`
+  eingetragen, sonst nichts geändert; die Zone vorher als BIND-Export gesichert.
+- Runbook (DNS-Tabelle, NFR-5, Bild, DNSSEC-Stand) und Threat Model (Zeile in Abschnitt 3, Abwägung in 6).
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst entschieden: verwerfen statt weiterleiten, nur `noreply@`. Weiterleiten hätte die Zieladresse im
+  öffentlichen TXT-Eintrag gezeigt und die Antworten in ein Postfach gelegt.
+- Alle drei Nameserver liefern die neuen Einträge, DNSSEC prüft weiter (`ad` über 1.1.1.1). Der DS-Eintrag steht
+  jetzt bei der Registry, das Runbook sagte noch «kein DS».
+- Ein SMTP-Gespräch bis `RCPT` (ohne Inhalt): Forward Email antwortet für `noreply@` mit 250, aber auch für eine
+  erfundene Adresse. Es entscheidet also erst nach dem Inhalt.
+- Selbst getestet: Eine Mail an `noreply@` kam nicht zurück. Das allein beweist nichts, denn mit dem alten,
+  noch gecachten «kein MX» hätte der Server ebenfalls still einen Tag lang wiederholt. Darum als Gegenprobe eine
+  Mail an `test-46@`: Sie kam nach wenigen Minuten mit `550 5.1.1 … does not exist` zurück, also erreicht die
+  Mail Forward Email und nicht mehr die App.
+
+**Gelernt:** Ein MX leitet nicht weiter, er nennt nur den Server, der annimmt; ohne MX versuchen Mailserver den
+A-Eintrag. Und «verwerfen» heisst trotzdem, dass der fremde Server die ganze Mail zuerst empfängt.
+
+## 2026-12-02: Weekly, Entscheide und Issues #49 bis #55
+
+**Prompt (gekürzt):** Die Entscheide der Gruppe zu drei Punkten meiner Liste für die Sitzung, dazu 18 Punkte aus dem
+Weekly: «Strukturiere das bitte in zusammenhängende und ready-to-implement Issues (weniger besser als mehr, eine
+Person sollte independently an einem Issue arbeiten können), frag mich alles, was noch unklar ist».
+
+**Was zurückkam:**
+- Der Code zu jedem Punkt auf `main` gelesen, dann elf Fragen in drei Runden: Schnitt, Navigation, Punkte beim
+  Löschen eines Kontos, früher beenden, Upload, Performance ohne Score, Inhalt des Hovers, Empfehlungen, Anzahl
+  Kalender, Ort der Entscheide und Punkt 5 (Slots blockieren), den ich nicht erwähnt hatte.
+- Sieben Issues (#49 bis #55), je mit Verhalten, betroffenen Dateien, «Fertig, wenn» und Überschneidungen.
+- Entscheide im Threat Model und in `docs/calendar.md`: Der Container bleibt bei 0,5 GiB; Slots blockieren und
+  Registrierung mit erfundenen Adressen sind akzeptiert, ohne Turnstile; die Lösung zu #46 ist bestätigt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorgeschlagen war, Calendar und Ratings ins Account-Menü zu nehmen. Entschieden habe ich: Ratings in die
+  Hauptleiste, Calendar ins Account-Menü.
+- Die übrigen Vorschläge übernommen: höchstens 3 Kalender, PDFs in Postgres, ein Kriterium als Pflicht,
+  Empfehlungen nach festen Regeln, Punkte bleiben nach dem Löschen, solange sie zählen.
+
+**Fehler / Debugging (vom Agent gefunden):** Drei Sätze im Entwurf stimmten nicht mit dem Code und wurden vor dem
+Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, nicht nur gekürzt. Der Tick liest
+die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
+(`role="checkbox"`).
+
+## 2026-12-02: Issue #49, Publish slots: Track und Sprachen pro Slot (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Fang mit #49 an. Danach: Doku und KI-Log nachführen, committen, pushen und den PR
+öffnen.
+
+**Was zurückkam:**
+- Datenbank: `slots.track` und `slots.languages`, Migration `3d3aa480ce63`. Bestehende Slots bekommen die
+  Sprachen ihres Profils und dessen Track, wenn es nur einen hat; bei mehreren bleibt der Track leer, und die
+  Suche nimmt für sie wie bisher das Profil.
+- API: `POST /api/slots` nimmt Track und Sprachen und prüft beide gegen das Profil (422). Ohne Track nimmt der
+  Server den einzigen Track des Profils, wie das Formular ihn vorwählt; bei mehreren gibt es 422. Ohne Sprachen
+  nimmt er alle des Profils. Eigene Slots, Suchergebnis, Übersicht, Buchung und Setup geben Track und Sprachen
+  zurück.
+- Suche: Track und Sprachen des Slots statt des Profils. Bis BWL 1 das in `find_partners` macht (#56), filtert
+  `app/api/search.py` die Slots vorher mit `rules.slot_fits`; eine Person erscheint nur mit passenden Slots und
+  wird nach dem frühesten passenden sortiert.
+- Frontend: «My slots» heisst «Publish slots». Track (genau einer, vorgewählt bei einem) und Sprachen (alle
+  vorgewählt, die letzte lässt sich nicht abwählen) im Formular und bei den Vorschlägen aus dem Kalender. Die
+  Vorschläge (FR-33) sind von der Kalenderseite auf «Publish slots» gezogen, ohne verbundenen Kalender steht
+  dort ein Hinweis mit Link. Die Zeitauswahl zeigt alle 96 Viertelstunden und öffnet bei der aktuellen Zeit;
+  mit den Pfeiltasten gewählt, nimmt Enter jetzt die markierte Zeit (vorher blieb bei einem unveränderten Feld
+  die alte). Track und Sprachen stehen bei jedem Slot und jeder Session.
+- Die Hauptleiste hat auf Handys weniger Abstand, damit «Publish slots» auf 360 px Platz hat.
+- Doku: `docs/calendar.md` (Vorschläge und FR-34 auf «Publish slots»), `docs/plan-cs1.md` (Abschnitt F mit
+  #49 und dem offenen Punkt nach #56), `docs/test-plan.md` (Zeile zu #49 mit der Prüfung im Browser).
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests `tests/api/test_slot_topic.py` (10) und ein Migrationstest auf Postgres. Ganze Suite gegen ein
+  frisches Postgres: 1002 grün, `alembic check` sauber; auf SQLite 970 grün.
+- Gegenproben: Prüfung von Track oder Sprachen im Server entfernt, Track oder Sprachen des Slots in der Suche
+  übergangen, Slots von vorher verworfen, Filter in der Suche entfernt, Migration mit falschem Track oder ohne
+  Sprachen: jedes Mal schlägt ein Test fehl.
+- Im Browser mit Testkonten in einer eigenen Datenbank: Veröffentlichen ohne Track zeigt den Fehler, die
+  letzte Sprache bleibt gewählt, Slot und Vorschläge erscheinen mit Track und Sprachen; die Suche findet den
+  Slot nur mit seinem Track und seiner Sprache; Übersicht und Session zeigen beides. Auf 375 px lief die Seite
+  erst 13 px über, weil «Publish slots» länger ist; korrigiert. Auf 320 px läuft die Leiste weiterhin über, wie
+  schon vorher.
+- Beim Testen im Browser gefunden: Nach Enter ergab ein sofort getipptes «1407» «Not a time». Ursache war der
+  versteckte Browser im Test, der die Markierung des Feldes nicht setzt; mit markiertem Feld wird es 14:15.
+  Kein Fehler im Code, nichts geändert.
+- Abweichung vom Issue: Dort steht, ein Slot ohne Track werde abgelehnt. Bei einem einzigen Track im Profil
+  nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
+  gestellt.
+
+## 2026-12-03: Review CS 2 zu #48 (Forward Email)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
+ab» stimmt nicht (`RCPT TO` gibt für jede Adresse 250), dazu drei Fragen: was eine Antwort enthält, die Grundlage
+für die USA, `postmaster@`.
+
+**Was zurückkam:**
+- Im öffentlichen Quellcode von Forward Email nachgelesen, wo die 550 entsteht: in
+  `helpers/get-forwarding-addresses.js` («does not exist»), als Antwort auf `DATA` in derselben Verbindung
+  (`helpers/on-data.js`). Im Weg für eingehende Mail gibt es keinen eigenen Bounce, und `postmaster@` hat keine
+  Ausnahme.
+- Die GDPR-Seite und das DPA von Forward Email gelesen: kein DPF für Forward Email selbst genannt, das DPA hat die
+  Standardvertragsklauseln mit Zusatz für das DSG und gilt laut der Seite mit den Terms.
+- Runbook (NFR-5: Inhalt einer Antwort, Grundlage; MX-Punkt: Ablauf, kein Backscatter, `postmaster@`), Threat
+  Model (Abschnitt 3 und 6), `plan-cs2.md` neben der Brevo-DPA.
+
+**Was ich geprüft oder korrigiert habe:**
+- «sofort» war mein Fehler: Ich hatte den Bounce nach Minuten selbst gesehen und trotzdem «sofort» geschrieben.
+- Was Outlook in einer Antwort mitschickt, liess sich nicht prüfen, weil die Antworten nirgends ankommen. Darum
+  steht im Runbook alles aus der Einladung (`_event` und `_description` in `app/services/calendar.py`) als
+  schlimmster Fall, nicht eine Vermutung über Outlook.
+- Die offizielle DPF-Liste lädt nur in einem sichtbaren Browser; geprüft ist darum nur, was Forward Email selbst
+  angibt, und so steht es in der Doku.
+
+**Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
+Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
+Absender).
+
+## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
+
+**Prompt (gekürzt):** map track and languages in to_domain_slot in #59
+
+**Was zurückkam:**
+- `domain/types.py`: `Slot.track` und `Slot.languages` mit Standardwerten, Zeichen für Zeichen wie in #65 (BWL 1),
+  damit `to_domain_slot` sie schon jetzt setzen kann. Weil beide Seiten dasselbe ändern, mergen #59 und #65 in
+  jeder Reihenfolge sauber.
+- `app/repositories.py`: `to_domain_slot` gibt den Track als `Track` und die Sprachen als `frozenset` weiter;
+  Slots von vorher bekommen `None` und eine leere Menge.
+- Test `test_56_the_domain_slot_carries_track_and_languages` in `tests/api/test_slot_topic.py`.
+- Docstrings von `rules.slot_fits` und `app/api/search.py`; `docs/plan-cs1.md` (Zuordnung erledigt, offener
+  Punkt nach #56 präzisiert) und `docs/test-plan.md` (11 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden in der Review von #65: Ein Slot bleibt auffindbar, auch wenn sein Track oder seine Sprache später
+  aus dem Profil genommen wird; ab #56 entscheidet allein der Slot. Bis #65 auf `main` ist, prüft
+  `find_partners` noch das Profil; das steht jetzt im Docstring von `slot_fits`.
+- Gegenproben, alle rot: ohne Zuordnung, Track als Text, Sprachen als Liste.
+- Ganze Suite auf SQLite: 998 grün, 32 übersprungen; ruff sauber. Nicht gegen das lokale Postgres, weil dort
+  Entwicklungsdaten liegen; das macht die CI.
+- Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
+  Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
+  weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Ja, in #59 entfernen (nach dem Merge von `main` mit #64 und #65).
+
+**Was zurückkam:**
+- `app/api/search.py`: Die Suche filtert die Slots nicht mehr vor `find_partners`; BWL 1 vergleicht Track und
+  Sprachen des Slots dort selbst (#56), mit dem Profil als Rückfall pro Feld für Slots von vorher.
+- `app/services/rules.py`: `slot_fits` entfernt.
+- Neuer Test `test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile`: Eva nimmt Track und
+  Sprache eines veröffentlichten Slots aus ihrem Profil; der Slot bleibt auffindbar, und ihr Profil bringt ihn
+  nicht für einen anderen Track hoch (Entscheid CS 1 aus der Review von #65).
+- `docs/plan-cs1.md` (Punkt «Nach #56» abgehakt), `docs/test-plan.md` (12 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: `to_domain_slot` ohne Track, ohne Sprachen, und `find_partners`, das zusätzlich das
+  Profil prüft. Ohne den Filter hängt die Suche jetzt nur noch an der Zuordnung und am Modul von BWL 1.
+- Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
+- Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
+  `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
+
+## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die zweite Review CS 2 («changes requested»): Das Runbook sagt unter
+NFR-5 noch «Alle personenbezogenen Daten liegen in der EU» und «Nur der Mailversand läuft über Brevo», der Wortlaut für
+den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitten im Satz. Dazu der Hinweis, dass
+`MAIL_REPLY_TO` in Produktion gesetzt sein und nicht auf `sanktready.ch` zeigen soll.
+
+**Was zurückkam:**
+- Runbook, NFR-5: Ausnahmen beim ersten Punkt (Forward Email und Zoom), beim Mailversand, dass Mail an `noreply@`
+  an Forward Email geht, auch eine Antwort, deren Client `Reply-To` nicht beachtet.
+- ADR-0006: Satz zur «einzigen Stelle» als Stand beim Entscheid markiert, Wortlaut für den Report mit den Antworten
+  auf Einladungen ergänzt.
+- `plan-cs2.md`: «Akzeptiert» statt `[x]`, weil das DPA nie angenommen wurde; der Satz endet jetzt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der halbe Satz in `plan-cs2.md` war mein Fehler aus der letzten Runde.
+- Die Einstellung in Azure liess sich nicht lesen: Der Auto-Modus verbot die Abfrage der Produktion aus einem
+  Review-Hinweis heraus. Das prüft Thierry selbst.
+- Die Branch-Arbeit lief in einem eigenen Worktree, weil der Ordner auf einem anderen Branch einer anderen Session stand.
+
+**Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
+für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
+
+## 2026-12-05: `MAIL_REPLY_TO` bleibt leer (Hinweis der zweiten Review CS 2 zu #48)
+
+**Prompt (gekürzt):** Was für #48 noch zu prüfen ist und wozu die Antwortadresse dient; danach der Entscheid «Leer
+lassen und in #48 dokumentieren».
+
+**Was zurückkam:**
+- Abfrage in Azure, nur lesend und nur mit der Domain im Ergebnis: `MAIL_REPLY_TO` ist in Produktion gesetzt, aber
+  leer; `MAIL_FROM` ist `noreply@sanktready.ch`.
+- Ohne `Reply-To` geht jedes «Antworten» auf eine Mail der App an `noreply@`. Vor #48 kam es nach einem Tag als
+  unzustellbar zurück; mit #48 nimmt Forward Email es an, und niemand liest es, ohne Bounce. Antworten im Kalender
+  betrifft das nicht: Organisator der Einladung ist `MAIL_FROM`.
+- Doku: Runbook (NFR-5, Tabelle «Konfiguration der Container App»), Threat Model Abschnitt 6 (neuer Punkt), ADR-0006
+  (Text und Wortlaut für den Report), `plan-cs1.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Code nachgesehen, dass der Organisator `MAIL_FROM` ist; der Eintrag im AI-Log von CS 2 (Organisator ist
+  `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
+- Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
+  den Report nennt jetzt die Antworten auf Mails der App.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
+  gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+
+## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
+der Freigabe, 3 kleine, eine Notiz).
+
+**Was zurückkam:**
+- `frontend/src/pages/rate.tsx`: Der Feedbackbogen wählt den Track der Session vor, solange er unter den Tracks der
+  anderen Person ist; sonst wie bisher den einzigen.
+- `frontend/src/components/slot-proposals.tsx`: «Published N slots» steht auch dann, wenn danach kein Vorschlag
+  mehr übrig ist (eigene Komponente `PublishResult`, in beiden Fällen gezeigt).
+- `tests/db/test_migrations.py`: Der Test zu `3d3aa480ce63` hat einen gelöschten und einen gebuchten Slot, eine
+  zweite Person mit anderen Sprachen, und prüft nach dem Downgrade Spalten, Constraint, Slots und Buchung; danach
+  läuft die Migration wieder hinauf.
+- Migration `3d3aa480ce63` in `batch_alter_table`, wie `b7c2e19d4a31`.
+- Kleines: Hinweis «At least one» bei den Sprachen; bei mehreren Tracks ein Satz in der Einleitung von «Publish
+  slots», dass eine Zeit nur für einen Track geht; im Docstring der Suche eine Notiz zu `MAX_CANDIDATE_SLOTS`.
+- `docs/plan-cs1.md`, `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben zur Migration, alle rot mit dem neuen Test und alle grün mit dem alten: gelöschte Slots
+  übersprungen, gebuchte übersprungen, alle Slots mit Deutsch und Englisch, Downgrade behält die Sprachen,
+  Downgrade behält den Track.
+- SQLite: Die alte Fassung bricht dort ab («No support for ALTER of constraints»), die neue läuft hinunter und
+  wieder hinauf. Die ganze Kette läuft auf SQLite trotzdem nicht, schon `9989342a7e1f` bricht mit einem `ALTER` ab;
+  im Antwortentwurf an CS 2 erwähnt.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: Bewertung mit Consulting vorgewählt (die andere
+  Person hat Law und Consulting); vier Vorschläge veröffentlicht, danach «Published 4 slots» und «No free slot»;
+  Hinweis bei den Sprachen; Satz in der Einleitung nur mit zwei Tracks; 375 px ohne Überlauf.
+- Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
+- Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
+  Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
+
+## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #48 approved, mit drei Textpunkten vor dem Merge und vier kleinen.
+
+**Was zurückkam:**
+- **«Nur im Speicher»:** Forward Email bewahrt Fehler-Logs (4xx/5xx) 7 Tage auf, mit Envelope und Headern. Jede
+  Mail an eine andere Adresse als `noreply@` bekommt 550 und liegt so mit Absender, Empfänger und Betreff dort.
+  Runbook, Threat Model und der Wortlaut für den Report (ADR-0006) sagen das jetzt.
+- **Grundlage für die USA:** Forward Email ist nicht DPF-zertifiziert, die Server laufen vor allem bei DataPacket,
+  DigitalOcean und Vultr (ebenfalls nicht), und das DPA gilt für den «Customer» mit Terms. Ohne Konto greift
+  keine Grundlage; überall als Restrisiko benannt, auch in `plan-cs2.md`.
+- **Datum des Entscheids:** Nur der MX ist im Weekly vom 2.12. bestätigt; DPF, DPA und `MAIL_REPLY_TO` als
+  Entscheid CS 1, im nächsten Weekly zu bestätigen.
+- Klein: SPF und DMARC im Runbook als offen (live nachgesehen: kein SPF, `p=none`), Diagramm «Antwort an
+  noreply@», NFR-5-Zeile im Threat Model mit den Ausnahmen Zoom und Forward Email, «Turnstile offen» und das
+  Datum im Runbook nachgeführt, hier im KI-Log «nach #66».
+
+**Was ich geprüft habe (vom Agent):** Die Angaben der Review gegen die Seiten von Forward Email gelesen
+(Datenschutzerklärung, GDPR, DPA). Sie stimmen, bis auf zwei Stellen: «Denver» steht dort nirgends, und
+IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum so.
+
+**Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
+App prüfen.
+
+## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #59 approved, mit drei Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Migrationstest:** Auf Postgres löscht `DROP COLUMN track` den Constraint mit, die Prüfung «Constraint weg»
+  konnte also nicht rot werden; sie fällt weg. Neu nimmt ein Slot jeden Track aus `domain.types.Track` an und
+  lehnt `admin` ab, nach dem ersten Upgrade und nach Downgrade und Upgrade (`check_tracks`).
+- **«Published N slots» bleibt stehen:** Ein Klick auf «Show free slots» leert die Rückmeldung und die Auswahl
+  (`submittedAt` der Mutation, Zustand beim Rendern angepasst). Nach dem Veröffentlichen bleibt sie wie bisher.
+- **Screenreader:** `Choices` verbindet Hinweis und Fehler über `aria-describedby` mit der Gruppe (wie `Field`).
+  Die letzte gewählte Sprache ist `aria-disabled` statt `disabled`, also per Tastatur erreichbar, und ein Klick
+  ändert nichts. Die Region `role="status"` ist immer eingehängt, leer mit `sr-only` (keine leere Zeile im Grid).
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben zum Migrationstest, beide rot: `TRACKS` ohne `'other'` (IntegrityError beim Einfügen) und ohne
+  `create_check_constraint` («DID NOT RAISE»). Auf dem lokalen Postgres grün.
+- Im Browser mit einem Testkonto in einer eigenen, danach gelöschten Datenbank: Hinweis bei Track und Sprachen über
+  `aria-describedby`; die letzte Sprache hat `aria-disabled`, bekommt den Fokus, Klick und Leertaste ändern
+  nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
+  slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
+- ruff, oxlint und `tsc` sauber.

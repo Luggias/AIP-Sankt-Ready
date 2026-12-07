@@ -188,7 +188,7 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] Antworten auf Einladungen: Outlook schickt «Angenommen» trotz `RSVP=FALSE` an `noreply`, das ohne MX
   nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung, Update und die
   Mails mit neuer Einladung sagen jetzt, dass keine Antwort nötig ist und Ablehnen nicht storniert. Empfang auf
-  `sanktready.ch`: CS 1 (Issue #46, Runbook)
+  `sanktready.ch`: erledigt mit #48 (CS 1, Issue #46, Runbook «MX auf Forward Email»)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
   Spalte `calendar_settings.source_failing_mailed_at`): einmal pro Ausfall, die nächste erst nach
   einem erfolgreichen Lesen; Hinweis in der Übersicht und `CalendarOut.failing` aus #24
@@ -197,6 +197,12 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Kalender (`source_failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
+- **Akzeptiert**, kein DPA abgelegt: Forward Email für NFR-5 (#46, CS 1, aus der Review von #48, 3.12.2026).
+  Keine Zertifizierung unter dem Data Privacy Framework, die Server vor allem bei DataPacket, DigitalOcean und Vultr
+  (ebenfalls nicht zertifiziert); das DPA (`forwardemail.net/en/dpa`) passt die Standardvertragsklauseln für die
+  Schweiz nur an und gilt für den «Customer», der die Terms angenommen hat. Gratis-Plan ohne Konto, also greift
+  keine Grundlage für die Übermittlung (nachgesehen am 7.12.2026). Im Runbook unter NFR-5 und im Threat Model
+  (Abschnitt 6) als Restrisiko festgehalten.
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`

@@ -190,7 +190,7 @@ def test_51_the_search_shows_the_card(anna: TestClient, outbox: Outbox):
         gpa="5.5+",
         semester=5,
     )
-    publish(ben, 2)
+    publish(ben, 2, track="consulting")  # two tracks: the slot names one (#49)
     person = anna.get("/api/search", params=BASE).json()["matches"][0]["person"]
     assert person["other_track"] == "Marketing"
     assert person["linkedin_url"] == "https://www.linkedin.com/in/ben-beispiel"
