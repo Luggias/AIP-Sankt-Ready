@@ -22,9 +22,11 @@ import {
   type SetupFields,
   teamsMeetingUrl,
   useAcceptProposal,
+  useAcceptSetupProposal,
   useAgreeSetup,
   useCancelSession,
   useDropProposal,
+  useDropSetupProposal,
   useEndSession,
   usePropose,
   useSaveSetup,
@@ -43,14 +45,17 @@ import {
 } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
+const NO_SHOW_DELAY_MS = 15 * 60_000 // FR-26: a no-show from 15 minutes after the start (NO_SHOW_DELAY)
 const pointsOf = (n: number) => `${n} blacklist point${n > 1 ? "s" : ""}`
 
 /**
  * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
  * counts as their agreement once there is a link or a place); the other agrees to exactly the
  * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
- * shown. Until the start, either can cancel the session here (FR-10), or propose a new time or to
- * cancel together (#54); during the session, either can end it for both (#54).
+ * shown. Within 24 hours of the start, once both agreed, a change waits for the other to accept it,
+ * and the agreed setup applies until then (A12). Until the start, either can cancel the session
+ * here (FR-10), or propose a new time or to cancel together (#54); during the session, either can
+ * end it for both (#54).
  */
 export function SessionPage() {
   const id = useParams().id ?? ""
@@ -58,6 +63,8 @@ export function SessionPage() {
   const setup = useSetup(bookingId)
   // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
   const [dirty, setDirty] = useState(false)
+  // Why a change to the frozen setup went under one's answer; shown until the next one comes (A12)
+  const [goneChange, setGoneChange] = useState<string | null>(null)
 
   if (bookingId === null) {
     return (
@@ -113,6 +120,11 @@ export function SessionPage() {
           <EndSession setup={data} />
         </section>
         {data.proposal && <ProposalStatus setup={data} />}
+        {data.setup_proposal ? (
+          <SetupProposalStatus setup={data} onGone={setGoneChange} />
+        ) : (
+          <FormError>{goneChange}</FormError>
+        )}
         <Status setup={data} dirty={dirty} />
         {data.editable && <DeclinedEntry setup={data} />}
         {data.editable ? (
@@ -285,6 +297,10 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
   }
   const overtaken = setup.version !== base.version
   const changed = !same(toSetup(fields), setup)
+  // A12: the partner's open change to the frozen setup. Proposed exactly as it is, the server takes
+  // it as accepting it (setup._propose_change); otherwise it replaces it (re-review of #62 by CS 2).
+  const theirs = setup.setup_frozen && setup.setup_proposal && !setup.setup_proposal.by_me ? setup.setup_proposal : null
+  const accepts = theirs !== null && same(toSetup(fields), theirs)
   useEffect(() => onDirty(changed && setup.proposed), [changed, setup.proposed, onDirty])
 
   function submit(event: FormEvent) {
@@ -300,7 +316,15 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       return
     }
     setError(undefined)
-    save.mutate(body)
+    save.mutate(body, {
+      // A12: a change to the frozen setup only waits for the partner (shown above the form), so
+      // the form shows the agreed setup again
+      onSuccess: (next) => {
+        if (!next.setup_frozen || !next.setup_proposal?.by_me) return
+        setFields(toForm(next))
+        setBase(next)
+      },
+    })
   }
 
   return (
@@ -422,12 +446,26 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       <FormError>{save.isError && errorMessage(save.error)}</FormError>
       <div className="grid justify-items-start gap-2">
         <Button type="submit" disabled={save.isPending || (setup.proposed && !changed)}>
-          {save.isPending ? "Saving…" : setup.proposed ? "Save changes" : "Propose this setup"}
+          {save.isPending
+            ? "Saving…"
+            : accepts
+              ? "Accept this change"
+              : setup.setup_frozen
+                ? "Propose this change"
+                : setup.proposed
+                  ? "Save changes"
+                  : "Propose this setup"}
         </Button>
         <p className="text-sm text-muted-foreground">
-          {setup.proposed && setup.agreed_by_partner
-            ? `Changes ask ${partner} to agree again.`
-            : `${partner} sees the setup in their overview and agrees to it.`}
+          {accepts
+            ? `This is the change ${partner} proposed: accepting it makes it the setup you both agreed on.`
+            : setup.setup_frozen
+              ? `Less than 24 hours before the start, a change only applies once ${partner} accepts it; until then the setup you agreed on stays.${
+                  theirs ? ` It replaces ${partner}’s proposed change, and ${partner} gets an e-mail.` : ""
+                }`
+              : setup.proposed && setup.agreed_by_partner
+                ? `Changes ask ${partner} to agree again.`
+                : `${partner} sees the setup in their overview and agrees to it.`}
         </p>
       </div>
     </form>
@@ -627,6 +665,61 @@ function ProposalStatus({ setup }: { setup: Setup }) {
 }
 
 /**
+ * A12: a change to the frozen setup (both agreed, less than 24 hours before the start). The agreed
+ * setup applies until the partner accepts it; the partner's can be accepted or declined, one's own
+ * withdrawn. It lapses at the start. Answered when it is no longer open, the card goes and the page
+ * says why (`onGone`; review of #62 by CS 2).
+ */
+function SetupProposalStatus({ setup, onGone }: { setup: Setup; onGone: (message: string | null) => void }) {
+  const change = setup.setup_proposal!
+  const accept = useAcceptSetupProposal(setup.booking_id, onGone)
+  const drop = useDropSetupProposal(setup.booking_id, onGone)
+  useEffect(() => onGone(null), [onGone]) // a change is open again: the note about the last one goes
+  const partner = firstName(setup.partner.name)
+  const busy = accept.isPending || drop.isPending
+  const error = (accept.isError && errorMessage(accept.error)) || (drop.isError && errorMessage(drop.error))
+
+  return (
+    <div role="status" className="grid gap-3 rounded-2xl bg-accent px-5 py-4 text-sm text-accent-foreground">
+      <p className="font-medium">
+        {change.by_me ? "You proposed a change to the setup:" : `${partner} proposes a change to the setup:`}
+      </p>
+      <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
+        {differences(setup, change).map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="whitespace-pre-wrap break-words">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p>
+        {change.by_me
+          ? `Waiting for ${partner}. Until then the setup you both agreed on applies.`
+          : "The setup you both agreed on applies unless you accept."}{" "}
+        Open until the start.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {change.by_me ? (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => drop.mutate(change.created_at)}>
+            {drop.isPending ? "Withdrawing…" : "Withdraw"}
+          </Button>
+        ) : (
+          <>
+            <Button size="sm" disabled={busy} onClick={() => accept.mutate(change.created_at)}>
+              {accept.isPending ? "Accepting…" : "Accept change"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => drop.mutate(change.created_at)}>
+              {drop.isPending ? "Declining…" : "Decline"}
+            </Button>
+          </>
+        )}
+      </div>
+      <FormError>{error}</FormError>
+    </div>
+  )
+}
+
+/**
  * #54: propose a new time (same length and format) or to cancel together. The partner accepts
  * or declines on this page and gets a mail; until then nothing changes. A new proposal replaces the
  * open one. The server checks the time again (future, 90 days, no overlap for either of the two).
@@ -717,6 +810,10 @@ function EndSession({ setup }: { setup: Setup }) {
   const [open, setOpen] = useState(false)
   const start = Date.parse(setup.start)
   if (setup.ended_at || now < start || now >= start + setup.duration_minutes * 60_000) return null
+  // A12: ended before then, neither can report a no-show; in the video call the one who stayed
+  // still can, if only they joined it (ratings.ENDED_EARLY, re-review of #62 by CS 2)
+  const early = now < start + NO_SHOW_DELAY_MS
+  const partner = firstName(setup.partner.name)
 
   function change(next: boolean) {
     if (end.isPending) return
@@ -734,8 +831,12 @@ function EndSession({ setup }: { setup: Setup }) {
       <AlertDialogContent>
         <AlertDialogTitle>End the session for both of you?</AlertDialogTitle>
         <AlertDialogDescription>
-          {setup.video_call ? "The video call closes for both. " : ""}Then you rate{" "}
-          {firstName(setup.partner.name)}. This cannot be undone.
+          {setup.video_call ? "The video call closes for both. " : ""}Then you rate {partner}. This cannot be
+          undone.
+          {early &&
+            ` It is less than 15 minutes after the start: ending now means neither of you can report a no-show.${
+              setup.video_call ? ` If ${partner} joined the video call and you did not, ${partner} can still report you.` : ""
+            }`}
         </AlertDialogDescription>
         <FormError>{end.isError && errorMessage(end.error)}</FormError>
         <div className="flex flex-wrap justify-end gap-2">

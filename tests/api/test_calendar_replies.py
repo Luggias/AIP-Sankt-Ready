@@ -1128,6 +1128,43 @@ def test_66_a_new_time_both_agree_to_brings_the_entry_back_like_a_setup_change(
     assert page["entry_declined"] is not reaches_ben
 
 
+@pytest.mark.parametrize("reaches_ben", [True, False])
+def test_66_an_accepted_change_to_the_frozen_setup_brings_the_entry_back(
+    booked, key, lookups, db: Session, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, reaches_ben
+):
+    """A12 (#62) met #66 in the merge of main: accepting a change to the frozen setup sends a new
+    version of the entry, so it takes the decline back; if its mail does not reach the student,
+    the decline stands."""
+    from app.api import setup as setup_api
+
+    anna, ben, booking_id, start = booked
+    setup = f"/api/bookings/{booking_id}/setup"
+    version = anna.put(setup, json={"online": True, "location": LINK}).json()["version"]
+    assert ben.post(f"{setup}/agree", json={"version": version}).status_code == 200
+    ben.post(HOOK, json=decline(booking_id, key))
+    assert marks(db, booking_id)[0]
+    monkeypatch.setattr(setup_api, "utcnow", lambda: start - timedelta(hours=23))  # frozen
+    change = anna.put(setup, json={"online": True, "location": LINK + "/2"}).json()
+    assert change["setup_frozen"] and change["setup_proposal"]["by_me"]
+    outbox.mails.clear()
+    sent = outbox.send
+
+    def not_to_ben(mail):
+        if mail.to == BEN:
+            raise ConnectionError("Brevo is down")
+        sent(mail)
+
+    if not reaches_ben:
+        monkeypatch.setattr(outbox, "send", not_to_ben)
+    answer = {"created_at": change["setup_proposal"]["created_at"]}
+    assert ben.post(f"{setup}/proposal/accept", json=answer).status_code == 200
+    if reaches_ben:
+        [to_ben] = [m for m in outbox.mails if m.to == BEN]
+        assert to_ben.calendar is not None and to_ben.calendar.method == "REQUEST"
+    assert marks(db, booking_id)[0] is not reaches_ben
+    assert ben.get(setup).json()["entry_declined"] is not reaches_ben
+
+
 def test_66_turning_invitations_off_takes_the_decline_back(
     booked, key, lookups, db: Session, outbox: Outbox
 ):

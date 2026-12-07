@@ -1,8 +1,9 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60; davor
-  2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu
-  3 Kalender pro Person) und PR #14 mit der Review von CS 2
+- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
+  Review und Re-Review von CS 2 zu #62 (eingefrorenes Setup, A12); davor 2026-12-02, #54 (neue Zeit
+  oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu 3 Kalender pro Person) und
+  PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
 
@@ -78,7 +79,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     muss ihn weiter entfernen (in Outlook findet die Absage nichts, das schadet nicht). Eine gefälschte Antwort
     könnte so auch keinen Eintrag für immer im Kalender lassen. Die nächste Änderung des Setups schickt den
     Eintrag ohnehin an alle mit Eintrag; sie nimmt die Markierung zurück, ebenso eine angenommene neue
-    Zeit (#54, beim Merge von `main` ergänzt), der Knopf und das Ab- oder Einschalten der Einladungen
+    Zeit (#54, beim Merge von `main` ergänzt), eine angenommene Änderung am eingefrorenen Setup (A12,
+    `setup._apply_change`, beim Merge nach #62 ergänzt), der Knopf und das Ab- oder Einschalten der Einladungen
     (`calendar.set_entry`). Geht die Mail nicht raus, bleibt die
     Markierung, solange keine neuere Version rausging (`calendar.restore_decline`, wie `release_entry`).
   - **Echtheit:** Die URL steht öffentlich im TXT-Eintrag, und Forward Email signiert Webhooks nur im bezahlten
@@ -227,12 +229,33 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     (`bookings.ended_at` und `ended_by`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token
     mehr, auch die Übersicht bietet ihn nicht mehr an, und die Session-Seite sagt, wer beendet hat (Review
     von #61 durch CS 2). Die Seiten zählen die Session als vergangen und führen zur Bewertung. Einträge im
-    Kalender, der Slot und FR-26
-    bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht.
+    Kalender und der Slot bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail
+    dafür lohnt nicht. Endet die Session, bevor ein No-Show (FR-26) gemeldet werden kann (15 Minuten
+    nach Beginn), kann keine der beiden einen melden. Einzige Ausnahme: ein Videocall in der App, bei
+    dem nur die andere Person ein Token geholt hat; sie kann die Person melden, die beendet hat (A12 im
+    Threat Model, `ratings.ENDED_EARLY`, Entscheid CS 2 im Re-Review von #62). Der Dialog sagt das vorher.
+- **Eingefrorenes Setup** (A12, nach #54): Haben beide zugestimmt und beginnt die Session in weniger als
+  24 Stunden (die Frist von FR-12), wird eine Änderung zum Vorschlag (`PUT /api/bookings/{id}/setup` wie
+  bisher, Tabelle `setup_proposals`). Das vereinbarte Setup und die Einträge bleiben; die andere Person
+  bekommt eine Mail ohne Kalenderteil («proposes a change to the setup»); sie sagt, was sich ändert,
+  aber nichts, was die andere Person geschrieben hat (kein neuer Link oder Ort, Fokus und Vorbereitung
+  nur «changed»; alles steht auf der Session-Seite), dass die Änderung bis zum Beginn offen ist und ob
+  sie eine eigene offene Änderung ersetzt (Reviews von #62 durch CS 2). Annehmen
+  (`POST …/setup/proposal/accept`) macht die Änderung zum Setup beider: neue Version, `calendar_sequence`
+  + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
+  nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
+  Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Ist die Änderung beim Antworten nicht mehr offen
+  (angenommen, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+  (`CHANGE_GONE`), und die Seite sagt das, nachdem die Karte verschwunden ist (Approval von #62 durch
+  CS 2). Schlägt die andere Person genau dieselbe
+  Änderung vor, nimmt sie damit an; das Formular zeigt dann «Accept this change». Eine Verschiebung
+  (#54) verwirft die offene Änderung, die Mail zur neuen Zeit sagt es; eine Verschiebung und eine
+  Änderung ohne den Videocall löschen auch die Beitritte zum Call (A12).
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
   - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. Vorschläge und
-    angenommene neue Zeiten (#54) zählen wie Setup-Mails, Absagen im Einvernehmen wie Absagen. So kann eine
+    angenommene neue Zeiten (#54) sowie Änderungen am eingefrorenen Setup (A12) zählen wie Setup-Mails,
+    Absagen im Einvernehmen wie Absagen. So kann eine
     Partnerin, die das Setup immer wieder speichert, nicht die Einladungen aufbrauchen, die die andere Person
     von allen anderen bekommt.
   - Pro Postfach: 50 und 15. Pro auslösende Person: 30 Mails zu Sessions, auch die an sie selbst, davon

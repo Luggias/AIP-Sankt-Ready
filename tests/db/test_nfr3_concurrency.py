@@ -128,6 +128,7 @@ def scenario(engine, request) -> Iterator[Scenario]:
         slots = select(m.Slot.id).where(m.Slot.owner_id.in_(user_ids))  # also rows a move made
         bookings = select(m.Booking.id).where(m.Booking.slot_id.in_(slots))
         db.execute(delete(m.Point).where(m.Point.booking_id.in_(bookings)))
+        db.execute(delete(m.Rating).where(m.Rating.booking_id.in_(bookings)))  # A12 tests
         db.execute(delete(m.Booking).where(m.Booking.slot_id.in_(slots)))
         db.execute(delete(m.Slot).where(m.Slot.owner_id.in_(user_ids)))
         db.execute(delete(m.AuthSession).where(m.AuthSession.user_id.in_(user_ids)))
@@ -532,6 +533,199 @@ def test_fr29_a_session_moved_to_a_new_slot_while_the_tick_waits_is_cancelled_no
         moved = db.get(m.Slot, booking.slot_id)
         assert moved.start == later
         assert moved.deleted_at is not None  # the suspended owner's slot is withdrawn
+
+
+CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
+
+
+def call_agreed(scenario: Scenario, monkeypatch: pytest.MonkeyPatch) -> int:
+    """The scenario's slot booked by its one student, with the video call agreed by both."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "test-sdk-key")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "test-sdk-secret-0123456789")
+    [booker] = scenario.clients
+    booking_id = booker.post("/api/bookings", json={"slot_id": scenario.slot_id}).json()["id"]
+    setup = scenario.owner.put(f"/api/bookings/{booking_id}/setup", json=CALL).json()
+    agreed = booker.post(
+        f"/api/bookings/{booking_id}/setup/agree", json={"version": setup["version"]}
+    )
+    assert agreed.status_code == 200, agreed.text
+    return booking_id
+
+
+def start_at(engine, scenario: Scenario, start: datetime) -> None:
+    with Session(engine) as db:
+        db.get(m.Slot, scenario.slot_id).start = start
+        db.commit()
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_a12_a_no_show_report_waits_for_a_token_got_just_before_the_no_show_moment(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of #62 by CS 2: the student gets a token for the call just before FR-26's moment
+    (15 minutes after the start); the token's transaction holds the booking's lock until it
+    commits. The partner's no-show report right after that moment waits for the lock (rate locks
+    the booking like the token) and then sees the join: 422. The token waits 2 s before it
+    commits, so the report really comes in between (without the lock it went through, checked)."""
+    from app.api import ratings
+    from app.services import video_call
+
+    booking_id = call_agreed(scenario, monkeypatch)
+    moment = datetime.now(UTC) + timedelta(seconds=1.5)  # FR-26's moment, 15 min after the start
+    start_at(engine, scenario, moment - ratings.NO_SHOW_DELAY)
+    locked = threading.Event()
+    sign = video_call.sign_token
+
+    def sign_slowly(*args):  # in the token route: join added, booking locked, not committed
+        locked.set()
+        time.sleep(2)
+        return sign(*args)
+
+    monkeypatch.setattr(video_call, "sign_token", sign_slowly)
+    results: dict[str, object] = {}
+    [booker] = scenario.clients
+
+    def token() -> None:
+        try:
+            url = f"/api/bookings/{booking_id}/call-token"
+            results["token"] = booker.post(url, json={"accept_notice": True}).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            locked.set()
+            results["token"] = f"{type(error).__name__}: {error}"
+
+    def report() -> None:
+        try:
+            assert locked.wait(timeout=30)
+            time.sleep(max(0.0, (moment - datetime.now(UTC)).total_seconds()) + 0.2)
+            url = f"/api/bookings/{booking_id}/rating"
+            response = scenario.owner.post(url, json={"no_show": True})
+            results["report"] = (response.status_code, response.json().get("detail"))
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["report"] = f"{type(error).__name__}: {error}"
+
+    threads = [threading.Thread(target=token), threading.Thread(target=report)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    assert results == {"token": 200, "report": (422, ratings.PARTNER_JOINED)}, results
+    with Session(engine) as db:
+        assert db.scalar(select(m.Point).where(m.Point.booking_id == booking_id)) is None
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+def test_a12_a_token_that_waits_for_a_move_sees_the_new_start(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """Review of #62 by CS 2: the session starts in 5 minutes and moves to a day later; the move
+    holds the booking's lock while a token request waits for it. After the lock, active_session
+    reads the slot again (the join would give the old start), so the call is not open yet and no
+    join is kept for the old time. The move waits 0.5 s before it commits (fails with the slot of
+    the join, checked)."""
+    from app.services import calendar
+
+    booking_id = call_agreed(scenario, monkeypatch)
+    with Session(engine) as db:
+        later = db.get(m.Slot, scenario.slot_id).start + timedelta(days=1)  # on the hour
+    start_at(engine, scenario, datetime.now(UTC) + timedelta(minutes=5))
+    [booker] = scenario.clients
+    body = {"kind": "time", "start": later.isoformat()}
+    proposal = booker.post(f"/api/bookings/{booking_id}/proposal", json=body).json()["proposal"]
+    locked = threading.Event()
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args):  # in the move: slot moved, booking locked, not committed yet
+        locked.set()
+        time.sleep(0.5)  # meanwhile the token request waits for the lock
+        return claim(*args)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+    results: dict[str, object] = {}
+
+    def move() -> None:
+        try:
+            answer = {"created_at": proposal["created_at"]}
+            url = f"/api/bookings/{booking_id}/proposal/accept"
+            results["move"] = scenario.owner.post(url, json=answer).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            locked.set()
+            results["move"] = f"{type(error).__name__}: {error}"
+
+    def token() -> None:
+        try:
+            assert locked.wait(timeout=30)
+            url = f"/api/bookings/{booking_id}/call-token"
+            response = booker.post(url, json={"accept_notice": True})
+            results["token"] = (response.status_code, response.json().get("detail"))
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["token"] = f"{type(error).__name__}: {error}"
+
+    threads = [threading.Thread(target=move), threading.Thread(target=token)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+    opens_later = (409, "The call opens 10 minutes before the start.")
+    assert results == {"move": 200, "token": opens_later}, results
+    with Session(engine) as db:
+        assert db.scalar(select(m.CallJoin).where(m.CallJoin.booking_id == booking_id)) is None
+
+
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+@pytest.mark.parametrize("what", ["first call token", "change to the frozen setup"])
+def test_a12_a_request_while_a_move_is_accepted_does_not_deadlock(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch, what: str
+):
+    """Re-review of #62 by CS 2: accepting a new time locks both students, then the booking
+    (session_changes.accept_proposal). A request that locks the booking first and then needs the
+    student's row waited for that row while holding the booking: the first call token changes it
+    (the notice on Zoom), and a new row naming the student checks the foreign key (KEY SHARE,
+    which FOR UPDATE blocks). Postgres then aborted one of the two: a 500. Here the students are
+    held as accepting does while the request runs, then the booking is taken, as accepting does
+    next. The token waits for its student before it locks the booking (lock_student first), and
+    the change does not wait at all (lock_student takes FOR NO KEY UPDATE). Each fails without
+    its fix (deadlock detected, checked)."""
+    from app.api.slots import lock_student
+
+    booking_id = call_agreed(scenario, monkeypatch)
+    start_at(engine, scenario, datetime.now(UTC) + timedelta(minutes=5))  # call open, frozen
+    [booker] = scenario.clients
+    with Session(engine) as db:
+        booking = db.get(m.Booking, booking_id)
+        students = sorted({booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id})
+    results: dict[str, object] = {}
+
+    def request() -> None:
+        try:
+            if what == "first call token":
+                url = f"/api/bookings/{booking_id}/call-token"
+                response = booker.post(url, json={"accept_notice": True})
+            else:
+                body = CALL | {"focus": "Brain teasers"}
+                response = booker.put(f"/api/bookings/{booking_id}/setup", json=body)
+            results["request"] = response.status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["request"] = f"{type(error).__name__}: {error}"
+
+    with Session(engine) as accepting:
+        for student in students:  # as accept_proposal, in the order of book()
+            lock_student(accepting, student)
+        pid = accepting.scalar(text("SELECT pg_backend_pid()"))
+        thread = threading.Thread(target=request, daemon=True)
+        thread.start()
+        wait_for(lambda: blocked_by(engine, pid) or not thread.is_alive())
+        try:
+            locked = select(m.Booking.id).where(m.Booking.id == booking_id).with_for_update()
+            accepting.execute(locked)
+            results["accept"] = "booking locked"
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["accept"] = f"{type(error).__name__}: {error}"
+        accepting.rollback()
+    thread.join(timeout=60)
+    assert not thread.is_alive(), "the request hangs"
+    assert results == {"accept": "booking locked", "request": 200}, results
 
 
 def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):

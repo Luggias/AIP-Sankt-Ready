@@ -499,10 +499,13 @@ def test_fr26_route_still_refuses_a_no_show_without_setup_if_the_domain_does_not
     assert db.scalar(select(m.Point)) is None
 
 
-def test_fr26_no_no_show_after_a_change_of_the_setup_shortly_before(pair, db: Session):
-    """Both agreed; Ben changes the link just before the start, so Anna's agreement is gone and
-    she had the old link only. Ben cannot report her (independent security review)."""
-    anna, ben, *_ = pair
+def test_fr26_a_change_shortly_before_is_only_proposed_so_a_no_show_counts(pair, db: Session):
+    """Both agreed; Ben changes the link 3 hours before the start. Before A12 was closed, that
+    removed Anna's agreement, so no no-show could be reported either way, and FR-12 cancelled a
+    session changed after its deadline without a point (independent security review, A12 (1)).
+    Now the setup is frozen 24 h before the start: Ben's change is only a proposal, the agreed
+    link stays, and a no-show is reported against it."""
+    anna, ben, anna_id, _ = pair
     booking = ben.post("/api/bookings", json={"slot_id": publish(anna, 3)}).json()["id"]
     body = {"focus": "", "online": True, "location": "https://zoom.us/j/1", "preparation": ""}
     version = anna.put(f"/api/bookings/{booking}/setup", json=body).json()["version"]
@@ -510,19 +513,22 @@ def test_fr26_no_no_show_after_a_change_of_the_setup_shortly_before(pair, db: Se
         ben.post(f"/api/bookings/{booking}/setup/agree", json={"version": version}).status_code
         == 200
     )
+    changed = ben.put(
+        f"/api/bookings/{booking}/setup", json={**body, "location": "https://zoom.us/j/2"}
+    ).json()
     assert (
-        ben.put(
-            f"/api/bookings/{booking}/setup", json={**body, "location": "https://zoom.us/j/2"}
-        ).status_code
-        == 200
+        changed["setup_frozen"] and changed["setup_proposal"]["location"] == "https://zoom.us/j/2"
+    )
+    assert (changed["location"], changed["agreed_by_me"], changed["agreed_by_partner"]) == (
+        "https://zoom.us/j/1",
+        True,
+        True,
     )
     slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
     slot.start = datetime.now(UTC) - timedelta(hours=1)
     db.commit()
-    response = rate(ben, booking, no_show=True)
-    assert response.status_code == 422
-    assert response.json()["detail"] == ratings_blacklist.NO_SHOW_NEEDS_AGREED_SETUP
-    assert db.scalar(select(m.Point)) is None
+    assert rate(ben, booking, no_show=True).status_code == 201
+    assert db.scalar(select(m.Point)).student_id == anna_id
 
 
 def test_fr26_a_double_no_show_after_a_rating_is_409_not_422(pair, db: Session):
