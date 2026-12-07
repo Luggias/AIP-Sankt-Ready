@@ -204,6 +204,7 @@ def message(ics: str, sender: str = BEN, attach: bool = False) -> bytes:
     mail["Subject"] = "Abgelehnt: Mock interview with Anna Muster (Technical)"
     mail["Date"] = "Thu, 03 Dec 2026 12:00:00 +0000"
     mail["Message-ID"] = "<reply-66@student.unisg.ch>"
+    mail["X-MS-Exchange-SenderADCheck"] = "1"
     mail.set_content("Ben Beispiel declined.\n")
     mail.add_alternative(
         ics.encode(), maintype="text", subtype="calendar", params={"method": "REPLY"}
@@ -215,8 +216,17 @@ def message(ics: str, sender: str = BEN, attach: bool = False) -> bytes:
     return mail.as_bytes()
 
 
-# What Microsoft 365 signs (h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:...)
-M365 = [b"from", b"date", b"subject", b"message-id", b"content-type", b"mime-version"]
+# What the Microsoft 365 of HSG signs, as seen in a mail from an HSG mailbox on 7 Dec 2026
+# (d=student.unisg.ch, s=selector1). dkimpy leaves out a header the mail does not have.
+M365 = [
+    b"from",
+    b"date",
+    b"subject",
+    b"message-id",
+    b"content-type",
+    b"mime-version",
+    b"x-ms-exchange-senderadcheck",
+]
 
 
 def signed(raw: bytes, key, domain: str = "student.unisg.ch", **options) -> bytes:

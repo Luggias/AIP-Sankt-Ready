@@ -446,8 +446,13 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      ablehnen; nach wenigen Minuten kommt die Mail «… still takes place», und im Log steht
      `Calendar reply: declined` (`az containerapp logs show`, Abschnitt «Betrieb»). Steht dort
      `Calendar reply: not signed`, deckt die Signatur der HSG nicht `From`, `Content-Type` und `MIME-Version`
-     ab, die die App verlangt: im Quelltext der Antwort (Outlook, «Nachrichtenquelle anzeigen») `h=` in
-     `DKIM-Signature` nachsehen und `replies.SIGNED` anpassen. Die Warnungen `over the limit of its IP` und
+     ab, die die App verlangt (am 7.12.2026 tat sie es: `d=student.unisg.ch`, `s=selector1`,
+     `h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`). Nachsehen: aus
+     dem HSG-Postfach eine Mail an eine Adresse ausserhalb der HSG schicken (intern signiert Exchange nicht),
+     dort den Quelltext öffnen (Gmail: «Original anzeigen») und `h=` in der `DKIM-Signature` mit
+     `d=student.unisg.ch` lesen. Fehlt einer der drei Header, nicht `replies.SIGNED` lockern (das öffnet die
+     Lücke aus der Review von #67 wieder): Ablehnungen bleiben dann ohne Wirkung wie vor #66, bis eine andere
+     Prüfung entschieden ist. Die Warnungen `over the limit of its IP` und
      `over the limit of all calls` heissen: mehr als 100 Aufrufe in einer Stunde von einer IP (auch die von
      Forward Email, wenn jemand viele Mails an `noreply@` schickt) oder 300 von allen; `too large` und
      `headers too …`: eine Mail über 128 KB oder mit zu langen oder zu vielen Headern. Ablehnungen gehen so

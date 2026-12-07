@@ -2192,3 +2192,20 @@ Session im selben Ordner).
 
 **Gelernt:** Ein Limit auf die Grösse begrenzt nicht die Zeit, wenn ein Parser quadratisch ist: Es braucht ein
 Limit pro Einheit, die er quadratisch verarbeitet, und eines auf ihre Anzahl.
+
+## 2026-12-07: `h=` der HSG-Signatur geprüft (#67)
+
+**Prompt (gekürzt):** «`h=` in der HSG-Signatur prüfe ich selbst, wie?» Danach zwei Quelltexte eingefügt: eine
+Mail an mich selbst und dieselbe an eine Adresse ausserhalb der HSG.
+
+**Was zurückkam:** Die Mail an mich selbst hatte keine Signatur (`AuthAs: Internal`; Exchange signiert nur,
+was die HSG verlässt). Die externe: `d=student.unisg.ch`, `s=selector1`,
+`h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`, kein `l=`, Gmail
+`dkim=pass`. Der Agent hat den Filter aus `signed_by` auf diese Signatur angewendet (nimmt sie an) und im DNS
+nachgesehen: `selector1._domainkey.student.unisg.ch` zeigt auf einen aktiven Schlüssel der HSG.
+
+**Was ich entschieden habe:** In Doku und PR nachtragen; der Test-Helfer signiert jetzt genau diese Header.
+Den ganzen Body nicht nachgeprüft: In der Kopie fehlten die Bilder, Gmails `dkim=pass` gilt für das Original.
+
+**Gelernt:** Eine Signatur, die erst beim Verlassen der Organisation entsteht, sieht man nur beim Empfänger
+draussen, nicht im Ordner «Gesendet» und nicht in einer Mail an sich selbst.

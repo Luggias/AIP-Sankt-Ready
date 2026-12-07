@@ -77,8 +77,10 @@ Spike vom 25.11.2026 (auch in `docs/plan-cs1.md`, Paket E): Das Azure-Abo liegt 
     2. `ATTENDEE` eine HSG-Adresse (FR-1: jedes Konto hat eine), «Abgelehnt», `From` dieselbe Adresse;
     3. eine gültige **DKIM-Signatur** von `student.unisg.ch` oder `unisg.ch` (Microsoft 365 der HSG signiert
        mit der Domain der Adresse, Schlüssel `selector1`/`selector2`, 1024 Bit) über `From`, `Content-Type`,
-       `MIME-Version` und den ganzen Text (kein `l=`). Microsoft 365 signiert
-       `From:Date:Subject:Message-ID:Content-Type:MIME-Version:…`; ein fehlender Header gilt bei DKIM als
+       `MIME-Version` und den ganzen Text (kein `l=`). Microsoft 365 der HSG signiert
+       `From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck` mit
+       `d=student.unisg.ch`, `s=selector1` (an einer Mail aus einem HSG-Postfach nachgesehen, 7.12.2026,
+       Gmail: `dkim=pass`); ein fehlender Header gilt bei DKIM als
        leer signiert, also lässt sich auch keiner hinzufügen. Höchstens 3 Signaturen, je eine DNS-Abfrage;
     4. erst dann die Datenbank, unter der Sperre der Buchung: aktiv und nicht begonnen, `ATTENDEE` eine der
        beiden Personen mit Eintrag, `SEQUENCE` nicht höher als die letzte gesendete, noch nicht markiert.
