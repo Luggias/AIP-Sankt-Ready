@@ -54,16 +54,20 @@ NO_VIDEO_CALL = (
 
 
 # A12 (after #54): a student who got a token for the video call before a no-show could be reported
-# cannot be reported, and who ended the session for both before then cannot report one (the false
-# no-show of #54). Against the one who ended it, a report stays possible: otherwise ending it would
-# be a way out of a no-show, cheaper than a late cancellation (review of #62 by CS 2). Both from
+# cannot be reported. A session ended for both before then has no no-show for either of the two
+# (the false no-show of #54): in person or with a link of their own the app cannot see who was
+# there, and against the one who ended it the one who stayed away would report the one who came
+# (re-review of #62 by CS 2). The one exception: a video call in the app, and only the other one
+# got a token for it. Then a report against the one who ended it stays possible, so ending it is
+# no way out of a no-show where the app sees who came. Ending early elsewhere to escape a no-show
+# is an accepted rest risk (decision CS 2, 07.12.2026; A12 in docs/threat-model.md). Both from
 # FR-26's moment, 15 minutes after the start (BWL 3's NO_SHOW_DELAY).
 PARTNER_JOINED = (
     "A no-show cannot be reported: your partner joined the video call in Sankt Ready. You can "
     "still rate the session."
 )
 ENDED_EARLY = (
-    "A no-show cannot be reported: you ended the session before a no-show could be reported, "
+    "A no-show cannot be reported: the session was ended before a no-show could be reported, "
     "15 minutes after the start. You can still rate the session."
 )
 
@@ -82,8 +86,8 @@ def no_show_refusal(
 ) -> str | None:
     """FR-26 with the rules above, or None when a report is allowed: both participants agreed to
     the current setup; it was possible to attend it (a video call in the app needs the Zoom keys,
-    security review); the student reporting did not end the session before a no-show could be
-    reported (``ended_by``, set together with ``ended_at``); and the student reported
+    security review); the session was not ended before a no-show could be reported, unless it is
+    the exception above (``ended_by``, set together with ``ended_at``); and the student reported
     (``against``) did not join the video call before then (``joined``, from joined_in_time).
     Without ``against``, whether either of the two can still be reported. The keys are those of
     now, not of the session time (A12 in docs/threat-model.md)."""
@@ -93,8 +97,15 @@ def no_show_refusal(
         return NO_VIDEO_CALL
     reportable = {owner_id, booker_id} if against is None else {against}
     if start is not None and ended_at is not None and ended_at < start + NO_SHOW_DELAY:
-        # only the one who ended it early can still be reported (by the other)
-        reportable &= {ended_by}
+        stayed = {owner_id, booker_id} - {ended_by}
+        exception = (
+            ended_by in (owner_id, booker_id)
+            and setup is not None
+            and setup.video_call
+            and ended_by not in joined
+            and stayed <= set(joined)
+        )
+        reportable &= {ended_by} if exception else set()
         if not reportable:
             return ENDED_EARLY
     if reportable <= set(joined):

@@ -32,9 +32,10 @@ Proposals [CS 1]:
 
 Ending early: either student ends the session for both, between its start and its planned end
 (``bookings.ended_at``). The call then gives no token any more (call.py), and the pages count the
-session as past. Calendar entries and the slot stay as planned. Who ends it before a no-show could
-be reported (15 minutes after the start) cannot report one; the partner still can, against them
-(A12, ratings.ENDED_EARLY, review of #62 by CS 2).
+session as past. Calendar entries and the slot stay as planned. Ended before a no-show could be
+reported (15 minutes after the start), neither of the two can report one, except against the one
+who ended it when only the other got a token for the video call in the app (A12,
+ratings.ENDED_EARLY, re-review of #62 by CS 2).
 
 Mails, within the limits of session_mail.py: a proposal and a move count like a setup change
 (``invitation``), an agreed cancellation like a cancellation. Declining and ending send none.

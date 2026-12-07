@@ -749,7 +749,8 @@ def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, out
         assert page["call_available"] is False
         assert datetime.fromisoformat(page["call_closes_at"]) == datetime.fromisoformat(ended)
         # A12: Ben ended it before a no-show could be reported (15 minutes after the start), so he
-        # cannot report one (ratings.ENDED_EARLY); Anna still can, against him (review of #62)
+        # cannot report one (ratings.ENDED_EARLY); Anna still can, against him, since she joined
+        # the call and he did not (the one exception, re-review of #62 by CS 2)
         if client is ben:
             assert past["no_show_from"] is None
         else:

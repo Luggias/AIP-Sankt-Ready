@@ -417,7 +417,8 @@ def _propose_change(
     now: datetime,
 ) -> SetupOut:
     """A12: the setup is frozen, so the change waits for the partner (see the top). It replaces
-    an open change of either student; the same change again sends no second mail. The same
+    an open change of either student; the partner's own, their mail says so (re-review of #62 by
+    CS 2). The same change again sends no second mail. The same
     change as the partner's open one accepts it (review of #62 by CS 2): replacing it would ask
     the partner to accept their own change."""
     if not (fields["location"] or fields["video_call"]):
@@ -429,6 +430,9 @@ def _propose_change(
         return setup_out(db, booking, slot, user_id)
     if same:  # still open: the setup is frozen, so the session has not started (save_setup)
         return _apply_change(db, mailer, booking, slot, setup, proposal, user_id, now)
+    partner_id = booking.booker_id if user_id == slot.owner_id else slot.owner_id
+    # the partner's own open change goes: the mail says so (re-review of #62 by CS 2)
+    replaces = proposal is not None and proposal.proposer_id == partner_id
     if proposal is None:  # changed in place, not deleted and added (as in session_changes.py)
         proposal = SetupProposal(booking_id=booking.id)
         db.add(proposal)
@@ -439,13 +443,13 @@ def _propose_change(
     changes = setup_changes(setup, proposal)  # what the mail lists, before the commit expires them
     db.commit()
 
-    partner_id = booking.booker_id if user_id == slot.owner_id else slot.owner_id
     mail = setup_proposal_mail(
         calendar.email_of(db, partner_id),
         db.get(Profile, user_id).name,
         slot.start,
         calendar.session_link(booking.id),
         changes,
+        replaces=replaces,
     )
     release(db)  # nothing held while it is counted and sent (db.release)
     session_mail.send(mailer, mail, sender=user_id, kind="invitation", booking_id=booking.id)

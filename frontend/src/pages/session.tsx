@@ -255,6 +255,10 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
   }
   const overtaken = setup.version !== base.version
   const changed = !same(toSetup(fields), setup)
+  // A12: the partner's open change to the frozen setup. Proposed exactly as it is, the server takes
+  // it as accepting it (setup._propose_change); otherwise it replaces it (re-review of #62 by CS 2).
+  const theirs = setup.setup_frozen && setup.setup_proposal && !setup.setup_proposal.by_me ? setup.setup_proposal : null
+  const accepts = theirs !== null && same(toSetup(fields), theirs)
   useEffect(() => onDirty(changed && setup.proposed), [changed, setup.proposed, onDirty])
 
   function submit(event: FormEvent) {
@@ -402,20 +406,24 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
         <Button type="submit" disabled={save.isPending || (setup.proposed && !changed)}>
           {save.isPending
             ? "Saving…"
-            : setup.setup_frozen
-              ? "Propose this change"
-              : setup.proposed
-                ? "Save changes"
-                : "Propose this setup"}
+            : accepts
+              ? "Accept this change"
+              : setup.setup_frozen
+                ? "Propose this change"
+                : setup.proposed
+                  ? "Save changes"
+                  : "Propose this setup"}
         </Button>
         <p className="text-sm text-muted-foreground">
-          {setup.setup_frozen
-            ? `Less than 24 hours before the start, a change only applies once ${partner} accepts it; until then the setup you agreed on stays.${
-                setup.setup_proposal && !setup.setup_proposal.by_me ? ` It replaces ${partner}’s proposed change.` : ""
-              }`
-            : setup.proposed && setup.agreed_by_partner
-              ? `Changes ask ${partner} to agree again.`
-              : `${partner} sees the setup in their overview and agrees to it.`}
+          {accepts
+            ? `This is the change ${partner} proposed: accepting it makes it the setup you both agreed on.`
+            : setup.setup_frozen
+              ? `Less than 24 hours before the start, a change only applies once ${partner} accepts it; until then the setup you agreed on stays.${
+                  theirs ? ` It replaces ${partner}’s proposed change, and ${partner} gets an e-mail.` : ""
+                }`
+              : setup.proposed && setup.agreed_by_partner
+                ? `Changes ask ${partner} to agree again.`
+                : `${partner} sees the setup in their overview and agrees to it.`}
         </p>
       </div>
     </form>
@@ -757,8 +765,10 @@ function EndSession({ setup }: { setup: Setup }) {
   const [open, setOpen] = useState(false)
   const start = Date.parse(setup.start)
   if (setup.ended_at || now < start || now >= start + setup.duration_minutes * 60_000) return null
-  // A12: who ends it before then cannot report a no-show; the partner still can (review of #62)
+  // A12: ended before then, neither can report a no-show; in the video call the one who stayed
+  // still can, if only they joined it (ratings.ENDED_EARLY, re-review of #62 by CS 2)
   const early = now < start + NO_SHOW_DELAY_MS
+  const partner = firstName(setup.partner.name)
 
   function change(next: boolean) {
     if (end.isPending) return
@@ -776,10 +786,12 @@ function EndSession({ setup }: { setup: Setup }) {
       <AlertDialogContent>
         <AlertDialogTitle>End the session for both of you?</AlertDialogTitle>
         <AlertDialogDescription>
-          {setup.video_call ? "The video call closes for both. " : ""}Then you rate{" "}
-          {firstName(setup.partner.name)}. This cannot be undone.
+          {setup.video_call ? "The video call closes for both. " : ""}Then you rate {partner}. This cannot be
+          undone.
           {early &&
-            " It is less than 15 minutes after the start: if you end it now, you cannot report a no-show."}
+            ` It is less than 15 minutes after the start: ending now means neither of you can report a no-show.${
+              setup.video_call ? ` If ${partner} joined the video call and you did not, ${partner} can still report you.` : ""
+            }`}
         </AlertDialogDescription>
         <FormError>{end.isError && errorMessage(end.error)}</FormError>
         <div className="flex flex-wrap justify-end gap-2">

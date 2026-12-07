@@ -824,9 +824,11 @@ def _kind(setup) -> str:
 
 def setup_changes(old, new) -> list[str]:
     """A12 (review of #62 by CS 2): what a change to the frozen setup changes, for its mail, from
-    the agreed setup to the proposed one (both with the fields of BookingSetup). A new link or
-    place is not in it: nobody is sent a link the other has not seen and accepted, as in FR-9's
-    reminder; the session page shows it. Focus and preparation as quoted text, like FR-9."""
+    the agreed setup to the proposed one (both with the fields of BookingSetup). Nothing the
+    partner wrote is in it, only what changed: nobody is sent a link the other has not seen and
+    accepted, as in FR-9's reminder, and focus and preparation may hold one, which the mail of the
+    app would show as a link of its own ("the call is broken, join me here instead", re-review of
+    #62 by CS 2). The session page shows the change, as text."""
     out = []
     before, after = _kind(old), _kind(new)
     if before != after:
@@ -842,25 +844,34 @@ def setup_changes(old, new) -> list[str]:
         if getattr(old, key) == text:
             continue
         if visible_text(" ".join(text.split())):
-            out.append(f"{label}:\n" + quoted(text, one_line=key == "focus"))
+            out.append(f"{label}: changed, on the session page.")
         else:
             out.append(f"{label}: none any more.")
     return out
 
 
 def setup_proposal_mail(
-    to: str, partner: str, start: datetime, link: str, changes: Sequence[str] = ()
+    to: str,
+    partner: str,
+    start: datetime,
+    link: str,
+    changes: Sequence[str] = (),
+    *,
+    replaces: bool = False,
 ) -> Mail:
     """A12: the setup both agreed to is frozen (less than 24 h before the start), so the partner's
     change waits for the student; the agreed setup applies until they accept it, at the latest
     until the start. ``changes``: what it changes (setup_changes), so the student can decide from
-    the mail (review of #62 by CS 2). Wrapped at 72 like the other setup mails since #47."""
+    the mail (review of #62 by CS 2). ``replaces``: it replaces the student's own open change,
+    which they would otherwise not learn (re-review of #62 by CS 2). Wrapped at 72 like the other
+    setup mails since #47."""
     partner = visible_name(partner)  # only visible characters (package H, #32)
+    replaced = " It replaces the change you proposed, which is no longer open." if replaces else ""
     body = (
         _wrap(
             f"{partner} proposes a change to the setup of your session on {_when(start)} "
-            "(Zurich time). The setup you both agreed on applies until you accept it; the change "
-            "is open until the start."
+            f"(Zurich time).{replaced} The setup you both agreed on applies until you accept it; "
+            "the change is open until the start."
         )
         + "\n"
     )

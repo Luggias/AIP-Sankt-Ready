@@ -546,6 +546,61 @@ def test_a12_a_token_that_waits_for_a_move_sees_the_new_start(
         assert db.scalar(select(m.CallJoin).where(m.CallJoin.booking_id == booking_id)) is None
 
 
+@pytest.mark.parametrize("scenario", [1], indirect=True)
+@pytest.mark.parametrize("what", ["first call token", "change to the frozen setup"])
+def test_a12_a_request_while_a_move_is_accepted_does_not_deadlock(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch, what: str
+):
+    """Re-review of #62 by CS 2: accepting a new time locks both students, then the booking
+    (session_changes.accept_proposal). A request that locks the booking first and then needs the
+    student's row waited for that row while holding the booking: the first call token changes it
+    (the notice on Zoom), and a new row naming the student checks the foreign key (KEY SHARE,
+    which FOR UPDATE blocks). Postgres then aborted one of the two: a 500. Here the students are
+    held as accepting does while the request runs, then the booking is taken, as accepting does
+    next. The token waits for its student before it locks the booking (lock_student first), and
+    the change does not wait at all (lock_student takes FOR NO KEY UPDATE). Each fails without
+    its fix (deadlock detected, checked)."""
+    from app.api.slots import lock_student
+
+    booking_id = call_agreed(scenario, monkeypatch)
+    start_at(engine, scenario, datetime.now(UTC) + timedelta(minutes=5))  # call open, frozen
+    [booker] = scenario.clients
+    with Session(engine) as db:
+        booking = db.get(m.Booking, booking_id)
+        students = sorted({booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id})
+    results: dict[str, object] = {}
+
+    def request() -> None:
+        try:
+            if what == "first call token":
+                url = f"/api/bookings/{booking_id}/call-token"
+                response = booker.post(url, json={"accept_notice": True})
+            else:
+                body = CALL | {"focus": "Brain teasers"}
+                response = booker.put(f"/api/bookings/{booking_id}/setup", json=body)
+            results["request"] = response.status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["request"] = f"{type(error).__name__}: {error}"
+
+    with Session(engine) as accepting:
+        for student in students:  # as accept_proposal, in the order of book()
+            lock_student(accepting, student)
+        pid = accepting.scalar(text("SELECT pg_backend_pid()"))
+        thread = threading.Thread(target=request, daemon=True)
+        thread.start()
+        wait_for(lambda: blocked_by(engine, pid) or not thread.is_alive())
+        try:
+            locked = select(m.Booking.id).where(m.Booking.id == booking_id).with_for_update()
+            accepting.execute(locked)
+            results["accept"] = "booking locked"
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            results["accept"] = f"{type(error).__name__}: {error}"
+        accepting.rollback()
+    thread.join(timeout=60)
+    assert not thread.is_alive(), "the request hangs"
+    assert results == {"accept": "booking locked", "request": 200}, results
+
+
 def test_calendar_failing_mail_two_ticks_at_the_same_moment_send_once(engine):
     """Package H: two ticks find the same failing calendar; the row is locked and checked again
     (told since the last good read?), so only one sends. Each run waits at a barrier after the

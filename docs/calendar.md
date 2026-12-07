@@ -1,7 +1,7 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Reviews von CS 2 zu #61 und #62 (eingefrorenes Setup, A12); davor 2026-12-02,
-  #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und
+- **Stand:** 2026-12-07, Reviews von CS 2 zu #61 und #62 und Re-Review zu #62 (eingefrorenes Setup,
+  A12); davor 2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`) und
   #50 (bis zu 3 Kalender pro Person) und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
@@ -126,23 +126,24 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     mehr, auch die Übersicht bietet ihn nicht mehr an, und die Session-Seite sagt, wer beendet hat (Review
     von #61 durch CS 2). Die Seiten zählen die Session als vergangen und führen zur Bewertung. Einträge im
     Kalender und der Slot bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail
-    dafür lohnt nicht. Wer die Session beendet, bevor ein No-Show (FR-26) gemeldet werden kann (15
-    Minuten nach Beginn), kann selbst keinen melden; die andere Person kann ihn melden, sonst wäre das
-    Beenden ein Ausweg aus einem No-Show (A12 im Threat Model, `ratings.ENDED_EARLY`, Review von #62
-    durch CS 2).
+    dafür lohnt nicht. Endet die Session, bevor ein No-Show (FR-26) gemeldet werden kann (15 Minuten
+    nach Beginn), kann keine der beiden einen melden. Einzige Ausnahme: ein Videocall in der App, bei
+    dem nur die andere Person ein Token geholt hat; sie kann die Person melden, die beendet hat (A12 im
+    Threat Model, `ratings.ENDED_EARLY`, Entscheid CS 2 im Re-Review von #62). Der Dialog sagt das vorher.
 - **Eingefrorenes Setup** (A12, nach #54): Haben beide zugestimmt und beginnt die Session in weniger als
   24 Stunden (die Frist von FR-12), wird eine Änderung zum Vorschlag (`PUT /api/bookings/{id}/setup` wie
   bisher, Tabelle `setup_proposals`). Das vereinbarte Setup und die Einträge bleiben; die andere Person
   bekommt eine Mail ohne Kalenderteil («proposes a change to the setup»); sie sagt, was sich ändert,
-  ohne den neuen Link oder Ort (der steht auf der Session-Seite), und dass die Änderung bis zum Beginn
-  offen ist (Review von #62 durch CS 2). Annehmen
+  aber nichts, was die andere Person geschrieben hat (kein neuer Link oder Ort, Fokus und Vorbereitung
+  nur «changed»; alles steht auf der Session-Seite), dass die Änderung bis zum Beginn offen ist und ob
+  sie eine eigene offene Änderung ersetzt (Reviews von #62 durch CS 2). Annehmen
   (`POST …/setup/proposal/accept`) macht die Änderung zum Setup beider: neue Version, `calendar_sequence`
   + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
   nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
   Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Schlägt die andere Person genau dieselbe
-  Änderung vor, nimmt sie damit an. Eine Verschiebung (#54) verwirft die offene Änderung, die Mail zur
-  neuen Zeit sagt es; eine Verschiebung und eine Änderung ohne den Videocall löschen auch die Beitritte
-  zum Call (A12).
+  Änderung vor, nimmt sie damit an; das Formular zeigt dann «Accept this change». Eine Verschiebung
+  (#54) verwirft die offene Änderung, die Mail zur neuen Zeit sagt es; eine Verschiebung und eine
+  Änderung ohne den Videocall löschen auch die Beitritte zum Call (A12).
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):
   - Pro Paar aus Absender und Postfach: 10 Buchungs- und Setup-Mails, 5 Absagen pro Tag. Vorschläge und

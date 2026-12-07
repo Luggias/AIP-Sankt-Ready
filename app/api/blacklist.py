@@ -107,7 +107,8 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
         for booking, slot, setup in rows
         # Only a report against the student changes their points: also a report back (A11) needs
         # one against them first, which was allowed then. Who joined the call in time, or whose
-        # partner ended the session early, stays as shown (review of #62 by CS 2).
+        # session was ended early (but for the exception of ratings.py), stays as shown (reviews
+        # of #62 by CS 2).
         if no_show_allowed(
             slot.owner_id,
             booking.booker_id,

@@ -46,14 +46,20 @@ type State =
   | { step: "notice"; setup: Setup }
   | { step: "preparing" }
   // joinError: why the last "Join" did not get through, "" if none
-  | { step: "preview"; setup: Setup; call: CallToken; toolkit: Toolkit; joining: boolean; joinError: string }
+  | { step: "preview"; setup: Setup; name: string; toolkit: Toolkit; joining: boolean; joinError: string }
   | { step: "in-call" }
 
-// Two tokens per attempt: one with the preview, so the server says early who may not join (times,
-// notice, suspension), and a new one on "Join", which is the one used. So the server checks again
-// at the moment of joining: whoever logged out in another tab or was suspended while the preview
-// was open no longer gets in (review of #37 by CS 2). Before, the preview's token was used for up
-// to 20 minutes.
+// The preview asks the server whether the student may join (times, notice, suspension), so it says
+// so early, but gets no token: the first token counts as joining the call (A12), and who only opened
+// the page has not joined (re-review of #62 by CS 2). The token comes on "Join", checked again at
+// that moment: whoever logged out in another tab or was suspended while the preview was open no
+// longer gets in (review of #37 by CS 2).
+const checkCall = (acceptNotice: boolean) =>
+  api<{ name: string }>(`/bookings/${bookingId}/call-check`, {
+    method: "POST",
+    body: JSON.stringify({ accept_notice: acceptNotice }),
+  })
+
 const fetchToken = (acceptNotice: boolean) =>
   api<CallToken>(`/bookings/${bookingId}/call-token`, {
     method: "POST",
@@ -143,19 +149,19 @@ export function CallPage() {
     )
   }, [])
 
-  /** The token and the toolkit, then our preview; the toolkit loads while the camera is checked. */
+  /** The check and the toolkit, then our preview; the toolkit loads while the camera is checked. */
   async function prepare(setup: Setup, acceptNotice: boolean) {
     setState({ step: "preparing" })
     try {
-      // A token now already: the server says here whether the student may join (times, notice,
-      // suspension), before the camera is asked for. "Join" fetches its own (fetchToken above).
-      const [call, { default: toolkit }] = await Promise.all([
-        fetchToken(acceptNotice),
+      // The server says here whether the student may join (times, notice, suspension), before the
+      // camera is asked for; the token only comes on "Join" (checkCall above).
+      const [{ name }, { default: toolkit }] = await Promise.all([
+        checkCall(acceptNotice),
         // Loaded only here: several MB, which no other page needs. Its styles only on joining:
         // they sit outside our cascade layers and would restyle the preview (call.css).
         import("@zoom/videosdk-ui-toolkit"),
       ])
-      setState({ step: "preview", setup, call, toolkit, joining: false, joinError: "" })
+      setState({ step: "preview", setup, name, toolkit, joining: false, joinError: "" })
     } catch (error) {
       fail(error)
     }
@@ -174,7 +180,7 @@ export function CallPage() {
     const audio = { enable: true, muteEntry: !choice.mic }
     let call: CallToken
     try {
-      call = await fetchToken(false) // always a new one, checked by the server (fetchToken above)
+      call = await fetchToken(false) // checked by the server at this moment (checkCall above)
     } catch (error) {
       const joinError = retryMessage(error)
       if (!joinError) return fail(error)
@@ -285,7 +291,7 @@ export function CallPage() {
         {state.step === "preview" && (
           <CallPreview
             title={`Mock interview with ${state.setup.partner.name.split(" ")[0]}`}
-            name={state.call.name}
+            name={state.name}
             joining={state.joining}
             joinError={state.joinError}
             onJoin={(choice) => {

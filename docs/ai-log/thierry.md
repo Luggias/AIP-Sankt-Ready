@@ -2641,3 +2641,49 @@ kommen auch sie in den PR selbst.
   nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
   slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
 - ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Re-Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Re-Review von CS 2 zu #62 mit verlangten Änderungen. Blockierend:
+(1) Die Regel der ersten Runde zum früheren Ende traf die ehrliche Person; Entscheid CS 2: niemand kann melden,
+ausser beim Videocall gegen die beendende Person, wenn nur die andere ein Token hat. (2) Die Mail zu einer
+Änderung zitierte Fokus und Vorbereitung, ein Link darin wäre klickbar gewesen. Dazu klein: (3) Deadlock auf
+Postgres zwischen Token und angenommener Verschiebung, (4) Token schon in der Vorschau, (5) Text im Formular und
+keine Nachricht, wenn die eigene offene Änderung ersetzt wird.
+
+**Was zurückkam:**
+- `app/api/ratings.py`: Nach einem Ende vor 15 Minuten nach Beginn meldet niemand einen No-Show; einzige Ausnahme
+  der Videocall, bei dem die beendende Person kein Token hat und die andere eines. `ENDED_EARLY` sagt jetzt «the
+  session was ended».
+- `frontend/src/pages/session.tsx`: Dialog «ending now means neither of you can report a no-show», beim Videocall
+  mit dem Satz zur Ausnahme. Das Formular zeigt «Accept this change», wenn es genau die offene Änderung der anderen
+  Person enthält, sonst den Hinweis, dass sie ersetzt wird und die Person eine Mail bekommt.
+- `app/services/email.py`, `app/api/setup.py`: Fokus und Vorbereitung nur noch «changed, on the session page»;
+  ersetzt die Änderung die offene der anderen Person, sagt deren Mail «It replaces the change you proposed».
+- `app/api/call.py`, `frontend/src/pages/call.tsx`, `app/schemas.py`: neue Route `call-check` für die Vorschau,
+  dieselben Prüfungen ohne Token und ohne Beitritt; das Token erst bei «Join».
+- `app/api/call.py`, `app/api/slots.py`: Das Token sperrt zuerst die Person; `lock_student` nimmt
+  `FOR NO KEY UPDATE`.
+- Tests: neue Fälle in `tests/api/test_setup_freeze.py` (darunter eine Tabelle der Regel), ein Test der Vorschau
+  in `tests/api/test_call.py`, ein Postgres-Test gegen den Deadlock; Doku (Threat Model A11, A12 und Zeile zu #54,
+  `calendar.md`, Testplan, Plan, ADR-0006).
+
+**Was ich geprüft oder korrigiert habe:**
+- CS 2 schlug für den Deadlock nur «zuerst `lock_student`» im Token vor. Dieselbe Reihenfolge (Buchung, dann
+  Fremdschlüssel auf `users`) haben auch Zustimmung, Vorschläge und Bewertung, und `FOR UPDATE` blockiert die
+  `KEY SHARE` der Prüfung eines Fremdschlüssels. Darum zusätzlich `FOR NO KEY UPDATE`, das zwei `lock_student`
+  weiter nacheinander laufen lässt. Das Token braucht trotzdem die Person zuerst: Es ändert ihre Zeile (Hinweis zu
+  Zoom). Der Postgres-Test hält beide Personen wie das Annehmen und nimmt dann die Buchung: ohne den jeweiligen Fix
+  rot.
+- Die Vorschau brauchte vom Token nur den Vornamen; `call-check` gibt ihn zurück.
+- Für die Mail habe ich den ersten Vorschlag von CS 2 genommen (nichts zitieren) statt `looks_like_link` auf
+  Fokus und Vorbereitung: So bleiben Links zur Vorbereitung auf der Seite erlaubt, und auch Text ohne Link kommt
+  nicht als Mail der App.
+- Gegenproben: 10 Mutanten auf SQLite, 2 auf Postgres. Drei blieben zuerst grün (Ausnahme ohne Videocall, auch
+  wenn die beendende Person beitrat, «replaces» auch bei der eigenen Änderung); danach Tabellentest, Vergleich
+  der Meldungen statt nur des Status und ein Fall mehr: alle rot.
+- Im Browser (eigene, danach gelöschte Datenbank, Platzhalter-Schlüssel): Dialog mit und ohne Videocall, «Accept
+  this change» nimmt Bens Änderung an, die Call-Seite ruft bis zur Vorschau nur `call-check` auf und speichert
+  keinen Beitritt, erst «Join the call» holt das Token. Beim ersten Tippen landete der Link im Feld «Focus»
+  (Koordinaten aus dem verkleinerten Screenshot); korrigiert, bevor ich abschickte.
+- 1182 Tests auf SQLite, 46 auf Postgres grün; ruff, oxlint und `tsc` sauber.

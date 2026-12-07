@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
@@ -210,6 +210,50 @@ def test_without_zoom_keys_there_is_no_token(session, db: Session, monkeypatch):
 
 def test_the_call_needs_a_login(client: TestClient):
     assert client.post(token_url(1), json={}).status_code == 401
+    assert client.post(check_url(1), json={}).status_code == 401
+
+
+def check_url(booking_id: int) -> str:
+    return f"/api/bookings/{booking_id}/call-check"
+
+
+def answers(client: TestClient, booking: int, body: dict) -> list[tuple[int, object]]:
+    """The check of the preview, then the token, with the same body: status and message."""
+    out = []
+    for url in (check_url(booking), token_url(booking)):
+        response = client.post(url, json=body)
+        out.append((response.status_code, response.json().get("detail")))
+    return out
+
+
+def test_the_preview_is_checked_like_the_token_but_is_no_join(session, db: Session, monkeypatch):
+    """Re-review of #62 by CS 2: the call page got a token as soon as it showed its preview, so
+    who only opened the page and closed it counted as joined (A12). The preview now asks
+    call-check: the same refusals as the token, the notice accepted there, but no token, no Zoom
+    session and no join kept. The token comes on "Join"."""
+    anna, ben, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 11)
+    too_early = (409, "The call opens 10 minutes before the start.")
+    assert answers(anna, booking, {"accept_notice": True}) == [too_early] * 2
+    starts_in(db, booking, 5)
+    notice = (409, "Read and accept the notice on Zoom first.")
+    assert answers(anna, booking, {}) == [notice] * 2
+    ben_id = db.get(m.Booking, booking).booker_id
+    with monkeypatch.context() as patch:
+        patch.setattr(rules, "suspended_students", lambda db, now: {ben_id})
+        suspended = (403, "You are suspended and cannot join.")
+        assert answers(ben, booking, {"accept_notice": True}) == [suspended] * 2
+
+    checked = anna.post(check_url(booking), json={"accept_notice": True})
+    assert (checked.status_code, checked.json()) == (200, {"name": "Anna"})
+    db.expire_all()
+    assert db.get(m.Booking, booking).call_topic is None
+    assert db.scalar(select(m.CallJoin)) is None
+    assert anna.get(setup_url(booking)).json()["call_notice_accepted"] is True
+    assert anna.post(token_url(booking), json={}).status_code == 200  # on "Join"
+    [joined] = db.scalars(select(m.CallJoin)).all()
+    assert joined.student_id == db.get(m.Slot, db.get(m.Booking, booking).slot_id).owner_id
 
 
 def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):

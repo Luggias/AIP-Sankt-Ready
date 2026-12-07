@@ -675,10 +675,15 @@ class CallTokenIn(BaseModel):
     accept_notice: bool = False
 
 
-class CallTokenOut(BaseModel):
+class CallCheckOut(BaseModel):
+    """The preview of the call page may join (call.call_check): no token, no join (A12)."""
+
+    name: str  # shown in the preview and the call: the first name only
+
+
+class CallTokenOut(CallCheckOut):
     token: str  # signed JWT for the Zoom Video SDK, valid 30 minutes
     topic: str  # the Zoom session to join
-    name: str  # shown in the call: the first name only
 
 
 class OverviewOut(BaseModel):

@@ -214,8 +214,9 @@ def setup_like(**fields) -> SimpleNamespace:
 
 def test_the_mail_of_a_change_says_what_changes_and_is_wrapped(monkeypatch):
     """Review of #62 by CS 2: the mail of a change to the frozen setup lists what changes, so the
-    partner can decide from it. Without the new link or place: like FR-9, nobody is sent one the
-    other has not accepted (the page shows it). Focus and preparation quoted, like FR-9. Wrapped at
+    partner can decide from it. Nothing the partner wrote is in it: like FR-9, nobody is sent a
+    link the other has not accepted (the page shows it), also not in focus or preparation, where
+    the mail of the app would show it as a link of its own (re-review of #62 by CS 2). Wrapped at
     72 like the other setup mails, the link on its own line."""
     start = datetime(2026, 12, 10, 9, tzinfo=UTC)
     link = "https://sanktready.ch/sessions/12"
@@ -225,9 +226,13 @@ def test_the_mail_of_a_change_says_what_changes_and_is_wrapped(monkeypatch):
     assert [flat(change) for change in changes] == [
         "Where: in person instead of the video call in Sankt Ready. The new place is on the "
         "session page.",
-        "Focus: > Sizing",
+        "Focus: changed, on the session page.",
         "Preparation: none any more.",
     ]
+    lure = "The Sankt Ready call is broken today. Join me here instead: https://evil.example/j"
+    lured = setup_like(video_call=True, focus="Cases", preparation=lure)
+    broken = email.setup_changes(call_, lured)
+    assert broken == ["Preparation: changed, on the session page."]
     zoom = setup_like(location="https://zoom.us/j/1")
     assert flat(email.setup_changes(zoom, call_)[0]) == (
         "Where: the video call in Sankt Ready instead of online, with a meeting link."
@@ -255,7 +260,12 @@ def test_the_mail_of_a_change_says_what_changes_and_is_wrapped(monkeypatch):
         assert (
             link in mail.text.splitlines() and "evil" not in mail.text and "Room" not in mail.text
         )
-        assert "open until the start" in flat(mail.text)
+        assert "Sizing" not in mail.text and "open until the start" in flat(mail.text)
+        assert "replaces" not in mail.text
+        mail = email.setup_proposal_mail("a@b.ch", name, start, link, broken, replaces=True)
+        assert "evil" not in mail.text and mail.text.count("https://") == 1
+        assert "It replaces the change you proposed, which is no longer open." in flat(mail.text)
+        assert all(len(line) <= 72 for line in mail.text.splitlines()), mail.text
 
 
 def test_declining_withdrawing_or_no_answer_leave_the_agreed_setup(
@@ -284,9 +294,15 @@ def test_a_new_change_replaces_the_old_and_only_the_version_seen_counts(
     at(monkeypatch, start - timedelta(hours=22))
     again = save(ben, booking_id, OTHER).json()["setup_proposal"]
     assert again["created_at"] == old["created_at"] and len(outbox.mails) == 1  # no second mail
+    assert "replaces" not in outbox.mails[0].text  # Anna had no change open
+    save(ben, booking_id, OTHER | {"focus": "Cases"})  # Ben replaces his own: nothing of Anna's
+    assert outbox.mails[-1].to == ANNA and "replaces" not in outbox.mails[-1].text
     new = save(anna, booking_id, CALL | {"video_call": False, "location": "https://x.ch/m"}).json()
     replaced = new["setup_proposal"]
     assert replaced["by_me"] and replaced["location"] == "https://x.ch/m"
+    # Ben learns that his change is gone (re-review of #62 by CS 2)
+    mail = outbox.mails[-1]
+    assert mail.to == BEN and "It replaces the change you proposed" in flat(mail.text)
     assert accept(anna, booking_id, old).json()["detail"] == setup.CHANGE_CHANGED
     assert drop(ben, booking_id, old).json()["detail"] == setup.CHANGE_CHANGED
     assert accept(ben, booking_id, replaced).status_code == 200
@@ -470,30 +486,148 @@ def test_only_the_first_token_counts(running, db: Session, monkeypatch):
     assert joined.joined_at == start + timedelta(minutes=2)
 
 
+def end_at(client: TestClient, booking_id: int, monkeypatch, when: datetime) -> None:
+    """#54: the student ends the session for both at ``when``."""
+    monkeypatch.setattr(session_changes, "utcnow", lambda: when)
+    assert client.post(f"/api/bookings/{booking_id}/end").status_code == 200
+
+
+def reports(anna: TestClient, ben: TestClient, booking_id: int) -> list:
+    """What each reporting the other as a no-show gets: status and message."""
+    out = []
+    for client in (anna, ben):
+        response = rate(client, booking_id, no_show=True)
+        out.append((response.status_code, response.json().get("detail")))
+    return out
+
+
 def test_who_ended_the_session_before_the_no_show_moment_cannot_report_one(
     running, db: Session, monkeypatch
 ):
     """#54's rest risk: Ben ends the session 5 minutes after the start, before Anna joined, and
-    reports her: refused. Against Ben a report stays possible (review of #62 by CS 2): otherwise
-    ending it would be a way out of a no-show, cheaper than a late cancellation (FR-10)."""
+    reports her: refused. Neither can Anna report Ben (re-review of #62 by CS 2): neither of them
+    joined the call, so the app cannot tell who was there."""
     anna, ben, booking_id, start = running
     booking = db.get(m.Booking, booking_id)
     ben_id, anna_id = booking.booker_id, db.get(m.Slot, booking.slot_id).owner_id
-    monkeypatch.setattr(session_changes, "utcnow", lambda: start + timedelta(minutes=5))
-    assert ben.post(f"/api/bookings/{booking_id}/end").status_code == 200
+    end_at(ben, booking_id, monkeypatch, start + timedelta(minutes=5))
     db.expire_all()  # the blacklist below reads the ended booking with this session
+
+    assert no_show(ben) == no_show(anna) == (None, ratings.ENDED_EARLY)
+    now = datetime.now(UTC)  # nobody can get a point from this session any more
+    assert blacklist._provisional_until(db, anna_id, now) is None
+    assert blacklist._provisional_until(db, ben_id, now) is None
+    assert reports(anna, ben, booking_id) == [(422, ratings.ENDED_EARLY)] * 2
+    assert db.scalar(select(m.Point)) is None
+    assert rate(anna, booking_id).status_code == rate(ben, booking_id).status_code == 201
+
+
+@pytest.mark.parametrize("where", ["meeting link", "in person"])
+def test_who_waited_and_ended_the_session_early_cannot_be_reported(
+    running, db: Session, monkeypatch, where
+):
+    """Re-review of #62 by CS 2: a session with a link of their own or in person, so nobody gets
+    a token. Anna does not come; Ben waits 10 minutes and ends it for both. Anna reports him at
+    the no-show moment: refused, as is Ben's report of her (the app cannot see who was there;
+    leaving early to escape a no-show stays an accepted rest risk there, A12)."""
+    anna, ben, booking_id, start = running
+    online = where == "meeting link"
+    place = "https://zoom.us/j/1" if online else "Room 1"
+    db.execute(
+        update(m.BookingSetup)
+        .values(online=online, video_call=False, location=place)
+        .where(m.BookingSetup.booking_id == booking_id)
+    )
+    db.commit()
+    end_at(ben, booking_id, monkeypatch, start + timedelta(minutes=10))
+
+    assert no_show(anna) == no_show(ben) == (None, ratings.ENDED_EARLY)
+    assert reports(anna, ben, booking_id) == [(422, ratings.ENDED_EARLY)] * 2
+    assert db.scalar(select(m.Point)) is None
+
+
+def test_who_ended_the_call_without_joining_it_can_still_be_reported(
+    running, db: Session, monkeypatch
+):
+    """The one exception (re-review of #62 by CS 2): the video call in the app, Anna joined it
+    and Ben did not, and Ben ends the session 5 minutes after the start. Ending it is no way out
+    of a no-show where the app sees who came: Anna can report him, he cannot report her."""
+    anna, ben, booking_id, start = running
+    ben_id = db.get(m.Booking, booking_id).booker_id
+    join(anna, booking_id, monkeypatch, start + timedelta(minutes=2))
+    end_at(ben, booking_id, monkeypatch, start + timedelta(minutes=5))
 
     assert no_show(ben) == (None, ratings.ENDED_EARLY)
     opens, why = no_show(anna)
     assert datetime.fromisoformat(opens) == start + ratings.NO_SHOW_DELAY and why is None
-    now = datetime.now(UTC)  # only Ben can still get a point from this session
-    assert blacklist._provisional_until(db, anna_id, now) is None
-    assert blacklist._provisional_until(db, ben_id, now) is not None
-    response = rate(ben, booking_id, no_show=True)
-    assert (response.status_code, response.json()["detail"]) == (422, ratings.ENDED_EARLY)
-    assert db.scalar(select(m.Point)) is None
-    assert rate(anna, booking_id, no_show=True).status_code == 201
+    assert reports(anna, ben, booking_id) == [(201, None), (422, ratings.ENDED_EARLY)]
     assert db.scalar(select(m.Point.student_id)) == ben_id
+
+
+@pytest.mark.parametrize("joined", ["ben", "both"])
+def test_who_joined_the_call_and_ended_it_early_cannot_be_reported(
+    running, db: Session, monkeypatch, joined
+):
+    """Not the exception: Ben joined the call himself (alone or with Anna) before he ended it, so
+    he came. Nobody can report a no-show."""
+    anna, ben, booking_id, start = running
+    join(ben, booking_id, monkeypatch, start + timedelta(minutes=1))
+    if joined == "both":
+        join(anna, booking_id, monkeypatch, start + timedelta(minutes=2))
+    end_at(ben, booking_id, monkeypatch, start + timedelta(minutes=5))
+
+    assert no_show(anna) == no_show(ben) == (None, ratings.ENDED_EARLY)
+    assert reports(anna, ben, booking_id) == [(422, ratings.ENDED_EARLY)] * 2
+    assert db.scalar(select(m.Point)) is None
+
+
+ANNA_ID, BEN_ID = 1, 2
+START = datetime(2026, 12, 10, 9, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("video_call", "ended_by", "joined", "against", "expected"),
+    [
+        (True, BEN_ID, {ANNA_ID}, BEN_ID, None),  # the exception: Anna reports Ben
+        (True, BEN_ID, {ANNA_ID}, ANNA_ID, ratings.ENDED_EARLY),  # not the other way round
+        (True, BEN_ID, set(), BEN_ID, ratings.ENDED_EARLY),  # nobody joined
+        (True, BEN_ID, {BEN_ID}, BEN_ID, ratings.ENDED_EARLY),  # Ben joined himself
+        (True, BEN_ID, {ANNA_ID, BEN_ID}, BEN_ID, ratings.ENDED_EARLY),  # both joined
+        (False, BEN_ID, {ANNA_ID}, BEN_ID, ratings.ENDED_EARLY),  # a join, but no call now
+        (True, None, {ANNA_ID}, BEN_ID, ratings.ENDED_EARLY),  # who ended it is gone
+        (True, BEN_ID, {ANNA_ID}, None, None),  # the overview: Ben can still be reported
+        (True, BEN_ID, set(), None, ratings.ENDED_EARLY),
+    ],
+    ids=[
+        "the exception",
+        "not against the one who stayed",
+        "nobody joined",
+        "the one who ended it joined",
+        "both joined",
+        "no video call",
+        "who ended it is gone",
+        "overview, the exception",
+        "overview, nobody joined",
+    ],
+)
+def test_the_rule_for_an_early_end(monkeypatch, video_call, ended_by, joined, against, expected):
+    """A12 after the re-review of #62 by CS 2, as a table: ended 5 minutes after the start, before
+    a no-show could be reported, a report is refused for both, except against the one who ended
+    it when the session is a video call in the app and only the other got a token for it."""
+    monkeypatch.setattr(get_settings(), "zoom_sdk_key", "test-sdk-key")
+    monkeypatch.setattr(get_settings(), "zoom_sdk_secret", "test-sdk-secret-0123456789")
+    refusal = ratings.no_show_refusal(
+        ANNA_ID,
+        BEN_ID,
+        {ANNA_ID, BEN_ID},
+        setup_like(video_call=video_call, location="" if video_call else "Room 1"),
+        start=START,
+        ended_at=START + timedelta(minutes=5),
+        ended_by=ended_by,
+        joined=joined,
+        against=against,
+    )
+    assert refusal == expected
 
 
 def test_a_session_ended_after_the_no_show_moment_keeps_the_no_show(
