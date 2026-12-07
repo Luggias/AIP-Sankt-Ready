@@ -114,20 +114,27 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     `;` quadratische Zeit (20 000 brauchten 5 s, auch in kurze Zeilen gefaltet), und er lief vor allen
     Prüfungen. Jetzt liest er höchstens 30 der Header, die er parst (`From`, `Content-Type`,
     `Content-Transfer-Encoding`, `MIME-Version`, `Content-Disposition`), in allen MIME-Teilen zusammen, je
-    höchstens 1000 Zeichen; sonst bricht das Lesen ab, bevor er parst. Andere Header, wie die langen
-    `X-MS-…` von Microsoft, parst er nicht. Seit der dritten Review baut er höchstens 100 MIME-Teile, und
-    der `Content-Type` jedes Teils wird nur einmal geparst (Python parst einen Header bei jedem Lesen neu):
-    Der schlimmste Fall darin dauert 0,34 s am Laptop.
+    höchstens 300 Zeichen (vierte Review: mit 1000 brauchten 29 davon bis 0,65 s; der längste einer echten
+    Antwort, der `Content-Type` von Exchange, hat 95); sonst bricht das Lesen ab, bevor er parst. Andere
+    Header, wie die langen `X-MS-…` von Microsoft, parst er nicht. Seit der dritten Review baut er höchstens
+    100 MIME-Teile, und der `Content-Type` jedes Teils wird nur einmal geparst (Python parst einen Header
+    bei jedem Lesen neu). Seit der vierten zählt die App, wie oft ein Header aus `ONCE` vorkommt, ohne ihn
+    zu parsen, und parst nur das eine `From` (29 `From` voller `a,` brauchten sonst 0,26 s). Der schlimmste
+    Fall darin, 29 `Content-Type` voller verschachtelter Kommentare, dauert 0,2 s am Laptop.
   - **Begrenzt für dkimpy** (dritte Review von #67): Auch dkimpy braucht quadratische Zeit, und alles davon
     lässt sich fälschen, bevor eine Signatur geprüft ist: für ein langes `h=` (vor dem Schlüssel, 110 000
     Leerzeichen 12 s), für viele Namen in `h=` gegen viele Header (15 000 gegen 15 000: 16 s), für einen
     `b`-Tag über viele gefaltete Zeilen (38 000: 72 s) und, beim Beheben gefunden, für eine lange Folge von
-    Leerzeichen oder Tabs im Text, auch mit falschem `bh=` (100 000: 9 s). Darum prüft die App nur
-    Signaturen bis 1500 Bytes mit höchstens 30 Namen in `h=` (die von Microsoft 365 hat etwa 600 Bytes und
-    7 Namen), und sie liest keine Mail mit mehr als 200 Headern (eine Antwort hat etwa 60) oder mit mehr als
-    200 Leerzeichen oder Tabs am Stück im Text (Microsoft 365 schickt Base64 oder Quoted-Printable, Zeilen
-    von höchstens 76 Zeichen). Der schlimmste Fall innerhalb aller Grenzen, mit drei Signaturen: 0,45 s am
-    Laptop, in Produktion (0,25 vCPU) etwa 2 s. Scheitert eine Signatur anders als mit einem Fehler von
+    Leerzeichen oder Tabs im Text, auch mit falschem `bh=` (100 000: 9 s). In der vierten Review kam ein
+    Header über viele gefaltete Zeilen dazu: dkimpy hängt jede Zeile einzeln an, bevor eine der Grenzen
+    greift (84 000 Faltungen: 0,35 s). Darum prüft die App nur Signaturen bis 1500 Bytes mit höchstens 30
+    Namen in `h=` (die von Microsoft 365 hat etwa 600 Bytes und 7 Namen), und sie liest keine Mail mit mehr
+    als 2000 Zeilen Header, gezählt bevor dkimpy sie zerlegt, oder mit mehr als 200 Headern (die echte
+    Ablehnung hat 51 Header auf 10 KB, gefaltet etwa 150 Zeilen) oder mit mehr als 200 Leerzeichen oder Tabs
+    am Stück im Text (Microsoft 365 schickt Base64 oder Quoted-Printable, Zeilen von höchstens 76 Zeichen).
+    Der schlimmste Fall innerhalb aller Grenzen, mit drei Signaturen, 2000 Zeilen Header, 22 Teilen voller
+    Kommentare und Leerzeichen im Text: 0,23 s am Laptop (Median, höchstens 0,4 s; vor der vierten Review
+    mass Luggias 0,85 s), in Produktion (0,25 vCPU) etwa 1 bis 2 s. Scheitert eine Signatur anders als mit einem Fehler von
     dkimpy (etwa ein Selektor über 63 Zeichen), zählt sie nicht, und die nächste wird geprüft.
   - **Weitergeleitete Mail:** Wer die HSG-Mail an Gmail weiterleitet und dort ablehnt, antwortet von der
     privaten Adresse. Die App kennt sie nicht und verwirft die Antwort still («not an HSG address»).

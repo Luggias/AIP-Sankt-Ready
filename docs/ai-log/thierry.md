@@ -3013,3 +3013,30 @@ reviewed, bitte kleine punkte noch umsetzen und dann auch mergen».
   Konflikt aufgelöst, vor jedem Commit.
 - Migration auf einer eigenen Postgres-Datenbank hinauf, bis `8c4f1a7e2d63` hinunter und wieder hinauf,
   `tests/db`; SQLite, ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von CS 2 zu #67, die Kleinigkeiten im PR (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App für #67 (mit Review-Kommentaren); gesehen beim Prüfen nach dem
+Merge von #62. Luggias hat #67 approved, «gern vor dem Merge (klein)»: Eine Mail in allen Grenzen braucht noch
+0,84 bis 0,88 s in `read()`. dkimpy hängt gefaltete Zeilen quadratisch an, bevor `MAX_HEADERS` greift
+(84 000 Faltungen 0,35 s); Pythons Parser braucht innerhalb von `MAX_HEADER` × `MAX_PARSED` bis 0,65 s,
+Vorschlag `MAX_HEADER = 300`. Der Zeittest kann auf GitHub rot werden. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- `read` zählt die Zeilen bis zur ersten leeren (`header_lines`, linear, auch an LF wie dkimpy) und liest
+  über 2000 keine Mail, bevor dkimpy sie zerlegt. Die echte Ablehnung hat 51 Header auf 10 KB.
+- `MAX_HEADER` 300 statt 1000; der längste PARSED-Header der echten Ablehnung hat 95 Zeichen.
+- Beim Nachmessen gefunden: `sender` und `doubled` parsten jedes `From` mit `get_all`, nur um sie zu zählen,
+  jedes zweimal (29 `From` voller `a,` auch mit 300 Zeichen 0,26 s). Jetzt zählt `count` die rohen Header,
+  und nur das eine `From` wird geparst.
+- Innerhalb von 300 Zeichen rekursiert Pythons Parser nicht mehr zu tief (300 Kommentare brauchen etwa 620
+  Frames); `except RecursionError` bleibt für einen tieferen Stack, der Test senkt dafür die Grenze.
+- Zeittest mit 1 s statt 2 s; der Test für die gefaltete Signatur (`RE_BTAG`) mit 1000 statt 8000 Zeilen,
+  damit er weiter `MAX_SIGNATURE` prüft und nicht die neue Zeilengrenze.
+
+**Was ich geprüft habe (vom Agent):**
+- Gemessen am Laptop: 84 000 Faltungen 0,001 s statt 0,2 s; 2000 Zeilen 0,002 s; 29 `Content-Type` voller
+  `;` 0,06 s, voller `(` 0,2 s (vorher 0,4 bis 0,6 s); der schlimmste Fall in allen Grenzen mit drei
+  Signaturen unter `selector1`, 235 KB JSON: Median 0,23 s, höchstens 0,4 s.
+- Gegenproben (7 Mutanten, Liste im Test-Plan): je ein Test rot, die Datei danach wieder gleich.
+- Alle Tests der Antworten, ruff; der ganze Hook beim Commit.

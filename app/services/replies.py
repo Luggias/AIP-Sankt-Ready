@@ -32,10 +32,11 @@ student only if all of this holds, in this order:
 Reviews of #67 by Luggias: the checks read the very headers and body that dkimpy verifies (``read``;
 Python's email parser also ended a line at a bare CR, dkimpy only at LF). Python parses only a
 bounded number of short headers and MIME parts (``_Bounded``; its parser takes quadratic time on
-many ``;``), and dkimpy checks only short signatures of a mail with a bounded number of headers
-(``MAX_SIGNATURE``, ``MAX_HEADERS``; it takes quadratic time on long ones). The signature is
-checked before the database is asked, so whether the DNS is asked tells nothing about who has a
-session with whom; and it is always HSG's domain, never one of the caller's choosing.
+many ``;``), and dkimpy checks only short signatures of a mail with a bounded number of headers and
+lines of headers (``MAX_SIGNATURE``, ``MAX_HEADERS``, ``MAX_HEADER_LINES``; it takes quadratic time
+on long ones). The signature is checked before the database is asked, so whether the DNS is asked
+tells nothing about who has a session with whom; and it is always HSG's domain, never one of the
+caller's choosing.
 
 Every call is answered 200, also when it is dropped or fails: anything else makes Forward Email
 defer the mail, and after days the sender's server would bounce it (#46). NFR-5: nothing of the
@@ -73,13 +74,19 @@ log = logging.getLogger(__name__)
 # X-MS headers come about three times. 256 KB leaves room for a comment and a logo (review of #67:
 # 1 MB, then 128 KB; third round: 256 KB once nothing grows faster than the mail).
 MAX_BODY = 256_000
-MAX_HEADER = 1_000  # characters of one header that Python parses (PARSED), unfolded
+# Characters of one header that Python parses (PARSED). Fourth review of #67: with 1000, 29 From
+# full of ',' took 0.64 s; the longest of a real reply, Exchange's Content-Type, has 95.
+MAX_HEADER = 300
 MAX_PARSED = 30  # such headers in one mail, in all its MIME parts; a reply has about 15
 # Third review of #67 by Luggias: dkimpy takes quadratic time on a long h= (re.split), on many
 # names in h= against many headers (select_headers) and on a b tag with many folded lines
 # (RE_BTAG), all forged before any key is checked. These bound each: a signature of Microsoft 365
 # is some 600 bytes with 7 names, a reply has some 60 headers and 3 MIME parts.
 MAX_HEADERS = 200  # headers of the mail itself (dkimpy's split)
+# Lines of headers, folded ones included. Fourth review of #67: dkimpy joins the folded lines of a
+# header one by one (rfc822_parse, +=), in quadratic time, before any bound above (84 000 folds took
+# 0.35 s). A reply from Microsoft 365 has some 150, its X-MS headers folded.
+MAX_HEADER_LINES = 2_000
 MAX_SIGNATURE = 1_500  # bytes of a DKIM-Signature that is checked; a longer one is skipped
 MAX_SIGNED_NAMES = 30  # names in its h=; more: skipped
 MAX_MIME_PARTS = 100  # MIME parts Python builds of one mail (a reply has 3, with a logo a few more)
@@ -96,6 +103,7 @@ DNS_SECONDS = 5
 UID = re.compile(r"booking-([0-9]{1,9})@[^\s@]+")
 SEQUENCE = re.compile(r"[0-9]{1,9}")
 LINE_END = re.compile(rb"\r\n|\r|\n")
+HEAD_END = re.compile(rb"\n\r?\n")  # the empty line after the headers, as dkimpy splits lines
 BLANKS = re.compile(rb"[\t ]+")  # linear: a run ends where the next byte is no blank
 # Python reads the first of two, dkimpy verifies the last (from the bottom, RFC 6376, 5.4.2): one
 # put in front could make a signed body read as something else.
@@ -254,8 +262,16 @@ def message_of(verifier: dkim.DKIM) -> Message:
     return message_from_bytes(head + b"\r\n" + verifier.body, policy=bounded)
 
 
+def header_lines(raw: bytes) -> int:
+    """Lines up to the first empty one, folded ones included, counted in linear time."""
+    end = HEAD_END.search(raw)
+    return raw.count(b"\n", 0, end.start() if end else len(raw)) + 1
+
+
 def read(raw: bytes) -> Mail | str:
     """All that the checks read of the mail, in one place; or why it cannot be read."""
+    if header_lines(raw) > MAX_HEADER_LINES:  # before dkimpy joins them (fourth review of #67)
+        return "headers too long or too many"
     try:
         verifier = dkim.DKIM(raw, timeout=DNS_SECONDS)
     except (dkim.DKIMException, IndexError):  # IndexError: the first line continues a header
@@ -307,10 +323,9 @@ def sender(message: Message) -> str | None:
     """The one address in the one From header, in lower case, as Python's parser reads it and
     without defects. Not the decoded text read again (review of #67): an encoded word that spells
     an address is no address."""
-    values = message.get_all("From") or []
-    if len(values) != 1:
+    if count(message, "From") != 1:
         return None
-    header = values[0]
+    header = message["From"]
     addresses = getattr(header, "addresses", ())
     if header.defects or len(addresses) != 1 or "@" not in addresses[0].addr_spec:
         return None
@@ -322,9 +337,15 @@ def dns_txt(name: bytes, timeout: int = DNS_SECONDS) -> bytes | None:
     return get_txt(name, timeout=timeout)
 
 
+def count(message: Message, name: str) -> int:
+    """How often the header comes, without parsing it: Python parses a header anew at every get,
+    and 29 From full of 'a,' took 0.26 s even with 300 characters (fourth review of #67)."""
+    return sum(1 for found, _ in message.raw_items() if found.lower() == name.lower())
+
+
 def doubled(message: Message) -> bool:
     """A header of ``ONCE`` comes more than once."""
-    return any(len(message.get_all(name) or []) > 1 for name in ONCE)
+    return any(count(message, name) > 1 for name in ONCE)
 
 
 def signed_by(verifier: dkim.DKIM, address: str) -> bool:

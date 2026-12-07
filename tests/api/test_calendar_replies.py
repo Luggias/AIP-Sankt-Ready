@@ -13,6 +13,7 @@ import logging
 import math
 import random
 import re
+import sys
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from email.message import EmailMessage, MIMEPart
@@ -634,20 +635,48 @@ def test_66_a_header_with_many_semicolons_is_not_parsed(
 
 def test_66_python_parses_a_bounded_number_of_short_headers():
     """The worst case within the bounds: MAX_PARSED headers of MAX_HEADER characters, each a
-    Content-Type full of ';', is read quickly; one more header is not read."""
+    Content-Type full of ';', is read quickly; one more header is not read. Fourth review of #67:
+    with 1000 characters this took 0.6 s against 2 s here, on GitHub's runners up to 3 times as
+    long; with 300 it takes 0.06 s."""
     part = (
         b"--b\r\nContent-Type: text/calendar" + b";" * (replies.MAX_HEADER - 30) + b"\r\n\r\nx\r\n"
     )
     top = b"Content-Type: multipart/mixed; boundary=b\r\n\r\n"
     started = datetime.now(UTC)
     mail = replies.read(top + part * (replies.MAX_PARSED - 1) + b"--b--\r\n")
-    assert datetime.now(UTC) - started < timedelta(seconds=2)
+    assert datetime.now(UTC) - started < timedelta(seconds=1)
     assert mail.calendars == ["x"] * replies.MAX_PARTS
     assert replies.read(top + part * replies.MAX_PARSED + b"--b--\r\n") == (
         "headers too long or too many"
     )
-    # nested comments make Python's parser recurse
-    assert replies.read(b"From: " + b"(" * 600 + b"\r\n\r\nx") == "headers too deep"
+    # Nested comments make Python's parser recurse: MAX_HEADER of them need some 620 frames, under
+    # Python's limit of 1000; deeper in a stack the error is caught.
+    nested = b"From: " + b"(" * replies.MAX_HEADER + b"\r\n\r\nx"
+    assert not isinstance(replies.read(nested), str)
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(500)
+    try:
+        assert replies.read(nested) == "headers too deep"
+    finally:
+        sys.setrecursionlimit(limit)
+
+
+def test_66_from_is_counted_without_parsing_it(monkeypatch: pytest.MonkeyPatch):
+    """Fourth review of #67: sender and doubled parsed every From to count them, each anew, and 29
+    From full of 'a,' took 0.26 s even with 300 characters. Now only the one From is parsed."""
+    parsed: list[str] = []
+    fetch = replies._Bounded.header_fetch_parse
+
+    def spy(self, name: str, value: str):
+        parsed.append(name)
+        return fetch(self, name, value)
+
+    monkeypatch.setattr(replies._Bounded, "header_fetch_parse", spy)
+    commas = b"From: " + b"a," * ((replies.MAX_HEADER - 10) // 2) + b"\r\n"
+    mail = replies.read(commas * (replies.MAX_PARSED - 1) + b"\r\nx\r\n")
+    assert mail.doubled and mail.sender is None and "From" not in parsed
+    assert replies.read(f"From: {BEN}\r\n\r\nx\r\n".encode()).sender == BEN
+    assert parsed.count("From") == 1
 
 
 # --- What dkimpy takes long on (third review of #67 by Luggias) ------------------------------
@@ -679,7 +708,7 @@ def test_66_a_long_signature_is_not_checked(lookups):
     raw = message(outlook_ics(calendar.uid(1)))
     split = FORGED + b"h=from:content-type:mime-version:a" + b" " * 60_000 + b"b; bh=AAAA; b=AAAA"
     folds = FORGED + b"h=from:content-type:mime-version; bh=" + _body_hash(raw)
-    folds += b"; b=AAAA; z= b" + b"\r\n " * 8_000 + b"x"
+    folds += b"; b=AAAA; z= b" + b"\r\n " * 1_000 + b"x"  # within MAX_HEADER_LINES
     for forged in (split, folds):
         assert _quick(forged + b"\r\n" + raw) is False
     assert lookups == []
@@ -706,6 +735,24 @@ def test_66_a_signature_with_many_names_or_a_mail_with_many_headers_is_not_check
     many = b"".join(b":n%d" % i for i in range(15_000))
     bomb = FORGED + b"h=from:content-type:mime-version" + many + b"; bh=AAAA; b=AAAA\r\n"
     assert _quick(bomb + b"n1:\r\n" * 15_000 + raw) == "headers too long or too many"
+
+
+def test_66_a_header_folded_over_many_lines_is_not_read(lookups):
+    """Fourth review of #67: dkimpy joins the folded lines of a header one by one, in quadratic
+    time (84 000 folds took 0.35 s), before any bound on the headers it split. Over
+    MAX_HEADER_LINES lines of headers the mail is not read; at the bound it is, quickly."""
+    assert replies.header_lines(b"A: b\r\n c\r\n\r\nx\r\ny") == 2
+    assert replies.header_lines(b"A: b\n c\n\nx\ny") == 2  # dkimpy also ends a line at LF
+    raw = message(outlook_ics(calendar.uid(1)))
+    folds = replies.MAX_HEADER_LINES - replies.header_lines(raw) - 1
+    within = b"X-Foo: a" + b"\r\n " * folds + b"\r\n" + raw
+    assert replies.header_lines(within) == replies.MAX_HEADER_LINES
+    assert _quick(within) is False  # read; no signature
+    assert _quick(b"X-Bar: b\r\n" + within) == "headers too long or too many"
+    assert _quick(b"X-Foo: a" + b"\r\n " * 84_000 + b"\r\n" + raw) == (
+        "headers too long or too many"
+    )
+    assert lookups == []
 
 
 def test_66_a_body_with_a_long_run_of_blanks_is_not_read(lookups):
