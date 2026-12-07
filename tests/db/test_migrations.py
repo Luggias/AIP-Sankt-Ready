@@ -310,8 +310,8 @@ def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
             db.execute(
                 text(
                     "UPDATE bookings SET status = 'cancelled', cancelled_by = :ben, "
-                    "cancelled_at = now(), cancel_reason = 'agreed', ended_at = now() "
-                    "WHERE id = :booking"
+                    "cancelled_at = now(), cancel_reason = 'agreed', ended_at = now(), "
+                    "ended_by = :ben WHERE id = :booking"
                 ),
                 {"booking": booking, "ben": ben},
             )
@@ -320,6 +320,7 @@ def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
             "VALUES (:booking, :ben, 'cancel')",  # a second one for the session
             "UPDATE session_proposals SET kind = 'later'",
             "UPDATE bookings SET cancel_reason = 'whatever'",
+            "UPDATE bookings SET ended_by = :booking + 1000000",  # nobody (review of #61)
         ):
             with pytest.raises(IntegrityError), in_schema.begin() as db:
                 db.execute(text(wrong), {"booking": booking, "ben": ben})
@@ -341,7 +342,7 @@ def test_54_agreed_cancellations_and_proposals_come_and_go(monkeypatch):
             ).all()
         assert tuple(row) == ("by_student", ben)
         assert "session_proposals" not in tables
-        assert "ended_at" not in columns
+        assert "ended_at" not in columns and "ended_by" not in columns
 
 
 @contextmanager

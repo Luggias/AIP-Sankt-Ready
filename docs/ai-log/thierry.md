@@ -2306,3 +2306,47 @@ für die Prüfung unter Sperre).
 - Im Browser mit einem Testkonto in einer eigenen Datenbank: Umbenennen, vergebener Name 409, Rückfrage und
   «Keep it», derselbe Link in Grossschreibung mit `:443` 409, «Cancel» leert, zweiter Outlook-Link ohne Namen 409,
   375 px ohne Überlauf.
+
+## 2026-12-07: Review von CS 2 zu #61, alle Punkte im PR (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #61 mit verlangten Änderungen («Join the call»
+nach dem Ende, Ticks von FR-9 und FR-12 gegen eine gleichzeitige Verschiebung, Slot mit früheren Buchungen,
+Teams-Meeting, Punkte und Umbruch der Mails, zwei Punkte zur Seite).
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Review von #60 hereingeholt: Konflikt nur in `app/services/email.py`
+  (die Mails von #54 und die gesammelte Kalender-Mail von #60 bleiben beide) und in der Doku.
+- `app/services/video_call.py`, `app/api/bookings.py`, `app/api/setup.py`: Das Fenster des Calls schliesst mit
+  dem früheren Ende; Übersicht und Session-Seite bieten den Call danach nicht mehr an.
+- `app/services/jobs.py`: FR-9 und FR-12 sperren nur die Buchung und lesen den Slot danach neu (`_slot_of`). FR-9
+  prüft den Beginn unter der Sperre nochmals, FR-12 gibt die bezahlten Mails zurück, wenn sich der Beginn geändert
+  hat, und die zweite Erinnerungsmail entfällt, wenn die Session dazwischen verschoben wurde.
+- `app/api/session_changes.py`: Hat der Slot frühere, stornierte Buchungen, zieht die Session auf eine eigene
+  Slot-Zeile, und die alte wird zurückgezogen, damit deren Punkte ihre Zeit behalten (NFR-4). Mit Teams-Meeting
+  sagt die Mail zur neuen Zeit, dass das Meeting zur alten Zeit bleibt. `ended_by` hält fest, wer beendet hat.
+- `app/schemas.py`: `ProposalAnswerIn` lehnt unbekannte Felder ab; `SetupOut` mit `agreed_cancel_points` und
+  `ended_by`.
+- `app/services/email.py`: Vorschlag und Absage nennen die Punkte, die die Regel von BWL 2 gibt (heute 0), und
+  sind bei 72 umbrochen; auch der Absage-Vorschlag nennt die Frist.
+- `frontend/src/pages/session.tsx`: «Propose new time» erst nach einer Änderung; Punkte-Hinweis aus
+  `agreed_cancel_points`; «This session was ended by you» bzw. «by Ben».
+- Migration von #54 (noch nicht auf `main`) um `bookings.ended_by` mit Fremdschlüssel ergänzt; sechs neue Tests in
+  `tests/api/test_session_changes.py`, einer in `tests/db/test_nfr3_concurrency.py`, Migrationstest, Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der erste Ansatz sperrte Buchung und Slot in einer Abfrage mit Join. Der neue Postgres-Test zeigte: Wartet die
+  Abfrage auf die Sperre der Verschiebung, liefert sie die Buchung neu, den Slot aber im alten Stand. Deshalb der
+  Slot in einer eigenen Abfrage nach der Sperre; der Mutant mit dem Join ist rot.
+- Punkt 7b (`always` und `urgent` beim Absagen an die vorschlagende Person) gelassen und im Code begründet: Wie bei
+  `bookings.cancel` geht die Mail an die Person, die nicht geklickt hat.
+- Die Migration von #54 geändert statt eine neue anzuhängen, weil sie noch auf keinem geteilten Stand ist. Lokale
+  Datenbanken, die sie schon hatten: `alembic downgrade 3e5fadf1234b`, dann wieder `upgrade head`.
+- Gegenproben, alle rot: 18 Mutanten auf SQLite (u. a. Fenster ohne Ende, Call nach dem Ende angeboten, FR-9 ohne
+  Prüfung unter der Sperre, zweite Mail nach Verschiebung, FR-12 ohne Vergleich des Beginns, immer am Ort
+  verschoben, Mail ohne Teams-Satz, fremde Felder erlaubt, feste «keine Punkte», nicht umbrochen, `ended_by` nicht
+  gespeichert) und 2 auf Postgres (Slot aus dem Join der Sperre, Migration ohne Fremdschlüssel). Ein Mutant zum
+  Umbruch der Absage-Mail war falsch gebaut und blieb grün; ersetzt durch «Absage nicht umbrochen», rot.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: «Propose new time» deaktiviert, nach einer anderen
+  Zeit aktiv, zurück auf die alte Zeit wieder deaktiviert; Hinweis «nobody gets a blacklist point»; «End session
+  for both» führt zur Bewertung, die Seite sagt «ended by you», bei Anna «ended by Ben», der Call «has
+  ended», in der Übersicht unter «Past sessions».

@@ -96,7 +96,7 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
     agreed = set(
         db.scalars(select(SetupAgreement.student_id).where(SetupAgreement.booking_id == booking.id))
     )
-    opens, closes = video_call.window(slot.start, slot.duration_minutes)
+    opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
     me = db.get(User, user_id)
     return SetupOut(
         booking_id=booking.id,
@@ -117,7 +117,9 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         preparation=setup.preparation if setup else "",
         video_call=setup.video_call if setup else False,
         video_call_available=get_settings().video_call_enabled,
-        call_available=bool(setup and setup.video_call) and can_join_calls(db, user_id, now),
+        call_available=bool(setup and setup.video_call)
+        and booking.ended_at is None  # #54
+        and can_join_calls(db, user_id, now),
         call_opens_at=opens,
         call_closes_at=closes,
         call_notice_accepted=me.call_notice_at is not None,
@@ -127,7 +129,11 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         editable=slot.start > now,
         free_cancel_until=_free_cancel_until(slot),
         proposal=_proposal_out(open_proposal(db, booking, slot, now), slot, user_id),
+        agreed_cancel_points=agreed_cancel_points(slot, now),
         ended_at=booking.ended_at,
+        ended_by=(
+            None if booking.ended_by is None else "me" if booking.ended_by == user_id else "partner"
+        ),
     )
 
 
@@ -154,6 +160,13 @@ def _proposal_out(proposal: SessionProposal | None, slot: Slot, user_id: int) ->
         created_at=proposal.created_at,
         expires_at=proposal_expires(proposal, slot),
     )
+
+
+def agreed_cancel_points(slot: Slot, now: datetime) -> int:
+    """#54: the points of a cancellation both agree to, for the one who proposed it (BWL 2's
+    rule, 0 so far). The proposal, its mail and the page say what it is now (review of #61 by
+    CS 2: they said "without points" in any case)."""
+    return rules.cancellation_points(now, slot.start, agreed_by_both=True)
 
 
 def _free_cancel_until(slot: Slot) -> datetime | None:

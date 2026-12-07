@@ -2,7 +2,8 @@
 
 Written by hand.
 - session_proposals: the open proposal of a session, at most one (a new time or a cancellation).
-- bookings.ended_at: one of the two ended the session early, for both.
+- bookings.ended_at: one of the two ended the session early, for both; ended_by: who (review of
+  #61 by CS 2: the page says it, which helps if a no-show is disputed).
 - cancel_reason gets "agreed": a cancellation both agreed to, without points.
 
 The downgrade turns cancellations both agreed to into ones by a student (the one who proposed
@@ -67,6 +68,15 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("booking_id", name=op.f("pk_session_proposals")),
     )
     op.add_column("bookings", sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column("bookings", sa.Column("ended_by", sa.Integer(), nullable=True))
+    op.create_foreign_key(
+        op.f("fk_bookings_ended_by_users"),
+        "bookings",
+        "users",
+        ["ended_by"],
+        ["id"],
+        ondelete="SET NULL",
+    )
     op.drop_constraint(op.f("ck_bookings_cancel_reason"), "bookings", type_="check")
     op.create_check_constraint(
         op.f("ck_bookings_cancel_reason"), "bookings", _reasons(*REASONS, "agreed")
@@ -77,5 +87,7 @@ def downgrade() -> None:
     op.execute("UPDATE bookings SET cancel_reason = 'by_student' WHERE cancel_reason = 'agreed'")
     op.drop_constraint(op.f("ck_bookings_cancel_reason"), "bookings", type_="check")
     op.create_check_constraint(op.f("ck_bookings_cancel_reason"), "bookings", _reasons(*REASONS))
+    op.drop_constraint(op.f("fk_bookings_ended_by_users"), "bookings", type_="foreignkey")
+    op.drop_column("bookings", "ended_by")
     op.drop_column("bookings", "ended_at")
     op.drop_table("session_proposals")

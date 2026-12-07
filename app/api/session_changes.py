@@ -15,14 +15,19 @@ Proposals [CS 1]:
   with other slots or sessions of either student (slots.clash), nobody suspended (BWL 2's
   can_move, rules.py). A suspended student cannot propose anything.
 * Accepted, the session moves: ``slots.start`` changes, the calendar entries get the new time
-  (FR-37: a REQUEST with a higher SEQUENCE and the same UID), the feed shows it by itself. The
+  (FR-37: a REQUEST with a higher SEQUENCE and the same UID), the feed shows it by itself. If
+  earlier bookings, cancelled, share the slot (FR-10 opens it again), the session moves to a
+  slot row of its own instead, and the old one is withdrawn: their points keep the time they
+  were for (blacklist page, NFR-4; review of #61 by CS 2). A Teams meeting stays at the old
+  time; the mail says so, like a cancellation does. The
   reminders follow: FR-9's reminder and FR-12's reminder and deadline count from the new start
   (the deadline's mails paid ahead for the old one are given back). The setup and its agreements
   stay: the time is not part of it.
 * An agreed cancellation cancels like FR-10, but without a point (BWL 2's cancellation_points with
   ``agreed_by_both``), also less than 24 h before the start. Who proposed it counts as the one who
   cancelled: the booker, and the slot is open again; the owner, and it is withdrawn. The normal
-  cancellation (bookings.py) stays possible at any time.
+  cancellation (bookings.py) stays possible at any time. The proposal, its mail and the page say
+  the points BWL 2's rule gives at that moment, not a fixed "none" (review of #61 by CS 2).
 
 Ending early: either student ends the session for both, between its start and its planned end
 (``bookings.ended_at``). The call then gives no token any more (call.py), and the pages count the
@@ -41,10 +46,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import AwareDatetime
+from sqlalchemy import select
 
 from app.api.bookings import CANCEL_MAIL_ALWAYS
 from app.api.setup import (
     active_session,
+    agreed_cancel_points,
     has_teams_meeting,
     open_proposal,
     proposal_expires,
@@ -174,6 +181,7 @@ def propose(
         calendar.session_link(booking.id),
         new_start=start,
         expires=proposal_expires(proposal, slot),
+        points=agreed_cancel_points(slot, now) if start is None else 0,
     )
     release(db)  # nothing held while it is counted and sent (db.release)
     session_mail.send(mailer, mail, sender=user.id, kind="invitation", booking_id=booking.id)
@@ -219,7 +227,7 @@ def accept_proposal(
     if proposal.proposer_id == user.id:
         raise HTTPException(CONFLICT, "Your partner has to accept your proposal.")
     if proposal.kind == ProposalKind.TIME:
-        _move(db, mailer, booking, slot, proposal, user.id, now)
+        slot = _move(db, mailer, booking, slot, proposal, user.id, now)
         return AcceptOut(cancelled=False, setup=setup_out(db, booking, slot, user.id))
     _cancel(db, mailer, booking, slot, proposal, user.id, now)
     return AcceptOut(cancelled=True)
@@ -233,15 +241,35 @@ def _move(
     proposal: SessionProposal,
     user_id: int,
     now: datetime,
-) -> None:
-    """The session moves to the proposed start; both get the updated calendar entry (FR-37)."""
+) -> Slot:
+    """The session moves to the proposed start; both get the updated calendar entry (FR-37).
+    Returns the slot of the session, a new one if earlier bookings share the old (see the top)."""
     new_start = proposal.start
     if new_start is None:  # a proposal of a new time always has one (propose)
         raise HTTPException(CONFLICT, GONE)
     _check_move(db, booking, slot, new_start, user_id, now)  # again: the calendars may have changed
     old_start = slot.start
     reminded = booking.setup_reminded_at is not None
-    slot.start = new_start
+    shared = db.scalar(
+        select(Booking.id).where(Booking.slot_id == slot.id, Booking.id != booking.id).limit(1)
+    )
+    if shared is None:
+        slot.start = new_start
+    else:  # earlier bookings keep the old time (see the top)
+        old = slot
+        slot = Slot(
+            owner_id=old.owner_id,
+            start=new_start,
+            duration_minutes=old.duration_minutes,
+            format=old.format,
+            track=old.track,
+            languages=list(old.languages),
+            online=old.online,
+        )
+        db.add(slot)
+        db.flush()
+        booking.slot_id = slot.id
+        old.deleted_at = now  # nobody books the old time again: the owner moved away from it
     # The reminders follow the new time: FR-12 reminds and decides again, FR-9 reminds again.
     booking.setup_reminded_at = None
     booking.reminded_at = None
@@ -255,6 +283,7 @@ def _move(
     if reminded:  # the deadline's mails were paid for the old start (session_mail)
         session_mail.give_back_deadline_at(old_start)
 
+    teams = has_teams_meeting(db.get(BookingSetup, booking.id))
     link = calendar.session_link(booking.id)
     for student in (_partner(booking, slot, user_id), user_id):  # who proposed it first
         if student == user_id and student not in entries:
@@ -263,7 +292,7 @@ def _move(
         item = calendar.entry(db, booking, slot, student)
         invite = calendar.invitation(item, to) if student in entries else None
         mail = session_moved_mail(
-            to, item.partner, old_start, new_start, link, student == user_id, invite
+            to, item.partner, old_start, new_start, link, student == user_id, invite, teams=teams
         )
         release(db)  # nothing held while it is counted and sent (db.release)
         sent = session_mail.send(
@@ -277,6 +306,7 @@ def _move(
         )
         if student in claimed and not sent:
             calendar.release_entry(db, booking.id, student, sequence)
+    return slot
 
 
 def _cancel(
@@ -290,7 +320,7 @@ def _cancel(
 ) -> None:
     """Both agreed: cancelled like FR-10 (bookings.cancel), by the one who proposed it, without a
     point while BWL 2's rule gives none."""
-    points = rules.cancellation_points(now, slot.start, agreed_by_both=True)
+    points = agreed_cancel_points(slot, now)
     proposer = proposal.proposer_id
     booking.status = BookingStatus.CANCELLED
     booking.cancelled_at = now
@@ -326,6 +356,7 @@ def _cancel(
             removal,
             slot_open=student == slot.owner_id and not by_owner,
             teams=teams,
+            points=points,
         )
         release(db)  # nothing held while it is counted and sent (db.release)
         session_mail.send(
@@ -335,6 +366,9 @@ def _cancel(
             kind="cancel",
             booking_id=booking.id,
             own=student == user_id,
+            # As in bookings.cancel, for the one who did not click (review of #61 by CS 2): there
+            # the partner of who cancelled, here who proposed it, who counts as the one who
+            # cancelled but learns from this mail alone that it happened, and of a point.
             always=points > 0 and student == proposer,
             urgent=soon and student == proposer,
             removal=removal is not None,
@@ -353,5 +387,6 @@ def end_session(booking_id: int, user: CurrentUser, db: DbSession) -> SetupOut:
         if now >= slot.start + timedelta(minutes=slot.duration_minutes):
             raise HTTPException(CONFLICT, "The session is already over.")
         booking.ended_at = now
+        booking.ended_by = user.id  # the page says who (review of #61 by CS 2)
         db.commit()
     return setup_out(db, booking, slot, user.id)

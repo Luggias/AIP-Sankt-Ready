@@ -100,6 +100,11 @@ class Booking(Base):
     # #54: one of the two ended the session early, for both: no call token after it, and the
     # session counts as over on the pages. Calendar entries, the slot and FR-26 stay as planned.
     ended_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    # and who of the two ended it, shown on the session page: helps if a no-show is disputed
+    # (review of #61 by CS 2). Like cancelled_by.
+    ended_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class BookingSetup(Base):

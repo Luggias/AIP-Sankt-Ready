@@ -8,6 +8,7 @@ the session is past for both. Runs the stand-ins of BWL 2's rules (app/services/
 
 from datetime import UTC, datetime, timedelta
 from itertools import product
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,7 +22,7 @@ from app.config import get_settings
 from app.main import app
 from app.services import email, jobs, rate_limit, rules
 from domain import booking_rules
-from domain.types import Booking, Format, Slot
+from domain.types import Booking, Format, Reason, Slot
 from tests.api.conftest import Outbox, sign_up
 from tests.api.test_setup_deadline import quarter_hour
 
@@ -30,6 +31,7 @@ BEN = "ben.beispiel@student.unisg.ch"
 CARLA = "carla.test@student.unisg.ch"
 CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
 GOOD = {"punctuality": 5, "engagement": 4, "preparation": 3, "performance": 2, "feedback": "Ok"}
+TEAMS = CALL | {"video_call": False, "location": "https://teams.microsoft.com/l/meetup-join/x"}
 
 
 def at_13(days: int) -> datetime:
@@ -79,6 +81,11 @@ def setup_of(client: TestClient, booking_id: int) -> dict:
     return client.get(f"/api/bookings/{booking_id}/setup").json()
 
 
+def flat(text: str) -> str:
+    """A mail text without its line breaks: the mails of #54 are wrapped at 72."""
+    return " ".join(text.split())
+
+
 def event(mail):
     [found] = Calendar.from_ical(mail.calendar.ics).walk("VEVENT")
     return found
@@ -122,7 +129,9 @@ def test_accepting_a_new_time_moves_the_session_and_both_calendar_entries(
     assert page["proposal"] is None
 
     booking = db.get(m.Booking, booking_id)
+    slot_id = booking.slot_id
     db.refresh(booking)
+    assert booking.slot_id == slot_id  # nobody booked the slot before: it moves itself
     assert db.get(m.Slot, booking.slot_id).start == later
     assert db.scalar(select(m.SessionProposal)) is None
     to_ben, to_anna = outbox.mails  # the one who proposed first
@@ -138,6 +147,7 @@ def test_accepting_a_new_time_moves_the_session_and_both_calendar_entries(
         assert found["sequence"] == 1
         assert email.NO_ANSWER in " ".join(mail.text.split())  # #47: an update can be declined
         assert email.NO_ANSWER in str(found["description"])
+        assert "Teams" not in mail.text  # no Teams meeting in this setup
     [upcoming] = ben.get("/api/overview").json()["upcoming"]
     assert datetime.fromisoformat(upcoming["start"]) == later
 
@@ -172,8 +182,22 @@ def test_the_mail_of_a_new_time_is_wrapped_like_the_setup_mail(monkeypatch):
         assert all(link in mail.text.splitlines() for mail in wrapped[2:])
 
 
+def undo_spy(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
+    """What is given back to mails_total and session_mails_total, with the hour (``at``)."""
+    undone: list[tuple] = []
+    limiters = (("mails", rate_limit.mails_total), ("session", rate_limit.session_mails_total))
+    for name, limiter in limiters:
+
+        def undo(key, weight=1, at=None, _name=name, _undo=limiter.undo):
+            undone.append((_name, key, weight, at))
+            _undo(key, weight, at)
+
+        monkeypatch.setattr(limiter, "undo", undo)
+    return undone
+
+
 def test_the_fr12_deadline_and_the_reminders_count_from_the_new_start(
-    booked, db: Session, outbox: Outbox
+    booked, db: Session, outbox: Outbox, monkeypatch
 ):
     """Reminded for the old start, moved two days later: the old deadline passes without a
     cancellation, the new one reminds again and then cancels. The deadline's mails paid ahead
@@ -187,9 +211,14 @@ def test_the_fr12_deadline_and_the_reminders_count_from_the_new_start(
 
     later = start + timedelta(days=2)
     proposal = propose(ben, booking_id, later).json()["proposal"]
+    undone = undo_spy(monkeypatch)
     assert accept(anna, booking_id, proposal).status_code == 200
     assert len(outbox.mails) == 3  # the proposal, then the two updated entries
     assert rate_limit.session_mails_total.left("all") == paid - 3 + 2  # 2 given back
+    # In memory the hour is ignored; in Postgres it decides which hour gets them back (review
+    # of #61 by CS 2): the deadline of the old start, for which they were paid.
+    old_deadline = start - rules.CANCEL_BEFORE
+    assert undone == [("mails", "all", 2, old_deadline), ("session", "all", 2, old_deadline)]
 
     booking = db.get(m.Booking, booking_id)
     db.refresh(booking)
@@ -320,6 +349,9 @@ def test_what_a_proposal_needs(booked, client: TestClient, outbox: Outbox, monke
     sign_up(carla, outbox, CARLA, name="Carla Test")
     assert propose(carla, booking_id, kind="cancel").status_code == 404  # not her session
     assert TestClient(app).post(url(booking_id), json={"kind": "cancel"}).status_code == 401
+    proposal = propose(anna, booking_id, kind="cancel").json()["proposal"]
+    unknown = {"created_at": proposal["created_at"], "kind": "time"}  # like ProposalIn (#61)
+    assert ben.post(url(booking_id, "/accept"), json=unknown).status_code == 422
 
     at(monkeypatch, start)
     started = propose(anna, booking_id, start + timedelta(days=1))
@@ -366,7 +398,11 @@ def test_an_agreed_cancellation_gives_no_point_also_2_hours_before(
     assert datetime.fromisoformat(proposal["expires_at"]) == start
     [asked] = outbox.mails
     assert asked.subject == "Ben Beispiel proposes to cancel your mock interview"
-    assert "without points for either of you" in asked.text
+    assert "If you agree, it is cancelled without points for either of you." in flat(asked.text)
+    # the deadline, like a proposal of a new time (review of #61 by CS 2)
+    until = f"Without an answer by {email._when(start)} (Zurich time), the session stays"
+    assert until in flat(asked.text)
+    assert setup_of(anna, booking_id)["agreed_cancel_points"] == 0
     outbox.mails.clear()
 
     response = accept(anna, booking_id, setup_of(anna, booking_id)["proposal"])
@@ -382,8 +418,8 @@ def test_an_agreed_cancellation_gives_no_point_also_2_hours_before(
 
     to_ben, to_anna = outbox.mails
     assert (to_ben.to, to_anna.to) == (BEN, ANNA)
-    assert "Anna Muster agreed to cancel your session" in to_ben.text
-    assert "Nobody gets points" in to_ben.text
+    assert "Anna Muster agreed to cancel your session" in flat(to_ben.text)
+    assert "Nobody gets points for this." in flat(to_ben.text)
     assert to_anna.subject == "You cancelled your mock interview"
     assert "Your slot is open again" in to_anna.text  # the booker proposed it
     assert to_ben.calendar.method == to_anna.calendar.method == "CANCEL"  # FR-37
@@ -418,14 +454,26 @@ def test_without_agreement_nothing_happens_and_the_normal_cancellation_stays(
 
 
 def test_a_point_bwl2_gives_for_an_agreed_cancellation_goes_to_who_proposed_it(
-    booked, db: Session, monkeypatch
+    booked, db: Session, outbox: Outbox, monkeypatch
 ):
+    """And the proposal, its mail, the page and the mails of the cancellation say so (review of
+    #61 by CS 2: they said "without points" whatever the rule gave)."""
     anna, ben, booking_id, _ = booked
     monkeypatch.setattr(rules, "cancellation_points", lambda *a, **k: 1)
     propose(anna, booking_id, kind="cancel")
+    [asked] = outbox.mails
+    assert "Anna Muster gets 1 blacklist point for it; you get none." in flat(asked.text)
+    assert "without points" not in flat(asked.text)
+    assert setup_of(ben, booking_id)["agreed_cancel_points"] == 1
+    outbox.mails.clear()
     assert accept(ben, booking_id, setup_of(ben, booking_id)["proposal"]).status_code == 200
     [point] = db.scalars(select(m.Point))
     assert point.student_id == db.get(m.Slot, db.get(m.Booking, booking_id).slot_id).owner_id
+    to_anna, to_ben = outbox.mails  # who proposed it first
+    assert "You get 1 blacklist point for it, as the one who proposed it." in flat(to_anna.text)
+    said = "Anna Muster gets 1 blacklist point for it, as the one who proposed it."
+    assert said in flat(to_ben.text)
+    assert all("Nobody gets points" not in mail.text for mail in (to_anna, to_ben))
 
 
 def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outbox):
@@ -438,6 +486,214 @@ def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outb
     assert len(outbox.mails) == 9
     proposal = setup_of(anna, booking_id)["proposal"]
     assert datetime.fromisoformat(proposal["start"]) == start + timedelta(days=11)
+
+
+def test_a_session_moved_while_the_fr9_tick_runs_is_reminded_for_its_new_start(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    """Review of #61 by CS 2: the tick finds the session due (it starts in 20 h), then it moves
+    five days later before the tick locks it. The start is checked again under the lock: no mail
+    "less than 24 hours" now, and the reminder 24 h before the new start."""
+    anna, ben, booking_id, start = booked
+    later = start + timedelta(days=5)
+    proposal = propose(ben, booking_id, later).json()["proposal"]
+    outbox.mails.clear()
+    execute = db.execute
+    moved: list[int] = []
+
+    def move_after_finding(statement, *args, **kwargs):
+        result = execute(statement, *args, **kwargs)
+        if moved:
+            return result
+        rows = result.all()  # the due sessions, as the tick found them
+        moved.append(accept(anna, booking_id, proposal).status_code)
+        return SimpleNamespace(all=lambda: rows)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "execute", move_after_finding)
+        counts = jobs.session_reminders(db, start - timedelta(hours=20), outbox, until={})
+    assert counts == {"session_reminders": 0}
+    assert moved == [200]
+    assert len(outbox.mails) == 2  # only the two mails of the move
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).reminded_at is None
+    outbox.mails.clear()
+    assert jobs.session_reminders(db, later - timedelta(hours=23), outbox)["session_reminders"] == 1
+    assert all(email._when(later) in flat(mail.text) for mail in outbox.mails)
+
+
+def test_a_session_moved_between_the_two_fr9_mails_gets_no_second_one_for_the_old_start(
+    booked, db: Session, monkeypatch
+):
+    """Review of #61 by CS 2, the same race a moment later: the reminder is marked and its first
+    mail sent when the session moves. The move takes reminded_at back, so the second mail, with
+    the old start, is not sent (jobs._WhileActive); both are reminded for the new start."""
+    anna, ben, booking_id, start = booked
+    later = start + timedelta(days=5)
+    proposal = propose(ben, booking_id, later).json()["proposal"]
+    sent: list = []
+
+    class MoveAfterFirst(Outbox):
+        def send(self, mail) -> None:
+            sent.append(mail)
+            if len(sent) == 1:
+                assert accept(anna, booking_id, proposal).status_code == 200
+
+    counts = jobs.session_reminders(db, start - timedelta(hours=20), MoveAfterFirst(), until={})
+    assert counts == {"session_reminders": 1}
+    assert len(sent) == 1  # the first reminder; the two mails of the move went to the outbox
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).reminded_at is None
+    again = Outbox()
+    assert jobs.session_reminders(db, later - timedelta(hours=23), again)["session_reminders"] == 1
+    assert len(again.mails) == 2
+
+
+def test_a_session_moved_while_the_fr12_tick_pays_is_not_reminded_for_the_old_start(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    """Review of #61 by CS 2: the tick pays the reminder for the old start without the lock, and
+    the session moves to 30 h after the tick before it is locked again. The tick compares the
+    start, gives the payment back for the old deadline and sends nothing. For the new start it is
+    too late for a reminder (less than 36 h), so it has no deadline either."""
+    anna, ben, booking_id, start = booked
+    now = start - timedelta(hours=47)
+    sooner = now + timedelta(hours=30)
+    proposal = propose(ben, booking_id, sooner).json()["proposal"]
+    outbox.mails.clear()
+    pay = jobs._pay_setup_reminder
+
+    def pay_then_move(booker_id: int, paid_for: datetime):
+        paid = pay(booker_id, paid_for)
+        assert accept(anna, booking_id, proposal).status_code == 200
+        return paid
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "_pay_setup_reminder", pay_then_move)
+        undone = undo_spy(patch)
+        counts = jobs.setup_deadlines(db, now, outbox)
+    assert counts["setup_reminders"] == counts["setup_reminders_to_owner_only"] == 0
+    old_deadline = start - rules.CANCEL_BEFORE
+    assert ("session", "all", 2, old_deadline) in undone  # given back for the hour it was paid
+    assert ("mails", "all", 2, old_deadline) in undone
+    assert [mail.subject for mail in outbox.mails] == [
+        "Anna Muster accepted the new time",
+        "Your mock interview was moved",
+    ]
+    db.expire_all()
+    assert db.get(m.Booking, booking_id).setup_reminded_at is None
+    assert jobs.setup_deadlines(db, now, outbox)["setup_reminders"] == 0  # too late for one
+    deadline = jobs.setup_deadlines(db, sooner - timedelta(hours=23), outbox)
+    assert deadline["setup_cancellations"] == 0
+
+
+def test_a_session_on_a_slot_booked_before_moves_to_a_slot_of_its_own(
+    booked, db: Session, outbox: Outbox
+):
+    """Review of #61 by CS 2: after a cancellation (FR-10) the slot is booked again, and all its
+    bookings share its start. Moved in place, the point of the first booking showed the new time
+    on the blacklist page (NFR-4). Now the session moves to a new slot row; the old one keeps the
+    time of the earlier booking and is withdrawn, so nobody books the old time again."""
+    anna, ben, first_id, start = booked
+    old_slot = db.get(m.Booking, first_id).slot_id
+    assert ben.post(f"/api/bookings/{first_id}/cancel").status_code == 200
+    ben_id = db.get(m.Booking, first_id).booker_id
+    point = m.Point(
+        student_id=ben_id,
+        reason=Reason.LATE_CANCELLATION,
+        booking_id=first_id,
+        at=datetime.now(UTC),
+    )
+    db.add(point)  # as if cancelled late: the point names the session it was for
+    db.commit()
+    carla = TestClient(app)
+    sign_up(carla, outbox, CARLA, name="Carla Test")
+    second_id = carla.post("/api/bookings", json={"slot_id": old_slot}).json()["id"]
+    later = start + timedelta(days=1)
+    proposal = propose(carla, second_id, later).json()["proposal"]
+    moved = accept(anna, second_id, proposal)
+    assert moved.status_code == 200, moved.text
+    assert datetime.fromisoformat(moved.json()["setup"]["start"]) == later
+
+    db.expire_all()
+    second = db.get(m.Booking, second_id)
+    assert second.slot_id != old_slot
+    new = db.get(m.Slot, second.slot_id)
+    old = db.get(m.Slot, old_slot)
+    assert (new.start, new.owner_id, new.duration_minutes, new.deleted_at) == (
+        later,
+        old.owner_id,
+        60,
+        None,
+    )
+    assert (new.format, new.online, new.track, new.languages) == (
+        old.format,
+        old.online,
+        old.track,
+        old.languages,
+    )
+    assert old.start == start
+    assert old.deleted_at is not None
+    [shown] = ben.get("/api/blacklist").json()["history"]
+    assert datetime.fromisoformat(shown["session_start"]) == start  # the time it was for
+    [mine] = anna.get("/api/slots/mine").json()  # the moved session, not the old time
+    assert (datetime.fromisoformat(mine["start"]), mine["booked"]) == (later, True)
+    [upcoming] = carla.get("/api/overview").json()["upcoming"]
+    assert datetime.fromisoformat(upcoming["start"]) == later
+
+
+def test_a_moved_session_with_a_teams_meeting_says_it_stays_at_the_old_time(booked, outbox: Outbox):
+    """Review of #61 by CS 2: Sankt Ready cannot move a Teams meeting; the cancellations said so
+    already (TEAMS_MEETING_STAYS), the move now too."""
+    anna, ben, booking_id, start = booked
+    assert anna.put(f"/api/bookings/{booking_id}/setup", json=TEAMS).status_code == 200
+    proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    outbox.mails.clear()
+    assert accept(anna, booking_id, proposal).status_code == 200
+    assert len(outbox.mails) == 2
+    assert all(email.TEAMS_MEETING_MOVES in flat(mail.text) for mail in outbox.mails)
+
+
+def test_the_mails_of_proposals_and_agreed_cancellations_are_wrapped(monkeypatch):
+    """Review of #61 by CS 2: like session_moved_mail since #47, at 72, also with a long double
+    name, with the same words and paragraphs; the link stays whole on its own line. Both kinds of
+    proposal say until when it can be accepted."""
+    start, new = datetime(2026, 12, 14, 13, tzinfo=UTC), datetime(2026, 12, 15, 14, tzinfo=UTC)
+    link = "https://sanktready.ch/sessions/12"
+    cal = email.CalendarPart("CANCEL", "x")
+
+    def mails(name: str) -> list:  # the three proposals first
+        proposals = [
+            email.proposal_mail(
+                "a@b.ch", name, start, link, new_start=new_start, expires=start, points=points
+            )
+            for new_start, points in ((new, 0), (None, 0), (None, 2))
+        ]
+        cancellations = [
+            email.cancel_agreed_mail(
+                "a@b.ch", name, start, by_me, calendar, slot_open=slot, teams=teams, points=points
+            )
+            for by_me, calendar, slot, teams, points in product(
+                (True, False), (cal, None), (True, False), (True, False), (0, 2)
+            )
+        ]
+        return proposals + cancellations
+
+    until = f"Without an answer by {email._when(start)} (Zurich time), the session stays as it is."
+    for name in ("Anna", "Anna-Maria Müller-Lüdenscheidt"):
+        wrapped = mails(name)
+        with monkeypatch.context() as patch:
+            patch.setattr(email, "_wrap", lambda text: text)
+            unwrapped = mails(name)
+        for mail, before in zip(wrapped, unwrapped, strict=True):
+            assert all(len(line) <= 72 for line in mail.text.splitlines()), mail.text
+            assert mail.text.split() == before.text.split(), mail.text  # the same words
+            assert mail.text.count("\n\n") == before.text.count("\n\n"), mail.text
+            assert "Müller-\n" not in mail.text and "Anna-\n" not in mail.text  # review of #33
+        for mail in wrapped[:3]:
+            assert link in mail.text.splitlines()
+            assert until in flat(mail.text)
+        assert "2 blacklist points for it; you get none." in flat(wrapped[2].text)
 
 
 # --- ending early ------------------------------------------------------------------------------
@@ -473,6 +729,9 @@ def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, out
     ended = response.json()["ended_at"]
     assert ended is not None
     assert setup_of(anna, booking_id)["ended_at"] == ended
+    # who ended it, for a dispute about a no-show (review of #61 by CS 2)
+    assert response.json()["ended_by"] == "me"
+    assert setup_of(anna, booking_id)["ended_by"] == "partner"
     again = anna.post(f"/api/bookings/{booking_id}/end")  # both at the same moment: no error
     assert (again.status_code, again.json()["ended_at"]) == (200, ended)
 
@@ -483,6 +742,12 @@ def test_ending_early_stops_the_call_and_both_can_rate(started, db: Session, out
         assert overview["upcoming"] == []
         [past] = overview["past"]
         assert past["rating"] == "open"
+        # no "Join the call" any more (review of #61 by CS 2): the call closed when it ended
+        assert past["call_available"] is False
+        assert datetime.fromisoformat(past["call_closes_at"]) == datetime.fromisoformat(ended)
+        page = setup_of(client, booking_id)
+        assert page["call_available"] is False
+        assert datetime.fromisoformat(page["call_closes_at"]) == datetime.fromisoformat(ended)
         # FR-26 as planned: the no-show report from 15 minutes after the start
         assert datetime.fromisoformat(past["no_show_from"]) == start + timedelta(minutes=15)
     assert ben.post(f"/api/bookings/{booking_id}/rating", json=GOOD).status_code == 201

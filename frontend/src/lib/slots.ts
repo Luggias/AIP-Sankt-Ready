@@ -82,7 +82,7 @@ export interface Session {
   video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start
-  call_closes_at: string | null // 30 minutes after the planned end
+  call_closes_at: string | null // 30 minutes after the planned end, or when the session was ended early (#54)
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
@@ -136,10 +136,12 @@ export interface Setup extends SetupFields {
   video_call_available: boolean // the server has Zoom keys, so the form offers the call
   call_available: boolean // the video call, and this student can join it (Zoom keys, not suspended)
   call_opens_at: string // 10 minutes before the start
-  call_closes_at: string // 30 minutes after the planned end
+  call_closes_at: string // 30 minutes after the planned end, or when the session was ended early (#54)
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
   proposal: Proposal | null // #54: the open proposal, if any
+  agreed_cancel_points: number // #54: what a cancellation both agree to gives the one who proposed it, now
   ended_at: string | null // #54: one of the two ended the session early
+  ended_by: "me" | "partner" | null // and who; null if that account is gone
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */

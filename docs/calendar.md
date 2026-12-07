@@ -1,6 +1,7 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-02, #54 (neue Zeit oder Absage vorschlagen, Branch `cs1/session-proposals`); davor
+- **Stand:** 2026-12-07, Review von CS 2 zu #61; davor 2026-12-02, #54 (neue Zeit oder Absage vorschlagen,
+  Branch `cs1/session-proposals`) und
   #50 (bis zu 3 Kalender pro Person) und PR #14 mit der Review von CS 2
 - **Owner:** CS 1 (Thierry)
 - **Entscheid:** CS 1, 25.11.2026, nach dem Spike unten
@@ -100,21 +101,31 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     nichts vorschlagen. Angenommen bekommt der Slot den neuen Beginn, und beide bekommen das Update des
     Eintrags (`REQUEST`, gleiche UID, höhere `SEQUENCE`), wer noch keinen Eintrag hat und Einladungen will,
     einen neuen. Der Feed zeigt die neue Zeit von selbst. Das Setup und die Zustimmungen bleiben, die Zeit
-    gehört nicht dazu.
+    gehört nicht dazu. Hat der Slot frühere, stornierte Buchungen (FR-10 gibt ihn wieder frei), zieht die
+    Session auf eine eigene Slot-Zeile, und die alte wird zurückgezogen: Sonst zeigte ein Punkt einer
+    früheren Buchung auf der Blacklist-Seite die neue Zeit (NFR-4, Review von #61 durch CS 2). Ein
+    Teams-Meeting bleibt zur alten Zeit; die Mail zur neuen Zeit sagt es, wie die Absagen.
   - Die Erinnerungen folgen der neuen Zeit: Die Erinnerung von FR-9 und die von FR-12 kommen neu, die Frist
     von FR-12 zählt ab dem neuen Beginn. Die für die alte Frist vorausbezahlten zwei Absagen gibt die App
     zurück (`session_mail.give_back_deadline_at`); die neue Erinnerung zahlt sie wieder. Liegt der neue
     Beginn weniger als 36 Stunden voraus, kommt keine Erinnerung mehr und es gilt keine Frist, wie heute bei
     einer Buchung in dieser Zeit (siehe Mail-Limits unten). Das beantwortet die Frage von BWL 2 in #57 für
-    die App; BWL 2 kann es in `setup_status` anders regeln.
+    die App; BWL 2 kann es in `setup_status` anders regeln. Die zwei Ticks prüfen den Beginn nach dem
+    Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
+    Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
+    FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
+    alten Beginn bezahlten Mails zurück (Review von #61 durch CS 2).
   - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
     vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
-    die App selbst 0). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann ist der
-    Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
+    die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
+    Review von #61 durch CS 2). Als storniert durch gilt, wer vorgeschlagen hat: die buchende Person, dann
+    ist der Slot wieder frei; die Person mit dem Slot, dann wird er zurückgezogen. Beide bekommen die Absage
     (`CANCEL`) wie bei jedem Storno; wer zuletzt zugestimmt hat, nur wenn sie einen Eintrag hat.
   - Früher beenden: Eine der beiden beendet die Session für beide, zwischen Beginn und geplantem Ende
-    (`bookings.ended_at`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token mehr, die Seiten
-    zählen die Session als vergangen und führen zur Bewertung. Einträge im Kalender, der Slot und FR-26
+    (`bookings.ended_at` und `ended_by`, `POST /api/bookings/{id}/end`). Danach gibt der Call kein Token
+    mehr, auch die Übersicht bietet ihn nicht mehr an, und die Session-Seite sagt, wer beendet hat (Review
+    von #61 durch CS 2). Die Seiten zählen die Session als vergangen und führen zur Bewertung. Einträge im
+    Kalender, der Slot und FR-26
     bleiben wie geplant: Der Eintrag zeigt weiter die geplante Zeit, und eine Mail dafür lohnt nicht.
 - **Mail-Limits** (`app/services/session_mail.py`, Review von FR-10 und PR #14, CS 2, dritte bis sechste
   Runde):

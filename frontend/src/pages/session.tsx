@@ -42,13 +42,14 @@ import {
 } from "@/lib/time"
 
 const firstName = (name: string) => name.split(" ")[0]
+const pointsOf = (n: number) => `${n} blacklist point${n > 1 ? "s" : ""}`
 
 /**
  * FR-11: the two students agree on the setup of one session. Either proposes by saving (that
  * counts as their agreement once there is a link or a place); the other agrees to exactly the
  * version they see. Any change asks the other to agree again (FR-12), and the deadline for it is
  * shown. Until the start, either can cancel the session here (FR-10), or propose a new time or to
- * cancel without points (#54); during the session, either can end it for both (#54).
+ * cancel together (#54); during the session, either can end it for both (#54).
  */
 export function SessionPage() {
   const id = useParams().id ?? ""
@@ -505,10 +506,16 @@ function ProposalStatus({ setup }: { setup: Setup }) {
   const [open, setOpen] = useState(false)
   const partner = firstName(setup.partner.name)
   const busy = accept.isPending || drop.isPending
+  // The points as BWL 2's rule gives them now, for the one who proposed it (review of #61 by CS 2)
+  const points = setup.agreed_cancel_points
   const what =
     proposal.kind === "time"
       ? `to move the session to ${proposedTime(proposal.start!, setup.duration_minutes)}`
-      : "to cancel the session, without a blacklist point for either of you"
+      : points === 0
+        ? "to cancel the session, without a blacklist point for either of you"
+        : proposal.by_me
+          ? `to cancel the session; you get ${pointsOf(points)} for it`
+          : `to cancel the session; ${partner} gets ${pointsOf(points)} for it, you none`
   const error = (accept.isError && errorMessage(accept.error)) || (drop.isError && errorMessage(drop.error))
 
   function change(next: boolean) {
@@ -548,7 +555,9 @@ function ProposalStatus({ setup }: { setup: Setup }) {
                     {formatTimeRange(setup.start, setup.duration_minutes)}?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    You both agree, so nobody gets a blacklist point.
+                    {points === 0
+                      ? "You both agree, so nobody gets a blacklist point."
+                      : `${partner} gets ${pointsOf(points)} for it, as the one who proposed it; you get none.`}
                     {setup.role === "owner" && " Your slot becomes free for others again."}
                   </AlertDialogDescription>
                   <FormError>{accept.isError && errorMessage(accept.error)}</FormError>
@@ -581,7 +590,7 @@ function ProposalStatus({ setup }: { setup: Setup }) {
 }
 
 /**
- * #54: propose a new time (same length and format) or to cancel without points. The partner accepts
+ * #54: propose a new time (same length and format) or to cancel together. The partner accepts
  * or declines on this page and gets a mail; until then nothing changes. A new proposal replaces the
  * open one. The server checks the time again (future, 90 days, no overlap for either of the two).
  */
@@ -594,6 +603,8 @@ function ChangeSession({ setup }: { setup: Setup }) {
   const date = chosenDate < today ? today : chosenDate // a page left open overnight, as in slots.tsx
   const [time, setTime] = useState(current.time)
   const [sent, setSent] = useState<"time" | "cancel" | null>(null)
+  // The current time is filled in: only a changed one can be proposed (review of #61 by CS 2)
+  const unchanged = date === current.date && time === current.time
   const replaces = setup.proposal
     ? setup.proposal.by_me
       ? " It replaces your open proposal."
@@ -629,13 +640,21 @@ function ChangeSession({ setup }: { setup: Setup }) {
           Same length and format ({setup.duration_minutes} min).
           {isAbroad && " Times are in your time zone."}
         </p>
-        <Button type="submit" variant="outline" size="sm" className="justify-self-start" disabled={propose.isPending}>
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          className="justify-self-start"
+          disabled={propose.isPending || unchanged}
+        >
           Propose new time
         </Button>
       </form>
       <div className="grid justify-items-start gap-2">
         <p className="text-muted-foreground">
-          If {partner} agrees to cancel, nobody gets a blacklist point, also shortly before the start.
+          {setup.agreed_cancel_points === 0
+            ? `If ${partner} agrees to cancel, nobody gets a blacklist point.`
+            : `If ${partner} agrees to cancel, you get ${pointsOf(setup.agreed_cancel_points)} for it, as the one who proposed it.`}
         </p>
         <Button variant="outline" size="sm" disabled={propose.isPending} onClick={() => send({ kind: "cancel" })}>
           Propose to cancel
@@ -697,11 +716,14 @@ function EndSession({ setup }: { setup: Setup }) {
   )
 }
 
-/** #54: one of the two ended the session early: on to the rating. */
+/** #54: one of the two ended the session early, and who (review of #61 by CS 2): on to the rating. */
 function Ended({ setup }: { setup: Setup }) {
+  const by = { me: " by you", partner: ` by ${firstName(setup.partner.name)}`, none: "" }[setup.ended_by ?? "none"]
   return (
     <div role="status" className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
-      <p>This session was ended at {formatMoment(setup.ended_at!)}.</p>
+      <p>
+        This session was ended{by} at {formatMoment(setup.ended_at!)}.
+      </p>
       <Button asChild size="sm">
         <Link to={`/sessions/${setup.booking_id}/rate`}>Rate {firstName(setup.partner.name)}</Link>
       </Button>
