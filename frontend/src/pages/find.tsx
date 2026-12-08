@@ -12,6 +12,7 @@ import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
 import { formatDay } from "@/lib/time"
+import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
   { value: "", label: "No filter" },
@@ -104,6 +105,7 @@ export function FindPage() {
         </div>
       )}
       {me.isPending && <p className="text-muted-foreground">Loading…</p>}
+      {criteria && <PracticeHint format={criteria.format} track={criteria.track} onChange={(kind) => update(kind)} />}
       {criteria && profile && (
         <div className="grid gap-12 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
           <div className="grid content-start gap-6">

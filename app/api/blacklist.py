@@ -26,9 +26,9 @@ from app.models import (
     SetupAgreement,
     Slot,
 )
-from app.schemas import BlacklistOut, PointOut
+from app.schemas import BlacklistOut, PointOut, PointRulesOut
 from app.services import rules
-from domain import ratings_blacklist
+from domain import booking_rules, ratings_blacklist
 from domain.types import POINTS
 
 router = APIRouter(tags=["blacklist"], route_class=ReleasingRoute)
@@ -75,7 +75,27 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
         suspended_until=status.suspended_until,
         provisional_until=_provisional_until(db, user.id, now),
         history=history,
+        rules=POINT_RULES,
     )
+
+
+def _days(span: timedelta) -> int:
+    return span // timedelta(days=1)
+
+
+# #53: "How points work" on the blacklist page, with the values of the domain modules (BWL 2,
+# BWL 3), so the page copies none of them.
+rb = ratings_blacklist
+POINT_RULES = PointRulesOut(
+    points=dict(POINTS),
+    late_cancellation_hours=booking_rules.LATE_CANCELLATION // timedelta(hours=1),
+    max_points=rb.MAX_POINTS,
+    suspension_days=_days(rb.SUSPENSION),
+    expiry_days=_days(rb.POINTS_EXPIRY),
+    mutual_free_days=_days(rb.MUTUAL_FREE_WINDOW),
+    no_show_report_days=_days(rb.RATING_WINDOW),
+    no_show_after_minutes=rb.NO_SHOW_DELAY // timedelta(minutes=1),
+)
 
 
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:

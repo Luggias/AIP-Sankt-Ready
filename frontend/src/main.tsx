@@ -14,6 +14,7 @@ import { FindPage } from "@/pages/find"
 import { OverviewPage } from "@/pages/overview"
 import { ProfilePage } from "@/pages/profile"
 import { RatePage } from "@/pages/rate"
+import { RatingsPage } from "@/pages/ratings"
 import { SessionPage } from "@/pages/session"
 import { SlotsPage } from "@/pages/slots"
 import { ConfirmPage } from "@/pages/confirm"
@@ -40,6 +41,7 @@ const router = createBrowserRouter([
   { path: "/sessions/:id", element: <RequireAuth><SessionPage /></RequireAuth> },
   { path: "/calendar", element: <RequireAuth><CalendarPage /></RequireAuth> },
   { path: "/sessions/:id/rate", element: <RequireAuth><RatePage /></RequireAuth> },
+  { path: "/ratings", element: <RequireAuth><RatingsPage /></RequireAuth> },
   { path: "/blacklist", element: <RequireAuth><BlacklistPage /></RequireAuth> },
   { path: "/profile", element: <RequireAuth><ProfilePage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },

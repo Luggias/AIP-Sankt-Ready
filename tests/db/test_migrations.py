@@ -453,6 +453,71 @@ def test_a12_changes_to_a_frozen_setup_and_joins_to_the_call_come_and_go(monkeyp
         assert "session_proposals" in tables
 
 
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_53_old_ratings_keep_their_performance_and_new_ones_have_a_decimal(monkeypatch):
+    """#53: performance becomes NUMERIC(2, 1). An old whole number stays (4 reads as 4.0), a mean
+    like 3.7 is stored as it is, the check 1-5 still holds; the downgrade rounds half up."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "e4a7c9d2f1b6")
+        start = datetime.now(UTC).replace(microsecond=0) - timedelta(days=1)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            slots = [
+                db.scalar(
+                    text(
+                        "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
+                        "VALUES (:anna, :start, 60, 'technical', true) RETURNING id"
+                    ),
+                    {"anna": anna, "start": start - timedelta(hours=i)},
+                )
+                for i in range(3)
+            ]
+            bookings = [
+                db.scalar(
+                    text(
+                        "INSERT INTO bookings (slot_id, booker_id, status) "
+                        "VALUES (:slot, :ben, 'active') RETURNING id"
+                    ),
+                    {"slot": slot, "ben": ben},
+                )
+                for slot in slots
+            ]
+            db.execute(
+                text(
+                    "INSERT INTO ratings (booking_id, rater_id, rated_id, submitted_at, no_show, "
+                    "punctuality, engagement, preparation, performance, feedback) "
+                    "VALUES (:booking, :ben, :anna, now(), false, 5, 4, 3, 4, 'Old')"
+                ),
+                {"booking": bookings[0], "ben": ben, "anna": anna},
+            )
+        command.upgrade(config, "a7d3f9c1e5b2")
+        insert = text(
+            "INSERT INTO ratings (booking_id, rater_id, rated_id, submitted_at, no_show, "
+            "punctuality, engagement, preparation, performance, feedback) "
+            "VALUES (:booking, :ben, :anna, now(), false, 5, 4, 3, :performance, 'New')"
+        )
+        with in_schema.begin() as db:
+            db.execute(
+                insert, {"booking": bookings[1], "ben": ben, "anna": anna, "performance": 3.5}
+            )
+        with pytest.raises(IntegrityError), in_schema.begin() as db:
+            values = {"booking": bookings[2], "ben": ben, "anna": anna, "performance": 5.5}
+            db.execute(insert, values)  # performance_range still holds
+        with in_schema.connect() as db:
+            got = db.execute(text("SELECT feedback, performance FROM ratings ORDER BY id")).all()
+        assert [(f, float(p)) for f, p in got] == [("Old", 4.0), ("New", 3.5)]
+
+        command.downgrade(config, "e4a7c9d2f1b6")
+        with in_schema.connect() as db:
+            got = db.execute(text("SELECT feedback, performance FROM ratings ORDER BY id")).all()
+        assert [tuple(row) for row in got] == [("Old", 4), ("New", 4)]
+
+
 @contextmanager
 def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
     """A schema of its own for the test of one migration, so the schema of the other tests stays

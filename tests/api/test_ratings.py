@@ -30,7 +30,15 @@ from tests.api.test_suspension import book_and_cancel_late, publish
 
 BEN = "ben.beispiel@student.unisg.ch"
 CARLA = "carla.muster@student.unisg.ch"
-GOOD = {"punctuality": 5, "engagement": 4, "preparation": 3, "performance": 2, "feedback": "Ok"}
+# #53: the performance is the mean of the feedback sheet (here 2); "presence" is in every sheet
+GOOD = {
+    "punctuality": 5,
+    "engagement": 4,
+    "preparation": 3,
+    "feedback": "Ok",
+    "track": "consulting",
+    "sub_feedback": {"presence": {"score": 2}},
+}
 
 
 @pytest.fixture
@@ -212,17 +220,19 @@ def test_fr26_a_no_show_has_no_scores_and_no_feedback(pair, db: Session, extra):
 @pytest.mark.parametrize(
     "scores",
     [
-        {k: v for k, v in GOOD.items() if k != "performance"},  # one missing
+        {k: v for k, v in GOOD.items() if k != "punctuality"},  # one missing
         {**GOOD, "engagement": 6},
         {**GOOD, "preparation": 0},
     ],
 )
-def test_fr13_all_four_scores_from_1_to_5(pair, db: Session, scores):
+def test_fr13_three_scores_from_1_to_5(pair, db: Session, scores):
+    """#53: three scores now, the performance comes from the sheet; the domain's message about
+    "four scores" is said for the three (rules.rating_errors)."""
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(hours=2))
     response = rate(ben, booking, **scores)
     assert response.status_code == 422
-    assert response.json()["detail"] == "All four scores must be whole numbers from 1 to 5."
+    assert response.json()["detail"] == rules.THREE_SCORES
 
 
 @pytest.mark.parametrize("value", [True, "5", 4.0])
@@ -234,15 +244,14 @@ def test_scores_must_be_whole_numbers_not_converted(pair, db: Session, value):
     assert db.scalar(select(m.Rating)) is None
 
 
-@pytest.mark.parametrize("value", [6, 0, 10**400])
-def test_fr16_performance_outside_1_to_5_is_refused_without_a_crash(pair, db: Session, value):
-    """Issue #58, review of #64 by CS 1: a whole number outside 1-5 gets the old message until
-    #53 (the schema takes whole numbers only), and a huge one is a 422, not a 500."""
+@pytest.mark.parametrize("value", [3, 6, 10**400])
+def test_fr16_performance_cannot_be_sent(pair, db: Session, value):
+    """#53, issue #58: the performance is the mean of the sheet (performance_of); a request that
+    sends one is refused, also a huge number (a 422, not a 500; review of #64 by CS 1)."""
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(hours=2))
     response = rate(ben, booking, **{**GOOD, "performance": value})
     assert response.status_code == 422
-    assert response.json()["detail"] == "All four scores must be whole numbers from 1 to 5."
     assert db.scalar(select(m.Rating)) is None
 
 
@@ -357,14 +366,15 @@ SEARCH = {"track": "consulting", "format": "technical", "languages": ["de"]}
 
 
 def anna_rated_three_times(db: Session, anna: TestClient, ben: TestClient) -> None:
-    """Ben rates three sessions with Anna: punctuality 5, 4, 3; performance 1; secret feedback
+    """Ben rates three sessions with Anna: punctuality 5, 4, 3; performance 2 (#53: the sheet's
+    mean); secret feedback
     and a secret comment on the feedback sheet (FR-13, review of #39 by CS 1). Anna rates Ben
     back, so Ben's ratings are revealed. The sessions are technical; Anna prepares for
     consulting."""
     sheet = {"mental_math": {"score": 2, "comment": SHEET_SECRET}}
     for punctuality in (5, 4, 3):
         booking = session(db, anna, ben, timedelta(hours=2))
-        body = {**GOOD, "punctuality": punctuality, "performance": 1, "feedback": SECRET}
+        body = {**GOOD, "punctuality": punctuality, "feedback": SECRET}
         body |= {"track": "consulting", "sub_feedback": sheet}
         assert rate(ben, booking, **body).status_code == 201
         assert rate(anna, booking, **GOOD).status_code == 201
@@ -428,7 +438,8 @@ def test_fr16_a_rating_is_revealed_after_the_answer_or_after_7_days(pair, db: Se
     bookings = [session(db, anna, ben, timedelta(hours=2)) for _ in range(3)]
     for booking in bookings:
         assert rate(ben, booking, **GOOD).status_code == 201
-    assert anna.get("/api/ratings/received").json() == {"scores": None, "ratings": []}
+    hidden = {"scores": None, "ratings": [], "criteria": [], "focus": []}
+    assert anna.get("/api/ratings/received").json() == hidden
 
     for booking in bookings:  # the 7 days are over: revealed without Anna's answer
         slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
