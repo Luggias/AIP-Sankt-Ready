@@ -1,3 +1,4 @@
+import { Paperclip } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
@@ -158,6 +159,7 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
             />
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
+          <FilesLine session={s} />
           <CallLine session={s} />
           {upcoming && <SetupLine session={s} />}
           <RatingLine session={s} />
@@ -193,6 +195,21 @@ function OpenCalls({ sessions }: { sessions: Session[] }) {
         <JoinCallPanel key={s.id} bookingId={s.id} partner={s.partner.name.split(" ")[0]} />
       ))}
     </div>
+  )
+}
+
+/** #55 (decision Lukas, 8.12.2026): the partner added files to read; quiet, with a link to them. */
+function FilesLine({ session }: { session: Session }) {
+  const n = session.partner_files
+  if (!n) return null
+  return (
+    <Link
+      to={`/sessions/${session.id}#files`}
+      className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+    >
+      <Paperclip aria-hidden className="size-3.5" />
+      {n === 1 ? "1 file" : `${n} files`} from {session.partner.name.split(" ")[0]}
+    </Link>
   )
 }
 

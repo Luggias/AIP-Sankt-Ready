@@ -417,6 +417,8 @@ class BookingOut(BaseModel):
     no_show_refusal: str | None = None
     # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
     received: "ReceivedRatingOut | None" = None
+    # #55: how many PDFs the partner put to the session, for a small mark in the overview
+    partner_files: int = 0
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -797,6 +799,23 @@ class CallCheckOut(BaseModel):
 class CallTokenOut(CallCheckOut):
     token: str  # signed JWT for the Zoom Video SDK, valid 30 minutes
     topic: str  # the Zoom session to join
+
+
+class SessionFileOut(BaseModel):
+    """#55: one PDF of a session, without its content (GET /bookings/{id}/files/{file_id})."""
+
+    id: int
+    name: str
+    size: int
+    mine: bool  # uploaded by me; only my own files can be deleted
+    uploaded_at: datetime
+
+
+class SessionFilesOut(BaseModel):
+    files: list[SessionFileOut]
+    uploads_open: bool  # until the session is over (also ended early, #54)
+    max_files: int  # per student: each of the two has their own places
+    max_bytes: int
 
 
 class OverviewOut(BaseModel):

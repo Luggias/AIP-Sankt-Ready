@@ -425,6 +425,10 @@ cv_by_ip_day = RateLimiter(80, DAY)
 # Caps the daily bill (50 users, NFR-7), in the database, so also across restarts (review of #35)
 cv_total = RateLimiter(200, DAY, shared="cv")
 
+# #55: PDFs of sessions, per student; every upload counts before its body is read. In memory like
+# the other limits per student; the space of all files together is checked in the table itself.
+session_files_by_student = RateLimiter(20, DAY)
+
 # Mails about sessions (FR-8, FR-10, FR-36, FR-37). Booking, changing the setup and cancelling early
 # cost nothing, so they have limits of their own, not mails_by_account: otherwise someone could use
 # up another student's limit and block their reset mails (review of FR-10). Session mails,
@@ -547,6 +551,7 @@ ALL = [
     cv_by_ip,
     cv_by_ip_day,
     cv_total,
+    session_files_by_student,
     login_by_account_and_ip,
     login_by_account,
     login_by_ip,
