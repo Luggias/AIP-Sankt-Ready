@@ -78,7 +78,7 @@ NOT_FOUND = "Session not found."
 SETUP_FIELDS = ("focus", "online", "location", "video_call", "preparation")
 # Like the version of a setup (agree): Postgres keeps microseconds, the browser may round.
 SAME_VERSION = timedelta(microseconds=1)
-CHANGE_GONE = "This change is no longer open: accepted, withdrawn or lapsed meanwhile."
+CHANGE_GONE = "This change is no longer open: accepted, declined, withdrawn or lapsed meanwhile."
 CHANGE_CHANGED = "The change has just been replaced. Check it again."
 NO_CALL = "The video call in Sankt Ready is not available. Paste a meeting link instead."
 
@@ -511,8 +511,8 @@ def drop_setup_proposal(
 ) -> SetupOut:
     """A12: decline the partner's change to the frozen setup or withdraw one's own, in the
     version seen. The agreed setup stays, and nobody gets a mail. A change no longer open
-    (accepted, withdrawn or lapsed meanwhile) is 409 as for accepting it, so the page can say
-    why it went (review of #62 by CS 2)."""
+    (accepted, declined, withdrawn or lapsed meanwhile) is 409 as for accepting it, so the page
+    can say why it went (review of #62 by CS 2)."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     proposal = open_setup_proposal(db, booking, slot, utcnow())
     if proposal is None:

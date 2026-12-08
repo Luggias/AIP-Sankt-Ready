@@ -1,6 +1,7 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
+- **Stand:** 2026-12-07, Antworten auf einen Vorschlag von #54, der nicht mehr offen ist (wie A12),
+  Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
   Review und Re-Review von CS 2 zu #62 (eingefrorenes Setup, A12); davor 2026-12-02, #54 (neue Zeit
   oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu 3 Kalender pro Person) und
   PR #14 mit der Review von CS 2
@@ -197,7 +198,16 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     ein neuer ersetzt den alten. Die andere Person bekommt eine Mail ohne Kalenderteil und nimmt auf der
     Seite an oder lehnt ab; wer vorgeschlagen hat, kann zurückziehen. Ablehnen und Zurückziehen schicken
     keine Mail, die Session bleibt einfach. Ein Vorschlag verfällt beim Beginn der Session, eine neue Zeit
-    auch bei ihrem eigenen Beginn (der frühere der beiden).
+    auch bei ihrem eigenen Beginn (der frühere der beiden). Ist der Vorschlag beim Antworten nicht mehr offen
+    (angenommen, abgelehnt, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+    (`GONE`), und die Seite sagt das an Stelle der Karte, bis wieder ein Vorschlag kommt. Vorher gaben
+    Ablehnen und Zurückziehen 200, und die Karte verschwand ohne ein Wort, beim Annehmen samt Fehlermeldung
+    (wie bei A12 in der Review von #62 durch CS 2; für #54 danach von CS 1). Ausnahme: Nach einer
+    angenommenen Absage ist die Session weg, und jede Antwort gibt 404, wie die Seite selbst («Session not
+    found.» mit dem Weg zur Übersicht; die Mail zur Absage kam schon). Die Meldung zeigt die Seite nur nach
+    einer 409: Nach einem anderen Fehler, etwa einer verlorenen Antwort auf ein Annehmen, das durchging,
+    zeigt das Neuladen, was geschah, und eine Fehlermeldung führte in die Irre (beides Review von #69 durch
+    CS 2).
   - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
     Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
     der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann
@@ -252,7 +262,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
   nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
   Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Ist die Änderung beim Antworten nicht mehr offen
-  (angenommen, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+  (angenommen, abgelehnt, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
   (`CHANGE_GONE`), und die Seite sagt das, nachdem die Karte verschwunden ist (Approval von #62 durch
   CS 2). Schlägt die andere Person genau dieselbe
   Änderung vor, nimmt sie damit an; das Formular zeigt dann «Accept this change». Eine Verschiebung

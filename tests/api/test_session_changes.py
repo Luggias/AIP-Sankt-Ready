@@ -276,6 +276,43 @@ def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
     assert db.get(m.Booking, booking_id).calendar_sequence == 0
 
 
+def test_declining_or_withdrawing_a_proposal_no_longer_open_is_409_as_accepting_it(
+    booked, monkeypatch
+):
+    """Review of #62 by CS 2, here as for A12's changes: 200 said the answer went through, and the
+    page dropped the card without a word. An answer to a proposal no longer open is 409 with GONE:
+    withdrawn after it was accepted, declined or withdrawn again after it was withdrawn, and both
+    after it lapsed at the start. After an agreed cancellation the session is gone: 404, as its page
+    (review of #69 by CS 2)."""
+    anna, ben, booking_id, start = booked
+    gone = (409, session_changes.GONE)
+
+    def answer(response) -> tuple[int, str]:
+        return response.status_code, response.json()["detail"]
+
+    moved = start + timedelta(days=1)
+    proposal = propose(ben, booking_id, moved).json()["proposal"]
+    assert accept(anna, booking_id, proposal).status_code == 200
+    assert answer(drop(ben, booking_id, proposal)) == gone  # withdrawn after it was accepted
+
+    proposal = propose(anna, booking_id, kind="cancel").json()["proposal"]
+    assert drop(anna, booking_id, proposal).status_code == 200  # withdrawn
+    assert answer(drop(ben, booking_id, proposal)) == gone  # declined after that
+    assert answer(drop(anna, booking_id, proposal)) == gone  # withdrawn again
+    assert answer(accept(ben, booking_id, proposal)) == gone  # as before
+
+    proposal = propose(ben, booking_id, kind="cancel").json()["proposal"]
+    with monkeypatch.context() as later:
+        at(later, moved + timedelta(minutes=1))  # it lapsed at the start
+        assert answer(drop(anna, booking_id, proposal)) == gone
+        assert answer(drop(ben, booking_id, proposal)) == gone
+
+    assert accept(anna, booking_id, proposal).json()["cancelled"]  # both agreed: cancelled
+    for client in (ben, anna):
+        assert answer(drop(client, booking_id, proposal)) == (404, "Session not found.")
+        assert client.get(f"/api/bookings/{booking_id}/setup").status_code == 404
+
+
 def test_a_new_proposal_replaces_the_old_and_only_the_version_seen_is_accepted(booked, db: Session):
     anna, ben, booking_id, start = booked
     old = propose(anna, booking_id, kind="cancel").json()["proposal"]
