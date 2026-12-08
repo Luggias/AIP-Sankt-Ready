@@ -21,8 +21,9 @@ How it works [CS 1, package E]:
 Cancelling a session (FR-10) is in bookings.py.
 
 Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement,
-none for bookings made less than 24 h before). That is BWL 2's `setup_status`, run by the tick
-job (app/services/jobs.py, setup_deadlines). The pages only show it (`agree_by`).
+none for bookings made or sessions last moved less than 24 h before, #57). That is BWL 2's
+`setup_status`, run by the tick job (app/services/jobs.py, setup_deadlines). The pages only show
+it (`agree_by`).
 
 Concurrency: saving and agreeing lock the booking row, so the two students' requests for the
 same session run one after the other.
@@ -78,7 +79,7 @@ NOT_FOUND = "Session not found."
 SETUP_FIELDS = ("focus", "online", "location", "video_call", "preparation")
 # Like the version of a setup (agree): Postgres keeps microseconds, the browser may round.
 SAME_VERSION = timedelta(microseconds=1)
-CHANGE_GONE = "This change is no longer open: accepted, withdrawn or lapsed meanwhile."
+CHANGE_GONE = "This change is no longer open: accepted, declined, withdrawn or lapsed meanwhile."
 CHANGE_CHANGED = "The change has just been replaced. Check it again."
 NO_CALL = "The video call in Sankt Ready is not available. Paste a meeting link instead."
 
@@ -258,7 +259,7 @@ def can_join_calls(db: DbSession, user_id: int, now: datetime) -> bool:
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
     """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by). Not
     once it is too late for the reminder that was not sent (rules.REMIND_AT_LEAST)."""
-    deadline = rules.setup_deadline(booking.created_at, slot.start)
+    deadline = rules.setup_deadline(booking.created_at, slot.start, booking.moved_at)
     if deadline and booking.setup_reminded_at is None and now > deadline - rules.REMIND_AT_LEAST:
         return None
     return deadline if deadline and not both_agreed and now < deadline else None
@@ -511,8 +512,8 @@ def drop_setup_proposal(
 ) -> SetupOut:
     """A12: decline the partner's change to the frozen setup or withdraw one's own, in the
     version seen. The agreed setup stays, and nobody gets a mail. A change no longer open
-    (accepted, withdrawn or lapsed meanwhile) is 409 as for accepting it, so the page can say
-    why it went (review of #62 by CS 2)."""
+    (accepted, declined, withdrawn or lapsed meanwhile) is 409 as for accepting it, so the page
+    can say why it went (review of #62 by CS 2)."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     proposal = open_setup_proposal(db, booking, slot, utcnow())
     if proposal is None:

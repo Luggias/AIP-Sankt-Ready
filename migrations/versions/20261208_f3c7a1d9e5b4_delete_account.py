@@ -6,7 +6,7 @@ blacklist points of a deleted account can still count; registering the address a
 them back.
 
 Revision ID: f3c7a1d9e5b4
-Revises: d8b2e6f4a1c9
+Revises: f872c9fc5616 (was d8b2e6f4a1c9; #72 came first on main)
 Create Date: 2026-12-08 18:00:00
 
 """
@@ -20,7 +20,7 @@ import app.models._columns
 
 # revision identifiers, used by Alembic.
 revision: str = 'f3c7a1d9e5b4'
-down_revision: str | Sequence[str] | None = 'd8b2e6f4a1c9'
+down_revision: str | Sequence[str] | None = 'f872c9fc5616'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

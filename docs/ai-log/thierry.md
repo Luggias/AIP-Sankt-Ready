@@ -3040,3 +3040,144 @@ Vorschlag `MAX_HEADER = 300`. Der Zeittest kann auf GitHub rot werden. Regel: al
   Signaturen unter `selector1`, 235 KB JSON: Median 0,23 s, höchstens 0,4 s.
 - Gegenproben (7 Mutanten, Liste im Test-Plan): je ein Test rot, die Datei danach wieder gleich.
 - Alle Tests der Antworten, ruff; der ganze Hook beim Commit.
+
+## 2026-12-07: #54, Antwort auf einen Vorschlag, der nicht mehr offen ist (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Beim Umsetzen der Approval von #62 fiel auf, dass die neue Zeit von #54 dieselbe Lücke
+hat; vom Agent als eigene Aufgabe vorgeschlagen, dann «Erledige diese Aufgabe hier».
+
+**Was zurückkam:**
+- `drop_proposal` liest den Vorschlag wie das Annehmen (`open_proposal`) und gibt 409 `GONE`, wenn keiner
+  mehr offen ist: angenommen, abgelehnt, zurückgezogen oder verfallen. Vorher gab es 200, und die Karte
+  verschwand ohne ein Wort.
+- Im Frontend teilen sich beide Arten von Vorschlägen das Nachladen nach einem Fehler (`reloadAfterError` in
+  `slots.ts`, mit dem Feld, das die Karte zeigt: `proposal` oder `setup_proposal`). `useAcceptProposal` und
+  `useDropProposal` melden einen verschwundenen Vorschlag, und die Session-Seite zeigt die Meldung an Stelle
+  der Karte, bis wieder einer kommt, wie bei A12.
+- Die Meldung von A12 (`CHANGE_GONE`) nennt jetzt auch «declined», wie die neue von #54.
+
+**Was ich geprüft habe (vom Agent):**
+- Neuer Test mit allen Fällen; Gegenproben mit 200 wie vorher und ohne die Prüfung auf Verfall: je rot.
+- Im Browser mit einer eigenen, danach gelöschten Datenbank (Testkonten aus `scripts/seed_local.py`): beide
+  Wege von #54 (Zurückziehen nach dem Annehmen, Annehmen nach dem Zurückziehen) und, weil der Hook
+  umgebaut ist, nochmals das Ablehnen einer zurückgezogenen Änderung am eingefrorenen Setup.
+- ruff, `tsc`, oxlint; der ganze Hook beim Commit.
+
+## 2026-12-07: #67 gemergt und live, #66 geschlossen (Branch `main`, Nachtrag hier)
+
+**Prompt (gekürzt):** «Jetzt beide Antworten posten auf 62 und 67, und merge PR67. Danach kümmere dich um issue
+66», dann «TXT ist umgestellt», «Hab in Outlook abgelehnt», «Hab nochmals abgelehnt», «jetzt siehts gut aus,
+mail ist da und UI auch», «Ja, posten und schliessen».
+
+**Was zurückkam:**
+- Die Antworten auf das Approval von #62 und #67 gepostet; #67 gemergt (approved, CI grün, `main` drin), auf
+  den geprüften Head festgehalten.
+- Deploy beobachtet: neue Revision mit dem Image des Merge-Commits, die Migration `e4a7c9d2f1b6` beim Start,
+  ein leerer Aufruf an den Webhook gab 200.
+- Den neuen TXT-Eintrag hat CS 1 bei Metanet gesetzt; der Agent hat ihn auf den drei Nameservern und bei zwei
+  öffentlichen Resolvern geprüft und das Log der App beobachtet.
+- Live-Test: Die erste Ablehnung aus Outlook kam nie an, die zweite (nach Ablauf der TTL von 24 Minuten)
+  schon: `Calendar reply: declined`, Mail und Hinweis auf der Seite. Die TTL steht jetzt im Runbook.
+- #66 mit einem Kommentar (Umsetzung, Live-Test, getestete Clients) geschlossen.
+
+**Was ich geprüft habe (vom Agent):**
+- Vor dem Merge: Head, Review, Mergebarkeit und CI; danach Deploy, aktive Revision und Startlog über `az`.
+- Bevor er eine Ursache nannte, hat der Agent nachgesehen, wie weit die letzten 300 Zeilen des Logs
+  zurückreichen (bis vor 21:40 UTC): Es fehlte also kein Aufruf, er kam nie an.
+
+## 2026-12-08: Review von CS 2 zu #69, die zwei Kleinigkeiten im PR (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #69, zwei Punkte, nicht blockierend: Nach
+einer angenommenen Absage gibt es 404 statt der versprochenen 409; `onGone` zeigt jeden Fehler, auch einen
+Netzwerkfehler nach einem Annehmen, das durchging. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- 404 nach einer angenommenen Absage: Docstring und `docs/calendar.md` sagen es jetzt; der Test hält es fest.
+  Eine eigene 409 hätte nichts gebracht: Das Neuladen gibt ohnehin 404, und die Seite zeigt «Session not
+  found.» mit dem Weg zur Übersicht.
+- `reloadAfterError` meldet einen verschwundenen Vorschlag nur nach einer 409. Nach einem anderen Fehler
+  zeigt das Neuladen, was geschah.
+
+**Was ich geprüft habe (vom Agent):**
+- Im Browser mit einer eigenen, danach gelöschten Datenbank: eine verlorene Antwort nachgestellt (`fetch`
+  nur für den Test ersetzt: der Aufruf ging durch, die Seite bekam einen Netzwerkfehler), keine Meldung,
+  die neue Zeit steht da; eine 409 zeigt die Meldung weiter; «Decline» nach einer angenommenen Absage gibt
+  404 und «Session not found.».
+- Für das Frontend gibt es keine Unit-Tests im Projekt; `tsc` und oxlint; der ganze Hook beim Commit.
+
+## 2026-12-08: `moved_at` in der App nach dem Merge von #63 (#57, Branch `cs1/moved-at`)
+
+**Prompt (gekürzt):** Aufgabe aus meinem Re-Review von #63: «App: store moved_at after a move (follow-up #63)».
+Der Agent fragte, ob er auf dem offenen Branch von #63 aufbauen soll; ich habe entschieden, auf den Merge zu
+warten, und die Freigabe zu #63 posten lassen. Nach dem Merge: «ist gemerged».
+
+**Was zurückkam:**
+- Spalte `bookings.moved_at` mit Migration `f872c9fc5616` auf `a7d3f9c1e5b2`, NULL für alle bisherigen
+  Buchungen; `session_changes._move` setzt sie beim Annehmen einer neuen Zeit.
+- Die drei Stellen, die `d.Booking` bauen (Tick, Bewertung, `can_move`), geben `moved_at` mit;
+  `rules.setup_deadline` und der Platzhalter von `setup_status` rechnen ab dem späteren von Buchung und
+  Verschiebung (`rules.time_fixed`), wie BWL 2s Regel.
+- Zwei Tests in `tests/api/test_session_changes.py`, ein Migrationstest, Testplan.
+
+**Was ich geprüft oder korrigiert habe:**
+- Nicht auf dem offenen Branch von #63 gebaut, sondern gewartet: sonst hätte der PR dessen Commits gezeigt
+  und hätte nach Änderungen an #63 nachgezogen werden müssen.
+- FR-9 (Erinnerung 24 h vorher) nicht angepasst, obwohl es dieselbe Frage hat: gehört CS 2, als Frage in
+  den PR.
+- Gegenprobe (6 Mutanten): ohne `moved_at` im Tick, in der Bewertung, beim Annehmen, in `setup_deadline`
+  oder im Platzhalter je ein Test rot; überlebt hat nur «`moved_at` gilt auch vor der Buchung» (kommt nicht
+  vor, wie bei #63).
+- Migration auf einer eigenen Postgres-Datenbank hinauf, `alembic check`, hinunter und wieder hinauf;
+  ganze Suite gegen dieselbe Datenbank mit Coverage: 1467 passed, 95.7 %; ruff.
+- Beim Öffnen des PRs war #71 schon gemergt: `main` in den Branch gemergt, die Migration an `d8b2e6f4a1c9`
+  gehängt (der Hook zeigte zwei Heads), nochmals auf einer eigenen Postgres-Datenbank hinauf, `alembic check`,
+  hinunter und wieder hinauf; ganze Suite gegen Postgres: 1488 passed, Coverage 95.8 %.
+
+**Fehler / Debugging:** Beim Planen der Tests gefunden: Ein Test nur über Tick und Seiten wäre auch ohne die
+Änderung grün. Tick und Seiten verhalten sich nach einem Verschieben schon richtig, weil `setup_reminded_at`
+zurückgesetzt wird (ohne neue Erinnerung keine Absage) und die Seiten zu spät für eine Erinnerung keine Frist
+zeigen (`REMIND_AT_LEAST`). Der Test prüft darum zusätzlich BWL 2s Entscheid im Tick und in der Bewertung
+(PENDING statt CANCEL).
+
+**Gelernt:** Wenn eine Schutzschicht (hier: erst nach einer Erinnerung stornieren) einen Fehler verdeckt,
+braucht der Test einen Blick auf die Schicht darunter, sonst fängt er nichts.
+
+## 2026-12-08: Platzhalter für BWL 2s Regeln entfernt (#72, Branch `cs1/moved-at`)
+
+**Prompt (gekürzt):** Auf die Frage des Agents, ob er die mit #63 überflüssigen Platzhalter in `rules.py` gleich
+in #72 entfernen soll: «Ja, in #72».
+
+**Was zurückkam:**
+- `can_book`, `setup_status`, `cancellation_points` und `can_move` in `app/services/rules.py` rufen nur noch
+  BWL 2s Funktionen auf; `_takes` und die Fallbacks mit `NotImplementedError` sind weg. `LATE_CANCEL` ist
+  BWL 2s `LATE_CANCELLATION` statt einer Kopie, wie schon `REMIND_BEFORE` und `CANCEL_BEFORE`.
+- Die drei Tests der Platzhalter in `tests/api/test_session_changes.py` ersetzt durch einen, der prüft, dass die
+  App BWL 2s vier Funktionen mit denselben Argumenten fragt und ihre Antwort nimmt; der Teil zum Platzhalter
+  von `setup_status` im Test zu `moved_at` ist weg. Docstrings, Testplan und `docs/plan-cs1.md` nachgeführt.
+- Der Platzhalter von BWL 1 (`find_partners`) bleibt.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenprobe (3 Mutanten): `agreed_by_both` wieder in der App entschieden, `can_move` wieder eigene Regel, 24 h
+  wieder als Kopie: jedes Mal rot.
+- Ganze Suite gegen eine eigene Postgres-Datenbank mit Coverage: 1486 passed (3 Tests weg, 1 neu), 95.9 %;
+  `alembic check`; ruff.
+
+**Fehler / Debugging:** Beim Ersetzen der alten Tests hat das Skript bei der ersten von zwei gleichen Zeilen
+geschnitten, ein Rest des alten Tests blieb stehen; ruff meldete die unbekannten Namen, Rest von Hand entfernt.
+
+## 2026-12-08: Approval von CS 2 zu #72, der Nit im PR (Branch `cs1/moved-at`)
+
+**Prompt (gekürzt):** «72 ist approved». Die Review von CS 2 auf `1bb2af7`: keine blockierenden Punkte, ein Nit
+(optional): Der Fall `(73, 72, True)` in `test_57_the_pages_show_the_deadline_of_bwl_2s_rule` prüft `moved_at`
+nicht, 73 h vor dem Beginn gibt schon `booked_at` allein eine Frist; der Kommentar verspricht mehr. Dazu die
+Antwort auf die Frage zu FR-9: so lassen. Regel: alle Review-Punkte im PR, auch die kleinen.
+
+**Was zurückkam:**
+- Den Fall behalten, den Kommentar angepasst: Er sagt jetzt, dass `booked_at` allein die Frist gibt, weil beide
+  ab dem neuen Beginn zählen und ein Verschieben eine Frist nur wegnehmen kann. Der Fall zeigt so den echten
+  Ablauf (kurzfristig gebucht, weit verschoben, mit Frist), ohne mehr zu versprechen. Die «fünf Fälle» im
+  Testplan stimmen weiter.
+- FR-9 bleibt ab der Buchung: In `docs/plan-cs1.md` steht die Frage jetzt als beantwortet, mit dem Grund von
+  CS 2 (der Mail zur neuen Zeit fehlen Ort, Link und Text der anderen Person, die Erinnerung bringt sie).
+
+**Was ich geprüft habe (vom Agent):** der geänderte Test und ruff; der ganze Hook beim Commit.

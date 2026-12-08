@@ -1,6 +1,7 @@
 # Kalender (FR-31 bis FR-38)
 
-- **Stand:** 2026-12-07, Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
+- **Stand:** 2026-12-07, Antworten auf einen Vorschlag von #54, der nicht mehr offen ist (wie A12),
+  Review und Approval von CS 2 zu #61, Review und Re-Review von CS 2 zu #60,
   Review und Re-Review von CS 2 zu #62 (eingefrorenes Setup, A12); davor 2026-12-02, #54 (neue Zeit
   oder Absage vorschlagen, Branch `cs1/session-proposals`) und #50 (bis zu 3 Kalender pro Person) und
   PR #14 mit der Review von CS 2
@@ -197,10 +198,19 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     ein neuer ersetzt den alten. Die andere Person bekommt eine Mail ohne Kalenderteil und nimmt auf der
     Seite an oder lehnt ab; wer vorgeschlagen hat, kann zurückziehen. Ablehnen und Zurückziehen schicken
     keine Mail, die Session bleibt einfach. Ein Vorschlag verfällt beim Beginn der Session, eine neue Zeit
-    auch bei ihrem eigenen Beginn (der frühere der beiden).
+    auch bei ihrem eigenen Beginn (der frühere der beiden). Ist der Vorschlag beim Antworten nicht mehr offen
+    (angenommen, abgelehnt, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+    (`GONE`), und die Seite sagt das an Stelle der Karte, bis wieder ein Vorschlag kommt. Vorher gaben
+    Ablehnen und Zurückziehen 200, und die Karte verschwand ohne ein Wort, beim Annehmen samt Fehlermeldung
+    (wie bei A12 in der Review von #62 durch CS 2; für #54 danach von CS 1). Ausnahme: Nach einer
+    angenommenen Absage ist die Session weg, und jede Antwort gibt 404, wie die Seite selbst («Session not
+    found.» mit dem Weg zur Übersicht; die Mail zur Absage kam schon). Die Meldung zeigt die Seite nur nach
+    einer 409: Nach einem anderen Fehler, etwa einer verlorenen Antwort auf ein Annehmen, das durchging,
+    zeigt das Neuladen, was geschah, und eine Fehlermeldung führte in die Irre (beides Review von #69 durch
+    CS 2).
   - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
     Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
-    der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann
+    der beiden, niemand gesperrt (BWL 2s `can_move` über `rules.can_move`, seit #63). Wer gesperrt ist, kann
     nichts vorschlagen. Angenommen bekommt der Slot den neuen Beginn, und beide bekommen das Update des
     Eintrags (`REQUEST`, gleiche UID, höhere `SEQUENCE`), wer noch keinen Eintrag hat und Einladungen will,
     einen neuen. Der Feed zeigt die neue Zeit von selbst. Das Setup und die Zustimmungen bleiben, die Zeit
@@ -213,7 +223,9 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     zurück (`session_mail.give_back_deadline_at`); die neue Erinnerung zahlt sie wieder. Liegt der neue
     Beginn weniger als 36 Stunden voraus, kommt keine Erinnerung mehr und es gilt keine Frist, wie heute bei
     einer Buchung in dieser Zeit (siehe Mail-Limits unten). Das beantwortet die Frage von BWL 2 in #57 für
-    die App; BWL 2 kann es in `setup_status` anders regeln. Die zwei Ticks prüfen den Beginn nach dem
+    die App. Seit #63 rechnet auch BWL 2s `setup_status` die Frist ab der letzten Verschiebung
+    (`bookings.moved_at`, #72): Weniger als 24 Stunden vor dem neuen Beginn verschoben, gilt nach ihrer Regel
+    keine Frist, wie bei einer Buchung in dieser Zeit. Die zwei Ticks prüfen den Beginn nach dem
     Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
     Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
     FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
@@ -224,8 +236,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
     durch CS 2).
   - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
-    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
-    die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
+    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`, seit #63
+    BWL 2s Regel; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
     Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
     Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
     Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
@@ -252,7 +264,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
   + 1, die vorschlagende Person bekommt den aktualisierten Eintrag mit «accepted your change», wer annimmt,
   nur wenn sie einen Eintrag hat. Ablehnen oder Zurückziehen (`DELETE …/setup/proposal`) schickt keine
   Mail; ohne Antwort verfällt der Vorschlag beim Beginn. Ist die Änderung beim Antworten nicht mehr offen
-  (angenommen, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
+  (angenommen, abgelehnt, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
   (`CHANGE_GONE`), und die Seite sagt das, nachdem die Karte verschwunden ist (Approval von #62 durch
   CS 2). Schlägt die andere Person genau dieselbe
   Änderung vor, nimmt sie damit an; das Formular zeigt dann «Accept this change». Eine Verschiebung

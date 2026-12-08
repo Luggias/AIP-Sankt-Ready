@@ -83,7 +83,7 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     """FR-12: sessions starting within 48 h whose setup both have not agreed to yet. BWL 2's
     setup_status decides: REMIND -> one mail to both (once), CANCEL -> the booking is cancelled
     without points and both are told. Bookings made less than 24 h before the start have no
-    deadline (Session 2).
+    deadline (Session 2), nor sessions moved then (#57, ``moved_at``).
 
     Only a booking whose reminder went out is cancelled (review of PR #8): if the job did not run
     in the 24 hours before the deadline (an outage, or bookings older than the job), nobody was
@@ -195,6 +195,7 @@ def _decide_setup(
             booker_id=booking.booker_id,
             agreed=frozenset(agreed),
             booked_at=booking.created_at,
+            moved_at=booking.moved_at,  # #57: the deadline counts from the last move
         ),
         now,
     )

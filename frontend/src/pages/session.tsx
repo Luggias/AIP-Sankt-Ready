@@ -65,7 +65,9 @@ export function SessionPage() {
   const setup = useSetup(bookingId)
   // Unsaved edits in the form: agreeing would then agree to something else than what is shown.
   const [dirty, setDirty] = useState(false)
-  // Why a change to the frozen setup went under one's answer; shown until the next one comes (A12)
+  // Why a proposal (#54) or a change to the frozen setup (A12) went under one's answer; shown until
+  // the next one comes
+  const [goneProposal, setGoneProposal] = useState<string | null>(null)
   const [goneChange, setGoneChange] = useState<string | null>(null)
 
   if (bookingId === null) {
@@ -121,7 +123,11 @@ export function SessionPage() {
           <PersonSummary prefix="With" person={data.partner} />
           <EndSession setup={data} />
         </section>
-        {data.proposal && <ProposalStatus setup={data} />}
+        {data.proposal ? (
+          <ProposalStatus setup={data} onGone={setGoneProposal} />
+        ) : (
+          <FormError>{goneProposal}</FormError>
+        )}
         {data.setup_proposal ? (
           <SetupProposalStatus setup={data} onGone={setGoneChange} />
         ) : (
@@ -575,11 +581,13 @@ function proposedTime(start: string, minutes: number) {
 /**
  * #54: the open proposal. The partner's can be accepted or declined, one's own withdrawn; nothing
  * changes until it is accepted. Accepting a cancellation asks first, since it cannot be undone.
+ * Answered when it is no longer open, the card goes and the page says why (`onGone`, as for A12).
  */
-function ProposalStatus({ setup }: { setup: Setup }) {
+function ProposalStatus({ setup, onGone }: { setup: Setup; onGone: (message: string | null) => void }) {
   const proposal = setup.proposal!
-  const accept = useAcceptProposal(setup.booking_id, setup.teams_meeting)
-  const drop = useDropProposal(setup.booking_id)
+  const accept = useAcceptProposal(setup.booking_id, onGone, setup.teams_meeting)
+  const drop = useDropProposal(setup.booking_id, onGone)
+  useEffect(() => onGone(null), [onGone]) // a proposal is open again: the note about the last one goes
   const [open, setOpen] = useState(false)
   const partner = firstName(setup.partner.name)
   const busy = accept.isPending || drop.isPending

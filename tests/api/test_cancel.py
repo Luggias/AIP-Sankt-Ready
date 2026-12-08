@@ -1,6 +1,6 @@
 """FR-10: cancelling a session (CS 1). Less than 24 h before the start the one who cancels gets a
-point; after the start cancelling is refused (CS 1, review of PR #11). Runs the stand-in in
-app/services/rules.py until BWL 2's cancellation_points is filled in.
+point; after the start cancelling is refused (CS 1, review of PR #11). Runs BWL 2's
+cancellation_points (domain/booking_rules.py) through app/services/rules.py.
 """
 
 from datetime import UTC, datetime, timedelta

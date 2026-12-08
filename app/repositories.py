@@ -164,6 +164,7 @@ def to_domain_booking(db: Session, booking: Booking, slot: Slot) -> d.Booking:
         booker_id=booking.booker_id,
         agreed=frozenset(agreed),
         booked_at=booking.created_at,
+        moved_at=booking.moved_at,
     )
 
 

@@ -7,7 +7,10 @@ Proposals [CS 1]:
   per session; a new one replaces the old (``SessionProposal``, keyed by the booking).
 * The partner accepts it in the version they saw (``created_at``, like agreeing to the setup) or
   declines it; the one who proposed may withdraw it. Declined or withdrawn, the row is deleted
-  without a mail: the session simply stays.
+  without a mail: the session simply stays. Each answer to a proposal no longer open is 409 with
+  GONE, declining and withdrawing too, and the page says why (as for A12's changes to the frozen
+  setup, review of #62 by CS 2). Except after an agreed cancellation: the session is gone, and
+  every route of it is 404, as is the page (review of #69 by CS 2).
 * A proposal lapses at the start of the session, a new time also at its own start (the earlier of
   the two, setup.proposal_expires). The pages then show none, and it cannot be accepted.
 * A new time is checked when it is proposed and again when it is accepted, since the calendars may
@@ -21,9 +24,11 @@ Proposals [CS 1]:
   were for (blacklist page, NFR-4; review of #61 by CS 2). A Teams meeting stays at the old
   time; the mail says so, like a cancellation does. The
   reminders follow: FR-9's reminder and FR-12's reminder and deadline count from the new start
-  (the deadline's mails paid ahead for the old one are given back). The setup and its agreements
-  stay: the time is not part of it. Tokens got for the call at the old time no longer count as a
-  join (A12), and an open change to the frozen setup lapses (review of #62 by CS 2).
+  (the deadline's mails paid ahead for the old one are given back). Moved to less than 24 h
+  before the new start, the setup has no deadline, like a booking made then (#57,
+  ``bookings.moved_at``). The setup and its agreements stay: the time is not part of it. Tokens
+  got for the call at the old time no longer count as a join (A12), and an open change to the
+  frozen setup lapses (review of #62 by CS 2).
 * An agreed cancellation cancels like FR-10, but without a point (BWL 2's cancellation_points with
   ``agreed_by_both``), also less than 24 h before the start. Who proposed it counts as the one who
   cancelled: the booker, and the slot is open again; the owner, and it is withdrawn. The normal
@@ -100,7 +105,7 @@ INVALID = status.HTTP_422_UNPROCESSABLE_CONTENT
 SAME_VERSION = timedelta(microseconds=1)
 
 CHANGED = "The proposal has just changed. Check it again."
-GONE = "This proposal is no longer open."
+GONE = "This proposal is no longer open: accepted, declined, withdrawn or lapsed meanwhile."
 PARTNER_BUSY = "Your partner has another slot or session at this time."
 
 
@@ -140,6 +145,7 @@ def _check_move(
         booker_id=booking.booker_id,
         agreed=frozenset(),
         booked_at=booking.created_at,
+        moved_at=booking.moved_at,
     )
     if not rules.can_move(moving, start, suspended, now):
         raise HTTPException(CONFLICT, "This session cannot move to that time.")
@@ -203,14 +209,17 @@ def drop_proposal(
     db: DbSession,
 ) -> SetupOut:
     """#54: decline the partner's proposal or withdraw one's own, in the version seen. Nothing
-    else changes, and nobody gets a mail."""
+    else changes, and nobody gets a mail. One no longer open is 409 like accepting it: 200 said
+    the answer went through, and the page dropped its card without a word. After an agreed
+    cancellation it is 404 (active_session), like the session page itself."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
-    proposal = db.get(SessionProposal, booking.id)
-    if proposal is not None:
-        if abs(proposal.created_at - created_at) > SAME_VERSION:
-            raise HTTPException(CONFLICT, CHANGED)
-        db.delete(proposal)
-        db.commit()
+    proposal = open_proposal(db, booking, slot, utcnow())
+    if proposal is None:
+        raise HTTPException(CONFLICT, GONE)
+    if abs(proposal.created_at - created_at) > SAME_VERSION:
+        raise HTTPException(CONFLICT, CHANGED)
+    db.delete(proposal)
+    db.commit()
     return setup_out(db, booking, slot, user.id)
 
 
@@ -278,6 +287,9 @@ def _move(
         booking.slot_id = slot.id
         old.deleted_at = now  # nobody books the old time again: the owner moved away from it
     # The reminders follow the new time: FR-12 reminds and decides again, FR-9 reminds again.
+    # FR-12 counts from now (#57, BWL 2's setup_status): moved to less than 24 h before the new
+    # start, the setup has no deadline, like a booking made then.
+    booking.moved_at = now
     booking.setup_reminded_at = None
     booking.reminded_at = None
     # A12 (review of #62 by CS 2): a token for the old time is no join to the new one (else it
