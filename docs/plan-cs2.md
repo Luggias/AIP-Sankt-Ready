@@ -120,7 +120,7 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
   `www`, auch als Vorschlag aus dem CV), Text zu «Other» (Regel eines Namens plus Ziffern, `&`, `/`), Karte mit
   Profil in «Book a slot» (GPA sieht jede Person, Entscheid Lukas), eigene Checkbox statt der nativen
 - [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
-- [ ] Konto löschen und Datenauskunft (DSG), inklusive Kalenderdaten aus #14
+- [ ] Konto löschen und Datenauskunft (DSG), inklusive Kalenderdaten aus #14 und PDFs zu Sessions (#55, `CASCADE`)
 
 ### G: Bewertung und Blacklist · Branch `cs2/ratings` · FR-13, FR-16, FR-27; Einbau FR-14, 15, 26, 28, 30; NFR-2, NFR-4
 Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/models/rating.py`). Sperre
@@ -209,6 +209,15 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Schweiz nur an und gilt für den «Customer», der die Terms angenommen hat. Gratis-Plan ohne Konto, also greift
   keine Grundlage für die Übermittlung (nachgesehen am 7.12.2026). Im Runbook unter NFR-5 und im Threat Model
   (Abschnitt 6) als Restrisiko festgehalten.
+
+### D: PDFs zu Sessions · Branch `cs2/session-files` · #55 (Weekly 2.12.2026)
+- [x] Tabelle `session_files` (`bytea`), `POST`/`GET /api/bookings/{id}/files`, `GET`/`DELETE …/files/{file_id}`;
+  nur die zwei Personen einer aktiven Buchung (sonst 404), Body ist das PDF selbst wie beim CV
+- [x] Bis 3 PDFs pro Session, je 5 MB; 20 Uploads pro Person und Tag, 2 GB für alle Dateien zusammen; Hochladen bis
+  zum Ende der Session, auch wenn sie vorzeitig beendet wurde (Entscheid Lukas, 8.12.2026)
+- [x] Gelöscht 7 Tage nach der Session (Tick), sofort bei jeder der vier Absagen (FR-10, FR-12, FR-29, #54)
+- [x] Abschnitt «Files» auf der Session-Seite (eigener Abschnitt, nicht im Setup-Formular, das beim Start schliesst),
+  in der Overview leise «2 files from Ben» mit Link (Entscheid Lukas); Threat Model: Asset, drei Bedrohungen, A14–A16
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`
