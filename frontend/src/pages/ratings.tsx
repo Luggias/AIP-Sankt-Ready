@@ -13,7 +13,7 @@ import {
   useReceived,
   useSubSheet,
 } from "@/lib/ratings"
-import { label } from "@/lib/slots"
+import { label, trackLabel } from "@/lib/slots"
 
 // Recharts only with this page (#53: an eye on the bundle size)
 const RatingsChart = lazy(() => import("@/components/ratings-chart"))
@@ -27,7 +27,8 @@ const RatingsChart = lazy(() => import("@/components/ratings-chart"))
 export function RatingsPage() {
   const received = useReceived()
   const sheetQuery = useSubSheet()
-  const myTracks = useMe().data?.profile?.tracks ?? []
+  const profile = useMe().data?.profile
+  const myTracks = profile?.tracks ?? []
   const sheet = sheetQuery.data
   const data = received.data
   const scored = data?.ratings.filter((r) => !r.no_show) ?? []
@@ -78,7 +79,7 @@ export function RatingsPage() {
             ) : data.focus.length > 0 && sheet ? (
               <ul className="grid gap-4">
                 {data.focus.map((f) => (
-                  <FocusItem key={f.key} focus={f} sheet={sheet} myTracks={myTracks} />
+                  <FocusItem key={f.key} focus={f} sheet={sheet} myTracks={myTracks} otherTrack={profile?.other_track} />
                 ))}
               </ul>
             ) : (
@@ -115,7 +116,17 @@ export function RatingsPage() {
 
 const scores = (n: number) => `${n} ${n === 1 ? "score" : "scores"}`
 
-function FocusItem({ focus, sheet, myTracks }: { focus: Focus; sheet: SubSheet; myTracks: Track[] }) {
+function FocusItem({
+  focus,
+  sheet,
+  myTracks,
+  otherTrack,
+}: {
+  focus: Focus
+  sheet: SubSheet
+  myTracks: Track[]
+  otherTrack?: string | null // the name of «Other» (#51), as everywhere else
+}) {
   const criterion = sheet.criteria[focus.key]
   const session = sessionToPractise(focus, myTracks, sheet.general) // format and track (review of #70)
   if (!criterion) return null
@@ -142,7 +153,7 @@ function FocusItem({ focus, sheet, myTracks }: { focus: Focus; sheet: SubSheet; 
           to={`/find?${new URLSearchParams({ format: session.format, track: session.track })}`}
           className="justify-self-start text-sm underline underline-offset-4"
         >
-          Book a {label(session.format).toLowerCase()} session for {label(session.track)} to practise it
+          Book a {label(session.format).toLowerCase()} session for {trackLabel(session.track, otherTrack)} to practise it
         </Link>
       )}
       {focus.comments.length > 0 && (

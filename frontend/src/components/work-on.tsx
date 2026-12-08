@@ -3,7 +3,7 @@ import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { type Format, type Track, useMe } from "@/lib/auth"
 import { type Focus, formatScore, type SessionKind, sessionToPractise, useReceived, useSubSheet } from "@/lib/ratings"
-import { label } from "@/lib/slots"
+import { label, trackLabel } from "@/lib/slots"
 
 /**
  * #53 (decision Lukas, 8.12.2026): the weakest points of the feedback sheet outside the ratings page, so they are
@@ -53,14 +53,15 @@ export function PracticeHint({
   onChange: (session: SessionKind) => void
 }) {
   const weakest = useWeakest()
-  const myTracks = useMe().data?.profile?.tracks ?? []
+  const profile = useMe().data?.profile
+  const myTracks = profile?.tracks ?? []
   const current = { format, track }
   const found = weakest?.focus
     .map((f) => ({ f, session: sessionToPractise(f, myTracks, weakest.general, current) }))
     .find((x) => x.session)
   if (!weakest || !found?.session) return null
   const { f: point, session } = found
-  const kind = `${label(session.format).toLowerCase()} sessions for ${label(session.track)}`
+  const kind = `${label(session.format).toLowerCase()} sessions for ${trackLabel(session.track, profile?.other_track)}`
   const shown = session.format === format && session.track === track
   return (
     <div className="mb-8 grid max-w-3xl justify-items-start gap-2 rounded-2xl border px-5 py-4 text-sm">
