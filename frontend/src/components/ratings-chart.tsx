@@ -19,7 +19,8 @@ export function RatingsChart({ ratings }: { ratings: ReceivedRating[] }) {
           <li key={field.key} className="grid gap-1 rounded-2xl bg-card px-4 pt-3 pb-4">
             <p className="text-sm text-muted-foreground">
               {field.label}
-              {mine && <span className="sr-only"> (only you see it)</span>}
+              {/* FR-16: as the old legend said, visible, not only for screen readers (code review CS 2) */}
+              {mine && <span className="block text-xs">Only you see it</span>}
             </p>
             <p className="text-3xl tracking-[-0.03em] tabular-nums">{last ? formatScore(last.value) : "–"}</p>
             <Sparkline points={points} label={field.label} />

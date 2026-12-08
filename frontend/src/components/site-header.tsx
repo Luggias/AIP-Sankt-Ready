@@ -1,4 +1,4 @@
-import { CalendarDays, LogOut, ShieldAlert, UserRound } from "lucide-react"
+import { CalendarDays, LogOut, ShieldAlert, Star, UserRound } from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -20,7 +20,6 @@ const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
   { to: "/slots", label: "Publish slots" },
-  { to: "/ratings", label: "Ratings" }, // #53
 ]
 
 export function SiteHeader() {
@@ -90,7 +89,7 @@ function AccountMenu({ me }: { me: Me }) {
   const navigate = useNavigate()
   // The button is marked while one of its pages is open, as the main links are.
   const path = useLocation().pathname
-  const onMenuPage = ["/profile", "/calendar", "/blacklist"].some((page) => path.startsWith(page))
+  const onMenuPage = ["/profile", "/ratings", "/calendar", "/blacklist"].some((page) => path.startsWith(page))
   // After choosing an entry the menu puts the focus back on its button, also when the page has
   // just opened its "Leave without saving?" dialog; the dialog keeps it instead (review of PR #18).
   const leaving = useRef(false)
@@ -125,6 +124,11 @@ function AccountMenu({ me }: { me: Me }) {
         <DropdownMenuItem onSelect={() => go("/profile")}>
           <UserRound />
           Profile
+        </DropdownMenuItem>
+        {/* #53, decision Lukas 8.12.2026: the ratings under the profile, so the main links stay three */}
+        <DropdownMenuItem onSelect={() => go("/ratings")}>
+          <Star />
+          Ratings
         </DropdownMenuItem>
         {/* #50: from the main links into the menu, between the profile and the blacklist. */}
         <DropdownMenuItem onSelect={() => go("/calendar")}>

@@ -57,10 +57,15 @@ export function LandingPage() {
               fit questions, then give each other honest feedback.
             </p>
             <div className="mt-9 flex flex-col items-center gap-4 sm:flex-row">
-              <Button asChild size="lg" className="bg-[#2b1236] text-white hover:bg-[#2b1236]/85">
+              {/* invisible until we know who is here, so the button does not jump (code review CS 2) */}
+              <Button
+                asChild
+                size="lg"
+                className={`bg-[#2b1236] text-white hover:bg-[#2b1236]/85 ${me.isPending ? "invisible" : ""}`}
+              >
                 <Link to={to}>{cta}</Link>
               </Button>
-              {!me.data && (
+              {me.isSuccess && !me.data && (
                 <span className="rounded-full border border-white/60 bg-white/35 px-4 py-2 text-sm backdrop-blur-md">
                   Only with an @student.unisg.ch address
                 </span>

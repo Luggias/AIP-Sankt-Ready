@@ -136,8 +136,8 @@ export function ScoreLine({ scores, count }: { scores: Scores; count?: number | 
   return (
     <p aria-label="Average ratings from 1 to 5">
       {RATED_FIELDS.map((f) => `${f.label} ${formatScore(scores[f.key])}`)
-        .join(" · ")}
-      {count ? <span className="text-muted-foreground"> · from {count} ratings</span> : null}
+        .join(", ")}
+      {count ? <span className="text-muted-foreground">, from {count} ratings</span> : null}
     </p>
   )
 }

@@ -19,9 +19,6 @@ import { dateTile, formatDay, formatMoment, formatShortDate, formatTimeRange } f
 
 const firstName = (name: string) => name.split(" ")[0]
 
-/** FR-13: a session can be rated until 7 days after its planned end. */
-const RATE_DAYS = 7
-
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
   const [params, setParams] = useSearchParams()
@@ -156,14 +153,18 @@ function CalendarNotice() {
 function NextSession({ session }: { session: Session }) {
   const tile = dateTile(session.start)
   const partner = firstName(session.partner.name)
-  const href = `/sessions/${session.id}`
-  const [action, primary] = {
-    none: ["Propose a setup", true],
-    draft: ["Complete the setup", true],
-    you: ["Check and agree", true],
-    partner: ["View session", false],
-    agreed: ["View session", false],
-  }[session.setup] as [string, boolean]
+  // FR-13: a running session can be rated already; then that is the one thing to do
+  const rating = session.rating === "open"
+  const href = rating ? `/sessions/${session.id}/rate` : `/sessions/${session.id}`
+  const [action, primary] = rating
+    ? ["Rate this session", true]
+    : ({
+        none: ["Propose a setup", true],
+        draft: ["Complete the setup", true],
+        you: ["Check and agree", true],
+        partner: ["View session", false],
+        agreed: ["View session", false],
+      }[session.setup] as [string, boolean])
   return (
     <article aria-label={`Next session, with ${session.partner.name}`} className="grid gap-5 rounded-[1.5rem] bg-card p-5 sm:p-6">
       <div className="flex items-start gap-4">
@@ -202,7 +203,7 @@ function NextSession({ session }: { session: Session }) {
           <Button asChild variant={primary ? "default" : "outline"}>
             <Link to={href}>{action}</Link>
           </Button>
-          <SetupChip session={session} partner={partner} />
+          {rating ? <RatingChip session={session} /> : <SetupChip session={session} partner={partner} />}
         </div>
         {session.agree_by && <Deadline iso={session.agree_by} />}
       </div>
@@ -225,10 +226,9 @@ function SetupChip({ session, partner }: { session: Session; partner: string }) 
 function RatingChip({ session }: { session: Session }) {
   if (session.rating === "done") return <StatusChip tone="done">Rated</StatusChip>
   if (session.rating !== "open") return null
-  const until = new Date(Date.parse(session.start) + session.duration_minutes * 60_000 + RATE_DAYS * 86_400_000)
   return (
     <StatusChip tone="due" icon={Star}>
-      Rate by {formatShortDate(until.toISOString())}
+      {session.rate_until ? `Rate by ${formatShortDate(session.rate_until)}` : "Rate it"}
     </StatusChip>
   )
 }
@@ -242,8 +242,14 @@ function SessionRows({ sessions, upcoming = false }: { sessions: Session[]; upco
     <ul className="divide-y border-y">
       {sessions.map((s) => {
         const partner = firstName(s.partner.name)
-        const chip = upcoming ? <SetupChip session={s} partner={partner} /> : <RatingChip session={s} />
-        const href = !upcoming && s.rating === "open" ? `/sessions/${s.id}/rate` : `/sessions/${s.id}`
+        // FR-13: rating comes first once it is open, also for a running session still under "Later"
+        const rateNow = s.rating === "open" || (!upcoming && s.rating === "done")
+        const chip = rateNow ? (
+          <RatingChip session={s} />
+        ) : upcoming ? (
+          <SetupChip session={s} partner={partner} />
+        ) : null
+        const href = s.rating === "open" ? `/sessions/${s.id}/rate` : `/sessions/${s.id}`
         return (
           <li key={s.id} className="py-1.5">
             <Link

@@ -466,8 +466,15 @@ def test_fr13_the_overview_asks_both_to_rate_until_they_did(pair, db: Session):
     assert overview_entry(ben, upcoming)["rating"] is None  # not started yet
     assert overview_entry(ben, done)["rating"] == overview_entry(anna, done)["rating"] == "open"
 
+    assert overview_entry(ben, upcoming)["rate_until"] is None
+    # until when, for the date of the chip in the overview (design review of CS 2)
+    slot = db.get(m.Slot, db.get(m.Booking, done).slot_id)
+    until = slot.start + timedelta(minutes=slot.duration_minutes, days=7)
+    assert overview_entry(ben, done)["rate_until"][:16] == until.isoformat()[:16]
+
     assert rate(ben, done, **GOOD).status_code == 201
     assert overview_entry(ben, done)["rating"] == "done"
+    assert overview_entry(ben, done)["rate_until"] is None
     assert overview_entry(anna, done)["rating"] == "open"
 
 

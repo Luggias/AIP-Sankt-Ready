@@ -74,10 +74,6 @@ export function toLocalParts(iso: string, zone = VIEWER_ZONE) {
 /** Short name of a zone for labels: "Lisbon" from "Europe/Lisbon". */
 export const zoneLabel = (zone = VIEWER_ZONE) => zone.split("/").pop()!.replaceAll("_", " ")
 
-/** "29 Oct", for chart axes (#53). */
-export const formatShortDay = (iso: string, zone = VIEWER_ZONE) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(new Date(iso))
-
 /** "Tue 15 Dec" in the zone: a day in a status chip, where the long form does not fit */
 export const formatShortDate = (iso: string, zone = VIEWER_ZONE) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short" }).format(

@@ -122,9 +122,7 @@ export function SessionPage() {
           {data.online && data.video_call && <JoinCall setup={data} />}
           {!data.online && data.location && <p className="text-sm">{data.location}</p>}
           <PersonSummary prefix="With" person={data.partner} />
-          <div className="mt-4">
-            <SessionSteps at={stepOf(data)} />
-          </div>
+          <Steps setup={data} />
           <EndSession setup={data} />
         </section>
         {data.proposal && <ProposalStatus setup={data} />}
@@ -152,11 +150,20 @@ export function SessionPage() {
   )
 }
 
-/** Where the session stands: the setup is open (1), agreed (2), or the session is over and rated next (3). */
-function stepOf(setup: Setup): 1 | 2 | 3 {
+/**
+ * The steps until the session is over: the setup is open (1) or agreed (2). Afterwards they are
+ * not shown, since this page does not know whether one rated already (code review CS 2); `now`
+ * from useNow, so they go when the session ends with the page open.
+ */
+function Steps({ setup }: { setup: Setup }) {
+  const now = useNow()
   const end = Date.parse(setup.start) + setup.duration_minutes * 60_000
-  if (setup.ended_at || end <= Date.now()) return 3
-  return setup.agreed_by_me && setup.agreed_by_partner ? 2 : 1
+  if (setup.ended_at || end <= now) return null
+  return (
+    <div className="mt-4">
+      <SessionSteps at={setup.agreed_by_me && setup.agreed_by_partner ? 2 : 1} />
+    </div>
+  )
 }
 
 function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
@@ -190,7 +197,10 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
       className={`grid gap-3 rounded-2xl px-5 py-4 text-sm ${both ? "bg-primary/8" : "bg-muted"}`}
     >
       <p className="grid justify-items-start gap-2">
-        <StatusChip tone={chip[0]}>{chip[1]}</StatusChip>
+        {/* hidden from screen readers: the sentence after it says the same in the live region */}
+        <span aria-hidden className="contents">
+          <StatusChip tone={chip[0]}>{chip[1]}</StatusChip>
+        </span>
         {text}
       </p>
       {setup.agree_by && <Deadline iso={setup.agree_by} />}

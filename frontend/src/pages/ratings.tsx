@@ -136,7 +136,7 @@ function FocusItem({
       <p className="flex items-baseline justify-between gap-4">
         <span className="font-medium">{criterion.label}</span>
         <span className="text-sm text-muted-foreground tabular-nums">
-          {formatScore(focus.mean)} / 5 · {scores(focus.count)}
+          {formatScore(focus.mean)} / 5 from {scores(focus.count)}
         </span>
       </p>
       {focus.tip && (
@@ -179,7 +179,7 @@ function CriterionItem({ stat, sheet, weak }: { stat: CriterionStat; sheet: SubS
       <p className="flex items-baseline justify-between gap-4 text-sm">
         <span className={weak ? "font-medium" : undefined}>{criterion.label}</span>
         <span className="text-muted-foreground tabular-nums">
-          {formatScore(stat.mean)} · {scores(stat.count)}
+          {formatScore(stat.mean)} from {scores(stat.count)}
         </span>
       </p>
       {/* 1 is the empty bar, 5 the full one */}

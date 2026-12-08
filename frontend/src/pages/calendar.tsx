@@ -224,7 +224,7 @@ function SourceItem({ source }: { source: CalendarSource }) {
         <div className="grid gap-0.5">
           <p className="font-medium break-all">{name}</p>
           <p className="text-muted-foreground">
-            {source.name && <span className="break-all">{source.host} · </span>}
+            {source.name && <span className="break-all">{source.host}. </span>}
             {source.synced_at ? `Last read ${formatMoment(source.synced_at)}.` : "Not read yet."}
           </p>
         </div>

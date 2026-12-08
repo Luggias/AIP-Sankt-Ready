@@ -326,7 +326,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             partner=person(partner, *public.get(partner.student_id, (None, None))),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
-            rating=_rating_state(booking.id in mine, slot, now),
+            rating=(rating := _rating_state(booking.id in mine, slot, now)),
+            rate_until=_rate_until(slot) if rating == "open" else None,
             # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
             no_show_from=slot.start + NO_SHOW_DELAY if refusal is None else None,
             no_show_refusal=refusal,
@@ -351,6 +352,11 @@ def _rating_state(rated: bool, slot: Slot, now) -> str | None:
         return "done"
     end = slot.start + timedelta(minutes=slot.duration_minutes)
     return "open" if slot.start <= now <= end + RATING_WINDOW else None
+
+
+def _rate_until(slot: Slot):
+    """FR-13: the end of the window of _rating_state, for the date the overview shows."""
+    return slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
 
 
 def _setup_state(setup: BookingSetup | None, agreed: set[int], me: int, partner: int) -> str:

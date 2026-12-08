@@ -139,7 +139,7 @@ export function FindPage() {
                   {search.data?.truncated
                     ? `Showing the first ${found.length} students. Narrow the filters to see others.`
                     : `${found.length === 1 ? "1 student" : `${found.length} students`} with free slots`}
-                  {search.isPlaceholderData && " · updating…"}
+                  {search.isPlaceholderData && ", updating…"}
                 </p>
                 {found.length === 0 ? (
                   <EmptyState title="Nobody fits right now">
