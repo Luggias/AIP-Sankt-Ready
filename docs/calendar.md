@@ -200,7 +200,7 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     auch bei ihrem eigenen Beginn (der frühere der beiden).
   - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
     Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
-    der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann
+    der beiden, niemand gesperrt (BWL 2s `can_move` über `rules.can_move`, seit #63). Wer gesperrt ist, kann
     nichts vorschlagen. Angenommen bekommt der Slot den neuen Beginn, und beide bekommen das Update des
     Eintrags (`REQUEST`, gleiche UID, höhere `SEQUENCE`), wer noch keinen Eintrag hat und Einladungen will,
     einen neuen. Der Feed zeigt die neue Zeit von selbst. Das Setup und die Zustimmungen bleiben, die Zeit
@@ -213,7 +213,9 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     zurück (`session_mail.give_back_deadline_at`); die neue Erinnerung zahlt sie wieder. Liegt der neue
     Beginn weniger als 36 Stunden voraus, kommt keine Erinnerung mehr und es gilt keine Frist, wie heute bei
     einer Buchung in dieser Zeit (siehe Mail-Limits unten). Das beantwortet die Frage von BWL 2 in #57 für
-    die App; BWL 2 kann es in `setup_status` anders regeln. Die zwei Ticks prüfen den Beginn nach dem
+    die App. Seit #63 rechnet auch BWL 2s `setup_status` die Frist ab der letzten Verschiebung
+    (`bookings.moved_at`, #72): Weniger als 24 Stunden vor dem neuen Beginn verschoben, gilt nach ihrer Regel
+    keine Frist, wie bei einer Buchung in dieser Zeit. Die zwei Ticks prüfen den Beginn nach dem
     Sperren nochmals, mit dem Slot neu gelesen (`jobs._slot_of`): Eine Abfrage, die auf die Sperre der
     Verschiebung gewartet hat, liefert in Postgres die anderen Zeilen des Joins noch im alten Stand.
     FR-9 erinnert eine eben verschobene Session nicht mit «less than 24 hours», FR-12 gibt die für den
@@ -224,8 +226,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     eine eigene Slot-Zeile gezogen ist, wird gleich abgesagt statt erst im nächsten Tick (Approval von #61
     durch CS 2).
   - Eine Absage, der beide zustimmen, storniert wie FR-10, aber ohne Punkt, auch weniger als 24 Stunden
-    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`; bis #57 gibt
-    die App selbst 0; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
+    vorher (`cancel_reason = 'agreed'`, `rules.cancellation_points(..., agreed_by_both=True)`, seit #63
+    BWL 2s Regel; Vorschlag, Mails und Seite nennen die Punkte so, wie die Regel sie gerade gibt,
     Review von #61 durch CS 2). Die Punkte gelten für den Moment des Vorschlags, auch wenn die andere
     Person später annimmt (`setup.agreed_cancel_points`, `ProposalOut.points`): Rechnet BWL 2 sie nach
     Zeit (#57), kann die annehmende Person nicht warten, bis die Absage der anderen einen Punkt kostet,
