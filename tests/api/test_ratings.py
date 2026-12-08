@@ -466,8 +466,15 @@ def test_fr13_the_overview_asks_both_to_rate_until_they_did(pair, db: Session):
     assert overview_entry(ben, upcoming)["rating"] is None  # not started yet
     assert overview_entry(ben, done)["rating"] == overview_entry(anna, done)["rating"] == "open"
 
+    assert overview_entry(ben, upcoming)["rate_until"] is None
+    # until when, for the date of the chip in the overview (design review of CS 2)
+    slot = db.get(m.Slot, db.get(m.Booking, done).slot_id)
+    until = slot.start + timedelta(minutes=slot.duration_minutes, days=7)
+    assert overview_entry(ben, done)["rate_until"][:16] == until.isoformat()[:16]
+
     assert rate(ben, done, **GOOD).status_code == 201
     assert overview_entry(ben, done)["rating"] == "done"
+    assert overview_entry(ben, done)["rate_until"] is None
     assert overview_entry(anna, done)["rating"] == "open"
 
 
@@ -477,6 +484,20 @@ def test_fr13_a_running_session_can_be_rated_and_an_old_one_not(pair, db: Sessio
     old = session(db, anna, ben, timedelta(days=7, hours=1, minutes=1))
     assert overview_entry(ben, running)["rating"] == "open"
     assert overview_entry(ben, old)["rating"] is None
+
+
+def test_fr13_rate_until_is_where_validate_rating_closes(pair, db: Session):
+    """The date of the chip in the overview (rate_until, repositories.rating_closes_at) and the
+    window of validate_rating (BWL 3) end at the same time (review of #74 by CS 1): a minute before
+    it a rating is taken, a minute after it refused."""
+    anna, ben, *_ = pair
+    closing = session(db, anna, ben, timedelta(days=7, minutes=59))  # closes in a minute
+    closed = session(db, anna, ben, timedelta(days=7, hours=1, minutes=1))  # closed a minute ago
+    until = datetime.fromisoformat(overview_entry(ben, closing)["rate_until"])
+    until = until if until.tzinfo else until.replace(tzinfo=UTC)
+    assert timedelta(0) < until - datetime.now(UTC) <= timedelta(minutes=1)
+    assert rate(ben, closing, **GOOD).status_code == 201
+    assert rate(ben, closed, **GOOD).status_code == 422
 
 
 # Security reviews of package G (A12): a no-show needs a setup both agreed to.

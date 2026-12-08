@@ -103,6 +103,7 @@ export interface Session {
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
   rating: "open" | "done" | null
+  rate_until: string | null // FR-13: until when "open" lasts
   video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start

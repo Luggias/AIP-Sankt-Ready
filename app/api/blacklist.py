@@ -142,7 +142,7 @@ def _provisional_until(db: DbSession, me: set[int], now: datetime) -> datetime |
         )
     )
     windows = [
-        slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
+        repositories.rating_closes_at(slot)
         for booking, slot, setup in rows
         if (booking.id, partner[booking.id]) not in rated
         and partner[booking.id] not in gone

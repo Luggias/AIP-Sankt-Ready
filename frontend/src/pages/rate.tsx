@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, SessionTime } from "@/components/app-shell"
 import { Choices, FormError } from "@/components/form"
+import { Loading } from "@/components/loading"
+import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
@@ -39,7 +41,7 @@ export function RatePage() {
 
   return (
     <AppShell title="Rate the session">
-      {overview.isPending && <p className="text-muted-foreground">Loading the session…</p>}
+      {overview.isPending && <Loading label="Loading the session…" />}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && !session && <p>This session was not found. It may have been cancelled.</p>}
       {session && session.rating === "done" && <p>You have rated this session already.</p>}
@@ -164,7 +166,10 @@ function RatingForm({
       }
     }
     rate.mutate(body, {
-      onSuccess: () => navigate("/overview?rated", { replace: true }),
+      onSuccess: () => {
+        toast("Rating saved. Thank you.")
+        navigate("/overview", { replace: true })
+      },
     })
   }
 

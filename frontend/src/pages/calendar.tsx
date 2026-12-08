@@ -3,6 +3,7 @@ import { Link } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
 import { Field, FormError } from "@/components/form"
+import { Loading } from "@/components/loading"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { errorMessage } from "@/lib/auth"
@@ -34,7 +35,7 @@ export function CalendarPage() {
       title="Calendar"
       intro="Get your sessions into your own calendar, and let Sankt Ready know when you are busy, to propose slots when you are free."
     >
-      {calendar.isPending && <p className="text-muted-foreground">Loading…</p>}
+      {calendar.isPending && <Loading label="Loading your calendars…" />}
       {calendar.isError && <p className="text-destructive">{errorMessage(calendar.error)}</p>}
       {calendar.data && (
         <div className="grid max-w-3xl gap-14">
@@ -223,7 +224,7 @@ function SourceItem({ source }: { source: CalendarSource }) {
         <div className="grid gap-0.5">
           <p className="font-medium break-all">{name}</p>
           <p className="text-muted-foreground">
-            {source.name && <span className="break-all">{source.host} · </span>}
+            {source.name && <span className="break-all">{source.host}. </span>}
             {source.synced_at ? `Last read ${formatMoment(source.synced_at)}.` : "Not read yet."}
           </p>
         </div>

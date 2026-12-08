@@ -173,6 +173,9 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   - Dazu (Entscheid Lukas 8.12.2026): ein fester Übungstipp pro Kriterium (`app/services/practice_tips.py`, in der
     App statt im Modul von BWL 3; ein Test verlangt einen Tipp für jedes Kriterium), Hinweis «Work on: …» in der
     Übersicht und in «Book a slot» mit dem Format, das den schwächsten Punkt trainiert
+  - Design-Review CS 2 (8.12.2026, Branch `cs2/status-chips`): statt Recharts eine kleine SVG-Grafik pro Score
+    (Recharts entfernt), die zwei schwächsten Kriterien in Pflaume; `/ratings` im Menü unter «Profile» statt in der
+    Hauptleiste (Entscheid Lukas 8.12.2026)
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)

@@ -7,6 +7,7 @@ import { RouterProvider } from "react-router/dom"
 import "./index.css"
 import "@/lib/reload-from-cache"
 import { RequireAuth } from "@/components/require-auth"
+import { Toaster } from "@/components/toast"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
 import { BlacklistPage } from "@/pages/blacklist"
 import { CalendarPage } from "@/pages/calendar"
@@ -57,6 +58,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>
   </StrictMode>,
 )

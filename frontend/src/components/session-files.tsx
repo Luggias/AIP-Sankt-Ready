@@ -81,7 +81,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
                   {f.name}
                 </a>
                 <span className="text-xs text-muted-foreground tabular-nums">
-                  {formatSize(f.size)} · {f.mine ? "from you" : `from ${partner}`}
+                  {formatSize(f.size)}, {f.mine ? "from you" : `from ${partner}`}
                 </span>
               </div>
               {f.mine && (

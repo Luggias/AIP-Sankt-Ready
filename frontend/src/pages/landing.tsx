@@ -4,6 +4,7 @@ import { Alpstein } from "@/components/alpstein"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
+import { useMe } from "@/lib/auth"
 
 const steps = [
   {
@@ -34,6 +35,13 @@ const rules = [
 ]
 
 export function LandingPage() {
+  // design review of CS 2: a logged-in student goes on where they left, not to a second profile
+  const me = useMe()
+  const [to, cta] = me.data?.profile
+    ? ["/overview", "Go to your overview"]
+    : me.data
+      ? ["/onboarding", "Finish your profile"]
+      : ["/onboarding", "Create profile"]
   return (
     <div className="min-h-svh">
       <SiteHeader />
@@ -49,12 +57,19 @@ export function LandingPage() {
               fit questions, then give each other honest feedback.
             </p>
             <div className="mt-9 flex flex-col items-center gap-4 sm:flex-row">
-              <Button asChild size="lg" className="bg-[#2b1236] text-white hover:bg-[#2b1236]/85">
-                <Link to="/onboarding">Create profile</Link>
+              {/* invisible until we know who is here, so the button does not jump (code review CS 2) */}
+              <Button
+                asChild
+                size="lg"
+                className={`bg-[#2b1236] text-white hover:bg-[#2b1236]/85 ${me.isPending ? "invisible" : ""}`}
+              >
+                <Link to={to}>{cta}</Link>
               </Button>
-              <span className="rounded-full border border-white/60 bg-white/35 px-4 py-2 text-sm backdrop-blur-md">
-                Only with an @student.unisg.ch address
-              </span>
+              {me.isSuccess && !me.data && (
+                <span className="rounded-full border border-white/60 bg-white/35 px-4 py-2 text-sm backdrop-blur-md">
+                  Only with an @student.unisg.ch address
+                </span>
+              )}
             </div>
           </div>
         </section>

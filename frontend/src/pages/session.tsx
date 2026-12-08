@@ -4,7 +4,11 @@ import { Link, useParams } from "react-router"
 import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
 import { JoinCallPanel } from "@/components/join-call"
+import { Loading } from "@/components/loading"
 import { SessionFiles } from "@/components/session-files"
+import { SessionSteps } from "@/components/session-steps"
+import { type ChipTone, StatusChip } from "@/components/status-chip"
+import { toast } from "@/components/toast"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -83,7 +87,7 @@ export function SessionPage() {
   if (setup.isPending) {
     return (
       <AppShell title="Session">
-        <p className="text-muted-foreground">Loading…</p>
+        <Loading label="Loading the session…" />
       </AppShell>
     )
   }
@@ -121,6 +125,7 @@ export function SessionPage() {
           {data.online && data.video_call && <JoinCall setup={data} />}
           {!data.online && data.location && <p className="text-sm">{data.location}</p>}
           <PersonSummary prefix="With" person={data.partner} />
+          <Steps setup={data} />
           <EndSession setup={data} />
         </section>
         {data.proposal ? (
@@ -152,28 +157,67 @@ export function SessionPage() {
   )
 }
 
+/**
+ * The steps until the session is over: the setup is open (1) or agreed (2). Afterwards they are
+ * not shown, since this page does not know whether one rated already (code review CS 2); `now`
+ * from useNow, so they go when the session ends with the page open.
+ */
+function Steps({ setup }: { setup: Setup }) {
+  const now = useNow()
+  const end = Date.parse(setup.start) + setup.duration_minutes * 60_000
+  if (setup.ended_at || end <= now) return null
+  return (
+    <div className="mt-4">
+      <SessionSteps at={setup.agreed_by_me && setup.agreed_by_partner ? 2 : 1} />
+    </div>
+  )
+}
+
 function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
   const agree = useAgreeSetup(setup.booking_id)
   const partner = firstName(setup.partner.name)
   const both = setup.agreed_by_me && setup.agreed_by_partner
 
+  // design proposal of CS 2: the same chip as in the overview, the sentence says what to do
   let text: string
-  if (both) text = "You both agreed on this setup."
-  else if (setup.agreed_by_partner) text = `${atStart(partner)} proposed this setup. Check it and agree, or change it.`
-  else if (setup.agreed_by_me) text = `Waiting for ${partner} to agree.`
-  else if (setup.proposed) text = "The setup still needs a meeting link or a place. Then both agree."
-  else text = `Agree on the setup with ${partner}: propose one below.`
+  let chip: [ChipTone, string]
+  if (both) {
+    text = "You both agreed on this setup."
+    chip = ["done", "Setup agreed"]
+  } else if (setup.agreed_by_partner) {
+    text = `${atStart(partner)} proposed this setup. Check it and agree, or change it.`
+    chip = ["due", `${atStart(partner)} proposed a setup`]
+  } else if (setup.agreed_by_me) {
+    text = `Waiting for ${partner} to agree.`
+    chip = ["waiting", `Waiting for ${partner} to agree`]
+  } else if (setup.proposed) {
+    text = "The setup still needs a meeting link or a place. Then both agree."
+    chip = ["due", "Setup needs a link or a place"]
+  } else {
+    text = `Agree on the setup with ${partner}: propose one below.`
+    chip = ["due", "No setup yet"]
+  }
 
   return (
     <div
       role="status"
       className={`grid gap-3 rounded-2xl px-5 py-4 text-sm ${both ? "bg-primary/8" : "bg-muted"}`}
     >
-      <p>{text}</p>
+      <p className="grid justify-items-start gap-2">
+        {/* hidden from screen readers: the sentence after it says the same in the live region */}
+        <span aria-hidden className="contents">
+          <StatusChip tone={chip[0]}>{chip[1]}</StatusChip>
+        </span>
+        {text}
+      </p>
       {setup.agree_by && <Deadline iso={setup.agree_by} />}
       {setup.editable && setup.agreed_by_partner && !setup.agreed_by_me && setup.version && (
         <div className="grid justify-items-start gap-2">
-          <Button size="sm" disabled={agree.isPending || dirty} onClick={() => agree.mutate(setup.version!)}>
+          <Button
+            size="sm"
+            disabled={agree.isPending || dirty}
+            onClick={() => agree.mutate(setup.version!, { onSuccess: () => toast("Setup agreed") })}
+          >
             {agree.isPending ? "Agreeing…" : "Agree to this setup"}
           </Button>
           {dirty && (
@@ -325,10 +369,23 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       return
     }
     setError(undefined)
+    // the toast repeats the verb of the button (design review of CS 2)
+    const done = accepts
+      ? "Change accepted"
+      : setup.setup_frozen
+        ? "Change proposed"
+        : setup.proposed
+          ? "Changes saved"
+          : "Setup proposed"
     save.mutate(body, {
       // A12: a change to the frozen setup only waits for the partner (shown above the form), so
       // the form shows the agreed setup again
       onSuccess: (next) => {
+        // Without a link or a place the server keeps it a draft and agrees to nothing (setup.py,
+        // complete), so the toast says what is missing (review of #74 by CS 1)
+        toast(
+          next.setup_frozen || next.agreed_by_me ? done : "Setup saved. It still needs a meeting link or a place.",
+        )
         if (!next.setup_frozen || !next.setup_proposal?.by_me) return
         setFields(toForm(next))
         setBase(next)
@@ -754,7 +811,12 @@ function ChangeSession({ setup }: { setup: Setup }) {
 
   function send(body: { kind: "time" | "cancel"; start?: string }) {
     setSent(null)
-    propose.mutate(body, { onSuccess: () => setSent(body.kind) })
+    propose.mutate(body, {
+      onSuccess: () => {
+        setSent(body.kind)
+        toast(body.kind === "time" ? "New time proposed" : "Cancellation proposed")
+      },
+    })
   }
 
   function submit(event: FormEvent) {

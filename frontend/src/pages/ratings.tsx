@@ -1,7 +1,8 @@
-import { lazy, Suspense } from "react"
 import { Link } from "react-router"
 
 import { AppShell, EmptyState, ScoreLine } from "@/components/app-shell"
+import { Loading } from "@/components/loading"
+import { RatingsChart } from "@/components/ratings-chart"
 import { ReceivedList } from "@/components/received-ratings"
 import { errorMessage, type Track, useMe } from "@/lib/auth"
 import {
@@ -14,9 +15,6 @@ import {
   useSubSheet,
 } from "@/lib/ratings"
 import { label, trackLabel } from "@/lib/slots"
-
-// Recharts only with this page (#53: an eye on the bundle size)
-const RatingsChart = lazy(() => import("@/components/ratings-chart"))
 
 /**
  * #53 (weekly of 2.12.2026): the ratings the student received. What others see (FR-15), the scores over time, the
@@ -37,7 +35,7 @@ export function RatingsPage() {
       title="Your ratings"
       intro="What your partners gave you. A rating shows here once you rated that session too, or 7 days after it."
     >
-      {received.isPending && <p className="text-muted-foreground">Loading your ratings…</p>}
+      {received.isPending && <Loading label="Loading your ratings…" />}
       {received.isError && <p className="text-destructive">{errorMessage(received.error)}</p>}
       {data && (
         <div className="grid max-w-3xl gap-14">
@@ -60,11 +58,9 @@ export function RatingsPage() {
               Over time
             </h2>
             {scored.length >= 2 ? (
-              <Suspense fallback={<div className="h-72" />}>
-                <RatingsChart ratings={scored} />
-              </Suspense>
+              <RatingsChart ratings={scored} />
             ) : (
-              <EmptyState title="Not enough ratings yet">The chart shows up from 2 ratings with scores.</EmptyState>
+              <EmptyState title="Not enough ratings yet">The charts show up from 2 ratings with scores.</EmptyState>
             )}
           </section>
 
@@ -96,7 +92,12 @@ export function RatingsPage() {
               </h2>
               <ul className="grid gap-3">
                 {data.criteria.map((c) => (
-                  <CriterionItem key={c.key} stat={c} sheet={sheet} />
+                  <CriterionItem
+                    key={c.key}
+                    stat={c}
+                    sheet={sheet}
+                    weak={data.focus.some((f) => f.key === c.key)}
+                  />
                 ))}
               </ul>
             </section>
@@ -135,7 +136,7 @@ function FocusItem({
       <p className="flex items-baseline justify-between gap-4">
         <span className="font-medium">{criterion.label}</span>
         <span className="text-sm text-muted-foreground tabular-nums">
-          {formatScore(focus.mean)} / 5 · {scores(focus.count)}
+          {formatScore(focus.mean)} / 5 from {scores(focus.count)}
         </span>
       </p>
       {focus.tip && (
@@ -169,20 +170,24 @@ function FocusItem({
   )
 }
 
-function CriterionItem({ stat, sheet }: { stat: CriterionStat; sheet: SubSheet }) {
+/** `weak`: one of the points to work on, in plum; the others in lavender (design review of CS 2). */
+function CriterionItem({ stat, sheet, weak }: { stat: CriterionStat; sheet: SubSheet; weak: boolean }) {
   const criterion = sheet.criteria[stat.key]
   if (!criterion) return null
   return (
     <li className="grid gap-1.5">
       <p className="flex items-baseline justify-between gap-4 text-sm">
-        <span>{criterion.label}</span>
+        <span className={weak ? "font-medium" : undefined}>{criterion.label}</span>
         <span className="text-muted-foreground tabular-nums">
-          {formatScore(stat.mean)} · {scores(stat.count)}
+          {formatScore(stat.mean)} from {scores(stat.count)}
         </span>
       </p>
       {/* 1 is the empty bar, 5 the full one */}
       <div className="h-1.5 rounded-full bg-muted" aria-hidden>
-        <div className="h-full rounded-full bg-primary" style={{ width: `${((stat.mean - 1) / 4) * 100}%` }} />
+        <div
+          className={`h-full rounded-full ${weak ? "bg-primary" : "bg-chart-2"}`}
+          style={{ width: `${((stat.mean - 1) / 4) * 100}%` }}
+        />
       </div>
     </li>
   )
