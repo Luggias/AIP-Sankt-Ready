@@ -158,6 +158,17 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
   No-Show gegen jemanden zulassen, der beigetreten ist (A12 im Threat Model)
+- [x] #53 (Weekly 2.12.2026, Branch `cs2/ratings-page`): Performance ist der Mittelwert des Feedbackbogens
+  (`performance_of` von BWL 3, #58), mindestens ein Score Pflicht (`require_score`), Spalte `NUMERIC(2, 1)`
+  (Migration `a7d3f9c1e5b2`, alte Bewertungen behalten ihre Zahl), live im Formular angezeigt. Seite `/ratings` in der
+  Hauptleiste: öffentliche Scores, Verlauf mit Recharts (eine Grafik, vier Linien, nur mit der Seite geladen),
+  Mittelwert pro Kriterium, «What to work on» mit den zwei schwächsten Kriterien (mind. 2 Scores, über alle
+  Bewertungen; Entscheide Lukas 8.12.2026), dazu Anker der 5 und die neuesten Kommentare. Die Profilseite zeigt keine
+  Bewertungen mehr. Blacklist: «How points work» mit den Werten aus der Domain (`BlacklistOut.rules`), die Kopie von
+  `MAX_POINTS` im Frontend fällt weg
+  - Dazu (Entscheid Lukas 8.12.2026): ein fester Übungstipp pro Kriterium (`app/services/practice_tips.py`, in der
+    App statt im Modul von BWL 3; ein Test verlangt einen Tipp für jedes Kriterium), Hinweis «Work on: …» in der
+    Übersicht und in «Book a slot» mit dem Format, das den schwächsten Punkt trainiert
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)

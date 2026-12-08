@@ -1,10 +1,10 @@
 """PDFs for the preparation of a session (#55)
 
-Up to 3 PDFs per booking, each at most 5 MB, as bytea. Deleted with the booking and with the
+Up to 3 PDFs per student and booking (so up to 6), each at most 5 MB, as bytea. Deleted with the booking and with the
 account (CASCADE); the tick deletes them 7 days after the session, a cancellation at once.
 
 Revision ID: d8b2e6f4a1c9
-Revises: e4a7c9d2f1b6
+Revises: a7d3f9c1e5b2
 Create Date: 2026-12-08 15:00:00
 
 """
@@ -18,7 +18,7 @@ import app.models._columns
 
 # revision identifiers, used by Alembic.
 revision: str = 'd8b2e6f4a1c9'
-down_revision: str | Sequence[str] | None = 'e4a7c9d2f1b6'
+down_revision: str | Sequence[str] | None = 'a7d3f9c1e5b2'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

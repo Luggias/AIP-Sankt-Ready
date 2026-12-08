@@ -9,11 +9,13 @@ import { Label } from "@/components/ui/label"
 import { errorMessage, type Format, type Track } from "@/lib/auth"
 import {
   MAX_FEEDBACK,
+  performanceOf,
+  RATED_FIELDS,
   type RatingInput,
-  SCORE_FIELDS,
   type ScoreKey,
   type SubPoint,
   type SubSheet,
+  formatScore,
   sheetFor,
   useRate,
   useSubSheet,
@@ -26,8 +28,8 @@ type Level = (typeof LEVELS)[number]
 const OPTIONS = LEVELS.map((value) => ({ value, label: value }))
 
 /**
- * Package G (CS 2), FR-13 and FR-26: four scores from 1 to 5 and written feedback, or "did not
- * show up" without either. Sent once: a rating cannot be changed or deleted (NFR-4), so the page
+ * Package G (CS 2), FR-13 and FR-26: three scores from 1 to 5, the feedback sheet and written feedback, or "did
+ * not show up" without either. #53: the performance is the mean of the sheet's scores, so the sheet needs one. Sent once: a rating cannot be changed or deleted (NFR-4), so the page
  * says so before sending. The rules (who, when, what) are checked by the server (validate_rating).
  */
 export function RatePage() {
@@ -102,11 +104,13 @@ function RatingForm({
 }) {
   // FR-13: the feedback sheet, for one of the partner's tracks. Preselected: the session's track
   // (#49) while it is still among them, else the only one (review CS 2 of #59); personal fit has
-  // the same criteria for every track and asks for none. Without the sheet from the server the
-  // rating still works, only without it (and the page says so).
+  // the same criteria for every track and asks for none. #53: without the sheet from the server a
+  // rating cannot be sent (it needs a score there); only a no-show can. A partner without tracks
+  // (a deleted account, #52) gets every track of the format to choose from, as the server allows.
   const sheetQuery = useSubSheet()
   const sheet = sheetQuery.data
-  const tracks = sheet ? partnerTracks.filter((t) => Object.hasOwn(sheet.sheets[format] ?? {}, t)) : []
+  const ofFormat = sheet ? (Object.keys(sheet.sheets[format] ?? {}) as Track[]) : []
+  const tracks = partnerTracks.length ? ofFormat.filter((t) => partnerTracks.includes(t)) : ofFormat
   const fit = format === "personal_fit"
   const [chosen, setTrack] = useState<Track | null>(null)
   const preselected = sessionTrack && tracks.includes(sessionTrack) ? sessionTrack : tracks.length === 1 ? tracks[0] : null
@@ -130,6 +134,7 @@ function RatingForm({
   const [scores, setScores] = useState<Partial<Record<ScoreKey, Level>>>({})
   const [feedback, setFeedback] = useState("")
   const [missing, setMissing] = useState(false)
+  const performance = performanceOf(sub) // #53: what the server will store, shown live
   const feedbackId = useId()
 
   const submit = (event: FormEvent) => {
@@ -140,13 +145,13 @@ function RatingForm({
       return
     }
     if (!noShow) {
-      if (SCORE_FIELDS.some((f) => !scores[f.key])) {
+      if (RATED_FIELDS.some((f) => !scores[f.key]) || performance === null) {
         setMissing(true)
         return
       }
       body = {
         no_show: false,
-        ...Object.fromEntries(SCORE_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
+        ...Object.fromEntries(RATED_FIELDS.map((f) => [f.key, Number(scores[f.key])])),
         feedback,
         ...sheetBody(sub, track),
       }
@@ -190,7 +195,7 @@ function RatingForm({
       {!noShow && (
         <>
           <p className="-mb-4 text-sm text-muted-foreground">1 = poor, 5 = excellent</p>
-          {SCORE_FIELDS.map((field) => (
+          {RATED_FIELDS.map((field) => (
             <Choices
               key={field.key}
               legend={field.label}
@@ -198,17 +203,21 @@ function RatingForm({
               options={OPTIONS}
               multiple={false}
               value={scores[field.key] ? [scores[field.key]!] : []}
-              onChange={([value]) => {
-                setScores((old) => ({ ...old, [field.key]: value }))
-                setMissing(false)
-              }}
+              onChange={([value]) => setScores((old) => ({ ...old, [field.key]: value }))}
               error={missing && !scores[field.key] ? "Choose from 1 (poor) to 5 (excellent)." : undefined}
             />
           ))}
           {sheetQuery.isPending && <p className="text-sm text-muted-foreground">Loading the feedback sheet…</p>}
           {sheetQuery.isError && (
-            <p className="text-sm text-muted-foreground">
-              The feedback sheet could not be loaded. You can still send the rating and the summary.
+            <p className="text-sm text-destructive">
+              The feedback sheet could not be loaded, and a rating needs at least one score in it. Reload the page or
+              try again later.
+            </p>
+          )}
+          {sheet && !fit && tracks.length === 0 && (
+            <p className="text-sm text-destructive">
+              {partner} no longer prepares for a track this session has a feedback sheet for, so it cannot be rated
+              with scores. You can still report a no-show if it applies.
             </p>
           )}
           {sheet && (fit || tracks.length > 0) && (
@@ -227,6 +236,8 @@ function RatingForm({
               }}
               value={sub}
               onChange={setSub}
+              performance={performance}
+              missing={missing && performance === null}
             />
           )}
           <div className="grid gap-2">
@@ -273,7 +284,7 @@ function RatingForm({
               anonymous, after rating you too, or 7 days after the session.
             </p>
             <span>
-              <Button type="submit" disabled={rate.isPending}>
+              <Button type="submit" disabled={rate.isPending || (!noShow && !sheet)}>
                 {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
               </Button>
             </span>
@@ -315,6 +326,8 @@ function FeedbackSheet({
   onTrack,
   value,
   onChange,
+  performance,
+  missing,
 }: {
   sheet: SubSheet
   partner: string
@@ -325,6 +338,8 @@ function FeedbackSheet({
   onTrack: (track: Track) => void
   value: Record<string, SubPoint>
   onChange: (value: Record<string, SubPoint>) => void
+  performance: number | null // #53: the mean of the scores given
+  missing: boolean // sent without a score
 }) {
   const keys = sheetFor(sheet, format, track)
   const general = keys.filter((key) => sheet.general.includes(key))
@@ -341,11 +356,11 @@ function FeedbackSheet({
   )
   return (
     <fieldset className="grid gap-6 rounded-2xl border px-5 py-4">
-      <legend className="px-1 text-sm font-medium">Feedback sheet for {partner} (optional)</legend>
+      <legend className="px-1 text-sm font-medium">Feedback sheet for {partner}</legend>
       <div className="grid gap-1 text-sm text-muted-foreground">
         <p>
-          Score what you saw and add a comment where it helps. Only {partner} sees this. The scores here measure the
-          level needed for an offer:
+          Score what you saw and add a comment where it helps. Give at least one score: their mean is {partner}'s
+          performance. Only {partner} sees this. The scores here measure the level needed for an offer:
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
           {Object.entries(sheet.scale).map(([score, meaning]) => (
@@ -365,6 +380,8 @@ function FeedbackSheet({
           multiple={false}
           value={track ? [track] : []}
           onChange={([t]) => onTrack(t)}
+          // review of #70 by CS 1: without a track the sheet shows no points, so say what is missing here
+          error={missing && !track ? "Choose a track to see the points." : undefined}
         />
       )}
       {keys.length > 0 && (
@@ -379,6 +396,17 @@ function FeedbackSheet({
           </section>
         </>
       )}
+      {/* the score is asked for only once points are shown; before that, the track is (review of #70) */}
+      <p
+        aria-live="polite"
+        className={missing && keys.length > 0 ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+      >
+        {performance !== null
+          ? `Performance: ${formatScore(performance)}, the mean of your scores. Only ${partner} sees it.`
+          : missing && keys.length > 0
+            ? "Give at least one point of the sheet a score."
+            : `Performance: the mean of your scores here, shown once you give one. Only ${partner} sees it.`}
+      </p>
     </fieldset>
   )
 }

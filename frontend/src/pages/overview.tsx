@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router"
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { JoinCallPanel } from "@/components/join-call"
 import { RatingDetails } from "@/components/received-ratings"
+import { WorkOnNotice } from "@/components/work-on"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
@@ -51,6 +52,7 @@ export function OverviewPage() {
         <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
       )}
       {toRate.length > 0 && <RateNotice sessions={toRate} />}
+      <WorkOnNotice />
       <CalendarNotice />
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
