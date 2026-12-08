@@ -853,16 +853,21 @@ function ChangeSession({ setup }: { setup: Setup }) {
           Propose new time
         </Button>
       </form>
-      <div className="grid justify-items-start gap-2">
-        <p className="text-muted-foreground">
-          {setup.agreed_cancel_points === 0
-            ? `If ${partner} agrees to cancel, nobody gets a blacklist point.`
-            : `If ${partner} agrees to cancel, you get ${pointsOf(setup.agreed_cancel_points)} for it, as the one who proposed it.`}
-        </p>
-        <Button variant="outline" size="sm" disabled={propose.isPending} onClick={() => send({ kind: "cancel" })}>
-          Propose to cancel
-        </Button>
-      </div>
+      {setup.proposal?.by_me && setup.proposal.kind === "cancel" ? (
+        // feedback of Lukas (8.12.2026): proposing the same again only sent the mail a second time
+        <p className="text-muted-foreground">You proposed to cancel, see above. {atStart(partner)} accepts or declines it.</p>
+      ) : (
+        <div className="grid justify-items-start gap-2">
+          <p className="text-muted-foreground">
+            {setup.agreed_cancel_points === 0
+              ? `If ${partner} agrees to cancel, nobody gets a blacklist point.`
+              : `If ${partner} agrees to cancel, you get ${pointsOf(setup.agreed_cancel_points)} for it, as the one who proposed it.`}
+          </p>
+          <Button variant="outline" size="sm" disabled={propose.isPending} onClick={() => send({ kind: "cancel" })}>
+            Propose to cancel
+          </Button>
+        </div>
+      )}
       <FormError>{propose.isError && errorMessage(propose.error)}</FormError>
       {sent && (
         <p role="status" className="text-success">

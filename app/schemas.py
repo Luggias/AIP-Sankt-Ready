@@ -430,6 +430,9 @@ class BookingOut(BaseModel):
     received: "ReceivedRatingOut | None" = None
     # #55: how many PDFs the partner put to the session, for a small mark in the overview
     partner_files: int = 0
+    # #54: the open proposal to move or cancel, as on the session page, so the overview says who
+    # has to answer it (feedback of Lukas, 8.12.2026)
+    proposal: "ProposalOut | None" = None
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]

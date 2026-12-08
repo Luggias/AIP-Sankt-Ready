@@ -15,7 +15,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
 from app.api.ratings import joined_in_time, no_show_refusal, received_out
-from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
+from app.api.setup import (
+    active_session,
+    agree_by,
+    can_join_calls,
+    has_teams_meeting,
+    proposal_expires,
+    proposal_out,
+)
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
@@ -28,6 +35,7 @@ from app.models import (
     Profile,
     Rating,
     SessionFile,
+    SessionProposal,
     SetupAgreement,
     Slot,
 )
@@ -273,6 +281,10 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
     joined = joined_in_time(db, [(b.id, s.start) for b, s, *_ in rows])  # A12: no-show refused
+    proposals = {  # #54: open ones only, like setup.open_proposal
+        p.booking_id: p
+        for p in db.scalars(select(SessionProposal).where(SessionProposal.booking_id.in_(ids)))
+    }
     partner_files = dict(  # #55: the PDFs the partner added, for a mark in the overview
         db.execute(
             select(SessionFile.booking_id, func.count())
@@ -338,6 +350,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             if booking.id in received
             else None,
             partner_files=partner_files.get(booking.id, 0),
+            proposal=proposal_out(proposal, slot, user.id)
+            if (proposal := proposals.get(booking.id)) and now < proposal_expires(proposal, slot)
+            else None,
         )
         planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
         ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early

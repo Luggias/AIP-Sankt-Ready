@@ -1,4 +1,4 @@
-import { ChevronRight, Paperclip, Star } from "lucide-react"
+import { CalendarClock, CalendarX2, ChevronRight, Paperclip, Star } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
@@ -223,6 +223,19 @@ function NextSession({ session }: { session: Session }) {
 }
 
 function SetupChip({ session, partner }: { session: Session; partner: string }) {
+  // #54 (feedback of Lukas, 8.12.2026): an open proposal to move or cancel comes first. Except one's own new time while
+  // the setup is due on one: that stays to do at any time (code review); one's own cancellation makes the setup moot
+  const proposal = session.proposal
+  const setupDue = session.setup === "none" || session.setup === "draft" || session.setup === "you"
+  if (proposal && !(proposal.by_me && proposal.kind === "time" && setupDue)) {
+    const cancel = proposal.kind === "cancel"
+    const what = cancel ? "to cancel" : "a new time"
+    return (
+      <StatusChip tone={proposal.by_me ? "waiting" : "due"} icon={cancel ? CalendarX2 : CalendarClock}>
+        {proposal.by_me ? `You proposed ${what}` : `${atStart(partner)} proposes ${what}`}
+      </StatusChip>
+    )
+  }
   const [text, tone] = {
     none: ["No setup yet", "due"],
     draft: ["Setup needs a link or a place", "due"],

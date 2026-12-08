@@ -110,6 +110,7 @@ export interface Session {
   call_closes_at: string | null // 30 minutes after the planned end, or when the session was ended early (#54)
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (see no_show_refusal)
   no_show_refusal: string | null // A12: why not (no agreed setup, no video call, the partner joined it, ended early)
+  proposal: Proposal | null // #54: the open proposal to move or cancel, as on the session page
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
   partner_files: number // #55: the PDFs the partner added to the session
 }

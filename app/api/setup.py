@@ -172,7 +172,7 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         agree_by=agree_by(booking, slot, {user_id, partner_id} <= agreed, now),
         editable=slot.start > now,
         free_cancel_until=_free_cancel_until(slot),
-        proposal=_proposal_out(open_proposal(db, booking, slot, now), slot, user_id),
+        proposal=proposal_out(open_proposal(db, booking, slot, now), slot, user_id),
         agreed_cancel_points=agreed_cancel_points(slot, now),
         ended_at=booking.ended_at,
         ended_by=(
@@ -220,7 +220,8 @@ def open_proposal(db, booking: Booking, slot: Slot, now: datetime) -> SessionPro
     return proposal
 
 
-def _proposal_out(proposal: SessionProposal | None, slot: Slot, user_id: int) -> ProposalOut | None:
+def proposal_out(proposal: SessionProposal | None, slot: Slot, user_id: int) -> ProposalOut | None:
+    """#54, as one of the two sees it; also in the overview (feedback of Lukas, 8.12.2026)."""
     if proposal is None:
         return None
     return ProposalOut(
