@@ -112,7 +112,7 @@ export interface CriterionStat {
   count: number
 }
 
-/** #53: one of the two weakest criteria (at least 2 scores), with the newest comments on it. */
+/** #53: one of the two weakest criteria (at least 2 scores, a mean below 4), with the newest comments on it. */
 export interface Focus extends CriterionStat {
   comments: string[]
   tip: string | null // how to practise it (app/services/practice_tips.py)

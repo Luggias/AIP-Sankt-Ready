@@ -3,12 +3,13 @@ import { Clock, Languages, MapPin, Video } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { FORMAT_ICON } from "@/components/icons"
+import { PartnerName } from "@/components/person-card"
 import { RIDGE } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
 import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
-import { label, type Person, trackLabel } from "@/lib/slots"
+import { label, type PersonCard, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
@@ -105,8 +106,8 @@ export function Deadline({ iso }: { iso: string }) {
  * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
  * each slot (Session 2), so it is shown with the time, not here.
  */
-/** `name`: what stands for the name, e.g. the button of the card in the search (#51). */
-export function PersonSummary({ prefix, person, name }: { prefix?: string; person: Person; name?: ReactNode }) {
+/** The name opens the person's card, as in the search (#51; everywhere since the UI review of CS 2). */
+export function PersonSummary({ prefix, person }: { prefix?: string; person: PersonCard }) {
   if (person.deleted) {
     // #52: nothing left to show but that the account is gone
     return (
@@ -124,7 +125,7 @@ export function PersonSummary({ prefix, person, name }: { prefix?: string; perso
     <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
       <p>
         {prefix && `${prefix} `}
-        {name ?? <span className="font-medium text-foreground">{person.name}</span>}, {person.programme}
+        <PartnerName person={person} />, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}

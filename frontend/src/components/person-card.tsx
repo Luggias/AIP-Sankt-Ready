@@ -17,6 +17,16 @@ import { type PersonCard, trackLabel } from "@/lib/slots"
 const OPEN_MS = 250 // a pointer passing over a name does not open its card
 const CLOSE_MS = 150 // time to move from the name into the card
 
+/**
+ * UI review of CS 2 (decision Lukas, 8.12.2026): the partner's name opens the same card everywhere
+ * it stands on its own (not inside a link, like a row of the overview). A deleted account has no
+ * card, only its name.
+ */
+export function PartnerName({ person }: { person: PersonCard }) {
+  if (person.deleted) return <span className="font-medium text-foreground">{person.name}</span>
+  return <PersonCardButton person={person} />
+}
+
 export function PersonCardButton({ person }: { person: PersonCard }) {
   const [open, setOpen] = useState(false)
   const timer = useRef<number | undefined>(undefined)

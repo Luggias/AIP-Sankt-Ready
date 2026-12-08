@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { Link, useLocation } from "react-router"
 
@@ -30,7 +31,10 @@ export function LogoutPage() {
         <div className="grid justify-items-start gap-4">
           <p className="text-destructive">{errorMessage(logout.error)}</p>
           <Button asChild variant="outline">
-            <Link to="/overview">Back to the overview</Link>
+            <Link to="/overview">
+              <ArrowLeft aria-hidden />
+              Back to the overview
+            </Link>
           </Button>
         </div>
       ) : fromMenu || logout.isPending || logout.isSuccess ? (
@@ -41,7 +45,10 @@ export function LogoutPage() {
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => logout.mutate()}>Log out</Button>
             <Button asChild variant="ghost">
-              <Link to="/overview">Back to the overview</Link>
+              <Link to="/overview">
+              <ArrowLeft aria-hidden />
+              Back to the overview
+            </Link>
             </Button>
           </div>
         </div>

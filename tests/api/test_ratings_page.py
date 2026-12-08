@@ -29,13 +29,27 @@ def test_53_the_two_weakest_need_two_scores_and_bring_their_newest_comments():
         {"mental_math": {"score": 2, "comment": "4th"}, "communication": {"score": 1}},
         {"mental_math": {"score": 3, "comment": "3rd"}, "presence": {"score": 3}},
         {"mental_math": {"score": 2, "comment": "2nd"}, "presence": {"score": 4, "comment": "ok"}},
-        {"mental_math": {"comment": "1st"}, "synthesis": {"score": 5}, "presence": {"score": 5}},
+        {"mental_math": {"comment": "1st"}, "synthesis": {"score": 5}, "presence": {"score": 4}},
     ]
     _, focus = rules.sheet_summary(sheets)
     assert focus == [
         ("mental_math", 7 / 3, 3, ["4th", "3rd", "2nd"]),
-        ("presence", 4.0, 3, ["ok"]),
+        ("presence", 11 / 3, 3, ["ok"]),
     ]
+
+
+def test_53_a_mean_of_4_or_more_is_no_recommendation():
+    """Decision Lukas (8.12.2026): someone rated 4 and 5 everywhere gets nothing to work on; a 3
+    meets the level for an offer, a 4 is above it. Exactly 4.0 is already good."""
+    good = {"math": {"score": 5}, "presence": {"score": 4}, "synthesis": {"score": 4}}
+    _, focus = rules.sheet_summary([good, good])
+    assert focus == []
+    sheets = [
+        {"math": {"score": 4}, "presence": {"score": 4}},
+        {"math": {"score": 3}, "presence": {"score": 4}},
+    ]
+    _, focus = rules.sheet_summary(sheets)
+    assert [(key, mean) for key, mean, *_ in focus] == [("math", 3.5)]
 
 
 def test_53_a_tie_goes_to_more_scores_then_to_the_key():

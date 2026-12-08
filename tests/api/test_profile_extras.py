@@ -262,16 +262,26 @@ def test_68_the_search_has_a_limit_per_person(
     assert ben.get("/api/search", params=BASE).status_code == 200  # Ben has his own count
 
 
-def test_51_other_answers_keep_person_out(anna: TestClient, outbox: Outbox):
+def test_partners_see_the_card_of_the_search(anna: TestClient, outbox: Outbox):
+    """UI review of CS 2 (decision Lukas, 8.12.2026): the partner's name opens the card of «Book
+    a slot» in the overview, on the session page and on one's own slots, so these answers carry
+    it (until then only the search did, #51)."""
     ben = student(outbox, "Ben Beispiel", linkedin_url="linkedin.com/in/ben-beispiel")
     slot = publish(ben, 2)
-    assert anna.post("/api/bookings", json={"slot_id": slot}).status_code == 201
+    booked = anna.post("/api/bookings", json={"slot_id": slot})
+    assert booked.status_code == 201
 
     booker = ben.get("/api/slots/mine").json()[0]["booked_by"]
     partner = anna.get("/api/overview").json()["upcoming"][0]["partner"]
-    for person in (booker, partner):
-        assert not CARD_ONLY & person.keys(), person
+    setup = anna.get(f"/api/bookings/{booked.json()['id']}/setup").json()["partner"]
+    for person in (booked.json()["partner"], booker, partner, setup):
+        assert person.keys() >= CARD_ONLY, person
         assert "other_track" in person
+    assert (
+        partner["linkedin_url"]
+        == setup["linkedin_url"]
+        == "https://www.linkedin.com/in/ben-beispiel"
+    )
 
 
 # --- CV -------------------------------------------------------------------------------------

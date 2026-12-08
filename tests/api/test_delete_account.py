@@ -119,6 +119,8 @@ def test_52_the_partner_keeps_history_and_scores(pair, db: Session):
     assert [s["id"] for s in past] == sessions  # newest first: 2, 3, 4 days ago
     assert past[0]["partner"]["name"] == accounts.DELETED_NAME
     assert past[0]["partner"]["deleted"] is True and past[0]["partner"]["programme"] == ""
+    # the card the name opens (UI review of CS 2) is empty too
+    assert past[0]["partner"]["gpa"] is None and past[0]["partner"]["linkedin_url"] is None
     # Ben's ratings of Anna stay as empty rows (FR-14: he rated), without scores or text
     emptied = db.scalars(select(m.Rating).where(m.Rating.rated_id == anna_id)).all()
     assert len(emptied) == 3

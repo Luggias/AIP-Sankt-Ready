@@ -50,7 +50,7 @@ export interface MySlot {
   duration_minutes: number
   online: boolean
   booked: boolean
-  booked_by: Person | null
+  booked_by: PersonCard | null // the card opens from the name (UI review of CS 2)
   calendar_clash: boolean // FR-34: free, but the connected calendar is busy then
 }
 
@@ -98,7 +98,7 @@ export interface Session {
   duration_minutes: number
   online: boolean
   role: "booker" | "owner"
-  partner: Person
+  partner: PersonCard // the card opens from the name (UI review of CS 2)
   setup: SetupState
   agree_by: string | null // FR-12: agree by then, or the session is cancelled; null: no deadline
   // FR-13: "open" from the start until 7 days after the end, "done" once I rated, null otherwise
@@ -157,7 +157,7 @@ export interface Setup extends SetupFields {
   languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   role: "booker" | "owner"
-  partner: Person
+  partner: PersonCard // the card opens from the name (UI review of CS 2)
   partner_email: string | null // null: the partner deleted the account (#52); only the two students of a session see it (Teams invitation)
   teams_meeting: boolean // the saved link is a Teams meeting; decided by the server only
   proposed: boolean

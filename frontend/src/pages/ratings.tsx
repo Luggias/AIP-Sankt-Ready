@@ -78,6 +78,11 @@ export function RatingsPage() {
                   <FocusItem key={f.key} focus={f} sheet={sheet} myTracks={myTracks} otherTrack={profile?.other_track} />
                 ))}
               </ul>
+            ) : data.criteria.some((c) => c.count >= 2) ? (
+              // decision Lukas (8.12.2026): only a mean below 4 is something to work on
+              <EmptyState title="Nothing to work on right now">
+                Every point with at least 2 scores is at 4 or above. Points below 4 show up here.
+              </EmptyState>
             ) : (
               <EmptyState title="Not enough data yet">
                 Your weakest points show up once a point of the feedback sheet has at least 2 scores.

@@ -69,9 +69,17 @@ def person(
 
 
 def card(
-    profile: Profile, scores: dict[str, float] | None = None, count: int | None = None
+    profile: Profile | None,
+    scores: dict[str, float] | None = None,
+    count: int | None = None,
+    *,
+    student_id: int = 0,
 ) -> PersonCardOut:
-    """#51: the card in the search, with what only the search shows (schemas.PersonCardOut)."""
+    """#51: the card in the search (schemas.PersonCardOut); since the UI review of CS 2 also the
+    partner of a session, whose name opens the same card. No profile: a deleted account, with
+    nothing on the card (``person``)."""
+    if profile is None:
+        return PersonCardOut(**person(None, student_id=student_id).model_dump(), semester=0)
     return PersonCardOut(
         **person(profile, scores, count).model_dump(),
         semester=profile.semester,
@@ -176,7 +184,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             track=slot.track,
             languages=slot.languages,
             booked=booking is not None,
-            booked_by=person(profile, student_id=booking.booker_id) if booking else None,  # #52
+            booked_by=card(profile, student_id=booking.booker_id) if booking else None,  # #52
             calendar_clash=slot.id in clashes,
         )
         for slot, booking, profile, setup_online in rows

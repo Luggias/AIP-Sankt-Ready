@@ -1,7 +1,9 @@
+import { ArrowLeft } from "lucide-react"
 import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, SessionTime } from "@/components/app-shell"
+import { PartnerName } from "@/components/person-card"
 import { Choices, FormError } from "@/components/form"
 import { Loading } from "@/components/loading"
 import { toast } from "@/components/toast"
@@ -65,7 +67,7 @@ export function RatePage() {
               languages={session.languages}
             />
             <p className="text-sm text-muted-foreground">
-              With <span className="font-medium text-foreground">{session.partner.name}</span>
+              With <PartnerName person={session.partner} />
             </p>
           </div>
           <RatingForm
@@ -82,7 +84,8 @@ export function RatePage() {
         </>
       )}
       <p className="mt-12 text-sm">
-        <Link to="/overview" className="underline underline-offset-4">
+        <Link to="/overview" className="inline-flex items-center gap-1.5 underline underline-offset-4">
+          <ArrowLeft aria-hidden className="size-4" />
           Back to the overview
         </Link>
       </p>

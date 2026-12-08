@@ -303,6 +303,21 @@ class PersonOut(BaseModel):
     deleted: bool = False  # #52: the account was deleted; shown as «Deleted account»
 
 
+class PersonCardOut(PersonOut):
+    """#51: the card of a student in the search, more than ``PersonOut`` shows in mails. Everyone
+    sees GPA and the internships here (weekly of 2.12.2026); since the UI review of CS 2
+    (decision Lukas, 8.12.2026) also the partner of a session, in the overview, on the session
+    page and on one's own slots, where the name opens the card. The profile page says so. The
+    internships only as counts per tier, never the firms."""
+
+    semester: int
+    gpa: Gpa | None = None
+    internships_tier1: int = 0
+    internships_tier2: int = 0
+    internships_tier3: int = 0
+    linkedin_url: str | None = None
+
+
 class SlotOut(BaseModel):
     id: int
     start: datetime
@@ -312,7 +327,7 @@ class SlotOut(BaseModel):
     track: Track | None = None  # #49; None and [] only for slots published before
     languages: list[str] = Field(default_factory=list)
     booked: bool
-    booked_by: PersonOut | None = None  # only on one's own slots
+    booked_by: PersonCardOut | None = None  # only on one's own slots; the card as in the search
     # FR-34: a free slot that overlaps a busy time of the connected calendar
     calendar_clash: bool = False
 
@@ -358,20 +373,6 @@ class FreeSlotOut(BaseModel):
     calendar_busy: bool = False
 
 
-class PersonCardOut(PersonOut):
-    """#51: the card of a student in the search, more than ``PersonOut`` shows elsewhere (mails,
-    one's own slots, the session page). Everyone sees GPA and the internships here (weekly of
-    2.12.2026); the profile page and the onboarding say so. The internships only as counts per
-    tier, never the firms."""
-
-    semester: int
-    gpa: Gpa | None = None
-    internships_tier1: int = 0
-    internships_tier2: int = 0
-    internships_tier3: int = 0
-    linkedin_url: str | None = None
-
-
 class MatchOut(BaseModel):
     """FR-6: one student who fits the search, with their free future slots, earliest first."""
 
@@ -407,7 +408,7 @@ class BookingOut(BaseModel):
     call_opens_at: datetime | None = None
     call_closes_at: datetime | None = None
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
-    partner: PersonOut
+    partner: PersonCardOut  # the card as in the search (UI review of CS 2)
     # FR-11: "none" (nothing saved yet), "draft" (saved without link or place, nobody agreed),
     # "you" (waiting for my agreement), "partner" (waiting for the partner's),
     # "agreed" (both agreed to the current setup)
@@ -550,7 +551,7 @@ class SetupOut(BaseModel):
     track: Track | None = None  # #49, of the slot, as in SlotOut
     languages: list[str] = Field(default_factory=list)
     role: str
-    partner: PersonOut
+    partner: PersonCardOut  # the card as in the search (UI review of CS 2)
     # Only the two students of a session see each other's address: for the Teams invitation.
     partner_email: str | None  # None: the partner deleted the account (#52)
     # The saved link is a Teams meeting (app/api/setup.py has_teams_meeting).

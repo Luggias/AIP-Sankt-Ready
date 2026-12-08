@@ -128,11 +128,13 @@ export function GoalFields({ profile, update, err }: FieldsProps) {
   )
 }
 
-// #51: GPA, internships and LinkedIn appear on the card others see in "Book a slot".
-const ON_THE_CARD = "Others see this on your card when they look for a partner."
+// #51: GPA, internships and LinkedIn appear on the card others see in "Book a slot", and since the UI
+// review of CS 2 also your partners, from your name in their sessions.
+const ON_THE_CARD = "Others see this on your card when they look for a partner, and your partners in your sessions."
 
 /** GPA, internships and LinkedIn; the tiers are shown as the server will count them (FR-3b). */
-export function BackgroundFields({ profile, update, err }: FieldsProps) {
+/** ``locked``: the profile page before "Edit" (UI review of CS 2): LinkedIn is a link, not a field. */
+export function BackgroundFields({ profile, update, err, locked = false }: FieldsProps & { locked?: boolean }) {
   const firms = useFirms()
   const tiers = countTiers(profile.internship_firms, firms.data)
   return (
@@ -165,6 +167,24 @@ export function BackgroundFields({ profile, update, err }: FieldsProps) {
           </div>
         }
       />
+      {locked ? (
+        <div className="grid gap-1.5">
+          <p className="text-sm font-medium">LinkedIn</p>
+          {/* as on the card: only a link the server checked (app/services/linkedin.py) becomes a link */}
+          {profile.linkedin_url?.startsWith("https://www.linkedin.com/in/") ? (
+            <a
+              href={profile.linkedin_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="justify-self-start text-sm break-all underline underline-offset-4"
+            >
+              {profile.linkedin_url}
+            </a>
+          ) : (
+            <p className="text-sm text-muted-foreground">{profile.linkedin_url || "No link yet."}</p>
+          )}
+        </div>
+      ) : (
       <Field
         label="LinkedIn (optional)"
         type="url"
@@ -176,6 +196,7 @@ export function BackgroundFields({ profile, update, err }: FieldsProps) {
         error={err("linkedin_url")}
         onChange={(e) => update({ linkedin_url: e.target.value || null })}
       />
+      )}
     </>
   )
 }

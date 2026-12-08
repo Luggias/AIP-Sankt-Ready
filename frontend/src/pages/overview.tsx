@@ -3,6 +3,7 @@ import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, Deadline, EmptyState, ScoreLine, SessionTime } from "@/components/app-shell"
+import { PartnerName } from "@/components/person-card"
 import { Avatar } from "@/components/avatar"
 import { JoinCallPanel } from "@/components/join-call"
 import { Loading } from "@/components/loading"
@@ -192,7 +193,7 @@ function NextSession({ session }: { session: Session }) {
         <Avatar name={session.partner.name} />
         <p className="min-w-0 text-sm text-muted-foreground">
           {session.role === "booker" ? "With" : "Booked by"}{" "}
-          <span className="font-medium text-foreground">{session.partner.name}</span>, {session.partner.programme}
+          <PartnerName person={session.partner} />, {session.partner.programme}
         </p>
       </div>
       {/* FR-15: the partner's averages, as in the search (review of #74 by CS 1) */}
@@ -382,7 +383,7 @@ function RateNotice({ sessions }: { sessions: Session[] }) {
         {sessions.map((s) => (
           <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <span className="text-sm">
-              With {s.partner.name}, {formatDay(s.start)}
+              With <PartnerName person={s.partner} />, {formatDay(s.start)}
             </span>
             <Button asChild size="sm">
               <Link to={`/sessions/${s.id}/rate`}>Rate</Link>

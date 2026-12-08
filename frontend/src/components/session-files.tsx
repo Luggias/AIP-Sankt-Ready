@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react"
+import { FileText, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router"
 
@@ -86,7 +86,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
               </div>
               {f.mine && (
                 <Button
-                  variant="ghost"
+                  variant="destructive"
                   size="sm"
                   disabled={remove.isPending}
                   onClick={() => {
@@ -95,6 +95,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
                   }}
                   aria-label={`Delete ${f.name}`}
                 >
+                  <Trash2 aria-hidden />
                   Delete
                 </Button>
               )}

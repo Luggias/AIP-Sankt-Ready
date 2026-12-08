@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 
 from app.api.ratings import joined_in_time, no_show_refusal, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
-from app.api.slots import clash, lock_student, person
+from app.api.slots import card, clash, lock_student
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
@@ -163,7 +163,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         languages=slot.languages,
         online=slot.online,
         role="booker",
-        partner=person(owner),
+        partner=card(owner),
         agree_by=deadline,
     )
 
@@ -326,7 +326,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
+            partner=card(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner_id),
             agree_by=agree_by(booking, slot, both, now),
             rating=(rating := _rating_state(booking.id in mine, slot, now)),
