@@ -8,7 +8,7 @@ only once it has reminded again (jobs.setup_deadlines), and a session moved too 
 not reminded.
 
 Revision ID: f872c9fc5616
-Revises: a7d3f9c1e5b2
+Revises: d8b2e6f4a1c9 (was a7d3f9c1e5b2; #71 came first on main)
 Create Date: 2026-12-08 12:00:00
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "f872c9fc5616"
-down_revision: str | Sequence[str] | None = "a7d3f9c1e5b2"
+down_revision: str | Sequence[str] | None = "d8b2e6f4a1c9"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

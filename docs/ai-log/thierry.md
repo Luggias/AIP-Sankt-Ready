@@ -3065,6 +3065,9 @@ warten, und die Freigabe zu #63 posten lassen. Nach dem Merge: «ist gemerged».
   vor, wie bei #63).
 - Migration auf einer eigenen Postgres-Datenbank hinauf, `alembic check`, hinunter und wieder hinauf;
   ganze Suite gegen dieselbe Datenbank mit Coverage: 1467 passed, 95.7 %; ruff.
+- Beim Öffnen des PRs war #71 schon gemergt: `main` in den Branch gemergt, die Migration an `d8b2e6f4a1c9`
+  gehängt (der Hook zeigte zwei Heads), nochmals auf einer eigenen Postgres-Datenbank hinauf, `alembic check`,
+  hinunter und wieder hinauf; ganze Suite gegen Postgres: 1488 passed, Coverage 95.8 %.
 
 **Fehler / Debugging:** Beim Planen der Tests gefunden: Ein Test nur über Tick und Seiten wäre auch ohne die
 Änderung grün. Tick und Seiten verhalten sich nach einem Verschieben schon richtig, weil `setup_reminded_at`

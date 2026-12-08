@@ -82,7 +82,7 @@ from app.models import (
 )
 from app.repositories import to_domain_slot
 from app.schemas import AcceptOut, ProposalAnswerIn, ProposalIn, SetupOut
-from app.services import calendar, rules, session_mail
+from app.services import calendar, rules, session_files, session_mail
 from app.services.email import (
     EmailSender,
     cancel_agreed_mail,
@@ -360,6 +360,7 @@ def _cancel(
     booking.cancelled_at = now
     booking.cancelled_by = proposer
     booking.cancel_reason = CancelReason.AGREED
+    session_files.drop(db, booking.id)  # #55
     if points:  # FR-10, FR-27, if BWL 2 ever counts one: for the one who cancelled
         db.add(
             Point(

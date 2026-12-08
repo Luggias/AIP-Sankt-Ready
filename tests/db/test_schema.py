@@ -12,7 +12,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, delete, event, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -130,3 +130,25 @@ def test_user_with_history_cannot_be_hard_deleted(db: Session):
     db.delete(db.get(m.User, booking.booker_id))
     with pytest.raises(IntegrityError):
         db.flush()
+
+
+def test_55_the_files_go_with_their_booking(db: Session):
+    """#55: ON DELETE CASCADE from the migration; #52 relies on it when an account goes."""
+    slot, booker_id = _slot(db)
+    booking = m.Booking(slot_id=slot.id, booker_id=booker_id)
+    db.add(booking)
+    db.flush()
+    file = m.SessionFile(
+        booking_id=booking.id,
+        uploader_id=booker_id,
+        name="a.pdf",
+        size=5,
+        sha256="0" * 64,
+        content=b"%PDF-",
+    )
+    db.add(file)
+    db.flush()
+    db.execute(delete(m.Booking).where(m.Booking.id == booking.id))
+    db.expire_all()
+    gone = select(func.count()).where(m.SessionFile.booking_id == booking.id)
+    assert db.scalar(gone) == 0

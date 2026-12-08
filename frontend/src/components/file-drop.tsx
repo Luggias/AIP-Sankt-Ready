@@ -7,11 +7,13 @@ import { cn } from "@/lib/utils"
  * A field to drop a file on or click to choose one (CS 2; used for the CV in the onboarding and
  * on the profile page). Hovering with the mouse or dragging a file over it highlights it. It is a
  * label around a hidden file input, so keyboard and screen readers use the normal file dialog,
- * and on phones, where there is no drag and drop, a tap opens the file picker.
+ * and on phones, where there is no drag and drop, a tap opens the file picker. `compact`: a lower field
+ * for a section that is not the point of the page (the files of a session, #55).
  */
 export function FileDrop({
   accept,
   busy = false,
+  compact = false,
   fileName,
   title,
   hint,
@@ -19,6 +21,7 @@ export function FileDrop({
 }: {
   accept: string
   busy?: boolean
+  compact?: boolean
   fileName?: string | null
   title: ReactNode
   hint: ReactNode
@@ -44,18 +47,19 @@ export function FileDrop({
       onDrop={drop}
       data-dragging={dragging || undefined}
       className={cn(
-        "flex cursor-pointer flex-col items-center gap-3 rounded-[1.5rem] border border-dashed bg-card px-6 py-10 text-center transition-colors",
+        "flex cursor-pointer flex-col items-center rounded-[1.5rem] border border-dashed bg-card px-6 text-center transition-colors",
+        compact ? "gap-1.5 py-5" : "gap-3 py-10",
         "hover:border-foreground/40 hover:bg-accent has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
         dragging && "border-foreground bg-accent",
         busy && "pointer-events-none",
       )}
     >
       {busy ? (
-        <LoaderCircle aria-hidden className="size-8 animate-spin text-muted-foreground" />
+        <LoaderCircle aria-hidden className={cn(compact ? "size-5" : "size-8", "animate-spin text-muted-foreground")} />
       ) : fileName ? (
-        <FileText aria-hidden className="size-8 text-muted-foreground" />
+        <FileText aria-hidden className={cn(compact ? "size-5" : "size-8", "text-muted-foreground")} />
       ) : (
-        <Upload aria-hidden className="size-8 text-muted-foreground" />
+        <Upload aria-hidden className={cn(compact ? "size-5" : "size-8", "text-muted-foreground")} />
       )}
       <span className="font-medium" aria-live="polite">
         {title}

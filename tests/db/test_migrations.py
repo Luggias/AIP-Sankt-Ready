@@ -524,7 +524,7 @@ def test_57_bookings_from_before_never_moved_and_a_move_keeps_when(monkeypatch):
     booking as until now, and keeps the time of a move. Down again, the column is gone and the
     bookings stay."""
     with own_schema(monkeypatch) as (config, in_schema):
-        command.upgrade(config, "a7d3f9c1e5b2")
+        command.upgrade(config, "d8b2e6f4a1c9")
         start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
         with in_schema.begin() as db:
             anna, ben = db.scalars(
@@ -555,7 +555,7 @@ def test_57_bookings_from_before_never_moved_and_a_move_keeps_when(monkeypatch):
         with in_schema.connect() as db:
             assert db.scalar(text("SELECT moved_at FROM bookings")) == moved
 
-        command.downgrade(config, "a7d3f9c1e5b2")
+        command.downgrade(config, "d8b2e6f4a1c9")
         with in_schema.connect() as db:
             columns = db.scalars(
                 text(
