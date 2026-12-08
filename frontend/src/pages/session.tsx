@@ -380,7 +380,11 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       // A12: a change to the frozen setup only waits for the partner (shown above the form), so
       // the form shows the agreed setup again
       onSuccess: (next) => {
-        toast(done)
+        // Without a link or a place the server keeps it a draft and agrees to nothing (setup.py,
+        // complete), so the toast says what is missing (review of #74 by CS 1)
+        toast(
+          next.setup_frozen || next.agreed_by_me ? done : "Setup saved. It still needs a meeting link or a place.",
+        )
         if (!next.setup_frozen || !next.setup_proposal?.by_me) return
         setFields(toForm(next))
         setBase(next)

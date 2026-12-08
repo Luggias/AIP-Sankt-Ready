@@ -123,7 +123,7 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
     joined = joined_in_time(db, [(booking.id, slot.start) for booking, slot, _ in rows])
     windows = [
-        slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
+        repositories.rating_closes_at(slot)
         for booking, slot, setup in rows
         # Only a report against the student changes their points: also a report back (A11) needs
         # one against them first, which was allowed then. Who joined the call in time, or whose

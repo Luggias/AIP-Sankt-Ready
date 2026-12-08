@@ -486,6 +486,20 @@ def test_fr13_a_running_session_can_be_rated_and_an_old_one_not(pair, db: Sessio
     assert overview_entry(ben, old)["rating"] is None
 
 
+def test_fr13_rate_until_is_where_validate_rating_closes(pair, db: Session):
+    """The date of the chip in the overview (rate_until, repositories.rating_closes_at) and the
+    window of validate_rating (BWL 3) end at the same time (review of #74 by CS 1): a minute before
+    it a rating is taken, a minute after it refused."""
+    anna, ben, *_ = pair
+    closing = session(db, anna, ben, timedelta(days=7, minutes=59))  # closes in a minute
+    closed = session(db, anna, ben, timedelta(days=7, hours=1, minutes=1))  # closed a minute ago
+    until = datetime.fromisoformat(overview_entry(ben, closing)["rate_until"])
+    until = until if until.tzinfo else until.replace(tzinfo=UTC)
+    assert timedelta(0) < until - datetime.now(UTC) <= timedelta(minutes=1)
+    assert rate(ben, closing, **GOOD).status_code == 201
+    assert rate(ben, closed, **GOOD).status_code == 422
+
+
 # Security reviews of package G (A12): a no-show needs a setup both agreed to.
 
 

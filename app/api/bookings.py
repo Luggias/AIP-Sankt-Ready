@@ -36,6 +36,7 @@ from app.repositories import (
     MAX_UPCOMING_BOOKINGS,
     booking_limit,
     is_booked,
+    rating_closes_at,
     received_with_sessions,
     sub_feedback_received,
     to_domain_slot,
@@ -49,7 +50,7 @@ from app.services.email import (
     get_email_sender,
     you_cancelled_mail,
 )
-from domain.ratings_blacklist import NO_SHOW_DELAY, RATING_WINDOW
+from domain.ratings_blacklist import NO_SHOW_DELAY
 from domain.types import Reason
 
 router = APIRouter(tags=["bookings"], route_class=ReleasingRoute)
@@ -327,7 +328,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
             agree_by=agree_by(booking, slot, both, now),
             rating=(rating := _rating_state(booking.id in mine, slot, now)),
-            rate_until=_rate_until(slot) if rating == "open" else None,
+            rate_until=rating_closes_at(slot) if rating == "open" else None,
             # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
             no_show_from=slot.start + NO_SHOW_DELAY if refusal is None else None,
             no_show_refusal=refusal,
@@ -350,13 +351,7 @@ def _rating_state(rated: bool, slot: Slot, now) -> str | None:
     """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating."""
     if rated:
         return "done"
-    end = slot.start + timedelta(minutes=slot.duration_minutes)
-    return "open" if slot.start <= now <= end + RATING_WINDOW else None
-
-
-def _rate_until(slot: Slot):
-    """FR-13: the end of the window of _rating_state, for the date the overview shows."""
-    return slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
+    return "open" if slot.start <= now <= rating_closes_at(slot) else None
 
 
 def _setup_state(setup: BookingSetup | None, agreed: set[int], me: int, partner: int) -> str:

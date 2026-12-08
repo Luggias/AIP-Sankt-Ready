@@ -22,7 +22,11 @@ export function RatingsChart({ ratings }: { ratings: ReceivedRating[] }) {
               {/* FR-16: as the old legend said, visible, not only for screen readers (code review CS 2) */}
               {mine && <span className="block text-xs">Only you see it</span>}
             </p>
-            <p className="text-3xl tracking-[-0.03em] tabular-nums">{last ? formatScore(last.value) : "–"}</p>
+            {/* the newest score, said so: the rest of the page shows means (review of #74 by CS 1) */}
+            <p className="flex items-baseline gap-1.5">
+              <span className="text-3xl tracking-[-0.03em] tabular-nums">{last ? formatScore(last.value) : "–"}</span>
+              {last && <span className="text-xs text-muted-foreground">latest</span>}
+            </p>
             <Sparkline points={points} label={field.label} />
           </li>
         )

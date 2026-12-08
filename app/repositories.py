@@ -16,6 +16,13 @@ from domain import types as d
 from domain.ratings_blacklist import RATING_WINDOW
 
 
+def rating_closes_at(slot: Slot) -> datetime:
+    """FR-13, FR-14: when the window for rating a session closes, the scheduled end plus 7 days.
+    The one place in the app for it (review of #74 by CS 1); validate_rating of BWL 3 uses the same
+    end (domain/ratings_blacklist.py), which tests/api/test_ratings.py checks at the boundary."""
+    return slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
+
+
 def is_booked(db: Session, slot_id: int) -> bool:
     return (
         db.scalar(
@@ -277,8 +284,7 @@ def _revealed_received(
     return [
         (to_domain_rating(rating), slot)
         for rating, slot, answered in rows
-        if answered is not None
-        or now > slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
+        if answered is not None or now > rating_closes_at(slot)
     ]
 
 

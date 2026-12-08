@@ -2,7 +2,7 @@ import { ChevronRight, Paperclip, Star } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
-import { AppShell, Deadline, EmptyState, SessionTime } from "@/components/app-shell"
+import { AppShell, Deadline, EmptyState, ScoreLine, SessionTime } from "@/components/app-shell"
 import { Avatar } from "@/components/avatar"
 import { JoinCallPanel } from "@/components/join-call"
 import { Loading } from "@/components/loading"
@@ -153,11 +153,13 @@ function CalendarNotice() {
 function NextSession({ session }: { session: Session }) {
   const tile = dateTile(session.start)
   const partner = firstName(session.partner.name)
-  // FR-13: a running session can be rated already; then that is the one thing to do
+  // FR-13: a running session can be rated already. Rating comes first then, but the session page
+  // stays one click away: the meeting link or place, "End session" and "Change" are there (review
+  // of #74 by CS 1)
   const rating = session.rating === "open"
-  const href = rating ? `/sessions/${session.id}/rate` : `/sessions/${session.id}`
+  const page = `/sessions/${session.id}`
   const [action, primary] = rating
-    ? ["Rate this session", true]
+    ? ["View session", false]
     : ({
         none: ["Propose a setup", true],
         draft: ["Complete the setup", true],
@@ -195,13 +197,24 @@ function NextSession({ session }: { session: Session }) {
           <span className="font-medium text-foreground">{session.partner.name}</span>, {session.partner.programme}
         </p>
       </div>
-      <SessionSteps at={session.setup === "agreed" ? 2 : 1} />
+      {/* FR-15: the partner's averages, as in the search (review of #74 by CS 1) */}
+      {session.partner.scores && (
+        <div className="-mt-2 pl-12 text-sm text-muted-foreground">
+          <ScoreLine scores={session.partner.scores} count={session.partner.ratings_count} />
+        </div>
+      )}
+      <SessionSteps at={rating ? 3 : session.setup === "agreed" ? 2 : 1} />
       <FilesLine session={session} />
       <CallLine session={session} />
       <div className="grid justify-items-start gap-2">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {rating && (
+            <Button asChild>
+              <Link to={`${page}/rate`}>Rate this session</Link>
+            </Button>
+          )}
           <Button asChild variant={primary ? "default" : "outline"}>
-            <Link to={href}>{action}</Link>
+            <Link to={page}>{action}</Link>
           </Button>
           {rating ? <RatingChip session={session} /> : <SetupChip session={session} partner={partner} />}
         </div>
@@ -228,7 +241,8 @@ function RatingChip({ session }: { session: Session }) {
   if (session.rating !== "open") return null
   return (
     <StatusChip tone="due" icon={Star}>
-      {session.rate_until ? `Rate by ${formatShortDate(session.rate_until)}` : "Rate it"}
+      {/* with the time: the window closes at the planned end plus 7 days (review of #74 by CS 1) */}
+      {session.rate_until ? `Rate by ${formatMoment(session.rate_until)}` : "Rate it"}
     </StatusChip>
   )
 }
@@ -249,7 +263,8 @@ function SessionRows({ sessions, upcoming = false }: { sessions: Session[]; upco
         ) : upcoming ? (
           <SetupChip session={s} partner={partner} />
         ) : null
-        const href = s.rating === "open" ? `/sessions/${s.id}/rate` : `/sessions/${s.id}`
+        // a running session ("Later") leads to its page, a past one still to rate to the rating
+        const href = !upcoming && s.rating === "open" ? `/sessions/${s.id}/rate` : `/sessions/${s.id}`
         return (
           <li key={s.id} className="py-1.5">
             <Link
