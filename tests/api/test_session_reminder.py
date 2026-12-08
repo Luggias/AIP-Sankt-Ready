@@ -95,7 +95,7 @@ def test_fr9_video_call_says_where_and_when_it_opens(
     remind(db, outbox, start - timedelta(hours=23))
     text = to(outbox, "ben").text
     assert "video call of Sankt Ready" in text
-    assert "opens 10 minutes before the start" in text
+    assert "opens 15 minutes before the start" in text  # #76
     assert "Online, link:" not in text
 
 

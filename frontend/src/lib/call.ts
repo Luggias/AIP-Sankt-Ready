@@ -1,6 +1,6 @@
 /**
  * ADR-0006: the times of the video call, shared by the overview and the session page. The call
- * opens 10 minutes before the start and closes 30 minutes after the planned end; the server checks
+ * opens 15 minutes before the start (#76) and closes 30 minutes after the planned end; the server checks
  * the same times (app/api/call.py).
  */
 import { useEffect, useState } from "react"

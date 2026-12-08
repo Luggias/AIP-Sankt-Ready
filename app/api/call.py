@@ -1,7 +1,7 @@
 """Video call in the app (ADR-0006, an extension of FR-11): the token for the Zoom Video SDK.
 
 Only the two students of an active booking whose setup chose the video call get a token, only
-from 10 minutes before the start until 30 minutes after the planned end, and not while suspended
+from 15 minutes before the start (#76) until 30 after the planned end, and not while suspended
 (FR-28); at most 60 an hour per student (rate_limit.call_tokens_by_student). The slot owner is
 host. Before the first call, each student accepts once the notice on what Zoom receives (NFR-5);
 the page shows it, the server checks it. The first token of each student is kept (``CallJoin``,
@@ -61,7 +61,10 @@ def _may_join(booking_id: int, body: CallTokenIn, user: User, db) -> tuple[Booki
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot join.")
     opens, closes = video_call.window(slot.start, slot.duration_minutes)
     if now < opens:
-        raise HTTPException(status.HTTP_409_CONFLICT, "The call opens 10 minutes before the start.")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"The call opens {video_call.OPENS_MINUTES} minutes before the start.",
+        )
     if now > closes or booking.ended_at is not None:  # #54: one of the two ended it early
         raise HTTPException(status.HTTP_409_CONFLICT, "The call has ended.")
     if user.call_notice_at is None:

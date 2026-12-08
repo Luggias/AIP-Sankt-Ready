@@ -452,7 +452,7 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       )}
       {fields.online && fields.call ? (
         <p className="-mt-2 text-sm text-muted-foreground">
-          You both join the call on this page, from 10 minutes before the start. Nothing to set up and no link to
+          You both join the call on this page, from 15 minutes before the start. Nothing to set up and no link to
           share. It runs on Zoom, with servers in Germany and the Netherlands; nothing is recorded.
         </p>
       ) : fields.online ? (
@@ -966,7 +966,7 @@ function Summary({ setup }: { setup: Setup }) {
 }
 
 /**
- * ADR-0006: the video call opens 10 minutes before the start and closes 30 minutes after the planned
+ * ADR-0006: the video call opens 15 minutes before the start (#76) and closes 30 minutes after the planned
  * end; the server checks the same times. While it is open, the join panel comes first on the page.
  * The call has its own page (call.html), loaded in full, so Zoom's code and its styles stay off all
  * other pages.

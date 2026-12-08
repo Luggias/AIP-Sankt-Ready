@@ -34,7 +34,7 @@ from typing import Protocol
 import httpx
 
 from app.config import Settings, get_settings
-from app.services import names
+from app.services import names, video_call
 from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
@@ -353,7 +353,7 @@ def _setup_block(plan: SessionPlan) -> str:
     if plan.video_call:
         where = (
             "Online, in the video call of Sankt Ready. Join it from the session page; it\n"
-            "opens 10 minutes before the start.\n"
+            f"opens {video_call.OPENS_MINUTES} minutes before the start.\n"
         )
     else:
         where = ("Online, link:" if plan.online else "In person, place:") + "\n"
