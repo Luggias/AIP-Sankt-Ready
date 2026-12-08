@@ -5,8 +5,11 @@ import { Link, useSearchParams } from "react-router"
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { Choices, FormError } from "@/components/form"
+import { Loading } from "@/components/loading"
 import { CalendarProposals } from "@/components/slot-proposals"
 import { SlotTopicFields } from "@/components/slot-topic"
+import { StatusChip } from "@/components/status-chip"
+import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, useMe } from "@/lib/auth"
 import { DURATIONS, FORMATS, useDeleteSlot, useMySlots, usePublishSlot, useSlotTopic } from "@/lib/slots"
@@ -63,11 +66,9 @@ function PublishForm() {
   const [mode, setMode] = useState<"online" | "in-person">("online")
   const topic = useSlotTopic()
   const [missing, setMissing] = useState(false)
-  const [published, setPublished] = useState(false)
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    setPublished(false)
     setMissing(!topic.track)
     if (!topic.track) return
     publish.mutate(
@@ -79,7 +80,7 @@ function PublishForm() {
         track: topic.track,
         languages: topic.languages,
       },
-      { onSuccess: () => setPublished(true) },
+      { onSuccess: () => toast("Published. Others can book it now.") },
     )
   }
 
@@ -126,11 +127,6 @@ function PublishForm() {
         Where you meet, or which video call you use, you agree on after the booking.
       </p>
       <FormError>{publish.isError && errorMessage(publish.error)}</FormError>
-      {published && (
-        <p role="status" className="text-sm text-success">
-          Published. It now appears for others under “Book a slot”.
-        </p>
-      )}
       <Button type="submit" size="lg" disabled={publish.isPending}>
         {publish.isPending ? "Publishing…" : "Publish slot"}
       </Button>
@@ -142,7 +138,7 @@ function MySlotList() {
   const slots = useMySlots()
   const remove = useDeleteSlot()
 
-  if (slots.isPending) return <p className="text-muted-foreground">Loading your slots…</p>
+  if (slots.isPending) return <Loading label="Loading your slots…" />
   if (slots.isError) return <p className="text-destructive">{errorMessage(slots.error)}</p>
   if (!slots.data.length) {
     return (
@@ -180,15 +176,15 @@ function MySlotList() {
                   )}
                 </div>
                 {slot.booked ? (
-                  <span className="rounded-full bg-success/12 px-3 py-1 text-sm font-medium text-success">Booked</span>
+                  <StatusChip tone="done">Booked</StatusChip>
                 ) : (
                   <div className="flex items-center gap-3">
-                    <span className="rounded-full bg-muted px-3 py-1 text-sm text-muted-foreground">Open</span>
+                    <StatusChip tone="waiting">Open</StatusChip>
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={remove.isPending}
-                      onClick={() => remove.mutate(slot.id)}
+                      onClick={() => remove.mutate(slot.id, { onSuccess: () => toast("Slot deleted") })}
                       aria-label={`Delete slot ${group.day} ${formatTimeRange(slot.start, slot.duration_minutes)}`}
                     >
                       Delete

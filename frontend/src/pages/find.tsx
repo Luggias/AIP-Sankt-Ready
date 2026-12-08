@@ -3,15 +3,18 @@ import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
+import { Avatar } from "@/components/avatar"
 import { TagInput } from "@/components/combobox"
+import { Loading } from "@/components/loading"
 import { PersonCardButton } from "@/components/person-card"
 import { Choices, Field } from "@/components/form"
+import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
-import { formatDay } from "@/lib/time"
+import { formatDay, formatShortDate } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
@@ -104,7 +107,7 @@ export function FindPage() {
           </button>
         </div>
       )}
-      {me.isPending && <p className="text-muted-foreground">Loading…</p>}
+      {me.isPending && <Loading label="Loading…" />}
       {criteria && <PracticeHint format={criteria.format} track={criteria.track} onChange={(kind) => update(kind)} />}
       {criteria && profile && (
         <div className="grid gap-12 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:gap-16">
@@ -338,7 +341,13 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 
   return (
     <li className="grid gap-4 py-6">
-      <PersonSummary person={match.person} name={<PersonCardButton person={match.person} />} />
+      {/* the avatar in the tone this person has everywhere (design review of CS 2) */}
+      <div className="flex items-start gap-3">
+        <Avatar name={match.person.name} size="lg" />
+        <div className="min-w-0 flex-1">
+          <PersonSummary person={match.person} name={<PersonCardButton person={match.person} />} />
+        </div>
+      </div>
       <ul className="grid gap-2" aria-label={`Free slots of ${match.person.name}`}>
         {shown.map((slot) => (
           <SlotRow key={slot.id} slot={slot} onFailed={onFailed} />
@@ -391,7 +400,10 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
             disabled={book.isPending}
             onClick={() =>
               book.mutate(slot.id, {
-                onSuccess: () => navigate("/overview?booked=1"),
+                onSuccess: (session) => {
+                  toast(`Booked with ${session.partner.name.split(" ")[0]}, ${formatShortDate(session.start)}`)
+                  navigate("/overview")
+                },
                 onError: (error) => {
                   onFailed(errorMessage(error))
                   setConfirming(false)

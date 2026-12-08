@@ -199,3 +199,117 @@
     animation: none;
   }
 }
+
+/*
+ * Motion that answers an action (design review of CS 2, 8.12.2026): three durations and the curve of
+ * the ridges. Nothing moves by itself; with "reduce motion" everything jumps to its end state.
+ */
+:root {
+  --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --t1: 120ms; /* hover, press */
+  --t2: 200ms; /* chevron, toast */
+  --t3: 320ms; /* open a section, draw a check */
+}
+
+@keyframes toast-in {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+.toast-in {
+  animation: toast-in var(--t2) var(--ease) both;
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+/* A check that draws itself, e.g. on a chip that just changed (pathLength="1" on the path). */
+.draw path {
+  stroke-dasharray: 1;
+  animation: draw var(--t3) var(--ease) both;
+}
+
+/*
+ * Every <details> opens with a chevron and slides instead of jumping. ::details-content and
+ * interpolate-size are new (Chrome 131, Safari 18.4); older browsers simply open it at once.
+ */
+details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  list-style: none;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details > summary::before {
+  content: "";
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transition: rotate var(--t2) var(--ease);
+}
+details[open] > summary::before {
+  rotate: 90deg;
+}
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  overflow-y: clip;
+  transition:
+    block-size var(--t3) var(--ease),
+    content-visibility var(--t3) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+}
+
+/* A row that leads somewhere: its arrow moves a little toward where it goes. */
+.go-arrow {
+  transition: translate var(--t2) var(--ease), color var(--t1);
+}
+:is(a, button):hover > .go-arrow,
+:is(a, button):focus-visible > .go-arrow {
+  translate: 3px 0;
+  color: var(--foreground);
+}
+
+/* Placeholder while data loads, in the shape of what comes. */
+@keyframes pulse-soft {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton {
+  border-radius: 999px;
+  background: var(--muted);
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::details-content {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes loading-in {
+  from {
+    opacity: 0;
+  }
+}
+.loading-in {
+  animation: loading-in var(--t2) ease-out 150ms both;
+}

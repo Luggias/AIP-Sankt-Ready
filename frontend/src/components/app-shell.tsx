@@ -1,5 +1,9 @@
+import type { LucideIcon } from "lucide-react"
+import { Clock, Languages, MapPin, Video } from "lucide-react"
 import type { ReactNode } from "react"
 
+import { FORMAT_ICON } from "@/components/icons"
+import { RIDGE } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
@@ -24,6 +28,10 @@ export function AppShell({ title, intro, children }: { title: string; intro?: Re
 export function EmptyState({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="self-start rounded-[1.5rem] border border-dashed px-6 py-10">
+      {/* the ridge of the onboarding, quiet: an empty place, not an error (design review of CS 2) */}
+      <svg aria-hidden viewBox="0 -4 680 54" className="mb-5 h-5 w-36 overflow-visible">
+        <path d={RIDGE} fill="none" stroke="var(--chart-2)" strokeWidth={6} strokeLinecap="round" />
+      </svg>
       <p className="font-medium">{title}</p>
       <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{children}</p>
     </div>
@@ -50,32 +58,44 @@ export function SessionTime({
   track?: Track | null
   languages?: string[]
 }) {
-  const details = [
-    label(format),
-    track && label(track),
-    languages.map(languageName).join(", "),
-    online ? "Online" : "In person",
-  ]
+  const kind = [label(format), track && label(track)].filter(Boolean).join(", ")
   return (
-    <p className="text-lg tabular-nums">
-      {formatTimeRange(start, minutes)}
-      <span className="ml-3 text-sm text-muted-foreground">{details.filter(Boolean).join(" · ")}</span>
+    <div className="grid gap-1">
+      <p className="text-lg tabular-nums">{formatTimeRange(start, minutes)}</p>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <Detail icon={FORMAT_ICON[format]}>{kind}</Detail>
+        {languages.length > 0 && <Detail icon={Languages}>{languages.map(languageName).join(", ")}</Detail>}
+        <Detail icon={online ? Video : MapPin}>{online ? "Online" : "In person"}</Detail>
+      </p>
       {isAbroad && (
-        <span className="mt-0.5 block text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}
           {formatTimeRange(start, minutes, HOME_ZONE)} in St. Gallen
-        </span>
+        </p>
       )}
-    </p>
+    </div>
+  )
+}
+
+/** A detail with its icon, so the line can be scanned without reading it (design proposal of CS 2). */
+function Detail({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {children}
+    </span>
   )
 }
 
 /** FR-12 (review of PR #8): until when both must agree to the setup, or the session is cancelled. */
 export function Deadline({ iso }: { iso: string }) {
   return (
-    <p className="text-sm text-muted-foreground">
-      Agree by {formatMoment(iso)}
-      {isAbroad && ` (${formatMoment(iso, HOME_ZONE)} in St. Gallen)`}, or the session is cancelled automatically.
+    <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+      <Clock aria-hidden className="mt-[0.2em] size-3.5 shrink-0" />
+      <span>
+        Agree by {formatMoment(iso)}
+        {isAbroad && ` (${formatMoment(iso, HOME_ZONE)} in St. Gallen)`}, or the session is cancelled automatically.
+      </span>
     </p>
   )
 }

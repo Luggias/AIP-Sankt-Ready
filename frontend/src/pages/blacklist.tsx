@@ -1,4 +1,6 @@
 import { AppShell, EmptyState } from "@/components/app-shell"
+import { Loading } from "@/components/loading"
+import { PointsPeaks } from "@/components/points-peaks"
 import { errorMessage } from "@/lib/auth"
 import { type BlacklistPoint, type PointRules, useBlacklist } from "@/lib/ratings"
 import { label } from "@/lib/slots"
@@ -18,7 +20,7 @@ export function BlacklistPage() {
       title="Blacklist"
       intro="Late cancellations and no-shows give points. Too many, and you are suspended for a while."
     >
-      {blacklist.isPending && <p className="text-muted-foreground">Loading your points…</p>}
+      {blacklist.isPending && <Loading label="Loading your points…" />}
       {blacklist.isError && <p className="text-destructive">{errorMessage(blacklist.error)}</p>}
       {data && (
         <div className="grid max-w-2xl gap-12">
@@ -26,6 +28,11 @@ export function BlacklistPage() {
             <h2 id="now" className="sr-only">
               Your points now
             </h2>
+            <PointsPeaks
+              points={data.points}
+              max={data.rules.max_points}
+              suspended={data.suspended_until !== null}
+            />
             <p className="text-5xl font-medium tracking-[-0.03em]">
               {data.points}
               <span className="ml-2 text-xl tracking-normal text-muted-foreground">

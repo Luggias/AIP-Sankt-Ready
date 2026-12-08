@@ -50,7 +50,8 @@ export function SiteHeader() {
                   cn(
                     // Phones: less padding, so the links fit on 360 px also with "Publish slots" (#49).
                     "rounded-full px-2 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:px-3",
-                    isActive ? "font-medium text-foreground" : "text-muted-foreground",
+                    // the current page as a quiet pill, the same shape as hover (design review of CS 2)
+                    isActive ? "bg-muted font-medium text-foreground" : "text-muted-foreground",
                   )
                 }
               >
