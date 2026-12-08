@@ -14,10 +14,8 @@ import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
 import { sourceName, useCalendar } from "@/lib/calendar"
-import { label, type Session, useOverview } from "@/lib/slots"
+import { atStart, firstName, label, type Session, useOverview } from "@/lib/slots"
 import { dateTile, formatDay, formatMoment, formatShortDate, formatTimeRange } from "@/lib/time"
-
-const firstName = (name: string) => name.split(" ")[0]
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
 export function OverviewPage() {
@@ -228,7 +226,7 @@ function SetupChip({ session, partner }: { session: Session; partner: string }) 
   const [text, tone] = {
     none: ["No setup yet", "due"],
     draft: ["Setup needs a link or a place", "due"],
-    you: [`${partner} proposed a setup`, "due"],
+    you: [`${atStart(partner)} proposed a setup`, "due"],
     partner: [`Waiting for ${partner} to agree`, "waiting"],
     agreed: ["Setup agreed", "done"],
   }[session.setup] as [string, ChipTone]
@@ -298,7 +296,7 @@ function SessionRows({ sessions, upcoming = false }: { sessions: Session[]; upco
             )}
             {s.received && (
               <details className="pb-2 pl-12 text-sm">
-                <summary className="font-medium">{partner}'s rating of you</summary>
+                <summary className="font-medium">{s.partner.deleted ? "Your partner" : partner}'s rating of you</summary>
                 <div className="mt-2 grid gap-2">
                   <RatingDetails rating={s.received} />
                 </div>
@@ -326,7 +324,7 @@ function OpenCalls({ sessions }: { sessions: Session[] }) {
   return (
     <div className="mb-10 grid max-w-3xl gap-3">
       {open.map((s) => (
-        <JoinCallPanel key={s.id} bookingId={s.id} partner={s.partner.name.split(" ")[0]} />
+        <JoinCallPanel key={s.id} bookingId={s.id} partner={firstName(s.partner.name)} />
       ))}
     </div>
   )
@@ -342,7 +340,7 @@ function FilesLine({ session }: { session: Session }) {
       className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
     >
       <Paperclip aria-hidden className="size-3.5" />
-      {n === 1 ? "1 file" : `${n} files`} from {session.partner.name.split(" ")[0]}
+      {n === 1 ? "1 file" : `${n} files`} from {firstName(session.partner.name)}
     </Link>
   )
 }

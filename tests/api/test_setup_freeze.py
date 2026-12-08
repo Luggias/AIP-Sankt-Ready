@@ -547,8 +547,8 @@ def test_who_ended_the_session_before_the_no_show_moment_cannot_report_one(
 
     assert no_show(ben) == no_show(anna) == (None, ratings.ENDED_EARLY)
     now = datetime.now(UTC)  # nobody can get a point from this session any more
-    assert blacklist._provisional_until(db, anna_id, now) is None
-    assert blacklist._provisional_until(db, ben_id, now) is None
+    assert blacklist._provisional_until(db, {anna_id}, now) is None
+    assert blacklist._provisional_until(db, {ben_id}, now) is None
     assert reports(anna, ben, booking_id) == [(422, ratings.ENDED_EARLY)] * 2
     assert db.scalar(select(m.Point)) is None
     assert rate(anna, booking_id).status_code == rate(ben, booking_id).status_code == 201
@@ -683,7 +683,7 @@ def test_the_blacklist_is_provisional_only_while_the_student_can_be_reported(
 
     def provisional() -> tuple[bool, bool]:
         return tuple(
-            blacklist._provisional_until(db, s, now) is not None for s in (anna_id, ben_id)
+            blacklist._provisional_until(db, {s}, now) is not None for s in (anna_id, ben_id)
         )
 
     assert provisional() == (True, True)

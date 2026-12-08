@@ -22,7 +22,7 @@ from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
 from app.schemas import SLOT_DURATIONS, PersonCardOut, PersonOut, SlotIn, SlotOut
-from app.services import busy, rules
+from app.services import accounts, busy, rules
 from domain.types import Track
 
 router = APIRouter(tags=["slots"], route_class=ReleasingRoute)
@@ -36,9 +36,25 @@ MAX_OPEN_SLOTS = 30
 
 
 def person(
-    profile: Profile, scores: dict[str, float] | None = None, count: int | None = None
+    profile: Profile | None,
+    scores: dict[str, float] | None = None,
+    count: int | None = None,
+    *,
+    student_id: int = 0,
 ) -> PersonOut:
-    """``scores`` and ``count``: FR-15, from rules.public_scores where the page shows them."""
+    """``scores`` and ``count``: FR-15, from rules.public_scores where the page shows them. No
+    profile: a deleted account (#52), in the partner's history as «Deleted account», without
+    scores: the ratings it received are gone."""
+    if profile is None:
+        return PersonOut(
+            id=student_id,
+            name=accounts.DELETED_NAME,
+            programme="",
+            tracks=[],
+            languages=[],
+            target_firms=[],
+            deleted=True,
+        )
     return PersonOut(
         id=profile.student_id,
         name=profile.name,
@@ -160,7 +176,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             track=slot.track,
             languages=slot.languages,
             booked=booking is not None,
-            booked_by=person(profile) if profile else None,
+            booked_by=person(profile, student_id=booking.booker_id) if booking else None,  # #52
             calendar_clash=slot.id in clashes,
         )
         for slot, booking, profile, setup_online in rows

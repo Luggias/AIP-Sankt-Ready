@@ -83,7 +83,7 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
     """FR-12: sessions starting within 48 h whose setup both have not agreed to yet. BWL 2's
     setup_status decides: REMIND -> one mail to both (once), CANCEL -> the booking is cancelled
     without points and both are told. Bookings made less than 24 h before the start have no
-    deadline (Session 2).
+    deadline (Session 2), nor sessions moved then (#57, ``moved_at``).
 
     Only a booking whose reminder went out is cancelled (review of PR #8): if the job did not run
     in the 24 hours before the deadline (an outage, or bookings older than the job), nobody was
@@ -195,6 +195,7 @@ def _decide_setup(
             booker_id=booking.booker_id,
             agreed=frozenset(agreed),
             booked_at=booking.created_at,
+            moved_at=booking.moved_at,  # #57: the deadline counts from the last move
         ),
         now,
     )
@@ -868,6 +869,12 @@ def suspension_lifted(
     counts = {"suspension_lifted_mails": 0}
     if until is None:
         until = rules.suspensions(db, now)
+    # #52: a deleted account has no address; its suspension still counts (it comes back with
+    # the address), but nobody is told when it ends
+    deleted = set(
+        db.scalars(select(User.id).where(User.id.in_(until), User.deleted_at.is_not(None)))
+    )
+    until = {student: end for student, end in until.items() if student not in deleted}
     # Only the notices this tick needs, not every one ever sent (review of PR #28 by CS 1).
     notices = {
         n.student_id: n

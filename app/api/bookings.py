@@ -254,8 +254,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     rows = db.execute(
         select(Booking, Slot, booker_profile, owner_profile)
         .join(Slot, Slot.id == Booking.slot_id)
-        .join(booker_profile, booker_profile.student_id == Booking.booker_id)
-        .join(owner_profile, owner_profile.student_id == Slot.owner_id)
+        # outer: a deleted account has no profile, its sessions stay in the history (#52)
+        .outerjoin(booker_profile, booker_profile.student_id == Booking.booker_id)
+        .outerjoin(owner_profile, owner_profile.student_id == Slot.owner_id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
             or_(Booking.booker_id == user.id, Slot.owner_id == user.id),
@@ -285,7 +286,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             select(Rating.booking_id).where(Rating.booking_id.in_(ids), Rating.rater_id == user.id)
         )
     )
-    partners = {o.student_id if b.booker_id == user.id else bo.student_id for b, _, bo, o in rows}
+    partners = {s.owner_id if b.booker_id == user.id else b.booker_id for b, s, *_ in rows}
     public = rules.public_scores(db, partners, now)  # FR-15
     # FR-17: the partners' revealed ratings of me, by booking
     received = {r.booking_id: (r, s) for r, s in received_with_sessions(db, user.id, now)}
@@ -295,7 +296,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     upcoming, past = [], []
     for booking, slot, booker, owner in rows:
         mine_to_book = booking.booker_id == user.id
-        partner = owner if mine_to_book else booker
+        partner = owner if mine_to_book else booker  # None: a deleted account (#52)
+        partner_id = slot.owner_id if mine_to_book else booking.booker_id
         setup = setups.get(booking.id)
         call = bool(setup and setup.online and setup.video_call)
         opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
@@ -309,7 +311,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             ended_at=booking.ended_at,
             ended_by=booking.ended_by,
             joined=joined.get(booking.id, set()),
-            against=partner.student_id,
+            against=partner_id,
         )
         entry = BookingOut(
             id=booking.id,
@@ -324,8 +326,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner, *public.get(partner.student_id, (None, None))),
-            setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner.student_id),
+            partner=person(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
+            setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner_id),
             agree_by=agree_by(booking, slot, both, now),
             rating=(rating := _rating_state(booking.id in mine, slot, now)),
             rate_until=rating_closes_at(slot) if rating == "open" else None,

@@ -23,7 +23,7 @@ import { Logo } from "@/components/logo"
 import { Button } from "@/components/ui/button"
 import { api, ApiError } from "@/lib/api"
 import { forgetCallDevices, useNow } from "@/lib/call"
-import type { Setup } from "@/lib/slots"
+import { firstName, type Setup } from "@/lib/slots"
 import { formatMoment } from "@/lib/time"
 
 interface CallToken {
@@ -170,7 +170,7 @@ export function CallPage() {
   async function join(setup: Setup, uitoolkit: Toolkit, choice: MediaChoice) {
     // The toolkit shows the Zoom session name (random, see app/services/video_call.py) as its title;
     // call.css puts this one in its place.
-    const partner = setup.partner.name.split(" ")[0]
+    const partner = firstName(setup.partner.name)
     const title = `Mock interview with ${partner}`
     setCallTitle(title)
     container.current!.style.setProperty("--call-title", JSON.stringify(title))
@@ -290,7 +290,7 @@ export function CallPage() {
         {state.step === "preparing" && <p className="mt-10 text-muted-foreground">Getting the call ready…</p>}
         {state.step === "preview" && (
           <CallPreview
-            title={`Mock interview with ${state.setup.partner.name.split(" ")[0]}`}
+            title={`Mock interview with ${firstName(state.setup.partner.name)}`}
             name={state.name}
             joining={state.joining}
             joinError={state.joinError}
