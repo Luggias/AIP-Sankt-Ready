@@ -261,23 +261,27 @@ def _revealed_received(
     """The ratings these students received that are revealed (FR-16, review of package G): a
     rating counts and can be read once the rated student has rated that session as well, or
     once the 7 days for rating it are over. Before that, the rated student could see it and
-    answer a bad rating with a bad one. One query; newest session first."""
+    answer a bad rating with a bad one. A rating by a deleted account (#52) is revealed at once:
+    the answer to it was deleted with the account, and that account can be rated no more (only
+    reported as a no-show). One query; newest session first."""
     answer = aliased(m.Rating)
     rows = db.execute(
-        select(m.Rating, Slot, answer.id)
+        select(m.Rating, Slot, answer.id, m.User.deleted_at)
         .join(Booking, Booking.id == m.Rating.booking_id)
         .join(Slot, Slot.id == Booking.slot_id)
         .outerjoin(
             answer,
             (answer.booking_id == m.Rating.booking_id) & (answer.rater_id == m.Rating.rated_id),
         )
+        .join(m.User, m.User.id == m.Rating.rater_id)
         .where(m.Rating.rated_id.in_(student_ids))
         .order_by(Slot.start.desc(), m.Rating.id.desc())
     ).all()
     return [
         (to_domain_rating(rating), slot)
-        for rating, slot, answered in rows
+        for rating, slot, answered, rater_deleted in rows
         if answered is not None
+        or rater_deleted is not None
         or now > slot.start + timedelta(minutes=slot.duration_minutes) + RATING_WINDOW
     ]
 

@@ -120,7 +120,11 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
   `www`, auch als Vorschlag aus dem CV), Text zu «Other» (Regel eines Namens plus Ziffern, `&`, `/`), Karte mit
   Profil in «Book a slot» (GPA sieht jede Person, Entscheid Lukas), eigene Checkbox statt der nativen
 - [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
-- [ ] Konto löschen und Datenauskunft (DSG), inklusive Kalenderdaten aus #14
+- [x] #52 (Weekly 2.12.2026, Branch `cs2/delete-account`): Konto löschen mit Passwort; kommende Sessions wie FR-10
+  storniert; Profil, Kalender, Logins, erhaltene Bewertungen weg (No-Show-Meldungen bleiben ohne Text); Verlauf und
+  Scores der anderen bleiben als «Deleted account»; Punkte bleiben über einen HMAC der Adresse und kommen bei neuer
+  Registrierung zurück; danach nur noch No-Show-Meldungen gegen das Konto (Entscheide Lukas, 8.12.2026)
+- [ ] Datenauskunft (DSG)
 
 ### G: Bewertung und Blacklist · Branch `cs2/ratings` · FR-13, FR-16, FR-27; Einbau FR-14, 15, 26, 28, 30; NFR-2, NFR-4
 Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/models/rating.py`). Sperre

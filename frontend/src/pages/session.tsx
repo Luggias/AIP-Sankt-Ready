@@ -18,6 +18,7 @@ import { errorMessage, useMe } from "@/lib/auth"
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { CALL_LABEL, callPhase, useNow } from "@/lib/call"
 import {
+  firstName,
   type Setup,
   type SetupFields,
   teamsMeetingUrl,
@@ -44,7 +45,6 @@ import {
   toUtcIso,
 } from "@/lib/time"
 
-const firstName = (name: string) => name.split(" ")[0]
 const NO_SHOW_DELAY_MS = 15 * 60_000 // FR-26: a no-show from 15 minutes after the start (NO_SHOW_DELAY)
 const pointsOf = (n: number) => `${n} blacklist point${n > 1 ? "s" : ""}`
 

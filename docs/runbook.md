@@ -130,6 +130,9 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
   Backup-Speicher und kann Kosten auslösen.
 - Für ein Semesterprojekt reicht es, einen Fehler der letzten Woche rückgängig machen zu können. Echte
   Daten, die länger aufbewahrt werden müssten, gibt es nicht.
+- Ein gelöschtes Konto (#52) steht noch bis zu 7 Tage in den Backups; der Dialog zum Löschen sagt das. Wird ein
+  Backup zurückgespielt, sind Konten wieder da, die in der Zwischenzeit gelöscht wurden: in den Logs nach
+  `DELETE /api/me` suchen und diese Konten nochmals löschen.
 
 **Container App: 0.25 vCPU, 0.5 GiB, 0–1 Replica**
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem

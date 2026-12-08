@@ -3,6 +3,7 @@ import { useBlocker } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
 import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
+import { DeleteAccount } from "@/components/delete-account"
 import { FormError } from "@/components/form"
 import { ReceivedRatings } from "@/components/received-ratings"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
@@ -35,6 +36,7 @@ export function ProfilePage() {
       {/* Keyed by the student, not the profile: after saving, the form keeps its "Saved." state. */}
       {profile && me.data && <ProfileForm key={me.data.id} saved={draftOf(profile)} />}
       {profile && <ReceivedRatings />}
+      {profile && <DeleteAccount />}
     </AppShell>
   )
 }

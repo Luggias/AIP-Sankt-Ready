@@ -866,6 +866,12 @@ def suspension_lifted(
     counts = {"suspension_lifted_mails": 0}
     if until is None:
         until = rules.suspensions(db, now)
+    # #52: a deleted account has no address; its suspension still counts (it comes back with
+    # the address), but nobody is told when it ends
+    deleted = set(
+        db.scalars(select(User.id).where(User.id.in_(until), User.deleted_at.is_not(None)))
+    )
+    until = {student: end for student, end in until.items() if student not in deleted}
     # Only the notices this tick needs, not every one ever sent (review of PR #28 by CS 1).
     notices = {
         n.student_id: n

@@ -361,6 +361,10 @@ login_by_ip = RateLimiter(100, 15 * MINUTE)  # one machine trying many addresses
 # Confirmation: wrong passwords per link. After 5, the link is deleted (app/api/auth.py).
 confirm_by_link = RateLimiter(5, DAY)
 
+# #52: wrong passwords when deleting the account, per account: a stolen session (e.g. an unlocked
+# laptop) cannot guess the password to delete the account
+delete_account_by_user = RateLimiter(5, 15 * MINUTE)
+
 # E-mails (confirmation, hint, reset).
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
@@ -543,6 +547,7 @@ searches_by_student = RateLimiter(300, HOUR)
 
 ALL = [
     confirm_by_link,
+    delete_account_by_user,
     cv_requests_by_ip,
     cv_by_ip,
     cv_by_ip_day,

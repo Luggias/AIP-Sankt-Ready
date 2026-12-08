@@ -10,18 +10,39 @@ from app.models._columns import Json, created_at, tz_datetime
 
 
 class User(Base):
-    """Exists only after the confirmation link was clicked (FR-2, FR-23)."""
+    """Exists only after the confirmation link was clicked (FR-2, FR-23). A deleted account (#52)
+    keeps its row without address and password: slots, bookings, ratings and points point to it
+    (RESTRICT), and the others' history and scores stay as they were."""
 
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("email = lower(email)", name="email_lower_case"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(254), unique=True)  # @student.unisg.ch
-    password_hash: Mapped[str] = mapped_column(String(255))
+    # @student.unisg.ch; None once deleted (#52), so the address can register again
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = created_at()
     # ADR-0006, NFR-5: when the student accepted the notice on what Zoom receives. Asked once,
     # before the first video call.
     call_notice_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # #52
+
+
+class KeptPoints(Base):
+    """#52 (weekly of 2.12.2026): deleting the account does not get rid of blacklist points. While
+    they count, or a no-show can still be reported, an HMAC of the address stays with the deleted
+    account; registering the address again brings the points back (app/services/accounts.py).
+    The tick deletes the row once nothing can count any more."""
+
+    __tablename__ = "kept_points"
+
+    email_key: Mapped[str] = mapped_column(String(64), primary_key=True)  # HMAC, not SHA-256
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
+    # the new account of the same address: a no-show reported later goes there (accounts.py)
+    successor_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = created_at()
 
 
 class PendingRegistration(Base):

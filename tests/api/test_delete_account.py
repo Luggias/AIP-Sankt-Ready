@@ -1,0 +1,191 @@
+"""#52 (CS 2): deleting one's account. What goes, what stays for the others, and the points that
+stay with the address while they count (weekly of 2.12.2026; decisions Lukas 8.12.2026)."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+import app.models as m
+from app.api import profile as api
+from app.api.ratings import PARTNER_DELETED
+from app.main import app
+from app.services import accounts, jobs, rate_limit, rules
+from domain.ratings_blacklist import POINTS_EXPIRY, RATING_WINDOW
+from tests.api.conftest import PASSWORD, Outbox, sign_up
+from tests.api.test_ratings import BEN, GOOD, rate, session
+from tests.api.test_ratings import pair as pair  # noqa: F401  (fixture)
+from tests.api.test_suspension import book_and_cancel_late, publish
+
+ANNA = "anna.muster@student.unisg.ch"
+
+
+def delete(client: TestClient, password: str = PASSWORD):
+    return client.request("DELETE", "/api/me", json={"password": password})
+
+
+def count(db: Session, model, *where) -> int:
+    return db.scalar(select(func.count()).select_from(model).where(*where))
+
+
+def test_52_a_wrong_password_deletes_nothing(pair, db: Session):
+    anna, _, anna_id, _ = pair
+    wrong = delete(anna, "not my password")
+    assert (wrong.status_code, wrong.json()["detail"]) == (400, api.WRONG_PASSWORD)
+    assert db.get(m.User, anna_id).email == ANNA
+    assert anna.get("/api/me").status_code == 200
+    for _ in range(4):
+        delete(anna, "still wrong")
+    blocked = delete(anna)  # five wrong ones: even the right one waits 15 minutes
+    assert (blocked.status_code, blocked.json()["detail"]) == (429, api.TOO_MANY)
+    rate_limit.delete_account_by_user.reset()
+    assert delete(anna, "x" * 129).status_code == 422  # like the login, at most 128
+
+
+def test_52_the_account_goes_and_the_address_can_sign_up_again(pair, db: Session, outbox: Outbox):
+    anna, _, anna_id, _ = pair
+    db.add(m.CalendarSettings(student_id=anna_id))
+    db.commit()
+    free = publish(anna, 72)
+    response = delete(anna)
+    assert response.status_code == 204, response.text
+    assert "sr_session" in response.headers["set-cookie"]  # the cookie goes too
+
+    db.expire_all()
+    user = db.get(m.User, anna_id)
+    assert (user.email, user.password_hash) == (None, None) and user.deleted_at is not None
+    assert db.get(m.Profile, anna_id) is None and db.get(m.CalendarSettings, anna_id) is None
+    assert count(db, m.AuthSession, m.AuthSession.user_id == anna_id) == 0
+    assert db.get(m.Slot, free).deleted_at is not None  # the free slot is withdrawn
+    assert anna.get("/api/me").status_code == 401
+    login = TestClient(app).post("/api/auth/login", json={"email": ANNA, "password": PASSWORD})
+    assert login.status_code == 401
+    assert count(db, m.KeptPoints) == 0  # no point, no session: nothing kept of the address
+
+    again = TestClient(app)
+    assert sign_up(again, outbox)["id"] != anna_id  # a new account, without the old history
+
+
+def test_52_a_coming_session_is_cancelled_with_the_mail(pair, db: Session, outbox: Outbox):
+    anna, ben, _, _ = pair
+    booking = ben.post("/api/bookings", json={"slot_id": publish(anna, 72)}).json()["id"]
+    outbox.mails.clear()
+    assert delete(anna).status_code == 204
+    db.expire_all()
+    cancelled = db.get(m.Booking, booking)
+    assert cancelled.status == m.BookingStatus.CANCELLED
+    assert cancelled.cancel_reason == m.CancelReason.BY_STUDENT
+    assert any(BEN in mail.to for mail in outbox.mails)  # FR-10: Ben learns of it
+    assert ben.get("/api/overview").json()["upcoming"] == []
+
+
+def test_52_the_partner_keeps_history_and_scores(pair, db: Session):
+    """Ben's past session stays, as «Deleted account»; Anna's ratings of Ben still count in his
+    scores (FR-15), and Ben's ratings of Anna are gone."""
+    anna, ben, anna_id, ben_id = pair
+    sessions = [session(db, anna, ben, timedelta(days=d)) for d in (2, 3, 4)]
+    for booking in sessions:
+        assert rate(anna, booking, **GOOD).status_code == 201
+        assert rate(ben, booking, **GOOD).status_code == 201
+    before = rules.public_scores(db, {ben_id}, datetime.now(UTC))[ben_id]
+    assert before[0] is not None
+
+    assert delete(anna).status_code == 204
+    db.expire_all()
+    assert rules.public_scores(db, {ben_id}, datetime.now(UTC))[ben_id] == before
+    past = ben.get("/api/overview").json()["past"]
+    assert [s["id"] for s in past] == sessions  # newest first: 2, 3, 4 days ago
+    assert past[0]["partner"]["name"] == accounts.DELETED_NAME
+    assert past[0]["partner"]["deleted"] is True and past[0]["partner"]["programme"] == ""
+    assert count(db, m.Rating, m.Rating.rated_id == anna_id) == 0
+    assert count(db, m.Rating, m.Rating.rater_id == anna_id) == 3
+
+
+def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
+    """Decision Lukas: within the 7 days a rating of the deleted account is refused, a no-show
+    report goes through, and its points stay with the address."""
+    anna, ben, anna_id, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert delete(anna).status_code == 204
+    refused = rate(ben, booking, **GOOD)
+    assert (refused.status_code, refused.json()["detail"]) == (409, PARTNER_DELETED)
+    assert rate(ben, booking, no_show=True).status_code == 201
+    assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 2
+    assert count(db, m.KeptPoints) == 1  # kept: the session was within the window
+
+
+def test_52_a_no_show_report_against_the_account_stays_without_text(pair, db: Session):
+    """It decides with option D whether a mutual report frees a point, also Ben's."""
+    anna, ben, anna_id, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, booking, no_show=True).status_code == 201
+    assert delete(anna).status_code == 204
+    db.expire_all()
+    [kept] = db.scalars(select(m.Rating).where(m.Rating.rated_id == anna_id)).all()
+    assert kept.no_show and kept.feedback == "" and kept.sub_feedback == {}
+
+
+def test_52_points_come_back_with_the_address_and_go_after_they_expire(
+    pair, db: Session, outbox: Outbox
+):
+    """A late cancellation by the deletion itself: 1 point (FR-10), kept as an HMAC of the address.
+    Signing up again in time brings it back; after it expired, the tick forgets the address."""
+    anna, ben, anna_id, _ = pair
+    ben.post("/api/bookings", json={"slot_id": publish(anna, 3)})  # in 3 hours: a late cancel
+    assert delete(anna).status_code == 204
+    [kept] = db.scalars(select(m.KeptPoints)).all()
+    assert kept.user_id == anna_id and kept.email_key == accounts.email_key(ANNA)
+    assert ANNA not in kept.email_key  # an HMAC, not the address
+
+    again = TestClient(app)
+    new_id = sign_up(again, outbox)["id"]
+    assert again.get("/api/blacklist").json()["points"] == 1
+    assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 0
+
+    later = datetime.now(UTC) + POINTS_EXPIRY + RATING_WINDOW
+    assert accounts.drop_kept(db, later) == {"kept_points": 1}
+    assert db.scalar(select(m.KeptPoints)) is None
+    assert new_id != anna_id
+
+
+def test_52_a_suspension_comes_back_too(pair, db: Session, outbox: Outbox):
+    """Ben has 4 points and is suspended (FR-28). He deletes and signs up again: still suspended."""
+    anna, ben, _, ben_id = pair
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    assert ben_id in rules.suspended_students(db, datetime.now(UTC))
+    assert delete(ben).status_code == 204
+
+    # the tick does not tell a deleted account when its suspension ends (it has no address)
+    later = datetime.now(UTC) + timedelta(days=200)
+    assert jobs.suspension_lifted(db, later, Outbox()) == {"suspension_lifted_mails": 0}
+
+    again = TestClient(app)
+    new_id = sign_up(again, outbox, BEN, name="Ben Beispiel")["id"]
+    assert new_id in rules.suspended_students(db, datetime.now(UTC))
+    with pytest.raises(AssertionError, match="403"):  # FR-29: a suspended student cannot publish
+        publish(again, 30)
+
+
+def test_52_a_no_show_reported_after_signing_up_again_goes_to_the_new_account(
+    pair, db: Session, outbox: Outbox
+):
+    anna, ben, anna_id, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert delete(anna).status_code == 204
+    new_id = sign_up(TestClient(app), outbox)["id"]
+    assert rate(ben, booking, no_show=True).status_code == 201
+    assert rules.status_of(db, new_id, datetime.now(UTC)).points == 2
+    assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 0
+
+
+def test_52_the_tick_keeps_the_address_while_a_no_show_can_come(pair, db: Session):
+    anna, ben, _, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
+    end = slot.start + timedelta(minutes=slot.duration_minutes)
+    assert delete(anna).status_code == 204
+    assert accounts.drop_kept(db, end + RATING_WINDOW - timedelta(minutes=1)) == {"kept_points": 0}
+    assert accounts.drop_kept(db, end + RATING_WINDOW) == {"kept_points": 1}

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
 import { sourceName, useCalendar } from "@/lib/calendar"
-import { type Session, useOverview } from "@/lib/slots"
+import { firstName, type Session, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
@@ -161,7 +161,7 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
           <RatingLine session={s} />
           {s.received && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer font-medium">{s.partner.name.split(" ")[0]}'s rating of you</summary>
+              <summary className="cursor-pointer font-medium">{firstName(s.partner.name)}'s rating of you</summary>
               <div className="mt-2 grid gap-2">
                 <RatingDetails rating={s.received} />
               </div>
@@ -188,7 +188,7 @@ function OpenCalls({ sessions }: { sessions: Session[] }) {
   return (
     <div className="mb-10 grid max-w-3xl gap-3">
       {open.map((s) => (
-        <JoinCallPanel key={s.id} bookingId={s.id} partner={s.partner.name.split(" ")[0]} />
+        <JoinCallPanel key={s.id} bookingId={s.id} partner={firstName(s.partner.name)} />
       ))}
     </div>
   )
@@ -219,7 +219,7 @@ function CallLine({ session }: { session: Session }) {
 
 /** FR-11: where the setup stands, and the way to it. */
 function SetupLine({ session }: { session: Session }) {
-  const partner = session.partner.name.split(" ")[0]
+  const partner = firstName(session.partner.name)
   const [text, action, urgent] = {
     none: ["No setup yet.", "Propose a setup", true],
     draft: ["The setup needs a meeting link or a place.", "Complete the setup", true],

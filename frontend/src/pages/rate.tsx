@@ -18,7 +18,7 @@ import {
   useRate,
   useSubSheet,
 } from "@/lib/ratings"
-import { label, trackLabel, useOverview } from "@/lib/slots"
+import { firstName, label, trackLabel, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
@@ -44,7 +44,11 @@ export function RatePage() {
       {session && session.rating === null && (
         <p>This session cannot be rated: it has not started yet, or the 7 days for rating it are over.</p>
       )}
-      {session && session.rating === "open" && (
+      {/* #52 (decision Lukas): a deleted account can only still be reported as a no-show */}
+      {session && session.rating === "open" && session.partner.deleted && session.no_show_from === null && (
+        <p>Your partner deleted their account, so this session can no longer be rated.</p>
+      )}
+      {session && session.rating === "open" && !(session.partner.deleted && session.no_show_from === null) && (
         <>
           <div className="mb-10 grid gap-1">
             <p className="text-sm text-muted-foreground">{formatDay(session.start)}</p>
@@ -62,13 +66,14 @@ export function RatePage() {
           </div>
           <RatingForm
             bookingId={session.id}
-            partner={session.partner.name.split(" ")[0]}
+            partner={session.partner.deleted ? "Your partner" : firstName(session.partner.name)}
             format={session.format}
             partnerTracks={session.partner.tracks as Track[]}
             sessionTrack={session.track}
             partnerOtherTrack={session.partner.other_track}
             noShowFrom={session.no_show_from}
             noShowRefusal={session.no_show_refusal}
+            partnerDeleted={session.partner.deleted ?? false}
           />
         </>
       )}
@@ -90,6 +95,7 @@ function RatingForm({
   partnerOtherTrack,
   noShowFrom,
   noShowRefusal,
+  partnerDeleted,
 }: {
   bookingId: number
   partner: string
@@ -99,6 +105,7 @@ function RatingForm({
   partnerOtherTrack?: string | null
   noShowFrom: string | null
   noShowRefusal: string | null // A12: why not, as the server would answer
+  partnerDeleted: boolean // #52: only a no-show report is left
 }) {
   // FR-13: the feedback sheet, for one of the partner's tracks. Preselected: the session's track
   // (#49) while it is still among them, else the only one (review CS 2 of #59); personal fit has
@@ -114,7 +121,7 @@ function RatingForm({
   const [sub, setSub] = useState<Record<string, SubPoint>>({})
   const navigate = useNavigate()
   const rate = useRate(bookingId)
-  const [noShow, setNoShow] = useState(false)
+  const [noShow, setNoShow] = useState(partnerDeleted)
   const [confirming, setConfirming] = useState(false) // a no-show costs 2 points: asked once more
   // FR-26: from 15 minutes after the start, and only with a setup both agreed to. The page may be
   // open before that moment, so it unlocks itself then (independent code review).
@@ -167,7 +174,7 @@ function RatingForm({
       >
         <Checkbox
           checked={noShow}
-          disabled={!noShowOpen}
+          disabled={!noShowOpen || partnerDeleted}
           onCheckedChange={(checked) => {
             setNoShow(checked)
             setConfirming(false)
@@ -182,6 +189,8 @@ function RatingForm({
                 "Only possible when you both agreed on the setup and it could take place. You can still rate the session.")
               : !noShowOpen
                 ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
+                : partnerDeleted
+                  ? "Your partner deleted their account: only a no-show can still be reported. The points stay with their address."
                 : `${partner} gets 2 blacklist points; there are no scores or feedback.`}
           </span>
         </span>
@@ -273,7 +282,7 @@ function RatingForm({
               anonymous, after rating you too, or 7 days after the session.
             </p>
             <span>
-              <Button type="submit" disabled={rate.isPending}>
+              <Button type="submit" disabled={rate.isPending || (partnerDeleted && !noShowOpen)}>
                 {rate.isPending ? "Sending…" : noShow ? "Report the no-show" : "Send the rating"}
               </Button>
             </span>

@@ -8,6 +8,7 @@ the same transaction, dated at the start of the slot (point_from_rating); a susp
 follows is applied by the tick (FR-29, jobs.suspension_cancellations).
 """
 
+import dataclasses
 from collections.abc import Collection, Iterable
 from datetime import datetime
 
@@ -29,13 +30,14 @@ from app.schemas import (
     ReceivedRatingOut,
     SubSheetOut,
 )
-from app.services import rules
+from app.services import accounts, rules
 from domain import ratings_blacklist
 from domain import types as d
 
 router = APIRouter(tags=["ratings"], route_class=ReleasingRoute)
 
 ALREADY_RATED = "This session has already been rated by this student."
+PARTNER_DELETED = "This account was deleted. You can still report a no-show."
 # Security reviews of package G: a no-show can only be reported when both students agreed to
 # the current setup (FR-11, FR-12), which cannot change after the start. Without it the other
 # student had no place or link to come to: a last-minute booking, a booking the tick never
@@ -160,6 +162,10 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     # but committed after a no-show report would otherwise let that report through.
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     partner = slot.owner_id if user.id == booking.booker_id else booking.booker_id
+    # #52 (decision Lukas, 8.12.2026): nobody reads a rating of a deleted account, but a no-show
+    # can still be reported; its points stay with the address (app/services/accounts.py)
+    if not body.no_show and accounts.is_deleted(db, partner):
+        raise HTTPException(status.HTTP_409_CONFLICT, PARTNER_DELETED)
     rating = d.Rating(
         booking_id=booking.id,
         rater_id=user.id,
@@ -208,7 +214,9 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     repositories.add_rating(db, rating, track.value if track else None, sub_feedback)
     point = ratings_blacklist.point_from_rating(rating, domain_booking)
     if point is not None:  # FR-26: 2 points for the other student
-        repositories.add_point(db, point)
+        # #52: to the new account if the deleted one's address registered again
+        owner = accounts.owner_of_points(db, point.student_id)
+        repositories.add_point(db, dataclasses.replace(point, student_id=owner))
     try:
         db.commit()
     except IntegrityError as error:

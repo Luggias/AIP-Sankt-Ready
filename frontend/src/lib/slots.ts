@@ -6,6 +6,10 @@ import { api } from "@/lib/api"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
+/** #52: the name the server gives a deleted account; in a sentence it is «your partner». */
+export const DELETED_NAME = "Deleted account"
+export const firstName = (name: string) => (name === DELETED_NAME ? "your partner" : name.split(" ")[0])
+
 export interface Person {
   id: number
   name: string
@@ -16,6 +20,7 @@ export interface Person {
   other_track?: string | null // #51: shown as "Other (Marketing)"
   scores?: Scores | null // FR-15: averages, null below 3 ratings
   ratings_count?: number | null // how many ratings the scores come from
+  deleted?: boolean // #52: shown as «Deleted account», without programme, tracks and languages
 }
 
 /** #51: the card in the search shows more than a person elsewhere (app/schemas.py PersonCardOut). */

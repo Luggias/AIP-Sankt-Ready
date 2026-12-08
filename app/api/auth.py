@@ -29,7 +29,7 @@ from app.schemas import (
     ResetRequestIn,
     normalize_hsg_email,
 )
-from app.services import rate_limit
+from app.services import accounts, rate_limit
 from app.services.email import (
     EmailSender,
     Mail,
@@ -257,6 +257,7 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     profile = Profile(student_id=user.id, **data)
     db.add(profile)
     db.delete(pending)
+    accounts.restore(db, user)  # #52: deleting the account did not take the points along
     token = start_session(db, user)
     try:
         db.commit()

@@ -149,7 +149,7 @@ def setup_out(db, booking: Booking, slot: Slot, user_id: int) -> SetupOut:
         track=slot.track,
         languages=slot.languages,
         role="booker" if booking.booker_id == user_id else "owner",
-        partner=person(db.get(Profile, partner_id)),
+        partner=person(db.get(Profile, partner_id), student_id=partner_id),  # None: deleted (#52)
         partner_email=db.scalar(select(User.email).where(User.id == partner_id)),
         teams_meeting=has_teams_meeting(setup),
         proposed=setup is not None,

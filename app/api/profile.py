@@ -5,13 +5,17 @@ semester 1-20, at least one track and language. Tier counts are never accepted; 
 derives them from the internship firms (FR-3b), as when the account was created.
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Response, status
+from sqlalchemy import or_, select
 
-from app.api.auth import me_out
-from app.auth import CurrentUser
-from app.db import DbSession, ReleasingRoute
-from app.models import Profile
-from app.schemas import MeOut, ProfileIn, ProfileOut
+from app.api import bookings
+from app.api.auth import Mailer, me_out
+from app.auth import SESSION_COOKIE, CurrentUser
+from app.db import DbSession, ReleasingRoute, utcnow
+from app.models import Booking, BookingStatus, Profile, Slot, User
+from app.schemas import DeleteAccountIn, MeOut, ProfileIn, ProfileOut
+from app.services import accounts, rate_limit
+from app.services.security import verify_password
 
 router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
 
@@ -29,3 +33,45 @@ def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> MeOut:
             setattr(profile, field, value)
     db.commit()
     return me_out(user, profile)
+
+
+WRONG_PASSWORD = "The password is wrong. Your account was not deleted."
+TOO_MANY = "Too many wrong passwords. Try again in 15 minutes."
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(
+    body: DeleteAccountIn, response: Response, user: CurrentUser, db: DbSession, mailer: Mailer
+) -> None:
+    """#52: delete one's own account (app/services/accounts.py says what goes and what stays).
+
+    The coming sessions are cancelled first, each like FR-10: the partner gets the mail and the
+    removal of the calendar entry, and a late cancellation its point, which stays with the address
+    like every other point. A session that has started is not cancelled; it stays in the
+    partner's history like the past ones. Then the account is erased and logged out."""
+    key = str(user.id)
+    if rate_limit.delete_account_by_user.blocked(key):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY)
+    if not verify_password(user.password_hash or "", body.password):
+        rate_limit.delete_account_by_user.hit(key)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_PASSWORD)
+
+    now = utcnow()
+    coming = db.scalars(
+        select(Booking.id)
+        .join(Slot, Slot.id == Booking.slot_id)
+        .where(
+            Booking.status == BookingStatus.ACTIVE,
+            Slot.start > now,
+            or_(Booking.booker_id == user.id, Slot.owner_id == user.id),
+        )
+    ).all()
+    for booking_id in coming:
+        try:
+            bookings.cancel(booking_id, user, db, mailer)
+        except HTTPException:  # cancelled by the partner meanwhile, or it just started
+            db.rollback()
+
+    accounts.erase(db, db.get(User, user.id), utcnow())
+    db.commit()
+    response.delete_cookie(SESSION_COOKIE, path="/")
