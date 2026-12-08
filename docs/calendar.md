@@ -202,7 +202,12 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     (angenommen, abgelehnt, zurückgezogen oder verfallen), geben Annehmen, Ablehnen und Zurückziehen 409
     (`GONE`), und die Seite sagt das an Stelle der Karte, bis wieder ein Vorschlag kommt. Vorher gaben
     Ablehnen und Zurückziehen 200, und die Karte verschwand ohne ein Wort, beim Annehmen samt Fehlermeldung
-    (wie bei A12 in der Review von #62 durch CS 2; für #54 danach von CS 1).
+    (wie bei A12 in der Review von #62 durch CS 2; für #54 danach von CS 1). Ausnahme: Nach einer
+    angenommenen Absage ist die Session weg, und jede Antwort gibt 404, wie die Seite selbst («Session not
+    found.» mit dem Weg zur Übersicht; die Mail zur Absage kam schon). Die Meldung zeigt die Seite nur nach
+    einer 409: Nach einem anderen Fehler, etwa einer verlorenen Antwort auf ein Annehmen, das durchging,
+    zeigt das Neuladen, was geschah, und eine Fehlermeldung führte in die Irre (beides Review von #69 durch
+    CS 2).
   - Eine neue Zeit prüft der Server beim Vorschlag und beim Annehmen nochmals: in der Zukunft, höchstens 90
     Tage voraus, auf die Viertelstunde, keine Überschneidung mit anderen Slots (auch freien) oder Sessions
     der beiden, niemand gesperrt (`rules.can_move`, Stand-in bis #57 von BWL 2). Wer gesperrt ist, kann

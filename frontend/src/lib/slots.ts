@@ -2,7 +2,7 @@ import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClie
 import { useState } from "react"
 import { useNavigate } from "react-router"
 
-import { api } from "@/lib/api"
+import { ApiError, api } from "@/lib/api"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
@@ -308,14 +308,17 @@ export const useSetup = (bookingId: number | null) =>
  * An answer to a proposal (#54, `proposal`) or to a change to the frozen setup (A12,
  * `setup_proposal`): when it fails and the setup, loaded again, has none open any more (accepted,
  * declined, withdrawn or lapsed meanwhile), its card is gone and the error with it, so `onGone` gets
- * why (review of #62 by CS 2). TanStack v5 awaits an async onError and calls the callbacks of the
- * options also after the card is gone.
+ * why (review of #62 by CS 2). Only after a 409, in which the server says why: after another error,
+ * say an answer to an accepted proposal that went through and got lost, the reload shows what
+ * happened, and the error would mislead (review of #69 by CS 2). TanStack v5 awaits an async onError
+ * and calls the callbacks of the options also after the card is gone.
  */
 type Gone = { open: "proposal" | "setup_proposal"; onGone: (message: string) => void }
 
 async function reloadAfterError(client: QueryClient, bookingId: number, error: Error, gone?: Gone) {
   await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
-  if (gone && !client.getQueryData<Setup>(setupKey(bookingId))?.[gone.open]) gone.onGone(errorMessage(error))
+  if (!gone || !(error instanceof ApiError) || error.status !== 409) return
+  if (!client.getQueryData<Setup>(setupKey(bookingId))?.[gone.open]) gone.onGone(errorMessage(error))
 }
 
 /** Saving or agreeing updates the setup in place and refreshes the overview; `gone`: see Gone. */

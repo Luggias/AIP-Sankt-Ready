@@ -3084,3 +3084,23 @@ mail ist da und UI auch», «Ja, posten und schliessen».
 - Vor dem Merge: Head, Review, Mergebarkeit und CI; danach Deploy, aktive Revision und Startlog über `az`.
 - Bevor er eine Ursache nannte, hat der Agent nachgesehen, wie weit die letzten 300 Zeilen des Logs
   zurückreichen (bis vor 21:40 UTC): Es fehlte also kein Aufruf, er kam nie an.
+
+## 2026-12-08: Review von CS 2 zu #69, die zwei Kleinigkeiten im PR (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #69, zwei Punkte, nicht blockierend: Nach
+einer angenommenen Absage gibt es 404 statt der versprochenen 409; `onGone` zeigt jeden Fehler, auch einen
+Netzwerkfehler nach einem Annehmen, das durchging. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- 404 nach einer angenommenen Absage: Docstring und `docs/calendar.md` sagen es jetzt; der Test hält es fest.
+  Eine eigene 409 hätte nichts gebracht: Das Neuladen gibt ohnehin 404, und die Seite zeigt «Session not
+  found.» mit dem Weg zur Übersicht.
+- `reloadAfterError` meldet einen verschwundenen Vorschlag nur nach einer 409. Nach einem anderen Fehler
+  zeigt das Neuladen, was geschah.
+
+**Was ich geprüft habe (vom Agent):**
+- Im Browser mit einer eigenen, danach gelöschten Datenbank: eine verlorene Antwort nachgestellt (`fetch`
+  nur für den Test ersetzt: der Aufruf ging durch, die Seite bekam einen Netzwerkfehler), keine Meldung,
+  die neue Zeit steht da; eine 409 zeigt die Meldung weiter; «Decline» nach einer angenommenen Absage gibt
+  404 und «Session not found.».
+- Für das Frontend gibt es keine Unit-Tests im Projekt; `tsc` und oxlint; der ganze Hook beim Commit.

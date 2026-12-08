@@ -9,7 +9,8 @@ Proposals [CS 1]:
   declines it; the one who proposed may withdraw it. Declined or withdrawn, the row is deleted
   without a mail: the session simply stays. Each answer to a proposal no longer open is 409 with
   GONE, declining and withdrawing too, and the page says why (as for A12's changes to the frozen
-  setup, review of #62 by CS 2).
+  setup, review of #62 by CS 2). Except after an agreed cancellation: the session is gone, and
+  every route of it is 404, as is the page (review of #69 by CS 2).
 * A proposal lapses at the start of the session, a new time also at its own start (the earlier of
   the two, setup.proposal_expires). The pages then show none, and it cannot be accepted.
 * A new time is checked when it is proposed and again when it is accepted, since the calendars may
@@ -206,7 +207,8 @@ def drop_proposal(
 ) -> SetupOut:
     """#54: decline the partner's proposal or withdraw one's own, in the version seen. Nothing
     else changes, and nobody gets a mail. One no longer open is 409 like accepting it: 200 said
-    the answer went through, and the page dropped its card without a word."""
+    the answer went through, and the page dropped its card without a word. After an agreed
+    cancellation it is 404 (active_session), like the session page itself."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     proposal = open_proposal(db, booking, slot, utcnow())
     if proposal is None:
