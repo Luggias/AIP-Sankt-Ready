@@ -39,13 +39,14 @@ def make_slot(*, owner_id: int = OWNER, booked: bool = False, start=START) -> Sl
     )
 
 
-def make_booking(agreed: set[int], booked_at=NOW) -> Booking:
+def make_booking(agreed: set[int], booked_at=NOW, *, start=START, moved_at=None) -> Booking:
     return Booking(
         booking_id=100,
-        slot=make_slot(booked=True),
+        slot=make_slot(booked=True, start=start),
         booker_id=BOOKER,
         agreed=frozenset(agreed),
         booked_at=booked_at,
+        moved_at=moved_at,
     )
 
 
@@ -220,3 +221,96 @@ def test_fr29_move_not_allowed_if_a_participant_is_suspended(who):
 
 def test_fr29_suspension_of_a_third_student_does_not_matter():
     assert can_move(make_booking(set()), NEW_START, suspended={OTHER}, now=NOW) is True
+
+
+def test_move_one_minute_before_the_start_is_allowed():
+    """Review of #63 (CS 1): the boundary from the True side. "Not started yet" is now < start."""
+    now = START - timedelta(minutes=1)
+    assert can_move(make_booking(set()), NEW_START, set(), now=now) is True
+
+
+def test_move_to_one_minute_from_now_is_allowed():
+    """Review of #63 (CS 2): the domain only asks for a start in the future; the minimum lead of
+    15 minutes is the app's (#61). Both students agree to the new time, so a short lead is meant."""
+    now = START - timedelta(hours=5)
+    assert can_move(make_booking(set()), now + timedelta(minutes=1), set(), now=now) is True
+
+
+def test_move_to_fifteen_minutes_from_now_is_allowed():
+    """The app's minimum lead (#61) is allowed by the domain as well."""
+    now = START - timedelta(hours=5)
+    assert can_move(make_booking(set()), now + timedelta(minutes=15), set(), now=now) is True
+
+
+# ── FR-10, review of #63: cancellation agreed by both after the start ─────────────────────
+
+
+def test_fr10_cancellation_agreed_by_both_after_the_start_gives_no_point():
+    """Agreed by both is never late, also after the start (the API refuses cancelling then)."""
+    after = START + timedelta(minutes=10)
+    assert cancellation_points(after, START, agreed_by_both=True) == 0
+    assert cancellation_points(after, START) == 1
+
+
+# ── FR-12 after a move (#57, review of #63): the deadline counts from the last fixing ────
+
+EARLY = zurich(2026, 12, 1, 9)  # booked long before
+
+
+def test_fr12_moved_to_less_than_24h_before_has_no_deadline():
+    """CS 1's example: booked 1.12., moved on 9.12. at 13:00 to 9.12. 15:00, nobody agreed.
+    The new start is less than 24 h after the move: no deadline, so PENDING, not CANCEL."""
+    new_start = zurich(2026, 12, 9, 15)
+    booking = make_booking(
+        set(), booked_at=EARLY, start=new_start, moved_at=zurich(2026, 12, 9, 13)
+    )
+    assert setup_status(booking, zurich(2026, 12, 9, 14)) is SetupStatus.PENDING
+
+
+def test_fr12_cs2_example_moved_shortly_before_is_not_cancelled():
+    """CS 2's example: booked 1.12. for 10.12. 14:00; on 9.12. 15:00 moved to 9.12. 18:00."""
+    booking = make_booking(
+        {BOOKER},
+        booked_at=EARLY,
+        start=zurich(2026, 12, 9, 18),
+        moved_at=zurich(2026, 12, 9, 15),
+    )
+    assert setup_status(booking, zurich(2026, 12, 9, 15, 10)) is SetupStatus.PENDING
+
+
+def test_fr12_moved_exactly_24h_before_still_has_the_deadline():
+    """Like a booking: exactly 24 h before the new start is not "less than", the deadline stays."""
+    new_start = zurich(2026, 12, 9, 15)
+    booking = make_booking(
+        set(), booked_at=EARLY, start=new_start, moved_at=new_start - timedelta(hours=24)
+    )
+    assert setup_status(booking, new_start - timedelta(hours=24)) is SetupStatus.CANCEL
+
+
+def test_fr12_moved_early_keeps_the_deadline_from_the_new_start():
+    """Moved 5 days before the new start: the normal deadline, counted from the new start."""
+    new_start = zurich(2026, 12, 12, 14)
+    booking = make_booking(
+        {BOOKER}, booked_at=EARLY, start=new_start, moved_at=new_start - timedelta(days=5)
+    )
+    assert setup_status(booking, new_start - timedelta(hours=47)) is SetupStatus.REMIND
+    assert setup_status(booking, new_start - timedelta(hours=23)) is SetupStatus.CANCEL
+
+
+def test_fr12_short_notice_booking_moved_early_gets_the_deadline_back():
+    """The last fixing of the time counts: booked at short notice, then moved 3 days ahead."""
+    booking = make_booking(
+        set(),
+        booked_at=START - timedelta(hours=5),
+        start=START + timedelta(days=3),
+        moved_at=START - timedelta(hours=4),
+    )
+    assert setup_status(booking, START + timedelta(days=2, hours=1)) is SetupStatus.CANCEL
+
+
+def test_fr12_moved_and_both_agreed_is_confirmed():
+    new_start = zurich(2026, 12, 9, 15)
+    booking = make_booking(
+        {OWNER, BOOKER}, booked_at=EARLY, start=new_start, moved_at=zurich(2026, 12, 9, 13)
+    )
+    assert setup_status(booking, zurich(2026, 12, 9, 14)) is SetupStatus.CONFIRMED

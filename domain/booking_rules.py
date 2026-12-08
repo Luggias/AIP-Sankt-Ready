@@ -40,7 +40,7 @@ def cancellation_points(
     agreed to the cancellation (weekly of 2.12.2026, #57).
 
     Exactly 24 h before is not "less than", so it gives no point. A cancellation after the
-    start is late as well (the API refuses it anyway).
+    start is late as well, unless both agreed (the API refuses cancelling after the start anyway).
     """
     if agreed_by_both:
         return 0
@@ -54,8 +54,12 @@ def can_move(booking: Booking, new_start: datetime, suspended: set[int], now: da
     (now < booking.slot.start), new_start is in the future and differs from the current
     start, and neither participant is suspended (FR-29).
 
-    At most 90 days ahead and no overlap with other slots or sessions need the database;
-    the app checks those itself.
+    Any start in the future is allowed here, also one minute from now: both students must agree
+    to the new time. The app asks for a minimum lead of 15 minutes, at most 90 days ahead and no
+    overlap with other slots or sessions (#61), and that the booking is still active; Booking has
+    no status, so this function cannot check that.
+
+    A move to less than 24 h before the new start has no FR-12 deadline (see setup_status).
     """
     participants = {booking.slot.owner_id, booking.booker_id}
     return (
@@ -74,14 +78,21 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     does not apply, so never REMIND or CANCEL, only PENDING or CONFIRMED
     (Session 2, 24.11.2026). Booked exactly 24 h before still has the deadline.
 
+    A move counts like a booking (#57, review of #63): the deadline is decided by the last time
+    the start was fixed, the booking or the accepted move (booking.moved_at), whichever is later.
+    Moved to less than 24 h before the new start: no deadline; the start is always the new one.
+
     The participants are the slot owner and the booker; agreement of anyone else does not
     count. "From 24 h / 48 h before" includes the exact moment.
     """
     participants = {booking.slot.owner_id, booking.booker_id}
     if participants <= booking.agreed:
         return SetupStatus.CONFIRMED
-    if booking.booked_at > booking.slot.start - SETUP_CANCEL:
-        return SetupStatus.PENDING  # short-notice booking: no deadline (Session 2)
+    fixed_at = booking.booked_at
+    if booking.moved_at is not None and booking.moved_at > fixed_at:
+        fixed_at = booking.moved_at  # the last move fixed the time (#57)
+    if fixed_at > booking.slot.start - SETUP_CANCEL:
+        return SetupStatus.PENDING  # fixed at short notice: no deadline (Session 2, #57)
     left = booking.slot.start - now
     if left <= SETUP_CANCEL:
         return SetupStatus.CANCEL
