@@ -3040,3 +3040,67 @@ Vorschlag `MAX_HEADER = 300`. Der Zeittest kann auf GitHub rot werden. Regel: al
   Signaturen unter `selector1`, 235 KB JSON: Median 0,23 s, höchstens 0,4 s.
 - Gegenproben (7 Mutanten, Liste im Test-Plan): je ein Test rot, die Datei danach wieder gleich.
 - Alle Tests der Antworten, ruff; der ganze Hook beim Commit.
+
+## 2026-12-07: #54, Antwort auf einen Vorschlag, der nicht mehr offen ist (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Beim Umsetzen der Approval von #62 fiel auf, dass die neue Zeit von #54 dieselbe Lücke
+hat; vom Agent als eigene Aufgabe vorgeschlagen, dann «Erledige diese Aufgabe hier».
+
+**Was zurückkam:**
+- `drop_proposal` liest den Vorschlag wie das Annehmen (`open_proposal`) und gibt 409 `GONE`, wenn keiner
+  mehr offen ist: angenommen, abgelehnt, zurückgezogen oder verfallen. Vorher gab es 200, und die Karte
+  verschwand ohne ein Wort.
+- Im Frontend teilen sich beide Arten von Vorschlägen das Nachladen nach einem Fehler (`reloadAfterError` in
+  `slots.ts`, mit dem Feld, das die Karte zeigt: `proposal` oder `setup_proposal`). `useAcceptProposal` und
+  `useDropProposal` melden einen verschwundenen Vorschlag, und die Session-Seite zeigt die Meldung an Stelle
+  der Karte, bis wieder einer kommt, wie bei A12.
+- Die Meldung von A12 (`CHANGE_GONE`) nennt jetzt auch «declined», wie die neue von #54.
+
+**Was ich geprüft habe (vom Agent):**
+- Neuer Test mit allen Fällen; Gegenproben mit 200 wie vorher und ohne die Prüfung auf Verfall: je rot.
+- Im Browser mit einer eigenen, danach gelöschten Datenbank (Testkonten aus `scripts/seed_local.py`): beide
+  Wege von #54 (Zurückziehen nach dem Annehmen, Annehmen nach dem Zurückziehen) und, weil der Hook
+  umgebaut ist, nochmals das Ablehnen einer zurückgezogenen Änderung am eingefrorenen Setup.
+- ruff, `tsc`, oxlint; der ganze Hook beim Commit.
+
+## 2026-12-07: #67 gemergt und live, #66 geschlossen (Branch `main`, Nachtrag hier)
+
+**Prompt (gekürzt):** «Jetzt beide Antworten posten auf 62 und 67, und merge PR67. Danach kümmere dich um issue
+66», dann «TXT ist umgestellt», «Hab in Outlook abgelehnt», «Hab nochmals abgelehnt», «jetzt siehts gut aus,
+mail ist da und UI auch», «Ja, posten und schliessen».
+
+**Was zurückkam:**
+- Die Antworten auf das Approval von #62 und #67 gepostet; #67 gemergt (approved, CI grün, `main` drin), auf
+  den geprüften Head festgehalten.
+- Deploy beobachtet: neue Revision mit dem Image des Merge-Commits, die Migration `e4a7c9d2f1b6` beim Start,
+  ein leerer Aufruf an den Webhook gab 200.
+- Den neuen TXT-Eintrag hat CS 1 bei Metanet gesetzt; der Agent hat ihn auf den drei Nameservern und bei zwei
+  öffentlichen Resolvern geprüft und das Log der App beobachtet.
+- Live-Test: Die erste Ablehnung aus Outlook kam nie an, die zweite (nach Ablauf der TTL von 24 Minuten)
+  schon: `Calendar reply: declined`, Mail und Hinweis auf der Seite. Die TTL steht jetzt im Runbook.
+- #66 mit einem Kommentar (Umsetzung, Live-Test, getestete Clients) geschlossen.
+
+**Was ich geprüft habe (vom Agent):**
+- Vor dem Merge: Head, Review, Mergebarkeit und CI; danach Deploy, aktive Revision und Startlog über `az`.
+- Bevor er eine Ursache nannte, hat der Agent nachgesehen, wie weit die letzten 300 Zeilen des Logs
+  zurückreichen (bis vor 21:40 UTC): Es fehlte also kein Aufruf, er kam nie an.
+
+## 2026-12-08: Review von CS 2 zu #69, die zwei Kleinigkeiten im PR (Branch `cs1/proposal-gone`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #69, zwei Punkte, nicht blockierend: Nach
+einer angenommenen Absage gibt es 404 statt der versprochenen 409; `onGone` zeigt jeden Fehler, auch einen
+Netzwerkfehler nach einem Annehmen, das durchging. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- 404 nach einer angenommenen Absage: Docstring und `docs/calendar.md` sagen es jetzt; der Test hält es fest.
+  Eine eigene 409 hätte nichts gebracht: Das Neuladen gibt ohnehin 404, und die Seite zeigt «Session not
+  found.» mit dem Weg zur Übersicht.
+- `reloadAfterError` meldet einen verschwundenen Vorschlag nur nach einer 409. Nach einem anderen Fehler
+  zeigt das Neuladen, was geschah.
+
+**Was ich geprüft habe (vom Agent):**
+- Im Browser mit einer eigenen, danach gelöschten Datenbank: eine verlorene Antwort nachgestellt (`fetch`
+  nur für den Test ersetzt: der Aufruf ging durch, die Seite bekam einen Netzwerkfehler), keine Meldung,
+  die neue Zeit steht da; eine 409 zeigt die Meldung weiter; «Decline» nach einer angenommenen Absage gibt
+  404 und «Session not found.».
+- Für das Frontend gibt es keine Unit-Tests im Projekt; `tsc` und oxlint; der ganze Hook beim Commit.
