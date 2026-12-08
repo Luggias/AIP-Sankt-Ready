@@ -1,4 +1,4 @@
-import { ChevronRight, Paperclip, Star } from "lucide-react"
+import { ChevronDown, ChevronRight, CircleAlert, Paperclip, Star } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Link, useSearchParams } from "react-router"
 
@@ -12,6 +12,7 @@ import { SessionSteps } from "@/components/session-steps"
 import { type ChipTone, StatusChip } from "@/components/status-chip"
 import { WorkOnNotice } from "@/components/work-on"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
 import { sourceName, useCalendar } from "@/lib/calendar"
@@ -39,13 +40,12 @@ export function OverviewPage() {
 
   // FR-13: after the planned end the app asks for the rating (a running session can be rated too).
   const toRate = overview.data?.past.filter((s) => s.rating === "open") ?? []
+  const points = overview.data && !overview.data.suspended_until ? overview.data.points : 0
   return (
-    <AppShell title="Overview">
+    <AppShell title="Overview" aside={points > 0 && <PointsChip points={points} />}>
       {overview.data && <OpenCalls sessions={overview.data.upcoming.concat(overview.data.past)} />}
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
-      {overview.data && (overview.data.points > 0 || overview.data.suspended_until) && (
-        <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
-      )}
+      {overview.data?.suspended_until && <SuspendedNotice until={overview.data.suspended_until} />}
       {toRate.length > 0 && <RateNotice sessions={toRate} />}
       <WorkOnNotice />
       <CalendarNotice />
@@ -63,7 +63,7 @@ export function OverviewPage() {
                 {overview.data.upcoming.length > 1 && (
                   <>
                     <h3 className="mt-6 text-sm font-medium text-muted-foreground">Later</h3>
-                    <SessionRows sessions={overview.data.upcoming.slice(1)} upcoming />
+                    <LaterSessions sessions={overview.data.upcoming.slice(1)} />
                   </>
                 )}
               </>
@@ -246,6 +246,31 @@ function RatingChip({ session }: { session: Session }) {
   )
 }
 
+const LATER_SHOWN = 3
+
+/** Design feedback of Lukas (8.12.2026): with many sessions the first 3 under «Later», the rest on request. */
+function LaterSessions({ sessions }: { sessions: Session[] }) {
+  const [all, setAll] = useState(false)
+  const hidden = sessions.length - LATER_SHOWN
+  return (
+    <>
+      <SessionRows sessions={all ? sessions : sessions.slice(0, LATER_SHOWN)} upcoming />
+      {hidden > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-self-start"
+          aria-expanded={all}
+          onClick={() => setAll(!all)}
+        >
+          <ChevronDown aria-hidden className={`transition-transform duration-(--t1) ${all ? "rotate-180" : ""}`} />
+          {all ? "Show fewer" : `Show ${hidden} more`}
+        </Button>
+      )}
+    </>
+  )
+}
+
 /**
  * Design review of CS 2: one quiet row per session, the whole row leads to it. Person and time to the
  * left, the state as a chip, an arrow that moves on hover. Details live on the session page.
@@ -396,15 +421,32 @@ function RateNotice({ sessions }: { sessions: Session[] }) {
   )
 }
 
-/** FR-27, FR-28: blacklist points are easy to miss in the menu, so the overview mentions them. */
-function PointsNotice({ points, suspendedUntil }: { points: number; suspendedUntil: string | null }) {
+/**
+ * FR-27, FR-28: blacklist points are easy to miss in the menu, so the overview mentions them. Design feedback of
+ * Lukas (8.12.2026): small next to the title while nothing is blocked, the sentence and the link in a pop-up.
+ */
+function PointsChip({ points }: { points: number }) {
+  return (
+    <Popover>
+      <PopoverTrigger className="inline-flex h-7 items-center gap-1.5 rounded-full bg-destructive/10 pr-3 pl-2 text-sm font-medium text-destructive transition-colors duration-(--t1) hover:bg-destructive/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <CircleAlert aria-hidden className="size-4" />
+        {points} blacklist {points === 1 ? "point" : "points"}
+      </PopoverTrigger>
+      <PopoverContent align="start" className="gap-2 p-4">
+        <p>With more than 3 points you are suspended and cannot book or publish slots.</p>
+        <Link to="/blacklist" className="self-start underline underline-offset-4">
+          See your points
+        </Link>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** A suspension blocks booking, so it stays a box everyone sees (decision Lukas, 8.12.2026). */
+function SuspendedNotice({ until }: { until: string }) {
   return (
     <div role="status" className="mb-10 grid max-w-2xl gap-1 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
-      <p className="font-medium">
-        {suspendedUntil
-          ? `You are suspended until ${formatMoment(suspendedUntil)}.`
-          : `You have ${points} blacklist ${points === 1 ? "point" : "points"}. With more than 3 you are suspended.`}
-      </p>
+      <p className="font-medium">You are suspended until {formatMoment(until)}.</p>
       <p>
         <Link to="/blacklist" className="underline underline-offset-4">
           See your points

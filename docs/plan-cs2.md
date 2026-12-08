@@ -181,7 +181,10 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
     aufklappbare Zeile pro Session (Scores als Chips, das Sheet als Balken); das Profil gesperrt bis «Edit»;
     der Name des Partners öffnet überall die Karte aus «Book a slot» (Übersicht, Session, eigene Slots, Bewerten:
     die Antworten schicken dafür `PersonCardOut`); Löschknöpfe rot mit Icon, Slots löschen mit eigenem Dialog;
-    Pfeil bei «Back to …»; Hover auf jedem unterstrichenen Link
+    Pfeil bei «Back to …»; Hover auf jedem unterstrichenen Link. Zweite Runde: der Tipp als Karte «Tip from your
+    ratings» (Kriterien als Chips mit Mittelwert, eine Aktion), gleich in Übersicht und «Book a slot»; die Punkte
+    als kleiner Chip neben dem Titel mit Pop-up, nur die Sperre bleibt eine rote Box; unter «Later» 3 Sessions,
+    der Rest mit «Show N more»
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)

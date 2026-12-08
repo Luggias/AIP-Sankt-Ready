@@ -13,12 +13,26 @@ import { label, type PersonCard, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
-export function AppShell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+/** `aside`: something small next to the title, such as the blacklist points of the overview. */
+export function AppShell({
+  title,
+  intro,
+  aside,
+  children,
+}: {
+  title: string
+  intro?: ReactNode
+  aside?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className="min-h-svh">
       <SiteHeader />
       <main className="mx-auto max-w-[1200px] px-4 pt-10 pb-24 sm:px-6 sm:pt-14">
-        <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
+          {aside}
+        </div>
         {intro && <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p>}
         <div className="mt-10">{children}</div>
       </main>
