@@ -3,7 +3,8 @@
 Accepting a new time moves the session, both calendar entries and the deadline of FR-12;
 declining or no answer leaves it as it is; overlaps are refused. A cancellation both agree to
 gives no point, also shortly before the start. Ended early, the call gives no token any more, and
-the session is past for both. Runs the stand-ins of BWL 2's rules (app/services/rules.py).
+the session is past for both. Runs BWL 2's rules (domain/booking_rules.py) through
+app/services/rules.py.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -309,11 +310,10 @@ def test_57_moved_to_less_than_24_hours_before_the_new_start_the_setup_has_no_de
     ],
 )
 def test_57_the_pages_show_the_deadline_of_bwl_2s_rule(
-    booked: int, moved: int | None, deadline: bool, monkeypatch
+    booked: int, moved: int | None, deadline: bool
 ):
     """rules.setup_deadline (the pages and mails) and BWL 2's setup_status (the tick) agree on the
-    deadline, also after a move; the stand-in of setup_status in rules.py as well. Hours before
-    the current start."""
+    deadline, also after a move. Hours before the current start."""
     start = datetime(2026, 12, 20, 13, tzinfo=UTC)
     booked_at = start - timedelta(hours=booked)
     moved_at = None if moved is None else start - timedelta(hours=moved)
@@ -325,12 +325,6 @@ def test_57_the_pages_show_the_deadline_of_bwl_2s_rule(
     shown = rules.setup_deadline(booked_at, start, moved_at)
     assert shown == (start - rules.CANCEL_BEFORE if deadline else None)
     assert booking_rules.setup_status(booking, late) == status
-
-    def unfinished(booking, now):
-        raise NotImplementedError
-
-    monkeypatch.setattr(booking_rules, "setup_status", unfinished)
-    assert rules.setup_status(booking, late) == status
 
 
 def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
@@ -905,7 +899,7 @@ def test_a_session_can_only_be_ended_between_its_start_and_its_planned_end(
     assert db.get(m.Booking, booking_id).ended_at is not None
 
 
-# --- BWL 2's rules, until #57 is on main -------------------------------------------------------
+# --- BWL 2's rules ----------------------------------------------------------------------------
 
 
 def _booking(start: datetime) -> Booking:
@@ -913,54 +907,32 @@ def _booking(start: datetime) -> Booking:
     return Booking(1, slot, 20, frozenset(), start - timedelta(days=3))
 
 
-def test_the_stand_in_of_can_move(monkeypatch):
-    monkeypatch.delattr(booking_rules, "can_move", raising=False)
+def test_the_app_runs_bwl_2s_rules_without_stand_ins(monkeypatch):
+    """All four rules of BWL 2 are on main since #63, and #72 removed the stand-ins of rules.py:
+    what BWL 2's function answers is what the app does, with the same arguments, and FR-10's 24 h
+    are BWL 2's constant, not a copy."""
+    calls = []
+
+    def spy(name: str):
+        def answer(*args, **kwargs):
+            calls.append((name, args, kwargs))
+            return name
+
+        return answer
+
+    for name in ("can_book", "setup_status", "cancellation_points", "can_move"):
+        monkeypatch.setattr(booking_rules, name, spy(name))
     now = datetime(2026, 12, 10, 9, tzinfo=UTC)
     booking = _booking(now + timedelta(days=1))
     later = now + timedelta(days=2)
-    assert rules.can_move(booking, later, set(), now)
-    assert not rules.can_move(booking, now - timedelta(hours=1), set(), now)  # in the past
-    assert not rules.can_move(booking, booking.slot.start, set(), now)  # the same start
-    assert not rules.can_move(booking, later, {20}, now)  # the booker suspended
-    assert not rules.can_move(booking, later, {10}, now)  # the owner suspended
-    assert not rules.can_move(booking, later, set(), booking.slot.start)  # started
-
-
-def test_bwl2s_can_move_decides_once_it_is_there(monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        booking_rules,
-        "can_move",
-        lambda *args: calls.append(args) or False,
-        raising=False,
-    )
-    now = datetime(2026, 12, 10, 9, tzinfo=UTC)
-    booking = _booking(now + timedelta(days=1))
-    assert not rules.can_move(booking, now + timedelta(days=2), set(), now)
-    assert len(calls) == 1
-
-
-def test_an_agreed_cancellation_gives_0_until_bwl2s_rule_knows_it(monkeypatch):
-    start = datetime(2026, 12, 10, 9, tzinfo=UTC)
-    late = start - timedelta(hours=1)
-    monkeypatch.setattr(booking_rules, "cancellation_points", lambda cancelled_at, start: 1)
-    assert rules.cancellation_points(late, start) == 1
-    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
-
-    seen = []
-
-    def with_argument(cancelled_at, start, *, agreed_by_both=False):
-        seen.append(agreed_by_both)
-        return 0 if agreed_by_both else 1
-
-    monkeypatch.setattr(booking_rules, "cancellation_points", with_argument)
-    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
-    assert rules.cancellation_points(late, start) == 1
-    assert seen == [True, False]
-
-    def unfinished(cancelled_at, start, *, agreed_by_both=False):
-        raise NotImplementedError
-
-    monkeypatch.setattr(booking_rules, "cancellation_points", unfinished)
-    assert rules.cancellation_points(late, start, agreed_by_both=True) == 0
-    assert rules.cancellation_points(late, start) == 1
+    assert rules.can_book(20, booking.slot, {7}, now) == "can_book"
+    assert rules.setup_status(booking, now) == "setup_status"
+    assert rules.cancellation_points(now, later, agreed_by_both=True) == "cancellation_points"
+    assert rules.can_move(booking, later, {7}, now) == "can_move"
+    assert calls == [
+        ("can_book", (20, booking.slot, {7}, now), {}),
+        ("setup_status", (booking, now), {}),
+        ("cancellation_points", (now, later), {"agreed_by_both": True}),
+        ("can_move", (booking, later, {7}, now), {}),
+    ]
+    assert rules.LATE_CANCEL is booking_rules.LATE_CANCELLATION

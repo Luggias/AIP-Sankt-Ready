@@ -1,16 +1,16 @@
 """The business rules of BWL 1-3, called from the API, with a stand-in until a module is done.
 
-The plan (section 2) says: the pages must work before the BWL modules are finished. Each
-function here calls the module first; while it still raises NotImplementedError, a simple
-stand-in with the same meaning runs instead. Once BWL 2 / BWL 3 fill in their functions, these
-stand-ins stop running without any change here. Tests for the rules themselves belong to the
-BWL modules (tests/domain/), not to this file.
+The plan (section 2) says: the pages must work before the BWL modules are finished. A function
+here called the module first and, while it still raised NotImplementedError, ran a simple
+stand-in with the same meaning instead. Tests for the rules themselves belong to the BWL modules
+(tests/domain/), not to this file.
 
-suspended_students has no stand-in any more: it runs BWL 3's status() (merged with PR #12) on the
+Only find_partners (BWL 1) still has a stand-in. BWL 2's rules (can_book, setup_status,
+cancellation_points, can_move) run as they are: all four are on main since #63, and their
+stand-ins went with #72. suspended_students runs BWL 3's status() (merged with PR #12) on the
 stored points; tests in tests/api/test_suspension.py.
 """
 
-import inspect
 from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
@@ -25,15 +25,7 @@ from domain.types import Booking, Format, Gpa, Point, Profile, Reason, Slot, Tra
 
 def can_book(booker_id: int, slot: Slot, suspended: set[int], now: datetime) -> bool:
     """FR-7, FR-29 (BWL 2): free, in the future, not one's own, booker not suspended."""
-    try:
-        return booking_rules.can_book(booker_id, slot, suspended, now)
-    except NotImplementedError:
-        return (
-            not slot.booked
-            and slot.start > now
-            and slot.owner_id != booker_id
-            and booker_id not in suspended
-        )
+    return booking_rules.can_book(booker_id, slot, suspended, now)
 
 
 def suspensions(db: Session, now: datetime) -> dict[int, datetime]:
@@ -168,9 +160,9 @@ def _meets(p: Profile, c: Criteria) -> bool:
 
 
 # FR-12: the deadlines of BWL 2's module, not a copy of them (B4 of the review of #11 by CS 1, done
-# in #45 after the review by CS 2). setup_status below is BWL 2's since #11; its stand-in no longer
-# runs. The app's own is REMIND_AT_LEAST from the reviews of #14, used by the tick (jobs.py) and
-# the setup page (api/setup.py), not by setup_status.
+# in #45 after the review by CS 2). setup_status below is BWL 2's since #11. The app's own is
+# REMIND_AT_LEAST from the reviews of #14, used by the tick (jobs.py) and the setup page
+# (api/setup.py), not by setup_status.
 REMIND_BEFORE = booking_rules.SETUP_REMIND
 CANCEL_BEFORE = booking_rules.SETUP_CANCEL
 # The reminder of FR-12 goes out at least this long before the deadline; later it is not sent, and
@@ -184,20 +176,7 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     """FR-12 (BWL 2): confirmed once both agreed; otherwise remind from 48 h and cancel from 24 h
     before the start. Bookings made less than 24 h before the start have no deadline
     (Session 2, 24.11.2026), nor sessions moved then (#57)."""
-    try:
-        return booking_rules.setup_status(booking, now)
-    except NotImplementedError:
-        pass
-    start = booking.slot.start
-    if {booking.booker_id, booking.slot.owner_id} <= booking.agreed:
-        return SetupStatus.CONFIRMED
-    if time_fixed(booking.booked_at, booking.moved_at) > start - CANCEL_BEFORE:
-        return SetupStatus.PENDING
-    if now >= start - CANCEL_BEFORE:
-        return SetupStatus.CANCEL
-    if now >= start - REMIND_BEFORE:
-        return SetupStatus.REMIND
-    return SetupStatus.PENDING
+    return booking_rules.setup_status(booking, now)
 
 
 def setup_deadline(
@@ -216,7 +195,7 @@ def time_fixed(booked_at: datetime, moved_at: datetime | None) -> datetime:
     return moved_at if moved_at is not None and moved_at > booked_at else booked_at
 
 
-LATE_CANCEL = timedelta(hours=24)  # FR-10
+LATE_CANCEL = booking_rules.LATE_CANCELLATION  # FR-10, BWL 2's, not a copy
 
 
 def cancellation_points(
@@ -224,42 +203,17 @@ def cancellation_points(
 ) -> int:
     """FR-10 (BWL 2): 1 point for cancelling less than 24 h before the start, else 0; exactly 24 h
     before is still free. Cancelling after the start never gets here: the API refuses it (CS 1,
-    review of PR #11). #54: 0 when both agreed to the cancellation, also shortly before the start.
-
-    BWL 2 adds ``agreed_by_both`` in #57; until their version has it, the app gives 0 itself."""
-    if agreed_by_both and not _takes(booking_rules.cancellation_points, "agreed_by_both"):
-        return 0
-    extra = {"agreed_by_both": True} if agreed_by_both else {}
-    try:
-        return booking_rules.cancellation_points(cancelled_at, start, **extra)
-    except NotImplementedError:
-        return 0 if agreed_by_both else 1 if start - cancelled_at < LATE_CANCEL else 0
+    review of PR #11). #54: 0 when both agreed to the cancellation, also shortly before the start
+    (BWL 2's ``agreed_by_both``, #57)."""
+    return booking_rules.cancellation_points(cancelled_at, start, agreed_by_both=agreed_by_both)
 
 
 def can_move(booking: Booking, new_start: datetime, suspended: set[int], now: datetime) -> bool:
     """#54 (BWL 2's can_move from #57): a session may move to ``new_start`` while it has not
     started, to a new start in the future that differs from the current one, and while neither
     student is suspended (FR-29). What needs the database (90 days ahead at most, no overlap with
-    other slots or sessions) the API checks itself (app/api/session_changes.py). Until BWL 2's
-    function is on main, the same rule here."""
-    rule = getattr(booking_rules, "can_move", None)
-    if rule is not None:
-        try:
-            return rule(booking, new_start, suspended, now)
-        except NotImplementedError:
-            pass
-    start = booking.slot.start
-    return (
-        now < start
-        and now < new_start != start
-        and booking.booker_id not in suspended
-        and booking.slot.owner_id not in suspended
-    )
-
-
-def _takes(function, name: str) -> bool:
-    """The function has a parameter of that name (a module of BWL 2 from before #57 has not)."""
-    return name in inspect.signature(function).parameters
+    other slots or sessions) the API checks itself (app/api/session_changes.py)."""
+    return booking_rules.can_move(booking, new_start, suspended, now)
 
 
 def free_cancel_until(start: datetime) -> datetime:

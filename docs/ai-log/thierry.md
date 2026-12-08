@@ -3077,3 +3077,26 @@ zeigen (`REMIND_AT_LEAST`). Der Test prüft darum zusätzlich BWL 2s Entscheid i
 
 **Gelernt:** Wenn eine Schutzschicht (hier: erst nach einer Erinnerung stornieren) einen Fehler verdeckt,
 braucht der Test einen Blick auf die Schicht darunter, sonst fängt er nichts.
+
+## 2026-12-08: Platzhalter für BWL 2s Regeln entfernt (#72, Branch `cs1/moved-at`)
+
+**Prompt (gekürzt):** Auf die Frage des Agents, ob er die mit #63 überflüssigen Platzhalter in `rules.py` gleich
+in #72 entfernen soll: «Ja, in #72».
+
+**Was zurückkam:**
+- `can_book`, `setup_status`, `cancellation_points` und `can_move` in `app/services/rules.py` rufen nur noch
+  BWL 2s Funktionen auf; `_takes` und die Fallbacks mit `NotImplementedError` sind weg. `LATE_CANCEL` ist
+  BWL 2s `LATE_CANCELLATION` statt einer Kopie, wie schon `REMIND_BEFORE` und `CANCEL_BEFORE`.
+- Die drei Tests der Platzhalter in `tests/api/test_session_changes.py` ersetzt durch einen, der prüft, dass die
+  App BWL 2s vier Funktionen mit denselben Argumenten fragt und ihre Antwort nimmt; der Teil zum Platzhalter
+  von `setup_status` im Test zu `moved_at` ist weg. Docstrings, Testplan und `docs/plan-cs1.md` nachgeführt.
+- Der Platzhalter von BWL 1 (`find_partners`) bleibt.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenprobe (3 Mutanten): `agreed_by_both` wieder in der App entschieden, `can_move` wieder eigene Regel, 24 h
+  wieder als Kopie: jedes Mal rot.
+- Ganze Suite gegen eine eigene Postgres-Datenbank mit Coverage: 1486 passed (3 Tests weg, 1 neu), 95.9 %;
+  `alembic check`; ruff.
+
+**Fehler / Debugging:** Beim Ersetzen der alten Tests hat das Skript bei der ersten von zwei gleichen Zeilen
+geschnitten, ein Rest des alten Tests blieb stehen; ruff meldete die unbekannten Namen, Rest von Hand entfernt.
