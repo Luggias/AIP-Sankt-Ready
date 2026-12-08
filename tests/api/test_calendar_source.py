@@ -1195,3 +1195,38 @@ def test_60_the_tick_reads_the_first_calendar_of_everyone_before_anyones_second(
     counts = jobs.sync_calendars(db, later)
     assert order == [rows[0].id, rows[3].id, rows[1].id]
     assert counts == {"calendars_synced": 3, "calendars_postponed": 1}
+
+
+def test_the_week_shows_the_busy_times_merged_and_the_own_sessions(booked, server):  # noqa: F811
+    """Feedback of Lukas (8.12.2026): the calendar page shows what Sankt Ready read, the seven
+    days from today, so a wrong link shows. Two calendars with the same lecture give one block;
+    the entry of an own session is no busy time (FR-38), the session comes on its own."""
+    anna, ben, booking_id, start = booked
+    noon = (datetime.now(UTC) + timedelta(days=2)).replace(minute=0, second=0, microsecond=0)
+    lecture = (noon, noon + timedelta(hours=2))
+    server.bodies = {
+        UNI: ics_with(lecture, (start, start + timedelta(minutes=60))),
+        WORK: ics_with((noon + timedelta(hours=1), noon + timedelta(hours=3))),
+    }
+    assert (
+        connect(ben, url=UNI, name="Uni").status_code
+        == connect(ben, url=WORK, name="Work").status_code
+        == 201
+    )
+
+    got = ben.get("/api/calendar/week").json()
+    start_of, end_of = (datetime.fromisoformat(got[k]) for k in ("start", "end"))
+    today = datetime.now(UTC).astimezone(busy.ZURICH).date()
+    assert start_of.astimezone(busy.ZURICH).date() == today and end_of - start_of <= timedelta(
+        days=7, hours=1
+    )
+    as_times = [
+        (datetime.fromisoformat(i["start"]), datetime.fromisoformat(i["end"])) for i in got["busy"]
+    ]
+    assert as_times == [(noon, noon + timedelta(hours=3))]
+    sessions = [datetime.fromisoformat(i["start"]) for i in got["sessions"]]
+    assert sessions == ([start] if start < end_of else [])
+
+    # only one's own: Anna has no calendar, and sees her session but not Ben's busy times
+    mine = anna.get("/api/calendar/week").json()
+    assert mine["busy"] == [] and len(mine["sessions"]) == len(got["sessions"])

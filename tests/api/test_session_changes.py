@@ -345,7 +345,8 @@ def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
     (mail,) = outbox.mails
     assert mail.to == BEN
     assert mail.subject == "Anna Muster declined your proposal for your mock interview"
-    assert "The session stays\nas it is" in mail.text and f"/sessions/{booking_id}" in mail.text
+    assert "The session stays as it is" in " ".join(mail.text.split())  # wherever the line breaks
+    assert f"/sessions/{booking_id}" in mail.text
     assert accept(anna, booking_id, proposal).status_code == 409
 
     proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]

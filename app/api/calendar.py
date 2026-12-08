@@ -174,6 +174,22 @@ class InvitationsIn(BaseModel):
     invitations: bool
 
 
+class IntervalOut(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class WeekOut(BaseModel):
+    """What Sankt Ready reads from the student's calendars (feedback of Lukas, 8.12.2026): the
+    seven days from today, midnight in Zurich, as times only (FR-32 stores nothing else)."""
+
+    start: datetime
+    end: datetime
+    # over all calendars, merged; the entries of the own sessions left out (FR-38)
+    busy: list[IntervalOut]
+    sessions: list[IntervalOut]  # the student's active sessions, as booker or as owner
+
+
 def _settings(db, student_id: int) -> CalendarSettings:
     """The student's settings, created on first use. Two requests at the same moment (a double
     click on "Create my calendar link") both found none; the second insert failed with a 500
@@ -531,6 +547,34 @@ def proposals(user: CurrentUser, db: DbSession) -> list[ProposalOut]:
         )
         for s in starts
     ]
+
+
+def _merged(intervals: list[busy.Interval]) -> list[busy.Interval]:
+    """Overlapping or touching busy times as one: two calendars often hold the same lecture."""
+    merged: list[busy.Interval] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+@router.get("/calendar/week")
+def week(user: CurrentUser, db: DbSession) -> WeekOut:
+    """The week view of the calendar page: the busy times read and the own sessions, so the
+    student sees whether the calendar was read right. Only the student's own data."""
+    today = utcnow().astimezone(busy.ZURICH).date()
+    start = datetime.combine(today, time(), tzinfo=busy.ZURICH)
+    end = datetime.combine(today + timedelta(days=7), time(), tzinfo=busy.ZURICH)  # DST-proof
+    sessions = [i for i in busy.own_sessions(db, user.id, start, end) if i[1] > start]
+    taken = _merged(busy.busy_of(db, user.id, start, end))
+    return WeekOut(
+        start=start,
+        end=end,
+        busy=[IntervalOut(start=s, end=e) for s, e in taken],
+        sessions=[IntervalOut(start=s, end=e) for s, e in sorted(sessions)],
+    )
 
 
 Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{20,100}$")]
