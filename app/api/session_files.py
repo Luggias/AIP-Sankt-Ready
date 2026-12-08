@@ -2,13 +2,15 @@
 
 Only the two students of an active booking reach these routes; everyone else gets 404, like every
 other route of a session (setup.active_session). The upload is the PDF itself as the body, like
-the CV (app/api/cv.py): one file per request, no multipart dependency. Its name comes in the query.
+the CV (app/api/cv.py): one file per request, no multipart dependency. Its name comes URL-encoded
+in the header X-File-Name, not in the query: uvicorn logs the path with the query, and the name of
+a CV is often the student's own (review of PR #71 by CS 1).
 """
 
 import hashlib
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, undefer
 from starlette.concurrency import run_in_threadpool
@@ -26,8 +28,12 @@ router = APIRouter(tags=["session files"], route_class=ReleasingRoute)
 TOO_LARGE = "A file may be at most 5 MB."
 NOT_PDF = "Only PDF files can be added."
 CLOSED = "Files can be added until the session is over."
-FULL = f"A session can have at most {rules.MAX_FILES} files. Delete one first."
+FULL = f"You can add at most {rules.MAX_FILES} files to a session. Delete one of yours first."
 TOO_MANY = f"You can add at most {rules.UPLOADS_PER_DAY} files a day. Try again tomorrow."
+MINE_FULL = (
+    f"Your files take up {rules.BYTES_PER_STUDENT // (1024 * 1024)} MB, the most one person can "
+    "have. Delete one, or wait until the files of a past session are deleted."
+)
 NO_SPACE = "There is no room for more files right now. Try again in a few days."
 NOT_YOURS = "You can only delete files you added."
 FILE_NOT_FOUND = "File not found."
@@ -90,12 +96,15 @@ def _store(
 ) -> SessionFilesOut:
     """Under the lock of the booking row: two uploads at the same moment cannot both take the
     third place, and a cancellation (which locks it too) cannot pass between check and insert.
-    The total is not locked across sessions: at worst a few files of 5 MB over TOTAL_BYTES."""
+    The sums over sessions (a student's, all) are not locked across sessions: at worst a few
+    files of 5 MB over BYTES_PER_STUDENT or TOTAL_BYTES."""
     booking, slot = active_session(db, booking_id, user_id, lock=True)
     if not rules.uploads_open(booking, slot, utcnow()):  # it may have ended while reading
         raise HTTPException(status.HTTP_409_CONFLICT, CLOSED)
-    if rules.count(db, booking_id) >= rules.MAX_FILES:
+    if rules.count(db, booking_id, user_id) >= rules.MAX_FILES:
         raise HTTPException(status.HTTP_409_CONFLICT, FULL)
+    if rules.bytes_of(db, user_id) + len(content) > rules.BYTES_PER_STUDENT:
+        raise HTTPException(status.HTTP_409_CONFLICT, MINE_FULL)
     if rules.total_bytes(db) + len(content) > rules.TOTAL_BYTES:
         raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, NO_SPACE)
     db.add(
@@ -118,8 +127,9 @@ async def upload_file(
     request: Request,
     user: CurrentUser,
     db: DbSession,
-    name: str = Query("", max_length=1000),
+    x_file_name: str = Header("", max_length=1000),
 ) -> SessionFilesOut:
+    name = unquote(x_file_name)
     # The database work in threads (like the CV): the session is synchronous, and in the event
     # loop every other request would wait for it.
     await run_in_threadpool(_may_upload, db, booking_id, user.id)

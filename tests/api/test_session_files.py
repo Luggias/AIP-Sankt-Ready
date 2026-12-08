@@ -1,10 +1,11 @@
 """#55 (CS 2): PDFs for the preparation of a session. Only the two students of an active booking
-reach them (404 for everyone else); up to 3 per session, 5 MB each, 20 uploads a day per student
-and 2 GB in all; uploads until the session is over; deleted 7 days after it, at once with a
-cancellation."""
+reach them (404 for everyone else); up to 3 per student and session, 5 MB each, 20 uploads a day
+and 50 MB per student, 2 GB in all; uploads until the session is over; deleted 7 days after it, at
+once with a cancellation."""
 
 import hashlib
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,9 +34,8 @@ def upcoming(anna: TestClient, ben: TestClient, hours: int = 72) -> int:
 def upload(client: TestClient, booking_id: int, content: bytes = PDF, name: str = "case.pdf"):
     return client.post(
         f"/api/bookings/{booking_id}/files",
-        params={"name": name},
         content=content,
-        headers={"Content-Type": "application/pdf"},
+        headers={"Content-Type": "application/pdf", "X-File-Name": quote(name)},
     )
 
 
@@ -88,7 +88,8 @@ def test_55_nobody_else_reaches_the_files(pair, outbox: Outbox):
     assert carla.get(f"/api/bookings/{other}/files/{file_id}").status_code == 404
 
 
-def test_55_only_pdfs_up_to_5_mb_and_three_per_session(pair):
+def test_55_only_pdfs_up_to_5_mb_and_three_each_per_session(pair):
+    """Three places each (review of PR #71 by CS 1): Ben's three leave Anna hers."""
     anna, ben, *_ = pair
     booking = upcoming(anna, ben)
     html = upload(ben, booking, b"<html><script>alert(1)</script></html>", name="cv.pdf")
@@ -97,10 +98,36 @@ def test_55_only_pdfs_up_to_5_mb_and_three_per_session(pair):
     assert (big.status_code, big.json()["detail"]) == (413, api.TOO_LARGE)
     late_header = upload(ben, booking, b" " * 1000 + PDF)  # readers accept it within 1024 bytes
     assert late_header.status_code == 201
-    assert upload(anna, booking).status_code == 201
     assert upload(ben, booking).status_code == 201
-    fourth = upload(anna, booking)
+    assert upload(ben, booking).status_code == 201
+    fourth = upload(ben, booking)
     assert (fourth.status_code, fourth.json()["detail"]) == (409, api.FULL)
+    for _ in range(rules.MAX_FILES):
+        assert upload(anna, booking).status_code == 201
+    assert upload(anna, booking).json()["detail"] == api.FULL
+
+
+def test_55_at_most_50_mb_per_student_over_all_sessions(pair, monkeypatch):
+    """Review of PR #71 by CS 1: without it, a few accounts with sessions booked 90 days ahead
+    fill the 2 GB for everyone."""
+    anna, ben, *_ = pair
+    first, second = upcoming(anna, ben), upcoming(anna, ben, 96)
+    monkeypatch.setattr(rules, "BYTES_PER_STUDENT", len(PDF) * 2)
+    assert upload(ben, first).status_code == 201
+    assert upload(ben, second).status_code == 201
+    full = upload(ben, first)
+    assert (full.status_code, full.json()["detail"]) == (409, api.MINE_FULL)
+    assert upload(anna, first).status_code == 201  # Anna has her own
+
+
+def test_55_the_name_is_not_in_the_address(pair):
+    """Review of PR #71 by CS 1: uvicorn logs the path with the query (to the logs of Azure), so
+    the name, often the student's own, comes URL-encoded in a header."""
+    anna, ben, *_ = pair
+    booking = upcoming(anna, ben)
+    response = upload(ben, booking, name="CV Anna Müster.pdf")
+    assert response.json()["files"][0]["name"] == "CV Anna Müster.pdf"
+    assert str(response.request.url).endswith(f"/api/bookings/{booking}/files")
 
 
 def test_55_twenty_uploads_a_day_per_student(pair):

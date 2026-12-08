@@ -29,7 +29,8 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
   }, [loaded, hash])
   if (!data) return query.isError ? <FormError>{errorMessage(query.error)}</FormError> : null
 
-  const full = data.files.length >= data.max_files
+  const mine = data.files.filter((f) => f.mine).length
+  const full = mine >= data.max_files // each of the two has their own places
   const maxBytes = data.max_bytes
   const megabytes = Math.round(maxBytes / (1024 * 1024))
 
@@ -108,17 +109,17 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
           busy={upload.isPending}
           compact
           title={upload.isPending ? "Adding the file…" : "Add a PDF"}
-          hint={`Drop it here or click to choose. Up to ${data.max_files} files per session, each at most ${megabytes} MB.`}
+          hint={`Drop it here or click to choose. Up to ${data.max_files} files each, at most ${megabytes} MB per file.`}
           onFile={choose}
         />
       )}
       {data.uploads_open && full && (
         <p className="text-sm text-muted-foreground">
-          {data.max_files} of {data.max_files} files. Delete one of yours to add another.
+          You added {data.max_files} files, the most per person. Delete one to add another.
         </p>
       )}
       {!data.uploads_open && data.files.length === 0 && (
-        <p className="text-sm text-muted-foreground">No files were added to this session.</p>
+        <p className="text-sm text-muted-foreground">No files. Files are deleted 7 days after the session.</p>
       )}
       <FormError>{error}</FormError>
     </section>

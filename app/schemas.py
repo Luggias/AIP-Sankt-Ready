@@ -771,7 +771,7 @@ class SessionFileOut(BaseModel):
 class SessionFilesOut(BaseModel):
     files: list[SessionFileOut]
     uploads_open: bool  # until the session is over (also ended early, #54)
-    max_files: int
+    max_files: int  # per student: each of the two has their own places
     max_bytes: int
 
 

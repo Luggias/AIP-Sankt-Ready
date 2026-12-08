@@ -14,7 +14,7 @@ export type SessionFile = {
 export type SessionFiles = {
   files: SessionFile[]
   uploads_open: boolean // until the session is over, also when ended early (#54)
-  max_files: number
+  max_files: number // per person: each of the two has their own places
   max_bytes: number
 }
 
@@ -40,12 +40,15 @@ function useFilesChange<T>(bookingId: number, request: (input: T) => Promise<Ses
   })
 }
 
-/** The body is the PDF itself, like the CV; the name goes in the query and the server cleans it. */
+/**
+ * The body is the PDF itself, like the CV. The name goes URL-encoded in a header, not in the query: the server logs
+ * the path with the query, and a CV's name is often the student's own. The server cleans it.
+ */
 export const useUploadFile = (bookingId: number) =>
   useFilesChange(bookingId, (file: File) =>
-    api<SessionFiles>(`/bookings/${bookingId}/files?${new URLSearchParams({ name: file.name })}`, {
+    api<SessionFiles>(`/bookings/${bookingId}/files`, {
       method: "POST",
-      headers: { "Content-Type": "application/pdf" },
+      headers: { "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name) },
       body: file,
     }),
   )

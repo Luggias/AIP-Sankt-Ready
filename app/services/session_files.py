@@ -1,9 +1,11 @@
 """PDFs for the preparation of a session (#55, CS 2): the rules, apart from the routes.
 
-- Up to MAX_FILES per session, each at most MAX_BYTES; uploads from the booking until the session
-  is over, also when one of the two ended it early (#54, decision Lukas 8.12.2026).
-- Per student UPLOADS_PER_DAY, and all files together at most TOTAL_BYTES: the database has a
-  fixed 32 GiB (docs/runbook.md).
+- Up to MAX_FILES per student and session, so one cannot take the other's places (review of
+  PR #71 by CS 1; decision Lukas 8.12.2026), each at most MAX_BYTES; uploads from the booking
+  until the session is over, also when one of the two ended it early (#54, decision Lukas).
+- Per student UPLOADS_PER_DAY and at most BYTES_PER_STUDENT over all their sessions (review of
+  PR #71: without it, a few accounts with sessions booked 90 days ahead fill TOTAL_BYTES), and
+  all files together at most TOTAL_BYTES: the database has a fixed 32 GiB (docs/runbook.md).
 - Deleted KEEP after the end of the session (the tick, as long as the window to rate), at once
   with a cancellation (``drop``), and with the booking or the account (CASCADE).
 """
@@ -18,9 +20,10 @@ from sqlalchemy.orm import Session
 from app.models import Booking, BookingStatus, SessionFile, Slot
 from domain.ratings_blacklist import RATING_WINDOW
 
-MAX_FILES = 3
+MAX_FILES = 3  # per student and session
 MAX_BYTES = 5 * 1024 * 1024
 UPLOADS_PER_DAY = 20  # app/services/rate_limit.session_files_by_student
+BYTES_PER_STUDENT = 50 * 1024 * 1024  # 10 full files (decision Lukas 8.12.2026)
 TOTAL_BYTES = 2 * 1024**3
 KEEP = RATING_WINDOW  # 7 days after the end
 NAME_LENGTH = 100
@@ -54,9 +57,21 @@ def uploads_open(booking: Booking, slot: Slot, now: datetime) -> bool:
     return now < session_end(booking, slot)
 
 
-def count(db: Session, booking_id: int) -> int:
+def count(db: Session, booking_id: int, uploader_id: int) -> int:
+    """The files this student added to this session."""
     return db.scalar(
-        select(func.count()).select_from(SessionFile).where(SessionFile.booking_id == booking_id)
+        select(func.count())
+        .select_from(SessionFile)
+        .where(SessionFile.booking_id == booking_id, SessionFile.uploader_id == uploader_id)
+    )
+
+
+def bytes_of(db: Session, uploader_id: int) -> int:
+    """All the files this student added, over all sessions."""
+    return db.scalar(
+        select(func.coalesce(func.sum(SessionFile.size), 0)).where(
+            SessionFile.uploader_id == uploader_id
+        )
     )
 
 

@@ -213,8 +213,10 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 ### D: PDFs zu Sessions · Branch `cs2/session-files` · #55 (Weekly 2.12.2026)
 - [x] Tabelle `session_files` (`bytea`), `POST`/`GET /api/bookings/{id}/files`, `GET`/`DELETE …/files/{file_id}`;
   nur die zwei Personen einer aktiven Buchung (sonst 404), Body ist das PDF selbst wie beim CV
-- [x] Bis 3 PDFs pro Session, je 5 MB; 20 Uploads pro Person und Tag, 2 GB für alle Dateien zusammen; Hochladen bis
-  zum Ende der Session, auch wenn sie vorzeitig beendet wurde (Entscheid Lukas, 8.12.2026)
+- [x] Bis 3 PDFs pro Person und Session, je 5 MB; 20 Uploads und höchstens 50 MB pro Person, 2 GB für alle Dateien
+  zusammen; Hochladen bis zum Ende der Session, auch wenn sie vorzeitig beendet wurde (Entscheid Lukas, 8.12.2026)
+- [x] Review von PR #71 (CS 1): Plätze und 50 MB pro Person, Name im Header statt in der Adresse (Zugriffslog),
+  Text ohne Dateien nach dem Löschen; offen: Migration nach #70 an `a7d3f9c1e5b2` hängen
 - [x] Gelöscht 7 Tage nach der Session (Tick), sofort bei jeder der vier Absagen (FR-10, FR-12, FR-29, #54)
 - [x] Abschnitt «Files» auf der Session-Seite (eigener Abschnitt, nicht im Setup-Formular, das beim Start schliesst),
   in der Overview leise «2 files from Ben» mit Link (Entscheid Lukas); Threat Model: Asset, drei Bedrohungen, A14–A16
