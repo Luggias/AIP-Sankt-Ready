@@ -518,6 +518,55 @@ def test_53_old_ratings_keep_their_performance_and_new_ones_have_a_decimal(monke
         assert [tuple(row) for row in got] == [("Old", 4), ("New", 4)]
 
 
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_57_bookings_from_before_never_moved_and_a_move_keeps_when(monkeypatch):
+    """#57: bookings.moved_at is NULL for the bookings from before, so FR-12 counts from the
+    booking as until now, and keeps the time of a move. Down again, the column is gone and the
+    bookings stay."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "a7d3f9c1e5b2")
+        start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
+        with in_schema.begin() as db:
+            anna, ben = db.scalars(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES "
+                    "('anna@student.unisg.ch', 'x'), ('ben@student.unisg.ch', 'x') RETURNING id"
+                )
+            ).all()
+            slot = db.scalar(
+                text(
+                    "INSERT INTO slots (owner_id, start, duration_minutes, format, online) "
+                    "VALUES (:anna, :start, 60, 'technical', true) RETURNING id"
+                ),
+                {"anna": anna, "start": start},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO bookings (slot_id, booker_id, status) "
+                    "VALUES (:slot, :ben, 'active')"
+                ),
+                {"slot": slot, "ben": ben},
+            )
+        command.upgrade(config, "f872c9fc5616")
+        moved = start - timedelta(hours=20)
+        with in_schema.begin() as db:
+            assert db.scalar(text("SELECT moved_at FROM bookings")) is None
+            db.execute(text("UPDATE bookings SET moved_at = :moved"), {"moved": moved})
+        with in_schema.connect() as db:
+            assert db.scalar(text("SELECT moved_at FROM bookings")) == moved
+
+        command.downgrade(config, "a7d3f9c1e5b2")
+        with in_schema.connect() as db:
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'bookings'"
+                )
+            ).all()
+            assert db.scalar(text("SELECT count(*) FROM bookings")) == 1
+        assert "moved_at" not in columns
+
+
 @contextmanager
 def own_schema(monkeypatch) -> Iterator[tuple[Config, Engine]]:
     """A schema of its own for the test of one migration, so the schema of the other tests stays

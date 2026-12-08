@@ -17,6 +17,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app import repositories
 from app.api import session_changes, setup
 from app.config import get_settings
 from app.main import app
@@ -242,6 +243,94 @@ def test_the_fr12_deadline_and_the_reminders_count_from_the_new_start(
     assert jobs.setup_deadlines(db, later - timedelta(hours=47), outbox)["setup_reminders"] == 1
     assert email._when(later) in outbox.mails[0].text  # the reminder names the new time
     assert jobs.setup_deadlines(db, later - timedelta(hours=23), outbox)["setup_cancellations"] == 1
+
+
+def test_57_moved_to_less_than_24_hours_before_the_new_start_the_setup_has_no_deadline(
+    booked, db: Session, outbox: Outbox, monkeypatch
+):
+    """#57 (BWL 2, #63): FR-12 counts from when the session got its time, the booking or the last
+    accepted new time (bookings.moved_at). Moved 20 h before the new start, BWL 2's rule gives no
+    deadline, like a booking made then: the tick neither reminds nor cancels, and the pages show
+    none. Moved exactly 24 h before, the deadline stays (at the moment of the move)."""
+    anna, ben, booking_id, start = booked
+    assert db.get(m.Booking, booking_id).moved_at is None
+
+    def move(now: datetime, new_start: datetime) -> m.Booking:
+        at(monkeypatch, now)
+        proposal = propose(ben, booking_id, new_start).json()["proposal"]
+        assert accept(anna, booking_id, proposal).status_code == 200
+        db.expire_all()
+        booking = db.get(m.Booking, booking_id)
+        assert booking.moved_at == now
+        return booking
+
+    def decided(now: datetime) -> booking_rules.SetupStatus:
+        """BWL 2's decision as the tick and the rating (repositories) see it."""
+        found = jobs._decide_setup(db, booking_id, now)
+        db.rollback()  # release the lock
+        assert found is not None
+        booking, slot, decision = found
+        domain = repositories.to_domain_booking(db, booking, slot)
+        assert domain.moved_at == booking.moved_at
+        assert rules.setup_status(domain, now) == decision
+        return decision
+
+    moved = start - timedelta(hours=40)
+    sooner = moved + timedelta(hours=20)
+    booking = move(moved, sooner)
+    assert setup_of(anna, booking_id)["agree_by"] is None
+    slot = db.get(m.Slot, booking.slot_id)
+    assert rules.setup_deadline(booking.created_at, slot.start, booking.moved_at) is None
+    tick = sooner - timedelta(hours=1)  # past 24 h before the new start
+    assert decided(tick) == booking_rules.SetupStatus.PENDING  # without moved_at: CANCEL
+    assert jobs.setup_deadlines(db, tick, outbox) == {
+        "setup_reminders": 0,
+        "setup_reminders_to_owner_only": 0,
+        "setup_cancellations": 0,
+    }
+    assert db.get(m.Booking, booking_id).status == m.BookingStatus.ACTIVE
+
+    again = moved + timedelta(hours=1)
+    exactly = again + rules.CANCEL_BEFORE
+    booking = move(again, exactly)
+    slot = db.get(m.Slot, booking.slot_id)
+    assert rules.setup_deadline(booking.created_at, slot.start, booking.moved_at) == again
+    assert decided(exactly - timedelta(hours=1)) == booking_rules.SetupStatus.CANCEL
+
+
+@pytest.mark.parametrize(
+    ("booked", "moved", "deadline"),
+    [
+        (72, None, True),  # booked three days ahead, never moved
+        (20, None, False),  # booked shortly before (Session 2)
+        (72, 20, False),  # moved to 20 h before the new start (#57)
+        (72, 24, True),  # moved exactly 24 h before: the deadline stays
+        (73, 72, True),  # booked shortly before the old start, moved three days ahead
+    ],
+)
+def test_57_the_pages_show_the_deadline_of_bwl_2s_rule(
+    booked: int, moved: int | None, deadline: bool, monkeypatch
+):
+    """rules.setup_deadline (the pages and mails) and BWL 2's setup_status (the tick) agree on the
+    deadline, also after a move; the stand-in of setup_status in rules.py as well. Hours before
+    the current start."""
+    start = datetime(2026, 12, 20, 13, tzinfo=UTC)
+    booked_at = start - timedelta(hours=booked)
+    moved_at = None if moved is None else start - timedelta(hours=moved)
+    slot = Slot(1, 10, start, timedelta(minutes=60), Format.TECHNICAL, True, True)
+    booking = Booking(1, slot, 20, frozenset(), booked_at, moved_at)
+    late = start - timedelta(hours=1)
+    status = booking_rules.SetupStatus.CANCEL if deadline else booking_rules.SetupStatus.PENDING
+
+    shown = rules.setup_deadline(booked_at, start, moved_at)
+    assert shown == (start - rules.CANCEL_BEFORE if deadline else None)
+    assert booking_rules.setup_status(booking, late) == status
+
+    def unfinished(booking, now):
+        raise NotImplementedError
+
+    monkeypatch.setattr(booking_rules, "setup_status", unfinished)
+    assert rules.setup_status(booking, late) == status
 
 
 def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(

@@ -183,7 +183,7 @@ REMIND_AT_LEAST = timedelta(hours=12)
 def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     """FR-12 (BWL 2): confirmed once both agreed; otherwise remind from 48 h and cancel from 24 h
     before the start. Bookings made less than 24 h before the start have no deadline
-    (Session 2, 24.11.2026)."""
+    (Session 2, 24.11.2026), nor sessions moved then (#57)."""
     try:
         return booking_rules.setup_status(booking, now)
     except NotImplementedError:
@@ -191,7 +191,7 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     start = booking.slot.start
     if {booking.booker_id, booking.slot.owner_id} <= booking.agreed:
         return SetupStatus.CONFIRMED
-    if booking.booked_at > start - CANCEL_BEFORE:
+    if time_fixed(booking.booked_at, booking.moved_at) > start - CANCEL_BEFORE:
         return SetupStatus.PENDING
     if now >= start - CANCEL_BEFORE:
         return SetupStatus.CANCEL
@@ -200,12 +200,20 @@ def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     return SetupStatus.PENDING
 
 
-def setup_deadline(booked_at: datetime, start: datetime) -> datetime | None:
+def setup_deadline(
+    booked_at: datetime, start: datetime, moved_at: datetime | None = None
+) -> datetime | None:
     """FR-12 for the pages (review of PR #8): when both must have agreed to the setup, or None for
-    a booking made less than 24 h before the start. The same rule as setup_status above; if BWL 2
-    changes the deadline there, change it here too."""
+    a booking made, or a session last moved (#57), less than 24 h before the start. The same rule
+    as setup_status above; if BWL 2 changes the deadline there, change it here too."""
     deadline = start - CANCEL_BEFORE
-    return deadline if booked_at <= deadline else None
+    return deadline if time_fixed(booked_at, moved_at) <= deadline else None
+
+
+def time_fixed(booked_at: datetime, moved_at: datetime | None) -> datetime:
+    """FR-12, #57 (BWL 2's setup_status): when the session got its current time, at the booking
+    or at the last accepted new time (bookings.moved_at), whichever is later."""
+    return moved_at if moved_at is not None and moved_at > booked_at else booked_at
 
 
 LATE_CANCEL = timedelta(hours=24)  # FR-10

@@ -21,9 +21,11 @@ Proposals [CS 1]:
   were for (blacklist page, NFR-4; review of #61 by CS 2). A Teams meeting stays at the old
   time; the mail says so, like a cancellation does. The
   reminders follow: FR-9's reminder and FR-12's reminder and deadline count from the new start
-  (the deadline's mails paid ahead for the old one are given back). The setup and its agreements
-  stay: the time is not part of it. Tokens got for the call at the old time no longer count as a
-  join (A12), and an open change to the frozen setup lapses (review of #62 by CS 2).
+  (the deadline's mails paid ahead for the old one are given back). Moved to less than 24 h
+  before the new start, the setup has no deadline, like a booking made then (#57,
+  ``bookings.moved_at``). The setup and its agreements stay: the time is not part of it. Tokens
+  got for the call at the old time no longer count as a join (A12), and an open change to the
+  frozen setup lapses (review of #62 by CS 2).
 * An agreed cancellation cancels like FR-10, but without a point (BWL 2's cancellation_points with
   ``agreed_by_both``), also less than 24 h before the start. Who proposed it counts as the one who
   cancelled: the booker, and the slot is open again; the owner, and it is withdrawn. The normal
@@ -140,6 +142,7 @@ def _check_move(
         booker_id=booking.booker_id,
         agreed=frozenset(),
         booked_at=booking.created_at,
+        moved_at=booking.moved_at,
     )
     if not rules.can_move(moving, start, suspended, now):
         raise HTTPException(CONFLICT, "This session cannot move to that time.")
@@ -278,6 +281,9 @@ def _move(
         booking.slot_id = slot.id
         old.deleted_at = now  # nobody books the old time again: the owner moved away from it
     # The reminders follow the new time: FR-12 reminds and decides again, FR-9 reminds again.
+    # FR-12 counts from now (#57, BWL 2's setup_status): moved to less than 24 h before the new
+    # start, the setup has no deadline, like a booking made then.
+    booking.moved_at = now
     booking.setup_reminded_at = None
     booking.reminded_at = None
     # A12 (review of #62 by CS 2): a token for the old time is no join to the new one (else it
