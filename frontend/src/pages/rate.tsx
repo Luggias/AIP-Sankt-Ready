@@ -20,7 +20,7 @@ import {
   useRate,
   useSubSheet,
 } from "@/lib/ratings"
-import { firstName, label, trackLabel, useOverview } from "@/lib/slots"
+import { atStart, firstName, label, trackLabel, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 const LEVELS = ["1", "2", "3", "4", "5"] as const
@@ -68,7 +68,7 @@ export function RatePage() {
           </div>
           <RatingForm
             bookingId={session.id}
-            partner={session.partner.deleted ? "Your partner" : firstName(session.partner.name)}
+            partner={firstName(session.partner.name)}
             format={session.format}
             partnerTracks={session.partner.tracks as Track[]}
             sessionTrack={session.track}
@@ -187,7 +187,7 @@ function RatingForm({
           className="mt-1"
         />
         <span className="grid gap-1">
-          <span className="font-medium">{partner} did not show up</span>
+          <span className="font-medium">{atStart(partner)} did not show up</span>
           <span className="text-sm text-muted-foreground">
             {noShowFrom === null
               ? (noShowRefusal ??
@@ -196,7 +196,7 @@ function RatingForm({
                 ? `Possible from ${formatMoment(noShowFrom)}, 15 minutes after the start.`
                 : partnerDeleted
                   ? "Your partner deleted their account: only a no-show can still be reported. The points stay with their address."
-                : `${partner} gets 2 blacklist points; there are no scores or feedback.`}
+                : `${atStart(partner)} gets 2 blacklist points; there are no scores or feedback.`}
           </span>
         </span>
       </label>
@@ -225,7 +225,7 @@ function RatingForm({
           )}
           {sheet && !fit && tracks.length === 0 && (
             <p className="text-sm text-destructive">
-              {partner} no longer prepares for a track this session has a feedback sheet for, so it cannot be rated
+              {atStart(partner)} no longer prepares for a track this session has a feedback sheet for, so it cannot be rated
               with scores. You can still report a no-show if it applies.
             </p>
           )}
@@ -274,7 +274,7 @@ function RatingForm({
           <div role="alert" className="grid gap-3 rounded-2xl bg-destructive/10 px-5 py-4 text-destructive">
             <p className="font-medium">Report {partner} as a no-show?</p>
             <p className="text-sm">
-              {partner} gets 2 blacklist points. This cannot be changed or taken back. If you both report each other,
+              {atStart(partner)} gets 2 blacklist points. This cannot be changed or taken back. If you both report each other,
               each of you has one such case in 120 days that does not count.
             </p>
             <span className="flex flex-wrap gap-2">
@@ -289,7 +289,7 @@ function RatingForm({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">
-              A rating cannot be changed or deleted once it is sent. {partner} sees it with the session, so it is not
+              A rating cannot be changed or deleted once it is sent. {atStart(partner)} sees it with the session, so it is not
               anonymous, after rating you too, or 7 days after the session.
             </p>
             <span>
@@ -387,7 +387,7 @@ function FeedbackSheet({
       {tracks.length > 1 && (
         <Choices
           legend="For which track"
-          hint={`${partner} prepares for more than one, and the criteria differ. Choose one to see them.`}
+          hint={`${atStart(partner)} prepares for more than one, and the criteria differ. Choose one to see them.`}
           options={tracks.map((t) => ({ value: t, label: trackLabel(t, otherTrack) }))}
           multiple={false}
           value={track ? [track] : []}

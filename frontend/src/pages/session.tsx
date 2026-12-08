@@ -19,6 +19,7 @@ import { errorMessage, useMe } from "@/lib/auth"
 import { DatePicker, TimeInput } from "@/components/date-time"
 import { CALL_LABEL, callPhase, useNow } from "@/lib/call"
 import {
+  atStart,
   firstName,
   type Setup,
   type SetupFields,
@@ -152,7 +153,7 @@ function Status({ setup, dirty }: { setup: Setup; dirty: boolean }) {
 
   let text: string
   if (both) text = "You both agreed on this setup."
-  else if (setup.agreed_by_partner) text = `${partner} proposed this setup. Check it and agree, or change it.`
+  else if (setup.agreed_by_partner) text = `${atStart(partner)} proposed this setup. Check it and agree, or change it.`
   else if (setup.agreed_by_me) text = `Waiting for ${partner} to agree.`
   else if (setup.proposed) text = "The setup still needs a meeting link or a place. Then both agree."
   else text = `Agree on the setup with ${partner}: propose one below.`
@@ -335,7 +336,7 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
       {overtaken && (
         <div role="alert" className="grid justify-items-start gap-2 rounded-2xl bg-muted px-5 py-4 text-sm">
           <p>
-            {partner} changed the setup in the meantime. Where {partner}&apos;s version differs from your edits:
+            {atStart(partner)} changed the setup in the meantime. Where {partner}&apos;s version differs from your edits:
           </p>
           <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
             {differences(toSetup(fields), setup).map(([label, value]) => (
@@ -467,7 +468,7 @@ function SetupForm({ setup, onDirty }: { setup: Setup; onDirty: (dirty: boolean)
                 }`
               : setup.proposed && setup.agreed_by_partner
                 ? `Changes ask ${partner} to agree again.`
-                : `${partner} sees the setup in their overview and agrees to it.`}
+                : `${atStart(partner)} sees the setup in their overview and agrees to it.`}
         </p>
       </div>
     </form>
@@ -603,7 +604,7 @@ function ProposalStatus({ setup }: { setup: Setup }) {
 
   return (
     <div role="status" className="grid gap-3 rounded-2xl bg-accent px-5 py-4 text-sm text-accent-foreground">
-      <p className="font-medium">{proposal.by_me ? `You proposed ${what}.` : `${partner} proposes ${what}.`}</p>
+      <p className="font-medium">{proposal.by_me ? `You proposed ${what}.` : `${atStart(partner)} proposes ${what}.`}</p>
       <p>
         {proposal.by_me ? `Waiting for ${partner}. ` : "Nothing changes unless you accept. "}
         Open until {formatMoment(proposal.expires_at)}.
@@ -634,7 +635,7 @@ function ProposalStatus({ setup }: { setup: Setup }) {
                   <AlertDialogDescription>
                     {points === 0
                       ? "You both agree, so nobody gets a blacklist point."
-                      : `${partner} gets ${pointsOf(points)} for it, as the one who proposed it; you get none.`}
+                      : `${atStart(partner)} gets ${pointsOf(points)} for it, as the one who proposed it; you get none.`}
                     {setup.role === "owner" && " Your slot becomes free for others again."}
                   </AlertDialogDescription>
                   <FormError>{accept.isError && errorMessage(accept.error)}</FormError>
@@ -684,7 +685,7 @@ function SetupProposalStatus({ setup, onGone }: { setup: Setup; onGone: (message
   return (
     <div role="status" className="grid gap-3 rounded-2xl bg-accent px-5 py-4 text-sm text-accent-foreground">
       <p className="font-medium">
-        {change.by_me ? "You proposed a change to the setup:" : `${partner} proposes a change to the setup:`}
+        {change.by_me ? "You proposed a change to the setup:" : `${atStart(partner)} proposes a change to the setup:`}
       </p>
       <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr]">
         {differences(setup, change).map(([label, value]) => (
@@ -760,7 +761,7 @@ function ChangeSession({ setup }: { setup: Setup }) {
           Move or cancel together
         </h2>
         <p className="text-muted-foreground">
-          {partner} gets an e-mail and accepts or declines here. Until then nothing changes.{replaces}
+          {atStart(partner)} gets an e-mail and accepts or declines here. Until then nothing changes.{replaces}
         </p>
       </div>
       <form onSubmit={submit} className="grid max-w-md gap-3" aria-label="Propose a new time">
@@ -795,7 +796,7 @@ function ChangeSession({ setup }: { setup: Setup }) {
       <FormError>{propose.isError && errorMessage(propose.error)}</FormError>
       {sent && (
         <p role="status" className="text-success">
-          {sent === "time" ? "New time proposed." : "Cancellation proposed."} {partner} gets an e-mail.
+          {sent === "time" ? "New time proposed." : "Cancellation proposed."} {atStart(partner)} gets an e-mail.
         </p>
       )}
     </section>

@@ -9,6 +9,8 @@ import type { ReceivedRating, Scores } from "@/lib/ratings"
 /** #52: the name the server gives a deleted account; in a sentence it is «your partner». */
 export const DELETED_NAME = "Deleted account"
 export const firstName = (name: string) => (name === DELETED_NAME ? "your partner" : name.split(" ")[0])
+/** At the start of a sentence: «Your partner» for a deleted account, a name as it is (review of #73 by CS 1). */
+export const atStart = (partner: string) => partner.charAt(0).toUpperCase() + partner.slice(1)
 
 export interface Person {
   id: number

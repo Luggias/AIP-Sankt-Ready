@@ -35,7 +35,8 @@ class KeptPoints(Base):
     One row per deleted account: an address deleted twice has two, and all of them go to the next
     account of that address (security review of #52: with one row per address, a second deletion
     failed with 500, and points of the account in between got lost). The tick deletes the rows of
-    an address once nothing of them can count any more."""
+    an address once nothing of them can count any more and no account of the address lives (the
+    blacklist page of the new one names old partners through them, review of #73 by CS 1)."""
 
     __tablename__ = "kept_points"
 

@@ -9,13 +9,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app import repositories
 from app.api import profile as api
 from app.api.ratings import PARTNER_DELETED
 from app.main import app
 from app.services import accounts, jobs, rate_limit, rules
 from domain.ratings_blacklist import POINTS_EXPIRY, RATING_WINDOW
 from tests.api.conftest import PASSWORD, Outbox, sign_up
-from tests.api.test_ratings import BEN, GOOD, rate, session
+from tests.api.test_ratings import BEN, GOOD, overview_entry, rate, session
 from tests.api.test_ratings import pair as pair  # noqa: F401  (fixture)
 from tests.api.test_session_files import upload
 from tests.api.test_suspension import book_and_cancel_late, publish
@@ -82,6 +83,24 @@ def test_52_a_coming_session_is_cancelled_with_the_mail(pair, db: Session, outbo
     assert ben.get("/api/overview").json()["upcoming"] == []
 
 
+def test_52_a_session_that_keeps_coming_is_409_not_an_erased_account(
+    pair, db: Session, monkeypatch
+):
+    """Review of #73 by CS 1: after five rounds erase ran anyway, and a session booked in the last
+    one stayed active with an account without address. The free slots go first now, and a session
+    still coming after five rounds is 409 (here: the cancellation never goes through)."""
+    anna, ben, anna_id, _ = pair
+    free = publish(anna, 96)
+    booking = ben.post("/api/bookings", json={"slot_id": publish(anna, 72)}).json()["id"]
+    monkeypatch.setattr(api.bookings, "cancel", lambda *args: None)
+    refused = delete(anna)
+    assert (refused.status_code, refused.json()["detail"]) == (409, api.STILL_BOOKING)
+    db.expire_all()
+    assert db.get(m.User, anna_id).email == ANNA and db.get(m.Profile, anna_id) is not None
+    assert db.get(m.Booking, booking).status == m.BookingStatus.ACTIVE
+    assert db.get(m.Slot, free).deleted_at is not None  # withdrawn before the rounds
+
+
 def test_52_the_partner_keeps_history_and_scores(pair, db: Session):
     """Ben's past session stays, as «Deleted account»; Anna's ratings of Ben still count in his
     scores (FR-15), and Ben's ratings of Anna are gone."""
@@ -123,6 +142,26 @@ def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
     assert count(db, m.KeptPoints) == 1  # kept: the session was within the window
 
 
+def test_52_a_rating_by_a_deleted_account_stays_hidden_until_the_no_show_or_7_days(
+    pair, db: Session
+):
+    """Review of #73 by CS 1 (FR-16): Anna rates Ben badly and deletes. Revealed at once, Ben
+    could read it and then report her as a no-show, knowing the rating. It stays hidden until his
+    report (the answer that is still possible) or the end of the 7 days, as for every rating."""
+    anna, ben, _, ben_id = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    bad = {**GOOD, "punctuality": 1, "feedback": "Came unprepared."}
+    assert rate(anna, booking, **bad).status_code == 201
+    assert delete(anna).status_code == 204
+    assert overview_entry(ben, booking)["received"] is None
+    later = datetime.now(UTC) + RATING_WINDOW + timedelta(hours=1)
+    assert repositories.ratings_received(db, {ben_id}, datetime.now(UTC))[ben_id] == []
+    assert len(repositories.ratings_received(db, {ben_id}, later)[ben_id]) == 1
+
+    assert rate(ben, booking, no_show=True).status_code == 201  # his answer: now it shows
+    assert overview_entry(ben, booking)["received"]["feedback"] == "Came unprepared."
+
+
 def test_52_no_no_show_after_a_rating(pair, db: Session):
     """Code review of #52: Ben rated the session, Anna deletes; his rating stays as an empty row,
     so he cannot report her as a no-show on top (FR-14)."""
@@ -148,7 +187,8 @@ def test_52_points_come_back_with_the_address_and_go_after_they_expire(
     pair, db: Session, outbox: Outbox
 ):
     """A late cancellation by the deletion itself: 1 point (FR-10), kept as an HMAC of the address.
-    Signing up again in time brings it back; after it expired, the tick forgets the address."""
+    Signing up again in time brings it back. The tick forgets the address once it expired and no
+    account of it lives (decision Lukas 8.12.2026, after the review of #73 by CS 1)."""
     anna, ben, anna_id, _ = pair
     ben.post("/api/bookings", json={"slot_id": publish(anna, 3)})  # in 3 hours: a late cancel
     assert delete(anna).status_code == 204
@@ -162,7 +202,9 @@ def test_52_points_come_back_with_the_address_and_go_after_they_expire(
     assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 0
 
     later = datetime.now(UTC) + POINTS_EXPIRY + RATING_WINDOW
-    assert accounts.drop_kept(db, later) == {"kept_points": 1}
+    assert accounts.drop_kept(db, later) == {"kept_points": 0}  # the new account lives
+    assert delete(again).status_code == 204
+    assert accounts.drop_kept(db, later) == {"kept_points": 1}  # the address, both rows
     assert db.scalar(select(m.KeptPoints)) is None
     assert new_id != anna_id
 
@@ -196,6 +238,60 @@ def test_52_a_no_show_reported_after_signing_up_again_goes_to_the_new_account(
     assert rate(ben, booking, no_show=True).status_code == 201
     assert rules.status_of(db, new_id, datetime.now(UTC)).points == 2
     assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 0
+
+
+def test_52_signed_up_again_the_blacklist_names_the_partner_not_the_old_account(
+    pair, db: Session, outbox: Outbox
+):
+    """Review of #73 by CS 1: Anna has the slot, Ben books, Anna cancels late (1 point), deletes
+    and signs up again. Her blacklist names Ben, not «a deleted account» (her own old one); and a
+    no-show Ben can still report against the old account makes her standing provisional. The
+    tick keeps the old account's row while the new one lives, so this holds after 7 days too."""
+    anna, ben, _, _ = pair
+    late = ben.post("/api/bookings", json={"slot_id": publish(anna, 3)}).json()["id"]
+    assert anna.post(f"/api/bookings/{late}/cancel").json() == {"points": 1}
+    session(db, anna, ben, timedelta(hours=2))  # Ben may report her as a no-show for 7 days
+    assert delete(anna).status_code == 204
+
+    again = TestClient(app)
+    sign_up(again, outbox)
+    got = again.get("/api/blacklist").json()
+    assert [p["partner"] for p in got["history"]] == ["Ben Beispiel"]
+    assert got["provisional_until"] is not None
+    later = datetime.now(UTC) + RATING_WINDOW + timedelta(days=1)
+    assert accounts.drop_kept(db, later) == {"kept_points": 0}
+    assert again.get("/api/blacklist").json()["history"][0]["partner"] == "Ben Beispiel"
+
+
+def test_52_signed_up_again_provisional_only_while_a_no_show_can_come(
+    pair, db: Session, outbox: Outbox
+):
+    """Code review of #73: the old account's sessions make the standing provisional only while
+    Ben can still report it. Not once Ben rated (each rates once, FR-14: the old account never
+    rates again, so «not both rated» never ended), nor when it joined the call in time (A12,
+    asked of the old account, not of the new one)."""
+    anna, ben, anna_id, _ = pair
+    rated = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, rated, **GOOD).status_code == 201
+    joined = session(db, anna, ben, timedelta(hours=3))
+    start = db.get(m.Slot, db.get(m.Booking, joined).slot_id).start
+    db.add(m.CallJoin(booking_id=joined, student_id=anna_id, joined_at=start))
+    db.commit()
+    assert delete(anna).status_code == 204
+
+    again = TestClient(app)
+    sign_up(again, outbox)
+    assert again.get("/api/blacklist").json()["provisional_until"] is None
+
+
+def test_52_a_deleted_partner_leaves_no_provisional_standing(pair, db: Session):
+    """Code review of #73: Ben deletes without rating; he can report nothing any more, so Anna's
+    standing is not provisional for the 7 days."""
+    anna, ben, _, _ = pair
+    session(db, anna, ben, timedelta(hours=2))
+    assert anna.get("/api/blacklist").json()["provisional_until"] is not None
+    assert delete(ben).status_code == 204
+    assert anna.get("/api/blacklist").json()["provisional_until"] is None
 
 
 def test_52_the_tick_keeps_the_address_while_a_no_show_can_come(pair, db: Session):
@@ -245,7 +341,9 @@ def test_52_deleting_the_address_a_second_time_works(pair, db: Session, outbox: 
     new_id = sign_up(third, outbox, BEN, name="Ben Beispiel")["id"]
     assert new_id in rules.suspended_students(db, datetime.now(UTC))  # still suspended
     later = datetime.now(UTC) + POINTS_EXPIRY + timedelta(days=200)
-    assert accounts.drop_kept(db, later) == {"kept_points": 1}  # the address, both rows
+    assert accounts.drop_kept(db, later) == {"kept_points": 0}  # the third account lives
+    assert delete(third).status_code == 204
+    assert accounts.drop_kept(db, later) == {"kept_points": 1}  # the address, all three rows
     assert count(db, m.KeptPoints) == 0 and ben_id != new_id
 
 

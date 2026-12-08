@@ -13,7 +13,10 @@ or a no-show can still be reported against it (until RATING_WINDOW after its las
 decision Lukas: the partner can still report one), an HMAC of the address stays (KeptPoints).
 Registering the address again in that time moves the points to the new account (``restore``);
 a no-show reported later goes to it as well (``owner_of_points``). The tick deletes the rows of an
-address once nothing of them can count any more (``drop_kept``).
+address once nothing of them can count any more and no account of the address lives (``drop_kept``):
+the blacklist page of the new account names the partners of the old sessions through them
+(``former_ids``, review of #73 by CS 1; decision Lukas 8.12.2026). The HMAC then belongs to an
+address that is registered anyway.
 
 An address deleted more than once (security review of #52): every deleted account of it that
 still counts, or that follows an earlier one still kept, has its row, and ``restore`` takes the
@@ -92,6 +95,18 @@ def _still_counts(db: Session, user_id: int, now: datetime) -> bool:
     return last is not None and now <= last + RATING_WINDOW  # the boundary included
 
 
+def withdraw_free_slots(db: Session, uid: int, now: datetime) -> None:
+    """Free slots: withdrawn like a slot whose owner cancelled (FR-4: soft delete, bookings refer
+    to slots); slots with a session stay for the partner's history. The deletion does it first,
+    so nobody books one while the coming sessions are cancelled (review of #73 by CS 1)."""
+    booked = select(Booking.slot_id).where(Booking.status == BookingStatus.ACTIVE)
+    db.execute(
+        update(Slot)
+        .where(Slot.owner_id == uid, Slot.deleted_at.is_(None), Slot.id.not_in(booked))
+        .values(deleted_at=now)
+    )
+
+
 def erase(db: Session, user: User, now: datetime) -> None:
     """Everything of the account except what others still need. The caller cancelled the coming
     sessions first (FR-10, with mail and point) and commits."""
@@ -111,14 +126,7 @@ def erase(db: Session, user: User, now: datetime) -> None:
         (SessionFile, SessionFile.uploader_id),  # #55: also those of past sessions
     ]:
         db.execute(delete(model).where(column == uid))
-    # free slots: withdrawn like a slot whose owner cancelled (FR-4: soft delete, bookings refer
-    # to slots); slots with a session stay for the partner's history
-    booked = select(Booking.slot_id).where(Booking.status == BookingStatus.ACTIVE)
-    db.execute(
-        update(Slot)
-        .where(Slot.owner_id == uid, Slot.deleted_at.is_(None), Slot.id.not_in(booked))
-        .values(deleted_at=now)
-    )
+    withdraw_free_slots(db, uid, now)  # again: the caller did it, this keeps erase whole
     # ratings received: emptied, not deleted (code review of #52): the row says the partner rated
     # this session (FR-14, one rating each), so no no-show can follow a rating. Scores, text and
     # track go; a no-show report keeps its flag (see the top).
@@ -174,22 +182,33 @@ def owner_of_points(db: Session, student_id: int) -> int:
     return successor or student_id
 
 
+def former_ids(db: Session, student_id: int) -> set[int]:
+    """The deleted accounts of the same address whose points came to this one (restore): their
+    sessions are the student's own too, e.g. on the blacklist page (review of #73 by CS 1)."""
+    return set(db.scalars(select(KeptPoints.user_id).where(KeptPoints.successor_id == student_id)))
+
+
 def is_deleted(db: Session, student_id: int) -> bool:
     return db.scalar(select(User.deleted_at).where(User.id == student_id)) is not None
 
 
 def drop_kept(db: Session, now: datetime) -> dict[str, int]:
     """Tick job: the HMAC goes once the points of no deleted account of the address count any
-    more and no no-show can be reported against any of them; the rows of one address go together,
-    since a late no-show against the first goes to the next (owner_of_points). After that nothing
-    is kept of the address."""
+    more, no no-show can be reported against any of them, and the address has no account that
+    lives (a successor not deleted: its blacklist page needs the rows, former_ids). The rows of one
+    address go together, since a late no-show against the first goes to the next
+    (owner_of_points). After that nothing is kept of the address."""
+    living = select(User.id).where(User.deleted_at.is_(None))
     by_key: dict[str, list[int]] = {}
+    alive: set[str] = set()
     for kept in db.scalars(select(KeptPoints)):
         by_key.setdefault(kept.email_key, []).append(kept.user_id)
+    for key in db.scalars(select(KeptPoints.email_key).where(KeptPoints.successor_id.in_(living))):
+        alive.add(key)
     gone = [
         key
         for key, users in by_key.items()
-        if not any(_still_counts(db, user_id, now) for user_id in users)
+        if key not in alive and not any(_still_counts(db, user_id, now) for user_id in users)
     ]
     if gone:
         db.execute(delete(KeptPoints).where(KeptPoints.email_key.in_(gone)))

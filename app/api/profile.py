@@ -38,6 +38,10 @@ def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> MeOut:
 
 WRONG_PASSWORD = "The password is wrong. Your account was not deleted."
 TOO_MANY = "Too many wrong passwords. Try again in 15 minutes."
+STILL_BOOKING = (
+    "A session was booked meanwhile, so your account was not deleted. Your free slots are"
+    " withdrawn and the sessions found until then cancelled; try again."
+)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
@@ -57,11 +61,16 @@ def delete_account(
         rate_limit.delete_account_by_user.hit(key)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_PASSWORD)
 
-    # Each cancellation commits (FR-10, with mail and point), which releases the lock of the
-    # student; so the coming sessions are read again under it until none is left, and erase
-    # follows under the same lock: a booking of a free slot cannot come in between (code review
-    # of #52; book() locks both students too). A few rounds at most: each one cancels them all.
-    for _ in range(5):
+    # First the free slots go, under the lock of the student and committed: book() locks both
+    # students, so no session comes in after this (review of #73 by CS 1). Each cancellation
+    # commits (FR-10, with mail and point), which releases the lock; so the coming sessions are
+    # read again under it until none is left, and erase follows under the same lock. Should one
+    # still come in every round (one's own booking in another tab), 409 rather than erasing an
+    # account with an active session.
+    lock_student(db, user.id)
+    accounts.withdraw_free_slots(db, user.id, utcnow())
+    db.commit()
+    for round_ in range(6):
         lock_student(db, user.id)
         coming = db.scalars(
             select(Booking.id)
@@ -74,6 +83,9 @@ def delete_account(
         ).all()
         if not coming:
             break
+        if round_ == 5:  # five rounds cancelled, and still one comes
+            db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, STILL_BOOKING)
         for booking_id in coming:
             try:
                 bookings.cancel(booking_id, user, db, mailer)

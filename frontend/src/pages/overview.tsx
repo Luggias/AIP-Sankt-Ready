@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
 import { sourceName, useCalendar } from "@/lib/calendar"
-import { firstName, type Session, useOverview } from "@/lib/slots"
+import { atStart, firstName, type Session, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
 /** FR-17: upcoming bookings and past sessions, as booker and as owner of the slot. */
@@ -208,7 +208,7 @@ function FilesLine({ session }: { session: Session }) {
       className="mt-1 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
     >
       <Paperclip aria-hidden className="size-3.5" />
-      {n === 1 ? "1 file" : `${n} files`} from {session.partner.name.split(" ")[0]}
+      {n === 1 ? "1 file" : `${n} files`} from {firstName(session.partner.name)}
     </Link>
   )
 }
@@ -242,7 +242,7 @@ function SetupLine({ session }: { session: Session }) {
   const [text, action, urgent] = {
     none: ["No setup yet.", "Propose a setup", true],
     draft: ["The setup needs a meeting link or a place.", "Complete the setup", true],
-    you: [`${partner} proposed a setup.`, "Check and agree", true],
+    you: [`${atStart(partner)} proposed a setup.`, "Check and agree", true],
     partner: [`Waiting for ${partner} to agree to the setup.`, "View setup", false],
     agreed: ["Setup agreed.", "View setup", false],
   }[session.setup] as [string, string, boolean]
