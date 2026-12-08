@@ -548,7 +548,7 @@ class SetupOut(BaseModel):
     role: str
     partner: PersonOut
     # Only the two students of a session see each other's address: for the Teams invitation.
-    partner_email: str
+    partner_email: str | None  # None: the partner deleted the account (#52)
     # The saved link is a Teams meeting (app/api/setup.py has_teams_meeting).
     teams_meeting: bool
     proposed: bool  # someone saved a setup; before that the fields are only defaults

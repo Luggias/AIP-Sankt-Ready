@@ -43,8 +43,8 @@ def person(
     student_id: int = 0,
 ) -> PersonOut:
     """``scores`` and ``count``: FR-15, from rules.public_scores where the page shows them. No
-    profile: a deleted account (#52), in the partner's history as «Deleted account»; its scores
-    still show, they come from ratings it received before (none are kept)."""
+    profile: a deleted account (#52), in the partner's history as «Deleted account», without
+    scores: the ratings it received are gone."""
     if profile is None:
         return PersonOut(
             id=student_id,
@@ -176,7 +176,7 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             track=slot.track,
             languages=slot.languages,
             booked=booking is not None,
-            booked_by=person(profile) if profile else None,
+            booked_by=person(profile, student_id=booking.booker_id) if booking else None,  # #52
             calendar_clash=slot.id in clashes,
         )
         for slot, booking, profile, setup_online in rows

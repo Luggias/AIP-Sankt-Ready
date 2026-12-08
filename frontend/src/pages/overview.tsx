@@ -161,7 +161,7 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
           <RatingLine session={s} />
           {s.received && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer font-medium">{firstName(s.partner.name)}'s rating of you</summary>
+              <summary className="cursor-pointer font-medium">{s.partner.deleted ? "Your partner" : firstName(s.partner.name)}'s rating of you</summary>
               <div className="mt-2 grid gap-2">
                 <RatingDetails rating={s.received} />
               </div>

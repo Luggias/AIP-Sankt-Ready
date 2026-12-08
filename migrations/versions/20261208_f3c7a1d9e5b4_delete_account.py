@@ -48,14 +48,15 @@ def upgrade() -> None:
             ['successor_id'], ['users.id'], name=op.f('fk_kept_points_successor_id_users'),
             ondelete='SET NULL',
         ),
-        sa.PrimaryKeyConstraint('email_key', name=op.f('pk_kept_points')),
-        sa.UniqueConstraint('user_id', name=op.f('uq_kept_points_user_id')),
+        sa.PrimaryKeyConstraint('user_id', name=op.f('pk_kept_points')),
     )
+    op.create_index(op.f('ix_kept_points_email_key'), 'kept_points', ['email_key'], unique=False)
 
 
 def downgrade() -> None:
     """Downgrade schema. Deleted accounts have no address: they cannot go back to NOT NULL, so
     the downgrade gives them a placeholder that can never log in or register."""
+    op.drop_index(op.f('ix_kept_points_email_key'), table_name='kept_points')
     op.drop_table('kept_points')
     op.execute(
         "UPDATE users SET email = 'deleted-' || id || '@invalid', password_hash = '!' "

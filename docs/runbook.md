@@ -133,6 +133,9 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 - Ein gelöschtes Konto (#52) steht noch bis zu 7 Tage in den Backups; der Dialog zum Löschen sagt das. Wird ein
   Backup zurückgespielt, sind Konten wieder da, die in der Zwischenzeit gelöscht wurden: in den Logs nach
   `DELETE /api/me` suchen und diese Konten nochmals löschen.
+- Ein neuer `SECRET_KEY` vergisst die Punkte gelöschter Konten (#52): Der HMAC der Adresse in `kept_points` hängt
+  an ihm. Wer sich danach mit derselben Adresse neu registriert, beginnt ohne Punkte. Den Schlüssel darum nur
+  wechseln, wenn er bekannt geworden ist.
 
 **Container App: 0.25 vCPU, 0.5 GiB, 0–1 Replica**
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem

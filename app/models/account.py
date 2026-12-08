@@ -32,13 +32,18 @@ class KeptPoints(Base):
     """#52 (weekly of 2.12.2026): deleting the account does not get rid of blacklist points. While
     they count, or a no-show can still be reported, an HMAC of the address stays with the deleted
     account; registering the address again brings the points back (app/services/accounts.py).
-    The tick deletes the row once nothing can count any more."""
+    One row per deleted account: an address deleted twice has two, and all of them go to the next
+    account of that address (security review of #52: with one row per address, a second deletion
+    failed with 500, and points of the account in between got lost). The tick deletes the rows of
+    an address once nothing of them can count any more."""
 
     __tablename__ = "kept_points"
 
-    email_key: Mapped[str] = mapped_column(String(64), primary_key=True)  # HMAC, not SHA-256
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), unique=True)
-    # the new account of the same address: a no-show reported later goes there (accounts.py)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True, autoincrement=False
+    )
+    email_key: Mapped[str] = mapped_column(String(64), index=True)  # HMAC, not SHA-256
+    # the newest account of the same address: a no-show reported later goes there (accounts.py)
     successor_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

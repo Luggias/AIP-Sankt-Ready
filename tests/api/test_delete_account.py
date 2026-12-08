@@ -99,8 +99,14 @@ def test_52_the_partner_keeps_history_and_scores(pair, db: Session):
     assert [s["id"] for s in past] == sessions  # newest first: 2, 3, 4 days ago
     assert past[0]["partner"]["name"] == accounts.DELETED_NAME
     assert past[0]["partner"]["deleted"] is True and past[0]["partner"]["programme"] == ""
-    assert count(db, m.Rating, m.Rating.rated_id == anna_id) == 0
+    # Ben's ratings of Anna stay as empty rows (FR-14: he rated), without scores or text
+    emptied = db.scalars(select(m.Rating).where(m.Rating.rated_id == anna_id)).all()
+    assert len(emptied) == 3
+    assert all(r.punctuality is None and r.feedback == "" and r.sub_feedback == {} for r in emptied)
     assert count(db, m.Rating, m.Rating.rater_id == anna_id) == 3
+    setup = ben.get(f"/api/bookings/{sessions[0]}/setup")  # code review of #52: was a 500
+    assert setup.status_code == 200, setup.text
+    assert setup.json()["partner_email"] is None
 
 
 def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
@@ -114,6 +120,16 @@ def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
     assert rate(ben, booking, no_show=True).status_code == 201
     assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 2
     assert count(db, m.KeptPoints) == 1  # kept: the session was within the window
+
+
+def test_52_no_no_show_after_a_rating(pair, db: Session):
+    """Code review of #52: Ben rated the session, Anna deletes; his rating stays as an empty row,
+    so he cannot report her as a no-show on top (FR-14)."""
+    anna, ben, _, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert rate(ben, booking, **GOOD).status_code == 201
+    assert delete(anna).status_code == 204
+    assert rate(ben, booking, no_show=True).status_code == 409
 
 
 def test_52_a_no_show_report_against_the_account_stays_without_text(pair, db: Session):
@@ -187,5 +203,51 @@ def test_52_the_tick_keeps_the_address_while_a_no_show_can_come(pair, db: Sessio
     slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
     end = slot.start + timedelta(minutes=slot.duration_minutes)
     assert delete(anna).status_code == 204
-    assert accounts.drop_kept(db, end + RATING_WINDOW - timedelta(minutes=1)) == {"kept_points": 0}
-    assert accounts.drop_kept(db, end + RATING_WINDOW) == {"kept_points": 1}
+    # the boundary included, like validate_rating: at end + RATING_WINDOW a no-show still comes
+    assert accounts.drop_kept(db, end + RATING_WINDOW) == {"kept_points": 0}
+    assert accounts.drop_kept(db, end + RATING_WINDOW + timedelta(minutes=1)) == {"kept_points": 1}
+
+
+def test_52_signing_up_and_deleting_in_between_loses_no_point(pair, db: Session, outbox: Outbox):
+    """Security review of #52: Anna deletes A after a session, signs up (B) and deletes B at once,
+    then Ben reports the no-show (it goes to B). Signing up a third time (C) brings it back."""
+    anna, ben, anna_id, _ = pair
+    booking = session(db, anna, ben, timedelta(hours=2))
+    assert delete(anna).status_code == 204
+    second = TestClient(app)
+    second_id = sign_up(second, outbox)["id"]
+    assert delete(second).status_code == 204  # no point, no session: still kept (A's follows)
+    assert rate(ben, booking, no_show=True).status_code == 201
+    assert rules.status_of(db, second_id, datetime.now(UTC)).points == 2
+
+    third = TestClient(app)
+    third_id = sign_up(third, outbox)["id"]
+    assert rules.status_of(db, third_id, datetime.now(UTC)).points == 2
+    assert third.get("/api/blacklist").json()["points"] == 2
+    for old in (anna_id, second_id):
+        assert rules.status_of(db, old, datetime.now(UTC)).points == 0
+
+
+def test_52_deleting_the_address_a_second_time_works(pair, db: Session, outbox: Outbox):
+    """Security review of #52: with one row per address, the second deletion while the first row
+    was kept failed with 500, after the sessions were already cancelled."""
+    anna, ben, _, ben_id = pair
+    for hours in (3, 5, 7, 9):
+        book_and_cancel_late(anna, ben, hours)
+    assert delete(ben).status_code == 204
+    again = TestClient(app)
+    sign_up(again, outbox, BEN, name="Ben Beispiel")
+    assert delete(again).status_code == 204, delete(again).text
+    assert count(db, m.KeptPoints, m.KeptPoints.email_key == accounts.email_key(BEN)) == 2
+
+    third = TestClient(app)
+    new_id = sign_up(third, outbox, BEN, name="Ben Beispiel")["id"]
+    assert new_id in rules.suspended_students(db, datetime.now(UTC))  # still suspended
+    later = datetime.now(UTC) + POINTS_EXPIRY + timedelta(days=200)
+    assert accounts.drop_kept(db, later) == {"kept_points": 1}  # the address, both rows
+    assert count(db, m.KeptPoints) == 0 and ben_id != new_id
+
+
+def test_52_the_address_without_its_plus_tag():
+    """The HSG mail delivers first.last+x@ to first.last@: the points know both."""
+    assert accounts.email_key("Ben.Beispiel+x@student.unisg.ch ") == accounts.email_key(BEN)

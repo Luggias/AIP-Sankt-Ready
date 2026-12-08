@@ -154,7 +154,7 @@ export interface Setup extends SetupFields {
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
-  partner_email: string // only the two students of a session see it (Teams invitation)
+  partner_email: string | null // null: the partner deleted the account (#52); only the two students of a session see it (Teams invitation)
   teams_meeting: boolean // the saved link is a Teams meeting; decided by the server only
   proposed: boolean
   version: string | null
@@ -433,7 +433,7 @@ export function teamsMeetingUrl(setup: Setup, myName?: string): string {
     startTime: new Date(setup.start).toISOString(),
     endTime: end.toISOString(),
     content: `Booked on Sankt Ready: ${window.location.origin}/sessions/${setup.booking_id}`,
-    attendees: setup.partner_email,
+    attendees: setup.partner_email ?? "",
   }
   // encodeURIComponent, not URLSearchParams: Teams does not read "+" as a space.
   const query = Object.entries(params)

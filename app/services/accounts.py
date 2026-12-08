@@ -11,8 +11,12 @@ Points: a deleted account does not get rid of them. While they count (FR-30), a 
 or a no-show can still be reported against it (until RATING_WINDOW after its last session;
 decision Lukas: the partner can still report one), an HMAC of the address stays (KeptPoints).
 Registering the address again in that time moves the points to the new account (``restore``);
-a no-show reported later goes to it as well (``owner_of_points``). The tick deletes the row once
-nothing can count any more (``drop_kept``).
+a no-show reported later goes to it as well (``owner_of_points``). The tick deletes the rows of an
+address once nothing of them can count any more (``drop_kept``).
+
+An address deleted more than once (security review of #52): every deleted account of it that
+still counts, or that follows an earlier one still kept, has its row, and ``restore`` takes the
+points of all of them. So signing up, deleting and signing up again loses no point on the way.
 """
 
 import hashlib
@@ -51,23 +55,28 @@ DELETED_NAME = "Deleted account"
 
 def email_key(email: str) -> str:
     """An HMAC with the server's key, not a plain SHA-256: HSG addresses are easy to guess
-    (firstname.lastname@student.unisg.ch), and a hash of each guess would find them."""
+    (firstname.lastname@student.unisg.ch), and a hash of each guess would find them. Without a
+    «+tag»: the HSG mail delivers first.last+x@ to first.last@ (security review of #52). A new
+    SECRET_KEY forgets the kept points (docs/runbook.md)."""
     key = hmac.new(get_settings().secret_key.encode(), b"kept-points", hashlib.sha256).digest()
-    return hmac.new(key, email.strip().lower().encode(), hashlib.sha256).hexdigest()
+    local, _, domain = email.strip().lower().partition("@")
+    canonical = f"{local.split('+', 1)[0]}@{domain}"
+    return hmac.new(key, canonical.encode(), hashlib.sha256).hexdigest()
 
 
 def _last_session_end(db: Session, user_id: int) -> datetime | None:
-    """The end of the latest active session the account took part in; in Python, since a session
-    ended early (#54) has another end, and SQLite (tests) has no interval arithmetic."""
+    """The scheduled end of the latest active session the account took part in: the window to
+    report a no-show counts from it, also for a session ended early (#54; validate_rating). In
+    Python, since SQLite (tests) has no interval arithmetic."""
     rows = db.execute(
-        select(Slot.start, Slot.duration_minutes, Booking.ended_at)
+        select(Slot.start, Slot.duration_minutes)
         .join(Booking, Booking.slot_id == Slot.id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
             or_(Booking.booker_id == user_id, Slot.owner_id == user_id),
         )
     ).all()
-    ends = [ended_at or start + timedelta(minutes=minutes) for start, minutes, ended_at in rows]
+    ends = [start + timedelta(minutes=minutes) for start, minutes in rows]
     return max(ends, default=None)
 
 
@@ -78,7 +87,7 @@ def _still_counts(db: Session, user_id: int, now: datetime) -> bool:
     if status.points > 0 or status.suspended_until is not None:
         return True
     last = _last_session_end(db, user_id)
-    return last is not None and now < last + RATING_WINDOW
+    return last is not None and now <= last + RATING_WINDOW  # the boundary included
 
 
 def erase(db: Session, user: User, now: datetime) -> None:
@@ -107,11 +116,29 @@ def erase(db: Session, user: User, now: datetime) -> None:
         .where(Slot.owner_id == uid, Slot.deleted_at.is_(None), Slot.id.not_in(booked))
         .values(deleted_at=now)
     )
-    # ratings received: gone; a no-show report stays without its text (see the top)
-    db.execute(delete(Rating).where(Rating.rated_id == uid, Rating.no_show.is_(False)))
-    db.execute(update(Rating).where(Rating.rated_id == uid).values(feedback="", sub_feedback={}))
-    if _still_counts(db, uid, now) and user.email:
-        db.add(KeptPoints(email_key=email_key(user.email), user_id=uid))
+    # ratings received: emptied, not deleted (code review of #52): the row says the partner rated
+    # this session (FR-14, one rating each), so no no-show can follow a rating. Scores, text and
+    # track go; a no-show report keeps its flag (see the top).
+    db.execute(
+        update(Rating)
+        .where(Rating.rated_id == uid)
+        .values(
+            punctuality=None,
+            engagement=None,
+            preparation=None,
+            performance=None,
+            feedback="",
+            sub_feedback={},
+            track=None,
+        )
+    )
+    if user.email:
+        key = email_key(user.email)
+        earlier = db.scalar(select(KeptPoints.user_id).where(KeptPoints.email_key == key).limit(1))
+        # also without points of its own: a no-show against an earlier account of the address
+        # may still come and goes to this one (owner_of_points)
+        if earlier is not None or _still_counts(db, uid, now):
+            db.add(KeptPoints(email_key=key, user_id=uid))
     user.email = None
     user.password_hash = None
     user.call_notice_at = None
@@ -122,15 +149,18 @@ def restore(db: Session, new_user: User) -> int:
     """At the confirmation of a new account: the points of a deleted account of the same address
     come back, and with them a running suspension (rules.status_of computes it from the points).
     Returns how many."""
-    kept = db.scalar(
+    kept = db.scalars(
         select(KeptPoints).where(KeptPoints.email_key == email_key(new_user.email or ""))
-    )
-    if kept is None:
+    ).all()
+    if not kept:
         return 0
     moved = db.execute(
-        update(Point).where(Point.student_id == kept.user_id).values(student_id=new_user.id)
+        update(Point)
+        .where(Point.student_id.in_([k.user_id for k in kept]))
+        .values(student_id=new_user.id)
     ).rowcount
-    kept.successor_id = new_user.id
+    for row in kept:
+        row.successor_id = new_user.id
     return moved
 
 
@@ -146,12 +176,17 @@ def is_deleted(db: Session, student_id: int) -> bool:
 
 
 def drop_kept(db: Session, now: datetime) -> dict[str, int]:
-    """Tick job: the HMAC goes once the deleted account's points no longer count and no no-show
-    can be reported against it any more; after that nothing is kept of the address."""
+    """Tick job: the HMAC goes once the points of no deleted account of the address count any
+    more and no no-show can be reported against any of them; the rows of one address go together,
+    since a late no-show against the first goes to the next (owner_of_points). After that nothing
+    is kept of the address."""
+    by_key: dict[str, list[int]] = {}
+    for kept in db.scalars(select(KeptPoints)):
+        by_key.setdefault(kept.email_key, []).append(kept.user_id)
     gone = [
-        kept.email_key
-        for kept in db.scalars(select(KeptPoints))
-        if not _still_counts(db, kept.user_id, now)
+        key
+        for key, users in by_key.items()
+        if not any(_still_counts(db, user_id, now) for user_id in users)
     ]
     if gone:
         db.execute(delete(KeptPoints).where(KeptPoints.email_key.in_(gone)))

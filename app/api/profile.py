@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 
 from app.api import bookings
 from app.api.auth import Mailer, me_out
+from app.api.slots import lock_student
 from app.auth import SESSION_COOKIE, CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot, User
@@ -56,21 +57,28 @@ def delete_account(
         rate_limit.delete_account_by_user.hit(key)
         raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_PASSWORD)
 
-    now = utcnow()
-    coming = db.scalars(
-        select(Booking.id)
-        .join(Slot, Slot.id == Booking.slot_id)
-        .where(
-            Booking.status == BookingStatus.ACTIVE,
-            Slot.start > now,
-            or_(Booking.booker_id == user.id, Slot.owner_id == user.id),
-        )
-    ).all()
-    for booking_id in coming:
-        try:
-            bookings.cancel(booking_id, user, db, mailer)
-        except HTTPException:  # cancelled by the partner meanwhile, or it just started
-            db.rollback()
+    # Each cancellation commits (FR-10, with mail and point), which releases the lock of the
+    # student; so the coming sessions are read again under it until none is left, and erase
+    # follows under the same lock: a booking of a free slot cannot come in between (code review
+    # of #52; book() locks both students too). A few rounds at most: each one cancels them all.
+    for _ in range(5):
+        lock_student(db, user.id)
+        coming = db.scalars(
+            select(Booking.id)
+            .join(Slot, Slot.id == Booking.slot_id)
+            .where(
+                Booking.status == BookingStatus.ACTIVE,
+                Slot.start > utcnow(),
+                or_(Booking.booker_id == user.id, Slot.owner_id == user.id),
+            )
+        ).all()
+        if not coming:
+            break
+        for booking_id in coming:
+            try:
+                bookings.cancel(booking_id, user, db, mailer)
+            except HTTPException:  # cancelled by the partner meanwhile, or it just started
+                db.rollback()
 
     accounts.erase(db, db.get(User, user.id), utcnow())
     db.commit()
