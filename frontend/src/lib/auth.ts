@@ -84,6 +84,17 @@ export function useLogout() {
   })
 }
 
+/** #52: delete one's own account with the password; then, like the logout, a full page load to "/". */
+export function useDeleteAccount() {
+  return useMutation({
+    mutationFn: (password: string) => api<void>("/me", { method: "DELETE", body: JSON.stringify({ password }) }),
+    onSuccess: () => {
+      forgetCallDevices()
+      window.location.replace("/")
+    },
+  })
+}
+
 export function useConfirm() {
   const client = useQueryClient()
   return useMutation({

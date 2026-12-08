@@ -1,6 +1,12 @@
 """All tables; importing this module registers them on Base.metadata (used by Alembic)."""
 
-from app.models.account import AuthSession, PasswordResetToken, PendingRegistration, User
+from app.models.account import (
+    AuthSession,
+    KeptPoints,
+    PasswordResetToken,
+    PendingRegistration,
+    User,
+)
 from app.models.booking import (
     Booking,
     BookingSetup,
@@ -32,6 +38,7 @@ __all__ = [
     "CalendarSettings",
     "CalendarSource",
     "CancelReason",
+    "KeptPoints",
     "NoticeKind",
     "PasswordResetToken",
     "PendingNotice",

@@ -87,6 +87,14 @@ export function Deadline({ iso }: { iso: string }) {
  */
 /** `name`: what stands for the name, e.g. the button of the card in the search (#51). */
 export function PersonSummary({ prefix, person, name }: { prefix?: string; person: Person; name?: ReactNode }) {
+  if (person.deleted) {
+    // #52: nothing left to show but that the account is gone
+    return (
+      <p className="mt-1 text-sm text-muted-foreground">
+        {prefix && `${prefix} `}a deleted account
+      </p>
+    )
+  }
   const names = new Intl.DisplayNames(["en"], { type: "language" })
   const tags = [
     ...person.tracks.map((t) => trackLabel(t, person.other_track)),

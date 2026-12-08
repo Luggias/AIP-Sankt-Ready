@@ -262,7 +262,9 @@ def _revealed_received(
     """The ratings these students received that are revealed (FR-16, review of package G): a
     rating counts and can be read once the rated student has rated that session as well, or
     once the 7 days for rating it are over. Before that, the rated student could see it and
-    answer a bad rating with a bad one. One query; newest session first."""
+    answer a bad rating with a bad one. A rating by a deleted account (#52) too: it can no longer
+    be rated, but reported as a no-show, which is the answer here (review of #73 by CS 1). One
+    query; newest session first."""
     answer = aliased(m.Rating)
     rows = db.execute(
         select(m.Rating, Slot, answer.id)

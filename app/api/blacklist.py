@@ -8,7 +8,7 @@ is BWL 3's status(), from the same points as the history.
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
@@ -25,9 +25,10 @@ from app.models import (
     Rating,
     SetupAgreement,
     Slot,
+    User,
 )
 from app.schemas import BlacklistOut, PointOut, PointRulesOut
-from app.services import rules
+from app.services import accounts, rules
 from domain import booking_rules, ratings_blacklist
 from domain.types import POINTS
 
@@ -36,8 +37,11 @@ router = APIRouter(tags=["blacklist"], route_class=ReleasingRoute)
 
 @router.get("/blacklist")
 def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
-    """FR-27: only the student's own points; nobody sees anyone else's."""
+    """FR-27: only the student's own points; nobody sees anyone else's. Points that came back
+    with the address (#52) belong to sessions of a deleted account of the student: there, the
+    partner is the other one too, not that account (review of #73 by CS 1)."""
     now = utcnow()
+    me = {user.id} | accounts.former_ids(db, user.id)
     booker, owner = aliased(Profile), aliased(Profile)
     rows = db.execute(
         select(Point, Slot, booker.name, owner.name)
@@ -65,15 +69,14 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
             mutual=point.booking_id in mutual,
             session_start=slot.start,
             format=slot.format,
-            partner=(owner_name if slot.owner_id != user.id else booker_name)
-            or "a deleted account",
+            partner=(owner_name if slot.owner_id not in me else booker_name) or "a deleted account",
         )
         for point, slot, booker_name, owner_name in rows
     ]
     return BlacklistOut(
         points=status.points,
         suspended_until=status.suspended_until,
-        provisional_until=_provisional_until(db, user.id, now),
+        provisional_until=_provisional_until(db, me, now),
         history=history,
         rules=POINT_RULES,
     )
@@ -98,21 +101,20 @@ POINT_RULES = PointRulesOut(
 )
 
 
-def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
+def _provisional_until(db: DbSession, me: set[int], now: datetime) -> datetime | None:
     """The end of the rating window of the student's last started session in which the student
-    can still be reported as a no-show (ratings.no_show_allowed) and that not both have rated yet,
-    since each rates once (FR-14). None if there is none."""
-    both_rated = (
-        select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
-    )
+    can still be reported as a no-show (ratings.no_show_allowed) and whose partner has not rated
+    yet, since each rates once (FR-14). None if there is none. ``me``: the student's account and
+    the deleted ones of the address, against which a no-show can still come (#52). Asked of the
+    partner, not of both (code review of #73): a deleted account never rates again, so "not both"
+    stayed provisional for 7 days with no report possible."""
     rows = db.execute(
         select(Booking, Slot, BookingSetup)
         .join(Slot, Slot.id == Booking.slot_id)
         .outerjoin(BookingSetup, BookingSetup.booking_id == Booking.id)
         .where(
             Booking.status == BookingStatus.ACTIVE,
-            or_(Booking.booker_id == student_id, Slot.owner_id == student_id),
-            Booking.id.not_in(both_rated),
+            or_(Booking.booker_id.in_(me), Slot.owner_id.in_(me)),
             Slot.start <= now,
             Slot.start > now - ratings_blacklist.RATING_WINDOW - LONGEST,
         )
@@ -122,14 +124,33 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
     joined = joined_in_time(db, [(booking.id, slot.start) for booking, slot, _ in rows])
+    rated = set(
+        db.execute(select(Rating.booking_id, Rating.rater_id).where(Rating.booking_id.in_(ids)))
+    )
+    against = {
+        booking.id: booking.booker_id if booking.booker_id in me else slot.owner_id
+        for booking, slot, _ in rows
+    }
+    partner = {
+        booking.id: slot.owner_id if against[booking.id] == booking.booker_id else booking.booker_id
+        for booking, slot, _ in rows
+    }
+    # a deleted partner reports nothing any more (code review of #73)
+    gone = set(
+        db.scalars(
+            select(User.id).where(User.id.in_(partner.values()), User.deleted_at.is_not(None))
+        )
+    )
     windows = [
         slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
         for booking, slot, setup in rows
+        if (booking.id, partner[booking.id]) not in rated
+        and partner[booking.id] not in gone
         # Only a report against the student changes their points: also a report back (A11) needs
         # one against them first, which was allowed then. Who joined the call in time, or whose
         # session was ended early (but for the exception of ratings.py), stays as shown (reviews
         # of #62 by CS 2).
-        if no_show_allowed(
+        and no_show_allowed(
             slot.owner_id,
             booking.booker_id,
             agreed.get(booking.id, set()),
@@ -138,7 +159,7 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
             ended_at=booking.ended_at,
             ended_by=booking.ended_by,
             joined=joined.get(booking.id, set()),
-            against=student_id,
+            against=against[booking.id],
         )
     ]
     open_ = [w for w in windows if w >= now]

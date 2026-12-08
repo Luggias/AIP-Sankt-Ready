@@ -6,6 +6,12 @@ import { ApiError, api } from "@/lib/api"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
+/** #52: the name the server gives a deleted account; in a sentence it is «your partner». */
+export const DELETED_NAME = "Deleted account"
+export const firstName = (name: string) => (name === DELETED_NAME ? "your partner" : name.split(" ")[0])
+/** At the start of a sentence: «Your partner» for a deleted account, a name as it is (review of #73 by CS 1). */
+export const atStart = (partner: string) => partner.charAt(0).toUpperCase() + partner.slice(1)
+
 export interface Person {
   id: number
   name: string
@@ -16,6 +22,7 @@ export interface Person {
   other_track?: string | null // #51: shown as "Other (Marketing)"
   scores?: Scores | null // FR-15: averages, null below 3 ratings
   ratings_count?: number | null // how many ratings the scores come from
+  deleted?: boolean // #52: shown as «Deleted account», without programme, tracks and languages
 }
 
 /** #51: the card in the search shows more than a person elsewhere (app/schemas.py PersonCardOut). */
@@ -150,7 +157,7 @@ export interface Setup extends SetupFields {
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
-  partner_email: string // only the two students of a session see it (Teams invitation)
+  partner_email: string | null // null: the partner deleted the account (#52); only the two students of a session see it (Teams invitation)
   teams_meeting: boolean // the saved link is a Teams meeting; decided by the server only
   proposed: boolean
   version: string | null
@@ -438,7 +445,7 @@ export function teamsMeetingUrl(setup: Setup, myName?: string): string {
     startTime: new Date(setup.start).toISOString(),
     endTime: end.toISOString(),
     content: `Booked on Sankt Ready: ${window.location.origin}/sessions/${setup.booking_id}`,
-    attendees: setup.partner_email,
+    attendees: setup.partner_email ?? "",
   }
   // encodeURIComponent, not URLSearchParams: Teams does not read "+" as a space.
   const query = Object.entries(params)

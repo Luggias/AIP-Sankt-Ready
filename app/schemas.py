@@ -214,6 +214,14 @@ class ConfirmIn(BaseModel):
     password: str = Field(max_length=MAX_PASSWORD_LENGTH)
 
 
+class DeleteAccountIn(BaseModel):
+    """#52: the password again, so a session left open cannot delete the account."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    password: str = Field(max_length=MAX_PASSWORD_LENGTH)
+
+
 class LoginIn(BaseModel):
     email: str = Field(max_length=254)
     password: str = Field(max_length=MAX_PASSWORD_LENGTH)
@@ -292,6 +300,7 @@ class PersonOut(BaseModel):
     # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
     scores: dict[str, float] | None = None
     ratings_count: int | None = None  # FR-15: how many ratings the scores come from
+    deleted: bool = False  # #52: the account was deleted; shown as «Deleted account»
 
 
 class SlotOut(BaseModel):
@@ -541,7 +550,7 @@ class SetupOut(BaseModel):
     role: str
     partner: PersonOut
     # Only the two students of a session see each other's address: for the Teams invitation.
-    partner_email: str
+    partner_email: str | None  # None: the partner deleted the account (#52)
     # The saved link is a Teams meeting (app/api/setup.py has_teams_meeting).
     teams_meeting: bool
     proposed: bool  # someone saved a setup; before that the fields are only defaults
