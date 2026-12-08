@@ -3164,3 +3164,20 @@ in #72 entfernen soll: «Ja, in #72».
 
 **Fehler / Debugging:** Beim Ersetzen der alten Tests hat das Skript bei der ersten von zwei gleichen Zeilen
 geschnitten, ein Rest des alten Tests blieb stehen; ruff meldete die unbekannten Namen, Rest von Hand entfernt.
+
+## 2026-12-08: Approval von CS 2 zu #72, der Nit im PR (Branch `cs1/moved-at`)
+
+**Prompt (gekürzt):** «72 ist approved». Die Review von CS 2 auf `1bb2af7`: keine blockierenden Punkte, ein Nit
+(optional): Der Fall `(73, 72, True)` in `test_57_the_pages_show_the_deadline_of_bwl_2s_rule` prüft `moved_at`
+nicht, 73 h vor dem Beginn gibt schon `booked_at` allein eine Frist; der Kommentar verspricht mehr. Dazu die
+Antwort auf die Frage zu FR-9: so lassen. Regel: alle Review-Punkte im PR, auch die kleinen.
+
+**Was zurückkam:**
+- Den Fall behalten, den Kommentar angepasst: Er sagt jetzt, dass `booked_at` allein die Frist gibt, weil beide
+  ab dem neuen Beginn zählen und ein Verschieben eine Frist nur wegnehmen kann. Der Fall zeigt so den echten
+  Ablauf (kurzfristig gebucht, weit verschoben, mit Frist), ohne mehr zu versprechen. Die «fünf Fälle» im
+  Testplan stimmen weiter.
+- FR-9 bleibt ab der Buchung: In `docs/plan-cs1.md` steht die Frage jetzt als beantwortet, mit dem Grund von
+  CS 2 (der Mail zur neuen Zeit fehlen Ort, Link und Text der anderen Person, die Erinnerung bringt sie).
+
+**Was ich geprüft habe (vom Agent):** der geänderte Test und ruff; der ganze Hook beim Commit.

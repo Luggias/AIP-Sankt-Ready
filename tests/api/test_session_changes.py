@@ -306,7 +306,9 @@ def test_57_moved_to_less_than_24_hours_before_the_new_start_the_setup_has_no_de
         (20, None, False),  # booked shortly before (Session 2)
         (72, 20, False),  # moved to 20 h before the new start (#57)
         (72, 24, True),  # moved exactly 24 h before: the deadline stays
-        (73, 72, True),  # booked shortly before the old start, moved three days ahead
+        # booked shortly before the old start, moved three days ahead: booked_at alone already gives
+        # the deadline, as both count from the new start and a move can only take one away
+        (73, 72, True),
     ],
 )
 def test_57_the_pages_show_the_deadline_of_bwl_2s_rule(
