@@ -438,7 +438,7 @@ def test_fr16_a_rating_is_revealed_after_the_answer_or_after_7_days(pair, db: Se
     bookings = [session(db, anna, ben, timedelta(hours=2)) for _ in range(3)]
     for booking in bookings:
         assert rate(ben, booking, **GOOD).status_code == 201
-    hidden = {"scores": None, "ratings": [], "criteria": [], "focus": []}
+    hidden = {"scores": None, "ratings": [], "criteria": [], "focus": [], "focus_possible": False}
     assert anna.get("/api/ratings/received").json() == hidden
 
     for booking in bookings:  # the 7 days are over: revealed without Anna's answer

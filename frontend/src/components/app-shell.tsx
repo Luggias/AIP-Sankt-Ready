@@ -9,7 +9,7 @@ import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
 import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
-import { label, type PersonCard, trackLabel } from "@/lib/slots"
+import { label, type Person, type PersonCard, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
@@ -120,8 +120,9 @@ export function Deadline({ iso }: { iso: string }) {
  * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
  * each slot (Session 2), so it is shown with the time, not here.
  */
-/** The name opens the person's card, as in the search (#51; everywhere since the UI review of CS 2). */
-export function PersonSummary({ prefix, person }: { prefix?: string; person: PersonCard }) {
+/** The name opens the person's card, as in the search (#51; since the UI review of CS 2 also for a partner until
+ * the session ended). */
+export function PersonSummary({ prefix, person }: { prefix?: string; person: Person | PersonCard }) {
   if (person.deleted) {
     // #52: nothing left to show but that the account is gone
     return (

@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 
 from app.api.ratings import joined_in_time, no_show_refusal, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
-from app.api.slots import card, clash, lock_student
+from app.api.slots import card, clash, lock_student, partner_out
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
@@ -313,6 +313,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             joined=joined.get(booking.id, set()),
             against=partner_id,
         )
+        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
+        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
@@ -326,7 +328,9 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
-            partner=card(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
+            partner=partner_out(
+                partner, *public.get(partner_id, (None, None)), student_id=partner_id, ended=ended
+            ),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner_id),
             agree_by=agree_by(booking, slot, both, now),
             # #52: with a deleted account only a no-show is left; without one, nothing to rate
@@ -340,8 +344,6 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             else None,
             partner_files=partner_files.get(booking.id, 0),
         )
-        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
-        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link

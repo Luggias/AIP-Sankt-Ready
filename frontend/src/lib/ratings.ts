@@ -148,6 +148,7 @@ export interface Received {
   ratings: ReceivedRating[]
   criteria: CriterionStat[] // the best mean first
   focus: Focus[] // the weakest first
+  focus_possible: boolean // a point has enough scores: an empty focus then means nothing below 4 (review of #75)
 }
 
 export type Reason = "late_cancellation" | "no_show"

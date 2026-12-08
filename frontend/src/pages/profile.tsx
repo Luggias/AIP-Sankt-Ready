@@ -1,5 +1,5 @@
 import { Lock, LockOpen, Pencil, Save } from "lucide-react"
-import { type FormEvent, type ReactNode, useEffect, useState } from "react"
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { useBlocker } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
@@ -65,6 +65,20 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
   // UI review of CS 2 (decision Lukas, 8.12.2026): the profile is shown locked; "Edit" unlocks every field
   const [editing, setEditing] = useState(false)
   const save = useSaveProfile()
+  // Review of #75 by CS 1: the button that was pressed goes away, so the focus moves on with it: to the first field
+  // when editing starts, back to «Edit profile» after saving or cancelling (not on the first render)
+  const fields = useRef<HTMLFieldSetElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const toggled = useRef(false)
+  useEffect(() => {
+    if (!toggled.current) return
+    if (editing) fields.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus()
+    else editButton.current?.focus()
+  }, [editing])
+  const setEditingAndFocus = (on: boolean) => {
+    toggled.current = true
+    setEditing(on)
+  }
 
   const update = (patch: Partial<ProfileDraft>) => setProfile((p) => ({ ...p, ...patch }))
   const stopEditing = () => {
@@ -72,7 +86,7 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     setSuggestion(null)
     setShowErrors(false)
     save.reset()
-    setEditing(false)
+    setEditingAndFocus(false)
   }
   const errors = { ...validateAbout(profile), ...validateGoals(profile), ...validateBackground(profile) }
   const err = (key: string) => (showErrors ? errors[key] : undefined)
@@ -101,7 +115,7 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     save.mutate(profile, {
       onSuccess: (me) => {
         if (me.profile) setProfile(draftOf(me.profile))
-        setEditing(false)
+        setEditingAndFocus(false)
         toast("Profile saved")
       },
     })
@@ -129,7 +143,11 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
 
       <form className="grid gap-14" onSubmit={submit} noValidate>
         {/* disabled: the browser locks every control inside; they stay readable, not greyed out */}
-        <fieldset disabled={!editing} className="grid min-w-0 gap-14 [&:disabled_:disabled]:cursor-default [&:disabled_:disabled]:opacity-100! [&:disabled_input]:border-transparent! [&:disabled_input]:bg-muted! [&:disabled_input]:placeholder:text-transparent [&:disabled_[data-tag-box]]:border-transparent [&:disabled_[data-tag-box]]:bg-muted">
+        <fieldset
+          ref={fields}
+          disabled={!editing}
+          className="grid min-w-0 gap-14 [&:disabled_:disabled]:cursor-default [&:disabled_:disabled]:opacity-100! [&:disabled_input]:border-transparent! [&:disabled_input]:bg-muted! [&:disabled_input]:placeholder:text-transparent [&:disabled_[data-tag-box]]:border-transparent [&:disabled_[data-tag-box]]:bg-muted"
+        >
           <Section title="About you" locked={!editing}>
             <AboutFields profile={profile} update={update} err={err} />
           </Section>
@@ -163,7 +181,7 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
                 </Button>
               </>
             ) : (
-              <Button key="edit" type="button" size="lg" onClick={() => setEditing(true)}>
+              <Button key="edit" ref={editButton} type="button" size="lg" onClick={() => setEditingAndFocus(true)}>
                 <Pencil aria-hidden />
                 Edit profile
               </Button>

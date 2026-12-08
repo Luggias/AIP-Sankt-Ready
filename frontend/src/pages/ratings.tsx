@@ -78,14 +78,14 @@ export function RatingsPage() {
                   <FocusItem key={f.key} focus={f} sheet={sheet} myTracks={myTracks} otherTrack={profile?.other_track} />
                 ))}
               </ul>
-            ) : data.criteria.some((c) => c.count >= 2) ? (
-              // decision Lukas (8.12.2026): only a mean below 4 is something to work on
+            ) : data.focus_possible ? (
+              // decision Lukas (8.12.2026): only a mean below 4 is something to work on; the server knows the minimum
               <EmptyState title="Nothing to work on right now">
-                Every point with at least 2 scores is at 4 or above. Points below 4 show up here.
+                Every point with enough scores is at 4 or above. Points below 4 show up here.
               </EmptyState>
             ) : (
               <EmptyState title="Not enough data yet">
-                Your weakest points show up once a point of the feedback sheet has at least 2 scores.
+                Your weakest points show up once a point of the feedback sheet has a few scores.
               </EmptyState>
             )}
           </section>

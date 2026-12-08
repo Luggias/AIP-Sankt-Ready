@@ -3,7 +3,6 @@ import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, SessionTime } from "@/components/app-shell"
-import { PartnerName } from "@/components/person-card"
 import { Choices, FormError } from "@/components/form"
 import { Loading } from "@/components/loading"
 import { toast } from "@/components/toast"
@@ -69,7 +68,8 @@ export function RatePage() {
               languages={session.languages}
             />
             <p className="text-sm text-muted-foreground">
-              With <PartnerName person={session.partner} />
+              {/* review of #75 by CS 1: never the card when rating, FR-15 rates the session, not the CV */}
+              With <span className="font-medium text-foreground">{session.partner.name}</span>
             </p>
           </div>
           <RatingForm

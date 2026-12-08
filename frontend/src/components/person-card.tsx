@@ -5,7 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { formatTiers } from "@/lib/firms"
 import { languageName } from "@/lib/languages"
 import { GPAS } from "@/lib/profile"
-import { type PersonCard, trackLabel } from "@/lib/slots"
+import { type Person, type PersonCard, trackLabel } from "@/lib/slots"
 
 /*
  * #51: the profile card in "Book a slot". The name is a button: a mouse opens the card by
@@ -20,12 +20,15 @@ const CLOSE_MS = 150 // time to move from the name into the card
 /**
  * UI review of CS 2 (decision Lukas, 8.12.2026): the partner's name opens the same card everywhere
  * it stands on its own (not inside a link, like a row of the overview). A deleted account has no
- * card, only its name.
+ * card, only its name; so has a partner after the session, when the server sends no card (review of
+ * #75 by CS 1).
  */
-export function PartnerName({ person }: { person: PersonCard }) {
-  if (person.deleted) return <span className="font-medium text-foreground">{person.name}</span>
+export function PartnerName({ person }: { person: Person | PersonCard }) {
+  if (person.deleted || !hasCard(person)) return <span className="font-medium text-foreground">{person.name}</span>
   return <PersonCardButton person={person} />
 }
+
+const hasCard = (person: Person | PersonCard): person is PersonCard => "semester" in person
 
 export function PersonCardButton({ person }: { person: PersonCard }) {
   const [open, setOpen] = useState(false)

@@ -130,7 +130,7 @@ export function GoalFields({ profile, update, err }: FieldsProps) {
 
 // #51: GPA, internships and LinkedIn appear on the card others see in "Book a slot", and since the UI
 // review of CS 2 also your partners, from your name in their sessions.
-const ON_THE_CARD = "Others see this on your card when they look for a partner, and your partners in your sessions."
+const ON_THE_CARD = "Others see this on your card when they look for a partner, and your partners before your sessions."
 
 /** GPA, internships and LinkedIn; the tiers are shown as the server will count them (FR-3b). */
 /** ``locked``: the profile page before "Edit" (UI review of CS 2): LinkedIn is a link, not a field. */

@@ -306,9 +306,9 @@ class PersonOut(BaseModel):
 class PersonCardOut(PersonOut):
     """#51: the card of a student in the search, more than ``PersonOut`` shows in mails. Everyone
     sees GPA and the internships here (weekly of 2.12.2026); since the UI review of CS 2
-    (decision Lukas, 8.12.2026) also the partner of a session, in the overview, on the session
-    page and on one's own slots, where the name opens the card. The profile page says so. The
-    internships only as counts per tier, never the firms."""
+    (decisions Lukas and CS 1, 8.12.2026) also the partner of a session until it ended, in the
+    overview, on the session page and on one's own slots, where the name opens the card. The
+    profile page says so. The internships only as counts per tier, never the firms."""
 
     semester: int
     gpa: Gpa | None = None
@@ -327,7 +327,8 @@ class SlotOut(BaseModel):
     track: Track | None = None  # #49; None and [] only for slots published before
     languages: list[str] = Field(default_factory=list)
     booked: bool
-    booked_by: PersonCardOut | None = None  # only on one's own slots; the card as in the search
+    # only on one's own slots; the card as in the search until the session ended (review of #75)
+    booked_by: PersonCardOut | PersonOut | None = None
     # FR-34: a free slot that overlaps a busy time of the connected calendar
     calendar_clash: bool = False
 
@@ -408,7 +409,8 @@ class BookingOut(BaseModel):
     call_opens_at: datetime | None = None
     call_closes_at: datetime | None = None
     role: str  # "booker": I booked someone's slot; "owner": someone booked my slot
-    partner: PersonCardOut  # the card as in the search (UI review of CS 2)
+    # the card as in the search until the session ended, then the name only (review of #75 by CS 1)
+    partner: PersonCardOut | PersonOut
     # FR-11: "none" (nothing saved yet), "draft" (saved without link or place, nobody agreed),
     # "you" (waiting for my agreement), "partner" (waiting for the partner's),
     # "agreed" (both agreed to the current setup)
@@ -552,7 +554,8 @@ class SetupOut(BaseModel):
     track: Track | None = None  # #49, of the slot, as in SlotOut
     languages: list[str] = Field(default_factory=list)
     role: str
-    partner: PersonCardOut  # the card as in the search (UI review of CS 2)
+    # the card as in the search until the session ended, then the name only (review of #75 by CS 1)
+    partner: PersonCardOut | PersonOut
     # Only the two students of a session see each other's address: for the Teams invitation.
     partner_email: str | None  # None: the partner deleted the account (#52)
     # The saved link is a Teams meeting (app/api/setup.py has_teams_meeting).
@@ -747,6 +750,8 @@ class ReceivedOut(BaseModel):
     # no LLM): the two weakest with at least rules.FOCUS_MIN_SCORES scores, the weakest first
     criteria: list[CriterionStatOut] = []
     focus: list[FocusOut] = []
+    # a criterion has the scores to be one: an empty ``focus`` then means all of them are good
+    focus_possible: bool = False
 
 
 class PointOut(BaseModel):

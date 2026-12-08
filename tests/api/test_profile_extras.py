@@ -5,7 +5,7 @@ LinkedIn, semester); only the search returns it (schemas.PersonCardOut), the oth
 PersonOut.
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -282,6 +282,33 @@ def test_partners_see_the_card_of_the_search(anna: TestClient, outbox: Outbox):
         == setup["linkedin_url"]
         == "https://www.linkedin.com/in/ben-beispiel"
     )
+
+
+def test_75_after_the_session_the_partner_has_no_card(
+    anna: TestClient, outbox: Outbox, db: Session
+):
+    """Review of #75 by CS 1 (decision 8.12.2026): the card helps to prepare, so it comes only
+    while the session lies ahead; after its end, or once one of the two ended it early (#54), the
+    overview and the session page show the name only, which also keeps the CV out of the rating."""
+    ben = student(outbox, "Ben Beispiel", linkedin_url="linkedin.com/in/ben-beispiel")
+    over = anna.post("/api/bookings", json={"slot_id": publish(ben, 2)}).json()["id"]
+    early = anna.post("/api/bookings", json={"slot_id": publish(ben, 3)}).json()["id"]
+    db.get(m.Slot, db.get(m.Booking, over).slot_id).start = datetime.now(UTC) - timedelta(hours=2)
+    db.get(m.Booking, early).ended_at = datetime.now(UTC)
+    db.commit()
+
+    got = anna.get("/api/overview").json()
+    assert {e["id"] for e in got["past"]} == {over, early}
+    for booking in (over, early):
+        (entry,) = [e for e in got["past"] if e["id"] == booking]
+        setup = anna.get(f"/api/bookings/{booking}/setup").json()
+        for person in (entry["partner"], setup["partner"]):
+            assert person["name"] == "Ben Beispiel"
+            assert not person.keys() & CARD_ONLY, person
+    # Ben's own slots: the early one is still listed until its planned end, without the card
+    mine = {s["id"]: s["booked_by"] for s in ben.get("/api/slots/mine").json()}
+    (booker,) = [p for p in mine.values() if p]
+    assert booker["name"] == "Anna Muster" and not booker.keys() & CARD_ONLY
 
 
 # --- CV -------------------------------------------------------------------------------------

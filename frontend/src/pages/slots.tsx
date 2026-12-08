@@ -145,9 +145,10 @@ function MySlotList() {
   const slots = useMySlots()
   const remove = useDeleteSlot()
   // decision Lukas (8.12.2026): deleting a slot asks first, in the app's own dialog
-  const [asking, setAsking] = useState<{ id: number; when: string } | null>(null)
+  // `from`: the button that opened the dialog; it gets the focus back (review of #75 by CS 1, the dialog has no Trigger)
+  const [asking, setAsking] = useState<{ id: number; when: string; from: HTMLElement; deleted?: boolean } | null>(null)
   const [open, setOpen] = useState(false) // apart from `asking`, so the title keeps the time while it fades out
-  const ask = (slot: { id: number; when: string }) => {
+  const ask = (slot: { id: number; when: string; from: HTMLElement }) => {
     setAsking(slot)
     setOpen(true)
   }
@@ -198,9 +199,10 @@ function MySlotList() {
                       variant="destructive"
                       size="sm"
                       disabled={remove.isPending}
-                      onClick={() => {
+                      onClick={(event) => {
                         remove.reset()
                         ask({
+                          from: event.currentTarget,
                           id: slot.id,
                           when: `${group.day}, ${formatTimeRange(slot.start, slot.duration_minutes)}`,
                         })
@@ -218,7 +220,15 @@ function MySlotList() {
         </div>
       ))}
       <AlertDialog open={open} onOpenChange={(next) => !next && !remove.isPending && setOpen(false)}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            // after «Keep the slot» back to its button; a deleted slot's button goes with the refetch (code review)
+            if (asking && !asking.deleted && asking.from.isConnected) {
+              event.preventDefault()
+              asking.from.focus()
+            }
+          }}
+        >
           <AlertDialogTitle>Delete the slot on {asking?.when}?</AlertDialogTitle>
           <AlertDialogDescription>Nobody can book it anymore. You can publish a new one any time.</AlertDialogDescription>
           <FormError>{remove.isError && errorMessage(remove.error)}</FormError>
@@ -235,6 +245,7 @@ function MySlotList() {
                 asking &&
                 remove.mutate(asking.id, {
                   onSuccess: () => {
+                    setAsking({ ...asking, deleted: true })
                     setOpen(false)
                     toast("Slot deleted")
                   },

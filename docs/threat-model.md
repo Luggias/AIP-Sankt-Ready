@@ -11,7 +11,7 @@
 | Asset | Warum | Wo |
 |---|---|---|
 | **CV-PDF** | Viele Personendaten (Lebenslauf, Noten, Arbeitgeber), NFR-5 | nur im Speicher einer Anfrage, dann an Bedrock (EU); nie gespeichert |
-| **Profile** | Name, Programm, Semester, GPA, Praktika, LinkedIn-Link, Text zu «Other»; andere sehen sie bei der Suche, seit #51 auf der Karte in «Book a slot» auch GPA, Semester, Praktika pro Tier (nie die Firmen) und LinkedIn (Entscheid Weekly 2.12.2026 und Lukas) | Postgres (Azure, Polen) |
+| **Profile** | Name, Programm, Semester, GPA, Praktika, LinkedIn-Link, Text zu «Other»; andere sehen sie bei der Suche, seit #51 auf der Karte in «Book a slot» auch GPA, Semester, Praktika pro Tier (nie die Firmen) und LinkedIn (Entscheid Weekly 2.12.2026 und Lukas); seit dem UI-Review von CS 2 auch die Partner kommender Sessions, bis zum Ende der Session, nie beim Bewerten (Entscheid CS 1 und Lukas, 8.12.2026) | Postgres (Azure, Polen) |
 | **Konten** | HSG-Adresse, Passwort-Hash (argon2), Sessions | Postgres; Session-Cookie `HttpOnly`, `SameSite=Lax` |
 | **Budgets** | Bedrock (100 $, Session 2; Spend Limit des AWS-Kontos 20 $ pro Monat), Brevo (300 Mails/Tag) | AWS-Konto CS 2, Brevo-Konto CS 1 |
 | **Schlüssel** | Bedrock-API-Schlüssel, Brevo, `SECRET_KEY`, Datenbank | nur als Secrets der Container App und lokal in `.env` |

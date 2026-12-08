@@ -95,9 +95,11 @@ def test_53_the_page_gets_criteria_and_focus_of_revealed_ratings_only(pair, db: 
         {"key": "mental_math", "mean": 2.0, "count": 1},
     ]
     assert got["focus"] == []  # one score each: not enough yet
+    assert got["focus_possible"] is False  # review of #75: «Not enough data yet»
 
     assert rate(anna, second, **GOOD).status_code == 201  # Anna answers: revealed
     got = anna.get("/api/ratings/received").json()
+    assert got["focus_possible"] is True
     assert got["focus"][0] == {
         "key": "mental_math",
         "mean": 1.5,
