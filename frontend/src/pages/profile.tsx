@@ -4,7 +4,6 @@ import { useBlocker } from "react-router"
 import { AppShell } from "@/components/app-shell"
 import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
 import { FormError } from "@/components/form"
-import { ReceivedRatings } from "@/components/received-ratings"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
 import {
   AlertDialog,
@@ -14,9 +13,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { errorMessage, type Profile, type ProfileDraft, useMe } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
-import { changedFields, GPAS, useSaveProfile, validateAbout, validateGoals } from "@/lib/profile"
+import { changedFields, GPAS, useSaveProfile, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /**
@@ -33,7 +33,6 @@ export function ProfilePage() {
       {me.isError && <p className="text-destructive">{errorMessage(me.error)}</p>}
       {/* Keyed by the student, not the profile: after saving, the form keeps its "Saved." state. */}
       {profile && me.data && <ProfileForm key={me.data.id} saved={draftOf(profile)} />}
-      {profile && <ReceivedRatings />}
     </AppShell>
   )
 }
@@ -49,6 +48,8 @@ function draftOf(p: Profile): ProfileDraft {
     gpa: p.gpa,
     internship_firms: p.internship_firms,
     target_firms: p.target_firms,
+    other_track: p.other_track,
+    linkedin_url: p.linkedin_url,
   }
 }
 
@@ -63,7 +64,7 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     setDone(false)
     setProfile((p) => ({ ...p, ...patch }))
   }
-  const errors = { ...validateAbout(profile), ...validateGoals(profile) }
+  const errors = { ...validateAbout(profile), ...validateGoals(profile), ...validateBackground(profile) }
   const err = (key: string) => (showErrors ? errors[key] : undefined)
   const dirty = JSON.stringify(profile) !== JSON.stringify(saved)
 
@@ -121,7 +122,7 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
           <GoalFields profile={profile} update={update} err={err} />
         </Section>
         <Section title="Your background">
-          <BackgroundFields profile={profile} update={update} />
+          <BackgroundFields profile={profile} update={update} err={err} />
         </Section>
 
         <div className="sticky bottom-0 -mx-4 grid gap-3 border-t bg-background/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0">
@@ -188,6 +189,8 @@ const LABELS: Record<keyof ProfileDraft, string> = {
   gpa: "GPA",
   internship_firms: "Internships",
   target_firms: "Preparing for",
+  other_track: "Other track",
+  linkedin_url: "LinkedIn",
 }
 
 function show(key: keyof ProfileDraft, value: ProfileDraft[keyof ProfileDraft]): string {
@@ -240,7 +243,7 @@ function SuggestedChanges({
         {keys.map((key) => (
           <li key={key}>
             <label className="grid cursor-pointer grid-cols-[auto_1fr] items-baseline gap-3 text-sm">
-              <input type="checkbox" checked={picked.has(key)} onChange={() => toggle(key)} className="size-4 translate-y-0.5" />
+              <Checkbox checked={picked.has(key)} onCheckedChange={() => toggle(key)} className="translate-y-0.5" />
               <span>
                 <span className="font-medium">{LABELS[key]}: </span>
                 <span className="text-muted-foreground line-through">{show(key, current[key])}</span>

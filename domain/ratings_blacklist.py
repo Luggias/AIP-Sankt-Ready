@@ -42,6 +42,16 @@ Notes for the integration (CS 2):
   (an API endpoint; the page cannot import Python), so the page and the check cannot drift
   apart. Show SUB_SCALE once as a legend and the anchors of each criterion next to its
   scores. A session in personal fit needs no track: its criteria are the same for all.
+- performance (issue #58, done in #53 by CS 2): set it with performance_of(sub_feedback),
+  never from the request; validate_rating cannot check that it is the mean (Rating has
+  no sheet). First change the column to a decimal with one place (it is a SmallInteger
+  today, the database would round or cut off the decimal without an error), the model
+  (Mapped) and the output schema (ReceivedRatingOut) to float, and read it back as a
+  float (domain/ takes int or float, not Decimal). In the same step drop the performance
+  field of the form and pass require_score=True to validate_sub_feedback: only then does
+  [] guarantee a score, so that performance_of never gives None for a rating without a
+  no-show. The switch is off by default only so that main stays green until #53;
+  afterwards it can go.
 - Points are de-duplicated as exact copies only; the database should allow one point
   per (student_id, reason, booking_id), so that the point history (FR-27) matches.
 """
@@ -64,6 +74,12 @@ NO_SHOW_NEEDS_AGREED_SETUP = (
     "A no-show can only be reported when you both agreed on the setup. "
     "You can still rate the session."
 )
+# Issue #58: the performance is the mean of the feedback sheet, so the sheet needs a score
+SUB_SCORE_REQUIRED = "Give at least one point of the feedback sheet a score."
+# #53 (review of #70 by CS 1): exported, so the app can say it for three scores without matching
+# the wording; the text is unchanged
+SCORES_INVALID = "All four scores must be whole numbers from 1 to 5."
+PERFORMANCE_INVALID = "The performance is a number from 1.0 to 5.0 with at most one decimal."
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
 
@@ -445,7 +461,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
     participants, one rating per rater and booking, from the start of the
     session until 7 days after its scheduled end; no_show -> all scores None
     and no written feedback, and only if both participants agreed to the
-    setup (issue #29); otherwise all four scores 1-5."""
+    setup (issue #29); otherwise punctuality, engagement and preparation whole numbers 1-5
+    and performance 1.0-5.0 with at most one decimal (issue #58, mean of the sheet)."""
     errors = []
     owner, booker = booking.slot.owner_id, booking.booker_id
 
@@ -479,7 +496,8 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         errors.append("This session has already been rated by this student.")
 
     # FR-26: no-show -> no scores and no written feedback (decided by BWL 3;
-    # whitespace only counts as empty); FR-13: otherwise all four scores 1-5
+    # whitespace only counts as empty); FR-13: otherwise punctuality, engagement and
+    # preparation whole numbers 1-5, performance 1.0-5.0 with one decimal (issue #58)
     values = [getattr(rating, f) for f in SCORE_FIELDS]
     if rating.no_show:
         # feedback may be None when mapped from a NULL column; counts as empty
@@ -491,8 +509,19 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         # the app's settings and stays in the app (ratings.no_show_allowed).
         if not {owner, booker} <= set(booking.agreed):
             errors.append(NO_SHOW_NEEDS_AGREED_SETUP)
-    elif not all(_is_score(v) for v in values):
-        errors.append("All four scores must be whole numbers from 1 to 5.")
+    # Issue #58: performance is the mean of the feedback sheet (performance_of), a number
+    # 1.0-5.0 with one decimal; old ratings have whole numbers. The three public scores
+    # stay whole numbers. Until #53 (CS 2) the app takes a whole number only, so a missing
+    # or whole performance outside 1-5 keeps the old message; the new one would promise
+    # decimals the form does not have yet (review of #64 by CS 1).
+    elif (
+        rating.performance is None
+        or (isinstance(rating.performance, int) and not _is_score(rating.performance))
+        or not all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
+    ):
+        errors.append(SCORES_INVALID)
+    elif not _is_performance(rating.performance):
+        errors.append(PERFORMANCE_INVALID)
 
     return errors
 
@@ -500,6 +529,41 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
 def _is_score(value) -> bool:
     # bool is a subclass of int in Python; True must not count as 1.
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 5
+
+
+def _is_performance(value) -> bool:
+    # Issue #58: 1.0-5.0 with at most one decimal, as performance_of gives it; also a whole
+    # number (old ratings). One decimal: ten times the value is a whole number; for every
+    # value 1.0-5.0 that performance_of can give (tenths / 10), this holds exactly as a float.
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    # the range first: it also refuses NaN, +-inf and a huge int without converting it to a
+    # float (math.isfinite(10**400) raised OverflowError, a 500; review of #64 by CS 1)
+    if not 1 <= value <= 5:
+        return False
+    return value * 10 == round(value * 10)
+
+
+def performance_of(points: dict[str, dict] | None) -> float | None:
+    """FR-13, FR-16, issue #58: the performance of a rating, the mean of the scores given in
+    the feedback sheet, rounded half up to one decimal (3.25 -> 3.3); None if no criterion
+    has a score or a score is broken. Every score counts the same, the general impression
+    too. `points` has the form of validate_sub_feedback; call it after that check returned
+    []. A sheet or an entry that is not a dict gives None too (review of #64 by CS 1)."""
+    if points is None:
+        return None
+    if not isinstance(points, dict) or not all(isinstance(e, dict) for e in points.values()):
+        return None
+    given = [e.get("score") for e in points.values() if e.get("score") is not None]
+    # a broken score (True, text, outside 1-5) gives no performance, not a wrong mean of the
+    # rest; validate_sub_feedback reports it
+    if not given or not all(_is_score(s) for s in given):
+        return None
+    # Not round(): round(3.25, 1) is 3.2 in Python (half to even, binary floats). The scores
+    # are whole numbers, so half up works exactly in whole tenths: 13 / 4 -> 33 -> 3.3.
+    total, n = sum(given), len(given)
+    tenths = (20 * total + n) // (2 * n)
+    return tenths / 10
 
 
 def scores(received: list[Rating]) -> dict[str, float] | None:
@@ -538,6 +602,7 @@ def validate_sub_feedback(
     points: dict[str, dict] | None,
     *,
     slot_format: Format | str,
+    require_score: bool = False,
 ) -> list[str]:
     """FR-13, issue #36: error messages for the sub-feedback of a rating, [] if valid.
     `points` maps criteria of SUB_FEEDBACK[slot_format][track] to {"score": 1-5, "comment":
@@ -552,7 +617,12 @@ def validate_sub_feedback(
     rated student (FR-16) and is not part of the public scores.
 
     `slot_format` (the slot's format) is required: without it criteria of all formats could
-    be mixed (review of PR #42 by CS 2). Format and track may also come as their text values."""
+    be mixed (review of PR #42 by CS 2). Format and track may also come as their text values.
+
+    `require_score` (issue #58): without a no-show at least one criterion needs a score, since
+    the performance is their mean (performance_of). Off by default only for the transition:
+    the app's form and tests still send ratings without a sheet; CS 2 turns it on in #53, and
+    then it can become the rule (switch removed)."""
     if points is None:
         points = {}
     if not isinstance(points, dict):
@@ -560,7 +630,7 @@ def validate_sub_feedback(
     if no_show:
         return ["A no-show rating has no feedback per track."] if track or points else []
     if not points:  # nothing to check, before track and format are read (review of PR #42)
-        return []
+        return [SUB_SCORE_REQUIRED] if require_score else []
     if not track and slot_format in (Format.FIT, Format.FIT.value):
         track = Track.OTHER  # personal fit: the same criteria for every track (review)
     if not track:  # None, or "" from a form without a choice
@@ -593,6 +663,8 @@ def validate_sub_feedback(
         errors.append("A comment may not contain control characters.")
     if any(e.get("score") is None and not _visible(e.get("comment") or "") for e in entries):
         errors.append("Give a score or a comment for each feedback point you send.")
+    if require_score and all(e.get("score") is None for e in entries):
+        errors.append(SUB_SCORE_REQUIRED)  # only comments: no performance (issue #58)
     return errors
 
 

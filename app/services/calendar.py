@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import Booking, BookingSetup, BookingStatus, CalendarSettings, Profile, Slot, User
 from app.schemas import looks_like_link
-from app.services.email import CalendarPart, quoted, visible_name, visible_text
+from app.services.email import NO_ANSWER, CalendarPart, quoted, visible_name, visible_text
 from domain.types import Format
 
 FEED_PAST = timedelta(days=14)
@@ -119,10 +119,50 @@ def has_entry(booking: Booking, student_id: int) -> bool:
 
 
 def set_entry(booking: Booking, student_id: int, value: bool) -> None:
+    """A new entry or its removal also takes back a decline (#66): the calendar gets the session
+    again, or has nothing left to decline."""
     if student_id == booking.booker_id:
         booking.booker_invited = value
     else:
         booking.owner_invited = value
+    set_declined(booking, student_id, False)
+
+
+def declined(booking: Booking, student_id: int) -> bool:
+    """#66: the student declined the invitation in their calendar (a signed reply,
+    app/services/replies.py), and no entry went to them since."""
+    return booking.booker_declined if student_id == booking.booker_id else booking.owner_declined
+
+
+def set_declined(booking: Booking, student_id: int, value: bool) -> None:
+    if student_id == booking.booker_id:
+        booking.booker_declined = value
+    else:
+        booking.owner_declined = value
+
+
+def take_back_declines(booking: Booking, students: list[int]) -> list[int]:
+    """#66: the students who declined and now get the entry again with the next mail (a setup
+    change, or "Add it to my calendar again"). Under the lock of the booking, before the mail goes
+    out; ``restore_decline`` puts the mark back if it is not sent."""
+    again = [s for s in students if declined(booking, s)]
+    for student_id in again:
+        set_declined(booking, student_id, False)
+    return again
+
+
+def restore_decline(db: Session, booking_id: int, student_id: int, sequence: int) -> None:
+    """The mail of version ``sequence`` that was to bring the entry back was not sent: the calendar
+    still has none. Only while no later version went out, which may have brought it (like
+    ``release_entry``)."""
+    booking = locked_booking(db, booking_id)
+    if (
+        booking is not None
+        and booking.calendar_sequence == sequence
+        and has_entry(booking, student_id)
+    ):
+        set_declined(booking, student_id, True)
+    db.commit()
 
 
 def claim_entries(db: Session, booking: Booking, students: tuple[int, ...]) -> list[int]:
@@ -190,16 +230,19 @@ def feed_entries(db: Session, student_id: int, now: datetime) -> list[SessionEnt
     return [entry(db, booking, slot, student_id) for booking, slot in rows]
 
 
-def _description(item: SessionEntry) -> str:
+def _description(item: SessionEntry, answerable: bool) -> str:
     """Sankt Ready's own lines first, then what the students wrote, marked: each line behind "> "
     and only with visible characters, as in the reminder of FR-9 (email.quoted). Before, the setup
     page's link came last, and a preparation with "Setup on Sankt Ready: https://…" put a fake
-    line of the app above it (#32, from the review of package H, part 2)."""
+    line of the app above it (#32, from the review of package H, part 2).
+
+    ``answerable``: an invitation still in force, which the calendar offers to accept or decline.
+    Declining there changes nothing in the app, so it says where to cancel (CS 2, 2.12.2026)."""
     where = "Meeting link" if item.online else "Place"
-    lines = [
-        f"Setup on Sankt Ready: {session_link(item.booking_id)}",
-        f"Format: {FORMAT_LABELS[item.format]}",
-    ]
+    lines = [f"Setup on Sankt Ready: {session_link(item.booking_id)}"]
+    if answerable:
+        lines.append(NO_ANSWER)
+    lines.append(f"Format: {FORMAT_LABELS[item.format]}")
     own_call = item.location == call_link(item.booking_id)  # the app's video call (ADR-0006)
     if own_call or not item.location:
         lines.append(f"{where}: {item.location or 'not agreed yet'}")
@@ -224,7 +267,7 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
     event.add("dtstart", item.start)
     event.add("dtend", item.start + timedelta(minutes=item.minutes))
     event.add("summary", f"Mock interview with {item.partner} ({FORMAT_LABELS[item.format]})")
-    event.add("description", _description(item))
+    event.add("description", _description(item, answerable=bool(attendee) and not cancelled))
     # One line, only visible characters: the place is the students' own text (#32). In person no
     # link, which the calendar would make clickable as the place of the entry; the setup refuses
     # one since the review of PR #35 by CS 2, an older one stays in the description, quoted.
@@ -246,7 +289,8 @@ def _event(item: SessionEntry, cancelled: bool, attendee: str | None) -> Event:
         organizer.params["cn"] = vText("Sankt Ready")
         event.add("organizer", organizer)
         guest = vCalAddress(f"mailto:{attendee}")
-        guest.params["rsvp"] = vText("FALSE")  # answers would go to noreply
+        # A hint only: Outlook sends "Accepted" to noreply anyway, where nobody reads it (1.12.2026)
+        guest.params["rsvp"] = vText("FALSE")
         guest.params["partstat"] = vText("ACCEPTED")
         event.add("attendee", guest)
     return event

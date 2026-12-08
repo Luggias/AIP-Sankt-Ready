@@ -12,7 +12,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import aliased
 
 from app import repositories
-from app.api.ratings import no_show_allowed
+from app.api.ratings import joined_in_time, no_show_allowed
 from app.api.slots import LONGEST
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
@@ -26,9 +26,9 @@ from app.models import (
     SetupAgreement,
     Slot,
 )
-from app.schemas import BlacklistOut, PointOut
+from app.schemas import BlacklistOut, PointOut, PointRulesOut
 from app.services import rules
-from domain import ratings_blacklist
+from domain import booking_rules, ratings_blacklist
 from domain.types import POINTS
 
 router = APIRouter(tags=["blacklist"], route_class=ReleasingRoute)
@@ -75,13 +75,33 @@ def blacklist(user: CurrentUser, db: DbSession) -> BlacklistOut:
         suspended_until=status.suspended_until,
         provisional_until=_provisional_until(db, user.id, now),
         history=history,
+        rules=POINT_RULES,
     )
 
 
+def _days(span: timedelta) -> int:
+    return span // timedelta(days=1)
+
+
+# #53: "How points work" on the blacklist page, with the values of the domain modules (BWL 2,
+# BWL 3), so the page copies none of them.
+rb = ratings_blacklist
+POINT_RULES = PointRulesOut(
+    points=dict(POINTS),
+    late_cancellation_hours=booking_rules.LATE_CANCELLATION // timedelta(hours=1),
+    max_points=rb.MAX_POINTS,
+    suspension_days=_days(rb.SUSPENSION),
+    expiry_days=_days(rb.POINTS_EXPIRY),
+    mutual_free_days=_days(rb.MUTUAL_FREE_WINDOW),
+    no_show_report_days=_days(rb.RATING_WINDOW),
+    no_show_after_minutes=rb.NO_SHOW_DELAY // timedelta(minutes=1),
+)
+
+
 def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetime | None:
-    """The end of the rating window of the student's last started session that can still be
-    reported as a no-show (ratings.no_show_allowed) and that not both have rated yet, since each
-    rates once (FR-14). None if there is none."""
+    """The end of the rating window of the student's last started session in which the student
+    can still be reported as a no-show (ratings.no_show_allowed) and that not both have rated yet,
+    since each rates once (FR-14). None if there is none."""
     both_rated = (
         select(Rating.booking_id).group_by(Rating.booking_id).having(func.count(Rating.id) >= 2)
     )
@@ -101,10 +121,25 @@ def _provisional_until(db: DbSession, student_id: int, now: datetime) -> datetim
     ids = [booking.id for booking, *_ in rows]
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
+    joined = joined_in_time(db, [(booking.id, slot.start) for booking, slot, _ in rows])
     windows = [
         slot.start + timedelta(minutes=slot.duration_minutes) + ratings_blacklist.RATING_WINDOW
         for booking, slot, setup in rows
-        if no_show_allowed(slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup)
+        # Only a report against the student changes their points: also a report back (A11) needs
+        # one against them first, which was allowed then. Who joined the call in time, or whose
+        # session was ended early (but for the exception of ratings.py), stays as shown (reviews
+        # of #62 by CS 2).
+        if no_show_allowed(
+            slot.owner_id,
+            booking.booker_id,
+            agreed.get(booking.id, set()),
+            setup,
+            start=slot.start,
+            ended_at=booking.ended_at,
+            ended_by=booking.ended_by,
+            joined=joined.get(booking.id, set()),
+            against=student_id,
+        )
     ]
     open_ = [w for w in windows if w >= now]
     return max(open_) if open_ else None

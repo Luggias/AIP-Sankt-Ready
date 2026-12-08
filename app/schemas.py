@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -13,11 +13,12 @@ from pydantic import (
     Field,
     StrictInt,
     StringConstraints,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
 
-from app.services import names
+from app.services import linkedin, names
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
@@ -60,6 +61,12 @@ Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_P
 NOT_A_NAME = (
     "Use only letters, spaces and ' - in your name; a dot only at the end of a word (J. Doe)."
 )
+# #51: the text to the track "Other", the rule of a name with digits, "&" and "/" (names.py).
+OTHER_TRACK_MAX = 40
+NOT_A_TRACK_NAME = (
+    "Use letters, spaces and ' - & / for the track, at most 4 digits; a dot only at the end of a"
+    " word."
+)
 
 
 class _ProfileFields(BaseModel):
@@ -78,11 +85,22 @@ class _ProfileFields(BaseModel):
     # FR-3b: firms of completed internships; the tiers are derived from them, never typed in.
     internship_firms: list[Firm] = Field(default_factory=list, max_length=20)
     target_firms: list[Firm] = Field(default_factory=list, max_length=10)
+    # #51: which track "Other" is ("Marketing"), shown as "Other (Marketing)"; only with "Other".
+    # Checked in ProfileIn only, so a stored profile still loads if a rule gets stricter.
+    other_track: str | None = Field(None, validate_default=True)
+    # #51: optional, shown on the card in the search (linkedin.normalize, in ProfileIn).
+    linkedin_url: str | None = None
 
     @field_validator("tracks", "languages")
     @classmethod
     def _unique(cls, values: list) -> list:
         return list(dict.fromkeys(values))
+
+    @field_validator("other_track")
+    @classmethod
+    def _other_track(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """Kept only with the track "Other": who drops it loses the text (#51)."""
+        return value if Track.OTHER in info.data.get("tracks", []) else None
 
     @field_validator("target_firms", "internship_firms")
     @classmethod
@@ -102,6 +120,9 @@ class ProfileIn(_ProfileFields):
             raise ValueError("Enter your full name: first and last name.")
         # NFC: "ü" typed as u and its accent is stored as the one letter, as names.py expects
         name = unicodedata.normalize("NFC", " ".join(value.split()))
+        # Text120 counts before NFC, which can make a name longer ("क़" is two code points)
+        if len(name) > 120:
+            raise ValueError("Use at most 120 characters for your name.")
         if not names.is_a_name(name):
             raise ValueError(NOT_A_NAME)
         return name
@@ -112,6 +133,35 @@ class ProfileIn(_ProfileFields):
         if value not in programmes.LABELS:
             raise ValueError("Choose your programme from the list.")
         return value
+
+    @field_validator("other_track")
+    @classmethod
+    def _other_track_given(cls, value: str | None, info: ValidationInfo) -> str | None:
+        """#51: with the track "Other", say which one, by the rule of names.is_a_track_name. Not in
+        ProfileOut: older profiles have "Other" without the text and must still load."""
+        if Track.OTHER not in info.data.get("tracks", []):
+            return None
+        text = unicodedata.normalize("NFC", " ".join((value or "").split()))
+        if not text:
+            raise ValueError("Say which other track, e.g. Marketing.")
+        # after NFC, which can make a text longer ("क़" is two code points): the column holds 40
+        if len(text) > OTHER_TRACK_MAX:
+            raise ValueError(f"Use at most {OTHER_TRACK_MAX} characters for the track.")
+        if not names.is_a_track_name(text):
+            raise ValueError(NOT_A_TRACK_NAME)
+        return text
+
+    @field_validator("linkedin_url")
+    @classmethod
+    def _linkedin(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        link = linkedin.normalize(value)
+        if link is None:
+            raise ValueError(
+                "Paste the link to your LinkedIn profile, e.g. https://www.linkedin.com/in/your-name."
+            )
+        return link
 
 
 class ProfileOut(_ProfileFields):
@@ -208,6 +258,16 @@ class SlotIn(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    # #49: one track of the profile and some of its languages (api/slots.py checks both against
+    # the profile). Left out: the profile's only track, as the form preselects it (with several
+    # the slot is refused), and all of its languages.
+    track: Track | None = None
+    languages: list[Language] | None = Field(default=None, min_length=1, max_length=10)
+
+    @field_validator("languages")
+    @classmethod
+    def _unique_languages(cls, values: list[str] | None) -> list[str] | None:
+        return list(dict.fromkeys(values)) if values is not None else None
 
     @model_validator(mode="after")
     def _duration_fits_format(self) -> "SlotIn":
@@ -227,6 +287,7 @@ class PersonOut(BaseModel):
     tracks: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)
+    other_track: str | None = None  # #51: shown as "Other (Marketing)"
     # FR-15: averages of punctuality, engagement and preparation; None below 3 ratings, and
     # where they are not looked up. Never performance or feedback (FR-16, NFR-2).
     scores: dict[str, float] | None = None
@@ -239,6 +300,8 @@ class SlotOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    track: Track | None = None  # #49; None and [] only for slots published before
+    languages: list[str] = Field(default_factory=list)
     booked: bool
     booked_by: PersonOut | None = None  # only on one's own slots
     # FR-34: a free slot that overlaps a busy time of the connected calendar
@@ -279,15 +342,31 @@ class FreeSlotOut(BaseModel):
     format: Format
     duration_minutes: int
     online: bool
+    track: Track | None = None  # #49, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     # Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher's connected
     # calendar is busy then. Only known for the next four weeks (FR-32).
     calendar_busy: bool = False
 
 
+class PersonCardOut(PersonOut):
+    """#51: the card of a student in the search, more than ``PersonOut`` shows elsewhere (mails,
+    one's own slots, the session page). Everyone sees GPA and the internships here (weekly of
+    2.12.2026); the profile page and the onboarding say so. The internships only as counts per
+    tier, never the firms."""
+
+    semester: int
+    gpa: Gpa | None = None
+    internships_tier1: int = 0
+    internships_tier2: int = 0
+    internships_tier3: int = 0
+    linkedin_url: str | None = None
+
+
 class MatchOut(BaseModel):
     """FR-6: one student who fits the search, with their free future slots, earliest first."""
 
-    person: PersonOut
+    person: PersonCardOut
     slots: list[FreeSlotOut]
 
 
@@ -308,9 +387,12 @@ class BookingOut(BaseModel):
     start: datetime
     format: Format
     duration_minutes: int
+    track: Track | None = None  # #49, of the slot, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     online: bool  # from the setup once there is one, otherwise from the slot
     # ADR-0006: the setup is the video call in Sankt Ready; the overview shows "Join" between
-    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end)
+    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end, or
+    # until one of the two ended the session, #54)
     video_call: bool = False
     call_available: bool = False  # and this student can join it (api/setup.can_join_calls)
     call_opens_at: datetime | None = None
@@ -328,8 +410,11 @@ class BookingOut(BaseModel):
     # "done" (I rated it), None (not started yet, or the 7 days are over)
     rating: str | None = None
     # FR-26 in the form: a no-show can be reported from then on; None if never (no setup both
-    # agreed to, or a video call that could not run; ratings.no_show_allowed)
+    # agreed to, a video call that could not run, the partner joined it in time, or the session was
+    # ended before; ratings.no_show_refusal)
     no_show_from: datetime | None = None
+    # A12: why a no-show cannot be reported, the rating route's message; None when it can
+    no_show_refusal: str | None = None
     # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
     received: "ReceivedRatingOut | None" = None
 
@@ -401,11 +486,56 @@ class SetupIn(BaseModel):
         return self
 
 
+class ProposalIn(BaseModel):
+    """#54: propose a new start (``time``, with ``start``) or to cancel (``cancel``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["time", "cancel"]
+    start: AwareDatetime | None = None
+
+
+class ProposalOut(BaseModel):
+    """#54: the open proposal of a session, as one of the two sees it."""
+
+    kind: Literal["time", "cancel"]
+    start: datetime | None  # the new start, for ``time``
+    by_me: bool
+    created_at: datetime  # send back when accepting or declining (like the setup's version)
+    expires_at: datetime  # the earlier of the current and the new start
+    # ``cancel``: the points of the one who proposed it, fixed when it was proposed (approval of
+    # #61 by CS 2, setup.agreed_cancel_points)
+    points: int = 0
+
+
+class ProposalAnswerIn(BaseModel):
+    """#54: accept exactly the proposal the student saw."""
+
+    model_config = ConfigDict(extra="forbid")  # like ProposalIn (review of #61 by CS 2)
+
+    created_at: AwareDatetime
+
+
+class SetupProposalOut(BaseModel):
+    """A12: a change to the frozen setup that waits for the partner (setup.py), as one of the two
+    sees it. The agreed setup applies until the partner accepts it."""
+
+    focus: str
+    online: bool
+    location: str
+    video_call: bool
+    preparation: str
+    by_me: bool
+    created_at: datetime  # send back when accepting or declining
+
+
 class SetupOut(BaseModel):
     booking_id: int
     start: datetime
     format: Format
     duration_minutes: int
+    track: Track | None = None  # #49, of the slot, as in SlotOut
+    languages: list[str] = Field(default_factory=list)
     role: str
     partner: PersonOut
     # Only the two students of a session see each other's address: for the Teams invitation.
@@ -421,8 +551,8 @@ class SetupOut(BaseModel):
     location: str
     preparation: str
     # ADR-0006: the video call in the app. `video_call_available`: the server has Zoom keys, so the
-    # form offers it. The call opens and closes at these times; the notice on what Zoom receives
-    # is asked once per student.
+    # form offers it. The call opens and closes at these times (closed when the session was ended
+    # early, #54); the notice on what Zoom receives is asked once per student.
     video_call: bool
     video_call_available: bool
     # the video call, and this student can join it: Zoom keys, no suspension (can_join_calls)
@@ -435,6 +565,25 @@ class SetupOut(BaseModel):
     agree_by: datetime | None  # FR-12, as in BookingOut
     editable: bool  # until the session starts
     free_cancel_until: datetime | None  # FR-10: until then free; None once it gives a point
+    proposal: ProposalOut | None = None  # #54: the open proposal, if any
+    # #54: the blacklist points of a cancellation both agree to, now, for the one who proposed
+    # it (BWL 2's rule, 0 so far); the page says them (review of #61 by CS 2)
+    agreed_cancel_points: int = 0
+    ended_at: datetime | None = None  # #54: one of the two ended the session early
+    # and who: "me" or "partner"; None while it runs, or if that account is gone (review of #61)
+    ended_by: Literal["me", "partner"] | None = None
+    # #66: this student declined the invitation in their calendar; the page offers to send it again
+    entry_declined: bool = False
+    # A12: both agreed and the session starts within 24 h; a change becomes a proposal
+    setup_frozen: bool = False
+    setup_proposal: SetupProposalOut | None = None  # A12: the open change to the frozen setup
+
+
+class AcceptOut(BaseModel):
+    """#54: an accepted proposal moved the session (``setup``: its page again) or cancelled it."""
+
+    cancelled: bool
+    setup: SetupOut | None = None
 
 
 class CancelOut(BaseModel):
@@ -477,10 +626,10 @@ class SubPoint(BaseModel):
 
 
 class RatingIn(BaseModel):
-    """FR-13, FR-26: four scores 1-5 and feedback, or a no-show without either. The range is
-    checked by BWL 3's validate_rating, so its messages reach the student; strict ints only, so
-    True or "5" are not read as numbers. Who is rated follows from the booking (extra fields are
-    refused)."""
+    """FR-13, FR-26: three scores 1-5, the feedback sheet and feedback, or a no-show without
+    either. The range is checked by BWL 3's validate_rating, so its messages reach the student;
+    strict ints only, so True or "5" are not read as numbers. Who is rated follows from the
+    booking, the performance from the sheet (#53: performance_of); both are refused as fields."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -488,11 +637,11 @@ class RatingIn(BaseModel):
     punctuality: StrictInt | None = None
     engagement: StrictInt | None = None
     preparation: StrictInt | None = None
-    performance: StrictInt | None = None  # FR-16: only the rated student sees it
     feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
     # FR-13: the feedback sheet. The partner's target track it is for (none for personal fit)
     # and per criterion of the session's format and that track a score and/or a comment
-    # (ratings_blacklist.SUB_FEEDBACK); each optional, checked by rules.sub_feedback_errors.
+    # (ratings_blacklist.SUB_FEEDBACK), checked by rules.sub_feedback_errors. Without a no-show
+    # at least one criterion has a score: the performance is their mean (#53, issue #58).
     track: Track | None = None
     sub_feedback: Annotated[
         dict[Annotated[str, StringConstraints(max_length=30)], SubPoint],
@@ -545,15 +694,44 @@ class ReceivedRatingOut(BaseModel):
     punctuality: int | None
     engagement: int | None
     preparation: int | None
-    performance: int | None  # FR-16: private
+    performance: float | None  # FR-16: private; #53: one decimal, old ratings whole numbers
     feedback: str  # FR-16: private
     track: Track | None = None  # FR-13: private, like performance; none for personal fit
     sub_feedback: dict[str, SubPointOut] = {}
 
 
+class SessionKindOut(BaseModel):
+    """#53: a kind of session, a format with a track, as the filters of «Book a slot» have it."""
+
+    format: Format
+    track: Track
+
+
+class CriterionStatOut(BaseModel):
+    """#53: one criterion of the feedback sheet over all ratings received (revealed ones only)."""
+
+    key: str  # SUB_CRITERIA of BWL 3; label and anchors come from /ratings/criteria
+    mean: float  # of the scores given, not rounded
+    count: int  # scores given; comments alone do not count
+
+
+class FocusOut(CriterionStatOut):
+    """#53: one of the weakest criteria, with the newest comments on it."""
+
+    comments: list[str]  # newest session first, at most rules.FOCUS_COMMENTS
+    tip: str | None  # how to practise it (services/practice_tips.py, CS 2)
+    # the sessions whose sheet has it, for the hint in «Book a slot» (format and track: review of
+    # #70 by CS 1, a rating takes the session's track)
+    sessions: list[SessionKindOut]
+
+
 class ReceivedOut(BaseModel):
     scores: Scores | None  # FR-15: what others see; None below 3 ratings with scores
     ratings: list[ReceivedRatingOut]  # newest session first
+    # #53: per criterion of the sheet, the best mean first; and what to work on (fixed rules,
+    # no LLM): the two weakest with at least rules.FOCUS_MIN_SCORES scores, the weakest first
+    criteria: list[CriterionStatOut] = []
+    focus: list[FocusOut] = []
 
 
 class PointOut(BaseModel):
@@ -574,6 +752,19 @@ class PointOut(BaseModel):
     partner: str  # the other student's name
 
 
+class PointRulesOut(BaseModel):
+    """#53: how points work, from the domain modules, so the blacklist page copies no number."""
+
+    points: dict[Reason, int]  # FR-10, FR-26: 1 for a late cancellation, 2 for a no-show
+    late_cancellation_hours: int  # FR-10: a cancellation less than this before the start
+    max_points: int  # FR-28: suspended with more than this
+    suspension_days: int  # FR-28
+    expiry_days: int  # FR-30: points expire this long after the last new one
+    mutual_free_days: int  # option D: one free mutual no-show in this many days
+    no_show_report_days: int  # FR-14: a no-show can be reported until this long after the end
+    no_show_after_minutes: int  # FR-26: a no-show can be reported from this long after the start
+
+
 class BlacklistOut(BaseModel):
     """FR-27, FR-28: the current points (after FR-30 expiry), the end of a suspension, and every
     point received, newest first."""
@@ -584,6 +775,7 @@ class BlacklistOut(BaseModel):
     # so the points may still change until then.
     provisional_until: datetime | None
     history: list[PointOut]
+    rules: PointRulesOut
 
 
 class AgreeIn(BaseModel):
@@ -596,10 +788,15 @@ class CallTokenIn(BaseModel):
     accept_notice: bool = False
 
 
-class CallTokenOut(BaseModel):
+class CallCheckOut(BaseModel):
+    """The preview of the call page may join (call.call_check): no token, no join (A12)."""
+
+    name: str  # shown in the preview and the call: the first name only
+
+
+class CallTokenOut(CallCheckOut):
     token: str  # signed JWT for the Zoom Video SDK, valid 30 minutes
     topic: str  # the Zoom session to join
-    name: str  # shown in the call: the first name only
 
 
 class OverviewOut(BaseModel):

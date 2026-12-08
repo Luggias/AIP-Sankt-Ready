@@ -4,7 +4,8 @@ Rules for publishing [CS 1, confirmed in Session 2]: the start lies in the futur
 before: people may meet in person or only need the link) and at most 90 days ahead, on a quarter
 hour; one format per slot with a duration that fits it (domain.types.DURATIONS); a slot must not
 clash with the student's own slots or with sessions they booked; at most 30 open slots per
-student.
+student. Since #49 (weekly of 2.12.2026) a slot is for one track of the student's profile and for
+some of its languages (topic below); the search compares these instead of the profile.
 
 Concurrency: publishing and booking first lock the student's own row (`lock_student`), so two
 requests of the same person (a double click) run one after the other and the clash check
@@ -20,8 +21,9 @@ from sqlalchemy import and_, func, select
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingSetup, BookingStatus, Profile, Slot, User
-from app.schemas import SLOT_DURATIONS, PersonOut, SlotIn, SlotOut
+from app.schemas import SLOT_DURATIONS, PersonCardOut, PersonOut, SlotIn, SlotOut
 from app.services import busy, rules
+from domain.types import Track
 
 router = APIRouter(tags=["slots"], route_class=ReleasingRoute)
 
@@ -44,9 +46,45 @@ def person(
         tracks=profile.tracks,
         languages=profile.languages,
         target_firms=profile.target_firms,
+        other_track=profile.other_track,
         scores=scores,
         ratings_count=count if scores else None,
     )
+
+
+def card(
+    profile: Profile, scores: dict[str, float] | None = None, count: int | None = None
+) -> PersonCardOut:
+    """#51: the card in the search, with what only the search shows (schemas.PersonCardOut)."""
+    return PersonCardOut(
+        **person(profile, scores, count).model_dump(),
+        semester=profile.semester,
+        gpa=profile.gpa,
+        internships_tier1=profile.internships_tier1,
+        internships_tier2=profile.internships_tier2,
+        internships_tier3=profile.internships_tier3,
+        linkedin_url=profile.linkedin_url,
+    )
+
+
+def topic(body: SlotIn, profile: Profile | None) -> tuple[Track, list[str]]:
+    """#49: the track and languages of a new slot, checked against the profile, as the form
+    offers them. Left out: the only track of the profile (the form preselects it) and all of its
+    languages (the form selects them all)."""
+    if profile is None:
+        raise HTTPException(CONFLICT, "Create your profile first.")
+    tracks = [Track(t) for t in profile.tracks]
+    track = body.track
+    if track is None:
+        if len(tracks) != 1:
+            raise HTTPException(INVALID, "Choose the track this slot is for.")
+        track = tracks[0]
+    if track not in tracks:
+        raise HTTPException(INVALID, "Choose one of the tracks in your profile.")
+    languages = profile.languages if body.languages is None else body.languages
+    if not set(languages) <= set(profile.languages):
+        raise HTTPException(INVALID, "Choose languages from your profile.")
+    return track, list(languages)
 
 
 def _end(slot: Slot) -> datetime:
@@ -58,14 +96,24 @@ def _active_booking(slot_id: int):
 
 
 def lock_student(db, student_id: int) -> None:
-    """Serialise the actions of one student (Postgres; SQLite has no row locks)."""
-    db.execute(select(User.id).where(User.id == student_id).with_for_update())
+    """Serialise the actions of one student (Postgres; SQLite has no row locks). FOR NO KEY
+    UPDATE, which two of these still wait for, but a foreign key check does not: a route that
+    locks a booking and then adds a row naming the student (an agreement, a proposal, a join of
+    the call, a rating) would otherwise wait for this lock while holding the booking, and
+    accepting a new time, which holds both students and then locks the booking, for that route:
+    a deadlock, and a 500 for one of the two (re-review of #62 by CS 2)."""
+    db.execute(select(User.id).where(User.id == student_id).with_for_update(key_share=True))
 
 
-def clash(db, student_id: int, start: datetime, end: datetime) -> str | None:
+def clash(
+    db, student_id: int, start: datetime, end: datetime, except_slot: int | None = None
+) -> str | None:
     """Why [start, end) does not fit the student's calendar, or None (review of PR #5): their
-    own slots, booked or not, and the sessions they booked with others."""
+    own slots, booked or not, and the sessions they booked with others. ``except_slot``: the slot
+    of a session that moves (#54), which does not clash with itself."""
     near = and_(Slot.start < end, Slot.start > start - LONGEST, Slot.deleted_at.is_(None))
+    if except_slot is not None:
+        near = and_(near, Slot.id != except_slot)
     for own in db.scalars(select(Slot).where(Slot.owner_id == student_id, near)):
         if _end(own) > start:
             return "This overlaps with one of your slots."
@@ -109,6 +157,8 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             duration_minutes=slot.duration_minutes,
             # A setup decides online or in person, as in the overview (review of PR #8).
             online=slot.online if setup_online is None else setup_online,
+            track=slot.track,
+            languages=slot.languages,
             booked=booking is not None,
             booked_by=person(profile) if profile else None,
             calendar_clash=slot.id in clashes,
@@ -131,6 +181,7 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         raise HTTPException(INVALID, "Choose a start on the quarter hour.")
     if user.id in rules.suspended_students(db, now):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are suspended and cannot publish.")
+    track, languages = topic(body, db.get(Profile, user.id))
 
     lock_student(db, user.id)
     open_slots = db.scalar(
@@ -150,6 +201,8 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         start=start,
         format=body.format,
         duration_minutes=body.duration_minutes,
+        track=track,
+        languages=languages,
         online=body.online,
     )
     db.add(slot)
@@ -160,6 +213,8 @@ def publish_slot(body: SlotIn, user: CurrentUser, db: DbSession) -> SlotOut:
         format=slot.format,
         duration_minutes=slot.duration_minutes,
         online=slot.online,
+        track=slot.track,
+        languages=slot.languages,
         booked=False,
     )
 

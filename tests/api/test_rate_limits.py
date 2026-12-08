@@ -194,6 +194,7 @@ def test_35_the_daily_budgets_are_the_ones_in_the_database():
         "free_urgent_mails",
         "reminder_mails",
         "calendar_mails",
+        "decline_mails",  # #66
         "cv",
     }
 

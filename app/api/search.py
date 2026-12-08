@@ -11,21 +11,27 @@ calendars, well above NFR-7 (50 users); the load test checks the time per search
 belongs to the slot (Session 2), so the query already keeps only slots of the searched format;
 BWL 1's rules check it again. If HSG-wide use ever needs more, track and language move into the
 query too.
+
+Since #49 the track and languages of each slot decide, not those of the profile: BWL 1's
+find_partners compares them (#56, PR #65), and to_domain_slot passes them on. A slot from before
+#49 (no track, no languages) falls back to the profile, field by field. MAX_CANDIDATE_SLOTS cuts
+before that comparison, so many slots of other tracks could push fitting ones out; with 50 users
+at 30 open slots each (1500) it does not come to that (review CS 2 of #59).
 """
 
 from datetime import timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
-from app.api.slots import person
+from app.api.slots import card
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
 from app.repositories import owners_not_bookable, to_domain_profile, to_domain_slot
 from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
-from app.services import busy, rules
+from app.services import busy, rate_limit, rules
 from domain.matching import Criteria
 
 router = APIRouter(tags=["search"], route_class=ReleasingRoute)
@@ -36,6 +42,11 @@ MAX_CANDIDATE_SLOTS = 3000
 
 @router.get("/search")
 def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession) -> SearchOut:
+    # Before the query: a refused search costs the database nothing (searches_by_student).
+    if not rate_limit.searches_by_student.try_hit(str(user.id)):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many searches. Try again in an hour."
+        )
     now = utcnow()
     suspended = rules.suspended_students(db, now)
     active = (Booking.slot_id == Slot.id) & (Booking.status == BookingStatus.ACTIVE)
@@ -58,7 +69,6 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
     ).all()
     cut = len(rows) > MAX_CANDIDATE_SLOTS
     rows = rows[:MAX_CANDIDATE_SLOTS]
-    profiles = {profile.student_id: profile for _, profile in rows}
 
     criteria = Criteria(
         track=query.track,
@@ -70,6 +80,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
         tier=query.tier,
         firm=query.firm,
     )
+    profiles = {profile.student_id: profile for _, profile in rows}
+    slots = {slot.id: slot for slot, _ in rows}
     public = rules.public_scores(db, profiles, now)  # FR-15: ranks by them, shown by the name
     matches = rules.find_partners(
         user.id,
@@ -85,7 +97,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
     return SearchOut(
         matches=[
             MatchOut(
-                person=person(
+                person=card(
                     profiles[m.profile.student_id], m.scores, public[m.profile.student_id][1]
                 ),
                 slots=[
@@ -95,6 +107,8 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
                         format=s.format,
                         duration_minutes=s.duration // timedelta(minutes=1),
                         online=s.online,
+                        track=slots[s.slot_id].track,
+                        languages=slots[s.slot_id].languages,
                         calendar_busy=busy.overlaps(s.start, s.start + s.duration, mine),
                     )
                     for s in m.free_slots

@@ -4,10 +4,11 @@ import { Link, useSearchParams } from "react-router"
 import { AppShell, Deadline, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
 import { JoinCallPanel } from "@/components/join-call"
 import { RatingDetails } from "@/components/received-ratings"
+import { WorkOnNotice } from "@/components/work-on"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
-import { useCalendar } from "@/lib/calendar"
+import { sourceName, useCalendar } from "@/lib/calendar"
 import { type Session, useOverview } from "@/lib/slots"
 import { formatDay, formatMoment } from "@/lib/time"
 
@@ -50,6 +51,7 @@ export function OverviewPage() {
         <PointsNotice points={overview.data.points} suspendedUntil={overview.data.suspended_until} />
       )}
       {toRate.length > 0 && <RateNotice sessions={toRate} />}
+      <WorkOnNotice />
       <CalendarNotice />
       {overview.isPending && <p className="text-muted-foreground">Loading your sessions…</p>}
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
@@ -113,14 +115,21 @@ function CancelledNotice({ points, teams }: { points: number; teams: boolean }) 
 /**
  * Idea of CS 2 (review of PR #14): a connected calendar that could not be read for 24 hours. Its busy
  * times are out of date, which otherwise only the calendar page shows. The mail is CS 2's (package H).
+ * #50: with several calendars, each failing one by its name.
  */
 function CalendarNotice() {
   const calendar = useCalendar()
-  const state = calendar.data
-  if (!state?.failing || !state.synced_at) return null
+  const failing = (calendar.data?.sources ?? []).filter((s) => s.failing && s.synced_at)
+  if (!failing.length) return null
+  const several = (calendar.data?.sources.length ?? 0) > 1
   return (
     <div role="status" className="mb-10 grid max-w-2xl justify-items-start gap-1 rounded-2xl bg-muted px-5 py-4 text-sm">
-      <p className="font-medium">Your calendar has not been read since {formatMoment(state.synced_at)}.</p>
+      {failing.map((source) => (
+        <p key={source.id} className="font-medium">
+          {several ? `Your calendar “${sourceName(source)}”` : "Your calendar"} has not been read since{" "}
+          {formatMoment(source.synced_at!)}.
+        </p>
+      ))}
       <p className="text-muted-foreground">
         Proposed slots and the notes about busy times may be out of date.{" "}
         <Link to="/calendar" className="text-foreground underline underline-offset-4">
@@ -139,7 +148,14 @@ function SessionList({ sessions, upcoming = false }: { sessions: Session[]; upco
         <li key={s.id} className="py-4">
           <p className="text-sm text-muted-foreground">{formatDay(s.start)}</p>
           <div className="mt-0.5">
-            <SessionTime start={s.start} minutes={s.duration_minutes} format={s.format} online={s.online} />
+            <SessionTime
+              start={s.start}
+              minutes={s.duration_minutes}
+              format={s.format}
+              online={s.online}
+              track={s.track}
+              languages={s.languages}
+            />
           </div>
           <PersonSummary prefix={s.role === "booker" ? "With" : "Booked by"} person={s.partner} />
           <CallLine session={s} />

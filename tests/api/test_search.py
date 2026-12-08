@@ -26,14 +26,16 @@ def in_days(days: int, hour: int = 13) -> datetime:
     return day.replace(hour=hour, minute=0, second=0, microsecond=0)
 
 
-def publish(client: TestClient, days: int, hour: int = 13, fmt: str = "case_study") -> int:
+def publish(client: TestClient, days: int, hour: int = 13, fmt: str = "case_study", **topic) -> int:
+    """`topic`: the slot's track and languages (#49); left out, the profile's only track and all
+    of its languages."""
     minutes = {"case_study": 90, "technical": 60, "personal_fit": 30}[fmt]
     body = {
         "start": in_days(days, hour).isoformat(),
         "format": fmt,
         "duration_minutes": minutes,
         "online": True,
-    }
+    } | topic
     response = client.post("/api/slots", json=body)
     assert response.status_code == 201, response.text
     return response.json()["id"]
@@ -94,7 +96,9 @@ def test_fr5_track_format_and_language_must_fit(searcher: TestClient, outbox: Ou
     publish(student(outbox, "Ben Beispiel", tracks=["law"]), 2)
     publish(student(outbox, "Carla Costa"), 2, 15, fmt="technical")
     publish(student(outbox, "Dario Dorn", languages=["en"]), 3)
-    publish(student(outbox, "Eva Egli", tracks=["law", "consulting"]), 3, 15)
+    eva = student(outbox, "Eva Egli", tracks=["law", "consulting"])
+    publish(eva, 3, 15, track="consulting")
+    publish(eva, 4, 15, track="law")  # #49: a slot is for one track, so one slot per track
     assert names(searcher) == ["Eva Egli"]
     assert names(searcher, track="law") == ["Ben Beispiel", "Eva Egli"]
     assert names(searcher, languages="en") == ["Dario Dorn", "Eva Egli"]  # Ben: only law
@@ -227,7 +231,14 @@ def test_a_slot_when_my_calendar_is_busy_gets_a_note(
     ben = student(outbox, "Ben Beispiel")
     busy_slot, free_slot = publish(ben, 2, 13), publish(ben, 2, 16)
     me = searcher.get("/api/me").json()["id"]
-    db.add(m.BusyTime(student_id=me, starts=in_days(2, 14), ends=in_days(2, 15)))
+    source = m.CalendarSource(
+        student_id=me, url="https://cal.example/me.ics", connected_at=in_days(0)
+    )
+    db.add(source)
+    db.flush()
+    db.add(
+        m.BusyTime(student_id=me, source_id=source.id, starts=in_days(2, 14), ends=in_days(2, 15))
+    )
     db.commit()
     [match] = searcher.get("/api/search", params=BASE).json()["matches"]
     flags = {slot["id"]: slot["calendar_busy"] for slot in match["slots"]}

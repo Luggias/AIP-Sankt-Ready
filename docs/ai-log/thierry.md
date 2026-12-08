@@ -2005,3 +2005,1038 @@ Vorschläge, dazu zwei Punkte aus der ersten Freigabe.
 **Fehler / Debugging (vom Agent gefunden):** Die erste Gegenprobe zu `INTERVAL=0` nahm nur die neue Prüfung
 heraus und blieb grün: Die Schätzung teilte dann durch 0 und lehnte so trotzdem ab. Richtig ist der Vergleich mit
 der Zeile davor, die 0 zu 1 machte; damit schlagen beide Fälle an.
+
+## 2026-12-02: Review von PR #47 und Antworten auf Einladungen (#46, Branch `cs1/noreply-mx`)
+
+**Prompt (gekürzt):** «review pr 47», dann «comment with all the findings so lukas can fix», dann «check issue
+#46 and fix it». Auf die Frage nach dem Weg: «I want to forward the email via the MX entry», nach dem Blick ins
+Metanet-Panel «Forward Email (US)», dann «Drop instead of forward», «Only noreply@».
+
+**Was zurückkam:**
+- **#47:** `/code-review` (xhigh), vier Punkte als Review CS 1 auf `470d3f6` kommentiert; der wichtigste: die
+  Mail zum Update des Setups sagt nicht, dass keine Antwort nötig ist.
+- **#46:** Mit `dig` bestätigt, dass `sanktready.ch` keinen MX hat. Verworfen: Brevo Inbound (die Domain muss
+  sich vom Absender unterscheiden), ein Empfang in Azure (kein VNet, also kein Port 25), Metanet (im Panel nur
+  DNS-Einträge, Weiterleitung nur mit Business Mail), Cloudflare (Nameserver wechseln, mit DNSSEC).
+- Bei Metanet zwei MX (`mx1`/`mx2.forwardemail.net`, Priorität 0) und den TXT `forward-email=/^noreply$/:!`
+  eingetragen, sonst nichts geändert; die Zone vorher als BIND-Export gesichert.
+- Runbook (DNS-Tabelle, NFR-5, Bild, DNSSEC-Stand) und Threat Model (Zeile in Abschnitt 3, Abwägung in 6).
+
+**Was ich geprüft oder korrigiert habe:**
+- Selbst entschieden: verwerfen statt weiterleiten, nur `noreply@`. Weiterleiten hätte die Zieladresse im
+  öffentlichen TXT-Eintrag gezeigt und die Antworten in ein Postfach gelegt.
+- Alle drei Nameserver liefern die neuen Einträge, DNSSEC prüft weiter (`ad` über 1.1.1.1). Der DS-Eintrag steht
+  jetzt bei der Registry, das Runbook sagte noch «kein DS».
+- Ein SMTP-Gespräch bis `RCPT` (ohne Inhalt): Forward Email antwortet für `noreply@` mit 250, aber auch für eine
+  erfundene Adresse. Es entscheidet also erst nach dem Inhalt.
+- Selbst getestet: Eine Mail an `noreply@` kam nicht zurück. Das allein beweist nichts, denn mit dem alten,
+  noch gecachten «kein MX» hätte der Server ebenfalls still einen Tag lang wiederholt. Darum als Gegenprobe eine
+  Mail an `test-46@`: Sie kam nach wenigen Minuten mit `550 5.1.1 … does not exist` zurück, also erreicht die
+  Mail Forward Email und nicht mehr die App.
+
+**Gelernt:** Ein MX leitet nicht weiter, er nennt nur den Server, der annimmt; ohne MX versuchen Mailserver den
+A-Eintrag. Und «verwerfen» heisst trotzdem, dass der fremde Server die ganze Mail zuerst empfängt.
+
+## 2026-12-02: Weekly, Entscheide und Issues #49 bis #55
+
+**Prompt (gekürzt):** Die Entscheide der Gruppe zu drei Punkten meiner Liste für die Sitzung, dazu 18 Punkte aus dem
+Weekly: «Strukturiere das bitte in zusammenhängende und ready-to-implement Issues (weniger besser als mehr, eine
+Person sollte independently an einem Issue arbeiten können), frag mich alles, was noch unklar ist».
+
+**Was zurückkam:**
+- Der Code zu jedem Punkt auf `main` gelesen, dann elf Fragen in drei Runden: Schnitt, Navigation, Punkte beim
+  Löschen eines Kontos, früher beenden, Upload, Performance ohne Score, Inhalt des Hovers, Empfehlungen, Anzahl
+  Kalender, Ort der Entscheide und Punkt 5 (Slots blockieren), den ich nicht erwähnt hatte.
+- Sieben Issues (#49 bis #55), je mit Verhalten, betroffenen Dateien, «Fertig, wenn» und Überschneidungen.
+- Entscheide im Threat Model und in `docs/calendar.md`: Der Container bleibt bei 0,5 GiB; Slots blockieren und
+  Registrierung mit erfundenen Adressen sind akzeptiert, ohne Turnstile; die Lösung zu #46 ist bestätigt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorgeschlagen war, Calendar und Ratings ins Account-Menü zu nehmen. Entschieden habe ich: Ratings in die
+  Hauptleiste, Calendar ins Account-Menü.
+- Die übrigen Vorschläge übernommen: höchstens 3 Kalender, PDFs in Postgres, ein Kriterium als Pflicht,
+  Empfehlungen nach festen Regeln, Punkte bleiben nach dem Löschen, solange sie zählen.
+
+**Fehler / Debugging (vom Agent gefunden):** Drei Sätze im Entwurf stimmten nicht mit dem Code und wurden vor dem
+Erstellen korrigiert. Der Link eines Kalenders wird heute nie mehr angezeigt, nicht nur gekürzt. Der Tick liest
+die Kalender nacheinander, nicht vier gleichzeitig. Und die CSS-Regel für Checkboxen braucht es mit Radix weiter
+(`role="checkbox"`).
+
+## 2026-12-02: Issue #49, Publish slots: Track und Sprachen pro Slot (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Fang mit #49 an. Danach: Doku und KI-Log nachführen, committen, pushen und den PR
+öffnen.
+
+**Was zurückkam:**
+- Datenbank: `slots.track` und `slots.languages`, Migration `3d3aa480ce63`. Bestehende Slots bekommen die
+  Sprachen ihres Profils und dessen Track, wenn es nur einen hat; bei mehreren bleibt der Track leer, und die
+  Suche nimmt für sie wie bisher das Profil.
+- API: `POST /api/slots` nimmt Track und Sprachen und prüft beide gegen das Profil (422). Ohne Track nimmt der
+  Server den einzigen Track des Profils, wie das Formular ihn vorwählt; bei mehreren gibt es 422. Ohne Sprachen
+  nimmt er alle des Profils. Eigene Slots, Suchergebnis, Übersicht, Buchung und Setup geben Track und Sprachen
+  zurück.
+- Suche: Track und Sprachen des Slots statt des Profils. Bis BWL 1 das in `find_partners` macht (#56), filtert
+  `app/api/search.py` die Slots vorher mit `rules.slot_fits`; eine Person erscheint nur mit passenden Slots und
+  wird nach dem frühesten passenden sortiert.
+- Frontend: «My slots» heisst «Publish slots». Track (genau einer, vorgewählt bei einem) und Sprachen (alle
+  vorgewählt, die letzte lässt sich nicht abwählen) im Formular und bei den Vorschlägen aus dem Kalender. Die
+  Vorschläge (FR-33) sind von der Kalenderseite auf «Publish slots» gezogen, ohne verbundenen Kalender steht
+  dort ein Hinweis mit Link. Die Zeitauswahl zeigt alle 96 Viertelstunden und öffnet bei der aktuellen Zeit;
+  mit den Pfeiltasten gewählt, nimmt Enter jetzt die markierte Zeit (vorher blieb bei einem unveränderten Feld
+  die alte). Track und Sprachen stehen bei jedem Slot und jeder Session.
+- Die Hauptleiste hat auf Handys weniger Abstand, damit «Publish slots» auf 360 px Platz hat.
+- Doku: `docs/calendar.md` (Vorschläge und FR-34 auf «Publish slots»), `docs/plan-cs1.md` (Abschnitt F mit
+  #49 und dem offenen Punkt nach #56), `docs/test-plan.md` (Zeile zu #49 mit der Prüfung im Browser).
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests `tests/api/test_slot_topic.py` (10) und ein Migrationstest auf Postgres. Ganze Suite gegen ein
+  frisches Postgres: 1002 grün, `alembic check` sauber; auf SQLite 970 grün.
+- Gegenproben: Prüfung von Track oder Sprachen im Server entfernt, Track oder Sprachen des Slots in der Suche
+  übergangen, Slots von vorher verworfen, Filter in der Suche entfernt, Migration mit falschem Track oder ohne
+  Sprachen: jedes Mal schlägt ein Test fehl.
+- Im Browser mit Testkonten in einer eigenen Datenbank: Veröffentlichen ohne Track zeigt den Fehler, die
+  letzte Sprache bleibt gewählt, Slot und Vorschläge erscheinen mit Track und Sprachen; die Suche findet den
+  Slot nur mit seinem Track und seiner Sprache; Übersicht und Session zeigen beides. Auf 375 px lief die Seite
+  erst 13 px über, weil «Publish slots» länger ist; korrigiert. Auf 320 px läuft die Leiste weiterhin über, wie
+  schon vorher.
+- Beim Testen im Browser gefunden: Nach Enter ergab ein sofort getipptes «1407» «Not a time». Ursache war der
+  versteckte Browser im Test, der die Markierung des Feldes nicht setzt; mit markiertem Feld wird es 14:15.
+  Kein Fehler im Code, nichts geändert.
+- Abweichung vom Issue: Dort steht, ein Slot ohne Track werde abgelehnt. Bei einem einzigen Track im Profil
+  nimmt der Server ihn stattdessen, wie das Formular; bei mehreren lehnt er ab. Im PR zur Entscheidung
+  gestellt.
+
+## 2026-12-02: Issue #50, bis zu 3 Kalender pro Person (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Fang mit #50 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `calendar_sources`, eine Zeile pro Kalender (Link, Name, Zeitpunkt des Verbindens,
+  letztes Lesen, Fehler, Mail zum Ausfall, Dauer im Tick), und `busy_times.source_id` mit `ON DELETE CASCADE`.
+  Migration `3e5fadf1234b`: Der Link von vorher wird der erste Kalender, mit seinen belegten Zeiten und seinem
+  Stand im Tick; zurück behält jede Person ihren ersten Kalender.
+- API: `POST /api/calendar/sources` und `DELETE /api/calendar/sources/{id}`, die Liste mit Name und Host in
+  `GET /api/calendar`, nie mit dem Link; die alten Routen sind weg. Ein vierter Kalender und derselbe Link ein
+  zweites Mal geben 409, geprüft vor dem Abruf und nach dem Lesen nochmals unter Sperre. Der Name ist eine
+  Zeile mit höchstens 40 Zeichen.
+- Tick: liest jeden Kalender für sich und ersetzt nur dessen belegte Zeiten; ein Fehler bleibt beim
+  Kalender. Hinweis in der Übersicht und Mail «nicht lesbar» pro Kalender, mit Namen oder Host.
+- Frontend: Liste der Kalender mit Name, Host, letztem Lesen, Fehler und «Remove»; Formular mit Name
+  (optional), nach dem dritten Kalender ein Satz statt des Formulars. «Calendar» ist aus der Hauptleiste ins
+  Kontomenü gezogen, zwischen «Profile» und «Blacklist».
+- Doku: `docs/calendar.md` (bis zu 3 Kalender, Entfernen pro Kalender, Hinweis und Mail pro Kalender,
+  Kontomenü, Messung des Ticks, FR-31 neu formuliert, ein offener Punkt zu grossen Outlook-Kalendern),
+  `docs/threat-model.md` (Kalender-Links und die Zeilen zum Abruf: bis zu 3 Links pro Person),
+  `docs/test-plan.md` (Zeile zu #50), `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die neuen
+  Spaltennamen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Neue Tests für 3 Kalender und einen abgelehnten vierten, denselben Link zweimal, einen Kalender, der
+  inzwischen verbunden wurde, den Namen, fremde Kalender, belegte Zeiten aus zwei Kalendern zusammen, einen
+  kaputten Link neben einem guten, die Mail pro Kalender und die Migration auf Postgres. Die bestehenden Tests
+  zu Kalender, Mails, Suche und Nebenläufigkeit sind auf die neuen Routen umgestellt.
+- Beim Testen gefunden und korrigiert: SQLite vergibt die ID eines gelöschten Kalenders neu, und der Tick
+  schrieb so die belegten Zeiten eines entfernten Links zum neuen Kalender. Jetzt zählt ein Kalender nur mit
+  gleicher ID und gleichem Zeitpunkt des Verbindens als derselbe, auch beim Notieren der Dauer. Ausserdem
+  brach der Tick ab (`ObjectDeletedError`), wenn eine andere Person während des Ticks einen Kalender
+  entfernte; er liest die fälligen Kalender jetzt als einfache Zeilen. Und der Downgrade der Migration bezog
+  seine Unterabfrage auf die falsche Tabelle (Fehler von Postgres); mit einem eigenen Alias geht es.
+- Gegenproben: Limit, Prüfung auf denselben Link, zweite Prüfung unter Sperre, Prüfung des Besitzers beim
+  Entfernen, Ersetzen pro Kalender, Vergleich von `connected_at` nach dem Lesen und beim Notieren der Dauer,
+  Zuordnung der belegten Zeiten in der Migration und Löschen im Downgrade: Ohne sie schlägt jedes Mal ein
+  Test fehl. Der Vergleich von `connected_at` vor dem Lesen fiel keinem Test auf; der Test zu einem während
+  des Ticks entfernten Link hat jetzt den Fall «ersetzt», und ohne den Vergleich schlägt er fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1014 grün, `alembic check` sauber; auf SQLite 981
+  grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: drei Google-Kalender verbunden, zwei mit
+  Namen; derselbe Link als `webcal://` abgelehnt; nach dem dritten kein Formular mehr, ein vierter über die
+  API 409; der Link steht nie in der Antwort; Entfernen eines Kalenders; Kontomenü; der Hinweis in der
+  Übersicht nennt jeden nicht lesbaren Kalender; auf 375 px kein Überlauf.
+- Gemessen, ob der Tick noch in seine 10 Minuten passt: im Container mit 0,25 vCPU und 512 MiB wie auf
+  Azure. 12 Google-Kalender in einem Tick 6,8 bis 7,6 s, rund 0,6 s pro Kalender; ein Tick schafft so rund
+  100 kleine Kalender und endet nach höchstens rund 85 s. `SYNC_BUDGET` bleibt vorerst bei 60 s. Dabei
+  gefunden: Ein grosser Outlook-Kalender (40 Wochenserien seit 2010 und 2000 Termine) braucht auf 0,25 vCPU
+  über 8 s und wird abgelehnt; als offener Punkt in `docs/calendar.md` notiert, nicht in diesem Issue
+  geändert.
+
+## 2026-12-02: Issue #54, Session verschieben, gemeinsam absagen, früher beenden (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Fang mit #54 an.
+
+**Was zurückkam:**
+- Datenbank: Tabelle `session_proposals` (ein offener Vorschlag pro Session, Art «time» oder «cancel», neue
+  Zeit, wer, wann), `bookings.ended_at` und der Grund `agreed` für Absagen. Migration `5b8e2c7d9f14`; zurück
+  werden Absagen im Einvernehmen zu `by_student`.
+- API in `app/api/session_changes.py`: Vorschlag machen, ablehnen oder zurückziehen, annehmen, und
+  `POST /api/bookings/{id}/end`. Annehmen gilt nur für die Version, die man gesehen hat (`created_at`). Eine
+  neue Zeit prüft der Server wie beim Veröffentlichen (Zukunft, 90 Tage, Viertelstunde), dazu
+  Überschneidungen mit Slots und Sessions beider, Sperren und `can_move`, beim Annehmen nochmals unter den
+  Sperren beider Personen. Angenommen wandert `slots.start`, die Kalender bekommen eine neue SEQUENCE, die
+  Erinnerungen von FR-9 und FR-12 kommen ab dem neuen Beginn nochmals, und vorausbezahlte Absagen von FR-12
+  gehen für die alte Frist zurück. Eine Absage im Einvernehmen gibt keinen Punkt, auch unter 24 h; hat die
+  Person mit dem Slot sie vorgeschlagen, wird der Slot zurückgezogen wie in FR-10.
+- `app/services/rules.py`: `can_move` und `cancellation_points(agreed_by_both=…)` mit Platzhaltern, bis
+  BWL 2 sie im eigenen Modul hat; ihre Funktion zählt, sobald sie da ist.
+- Mails: Vorschlag, neue Zeit (mit Einladung) und Absage im Einvernehmen (mit Kalender-Absage), alle über
+  `session_mail.send` und damit innerhalb der Limits von #32 und der Reviews von PR #35.
+- Videocall: Nach dem Ende gibt `/call` kein Token mehr («The call has ended.»). Im Call beendet der Host
+  die Session für alle über das SDK, sonst verlässt man sie; die andere Seite merkt es über eine Abfrage alle
+  5 s, und beide landen auf der Seite zum Bewerten.
+- Frontend: auf der Session-Seite «Move or cancel together» (Tag und Beginn, «Propose new time»,
+  «Propose to cancel»), der offene Vorschlag mit Annehmen, Ablehnen oder Zurückziehen, «End session for
+  both» und der Hinweis, wann die Session beendet wurde; im Call derselbe Knopf mit Rückfrage an Ort und Stelle.
+- Doku: `docs/calendar.md` (neue Zeit, Absage im Einvernehmen, früheres Ende, Mail-Limits),
+  `docs/threat-model.md` (neue Zeile mit dem Rest, der akzeptiert ist), `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), in `docs/plan-cs2.md` die drei neuen Mails zum Prüfen.
+
+**Was ich geprüft oder korrigiert habe:**
+- 18 neue Testfunktionen in `tests/api/test_session_changes.py` und ein Test der Migration hin und zurück.
+- Beim Testen gefunden und korrigiert: Die Mails zur neuen Zeit gingen zuerst an die Person mit dem Slot,
+  nicht an die, die vorgeschlagen hat. Der Test zu den Limits erwartete 10 Mails für Vorschläge, es waren 9,
+  weil die Mail der Buchung auf dieselben 10 pro Paar zählt; der Test erwartet jetzt 9 und sagt warum.
+- Gegenproben mit 22 Mutanten (Überschneidungen, zweite Prüfung beim Annehmen, Erinnerungen, Frist,
+  SEQUENCE, Punkte, Version, Ablauf, Token nach dem Ende, Übersicht, Sperre, 90 Tage): Eine fiel zuerst keinem
+  Test auf, die Absage im Einvernehmen ohne neue SEQUENCE an die Kalender. Der Test prüft sie jetzt, danach
+  schlägt bei jeder Mutante ein Test fehl.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1040 grün, `alembic check` sauber; auf SQLite
+  1006 grün. ruff, oxlint und `tsc` sauber.
+- Im Browser mit Testkonten in einer eigenen Datenbank: neue Zeit vorgeschlagen und angenommen, Absage
+  vorgeschlagen und zugestimmt, Session früher beendet, Call-Seite nach dem Ende. Dabei gefunden und
+  korrigiert: Nach einer Verschiebung zeigte das Formular noch Tag und Zeit von vorher (jetzt neu pro
+  Beginn), und eine Zeile der Mail zur Absage im Einvernehmen war zu lang.
+- Im laufenden Zoom-Call (03.12.2026, lokal mit den Zoom-Schlüsseln aus `.env`, zwei Testkonten in zwei
+  Tabs auf `localhost` und `127.0.0.1`, ohne Kamera und Mikrofon): Beendet die Person mit dem Slot, schliesst
+  Zoom die Session für beide, und beide sind nach höchstens 3 s auf der Seite zum Bewerten. Beendet die
+  andere Person, ist sie nach 1 s dort und der Host nach höchstens 8 s, über die Abfrage alle 5 s. Danach
+  führt die Call-Seite direkt zum Bewerten, und ein neues Token gibt 409. Keine Fehler im Server-Log.
+- Entschieden und dokumentiert: Eine Verschiebung auf weniger als 36 h vor dem Beginn bringt keine
+  Erinnerung und keine Frist von FR-12 (Frage von BWL 2 in #57). Wer die Session kurz nach dem Beginn
+  beendet, kann die andere Person danach fälschlich als No-Show melden; FR-26 bleibt laut Issue unverändert,
+  das ging schon vorher (Threat Model, A12). Inzwischen behoben, siehe den nächsten Eintrag.
+
+## 2026-12-03: A12, Setup nach der Frist von FR-12 einfrieren, Call-Beitritte speichern (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Erledige diese Aufgabe hier: «Setup nach FR-12-Frist einfrieren, Call-Beitritte
+speichern» (die zwei offenen Punkte von A12 im Threat Model, «eigener PR mit CS 1» in `docs/plan-cs2.md`).
+
+**Was zurückkam:**
+- Einfrieren: Haben beide zugestimmt und beginnt die Session in weniger als 24 h (`rules.CANCEL_BEFORE`,
+  die Frist von FR-12), wird eine Änderung am Setup zum Vorschlag statt zum neuen Setup. Tabelle
+  `setup_proposals` (einer pro Session, ein neuer ersetzt den alten), dieselbe Route `PUT …/setup` wie
+  bisher, dazu `POST …/setup/proposal/accept` und `DELETE …/setup/proposal`, beide nur für die gesehene
+  Version (`created_at`). Bis zum Annehmen gelten das vereinbarte Setup und die Zustimmung beider, der Tick
+  storniert nichts. Annehmen macht die Änderung zum Setup beider, mit neuer Version und Kalender-Update
+  (FR-37); ohne Antwort verfällt der Vorschlag beim Beginn. Eine direkte Änderung, solange nicht
+  eingefroren (etwa nach einer Verschiebung mit #54), verwirft einen wartenden Vorschlag.
+- Beitritte: Tabelle `call_joins`, das erste Token pro Person für den Videocall. Wer es vor 15 Minuten
+  nach Beginn bekam (`NO_SHOW_DELAY` von BWL 3), kann nicht als No-Show gemeldet werden. Eine Session, die
+  vor diesem Zeitpunkt beendet wurde (#54), hat für beide keinen No-Show. Die Regel steht an einer Stelle,
+  `ratings.no_show_refusal`, und gilt für Route, Übersicht und Blacklist; die Übersicht gibt den Grund
+  mit (`no_show_refusal`), die Bewertungsseite zeigt ihn.
+- Mails: Vorschlag an die andere Person ohne Kalenderteil, nach dem Annehmen «accepted your change» mit
+  Kalender-Update; Ablehnen und Zurückziehen ohne Mail. Alles über `session_mail.send`, also innerhalb der
+  Limits.
+- Frontend: Im Setup-Formular «Propose this change» mit Hinweis zu den 24 h; nach dem Absenden zeigt das
+  Formular wieder das vereinbarte Setup, darüber eine Karte mit der Änderung und «Accept change»,
+  «Decline» oder «Withdraw». «End session for both» warnt in den ersten 15 Minuten, dass danach niemand
+  einen No-Show melden kann.
+- Migration `8c4f1a7e2d63` (nach `5b8e2c7d9f14` von #54).
+- Doku: Threat Model (A12 und Rest (2) der Zeile zu #54), `docs/calendar.md`, `docs/test-plan.md`,
+  `docs/plan-cs1.md` (Abschnitt F), Punkt in `docs/plan-cs2.md` abgehakt.
+
+**Was ich geprüft oder korrigiert habe:**
+- 15 neue Testfunktionen in `tests/api/test_setup_freeze.py` und ein Test der Migration hin und zurück
+  (Postgres). Zwei bestehende Tests beschrieben das alte Verhalten (kein No-Show nach einer Änderung kurz
+  vorher; früheres Ende ändert FR-26 nicht) und prüfen jetzt das neue.
+- Beim Testen gefunden und korrigiert: Mein Test-Helfer für Beitritte setzte mit `monkeypatch.undo()` auch
+  die Zoom-Schlüssel zurück. Der Test zur Blacklist bestand deshalb aus dem falschen Grund (ohne Schlüssel
+  gibt es keinen No-Show); erst die Gegenprobe zeigte das. Ausserdem gibt eine No-Show-Meldung mit Scores
+  422, die Tests schicken jetzt nur `no_show`.
+- Gegenproben mit 6 Mutanten (kein Einfrieren, Beitritt nicht gespeichert, jedes Token überschreibt das
+  erste, Beitritt ohne Zeitgrenze, früheres Ende ohne Folge, Beitritt zählt nur, wenn beide beitraten):
+  Jedes Mal schlägt mindestens ein Test fehl.
+- Ganze Suite auf SQLite: 1023 grün; gegen ein frisches, migriertes Postgres: 1058 grün, `alembic check`
+  sauber. ruff, oxlint und `tsc` sauber.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank (Zoom-Schlüssel nur als Platzhalter):
+  Änderung vorgeschlagen, Karte und Mail bei der anderen Person, angenommen, neuer Link für beide mit
+  Kalender-Update; Warnung beim früheren Ende; Bewertungsseite mit dem Grund, warum kein No-Show geht.
+- Entschieden und dokumentiert (Threat Model, A12): Als Beitritt zählt das Token, nicht die Anwesenheit
+  im Zoom-Raum, denn die App sieht die Zoom-Sitzung nicht. Wer ein Token holt und gleich geht, kann nicht
+  mehr gemeldet werden; eine ehrliche Person soll dafür keine 2 Punkte bekommen. Ein früheres Ende vor
+  15 Minuten nimmt beiden den No-Show; das schliesst den Rest von #54.
+
+## 2026-12-03: Review CS 2 zu #48 (Forward Email)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die Review CS 2 auf `4a59b9b`: «andere Adressen lehnt es sofort
+ab» stimmt nicht (`RCPT TO` gibt für jede Adresse 250), dazu drei Fragen: was eine Antwort enthält, die Grundlage
+für die USA, `postmaster@`.
+
+**Was zurückkam:**
+- Im öffentlichen Quellcode von Forward Email nachgelesen, wo die 550 entsteht: in
+  `helpers/get-forwarding-addresses.js` («does not exist»), als Antwort auf `DATA` in derselben Verbindung
+  (`helpers/on-data.js`). Im Weg für eingehende Mail gibt es keinen eigenen Bounce, und `postmaster@` hat keine
+  Ausnahme.
+- Die GDPR-Seite und das DPA von Forward Email gelesen: kein DPF für Forward Email selbst genannt, das DPA hat die
+  Standardvertragsklauseln mit Zusatz für das DSG und gilt laut der Seite mit den Terms.
+- Runbook (NFR-5: Inhalt einer Antwort, Grundlage; MX-Punkt: Ablauf, kein Backscatter, `postmaster@`), Threat
+  Model (Abschnitt 3 und 6), `plan-cs2.md` neben der Brevo-DPA.
+
+**Was ich geprüft oder korrigiert habe:**
+- «sofort» war mein Fehler: Ich hatte den Bounce nach Minuten selbst gesehen und trotzdem «sofort» geschrieben.
+- Was Outlook in einer Antwort mitschickt, liess sich nicht prüfen, weil die Antworten nirgends ankommen. Darum
+  steht im Runbook alles aus der Einladung (`_event` und `_description` in `app/services/calendar.py`) als
+  schlimmster Fall, nicht eine Vermutung über Outlook.
+- Die offizielle DPF-Liste lädt nur in einem sichtbaren Browser; geprüft ist darum nur, was Forward Email selbst
+  angibt, und so steht es in der Doku.
+
+**Gelernt:** Wer den Bounce schreibt, hängt daran, wann der Server ablehnt: in der Verbindung (dann der Server des
+Absenders, kein Backscatter) oder erst nach dem Annehmen (dann der empfangende Server, an jeden, auch gefälschten,
+Absender).
+
+## 2026-12-03: Antworten auf Einladungen auswerten (#66, Branch `cs1/calendar-replies`)
+
+**Werkzeug:** Claude Code (Claude Opus 5.5)
+**Prompt (gekürzt):**
+> Implementier Issue 66 auf neuem branch
+
+**Was zurückkam:**
+- Branch `cs1/calendar-replies` auf `cs1/noreply-mx` (#48, noch offen), weil das Runbook zu Forward Email nur dort
+  steht. Nach dem Merge von #48 bleibt im PR nur #66.
+- `POST /api/calendar/replies` (öffentlich, Webhook von Forward Email), `app/services/replies.py` (Parser für
+  `METHOD:REPLY`, DKIM mit `dkimpy`, Prüfungen in der Reihenfolge billig vor DNS), Markierung `owner_declined`,
+  `booker_declined` (Migration `e4a7c9d2f1b6`), Mail «… still takes place», Knopf «Send the entry again» auf der
+  Session-Seite (`POST /api/bookings/{id}/calendar-entry`), Limits `calendar_replies` und `decline_mails_total`.
+- Doku: `docs/calendar.md`, Runbook (neuer TXT-Wert, erst nach dem Deploy setzen; NFR-5; Bild), Threat Model,
+  Testplan.
+
+**Abweichungen vom Issue (vom Agent vorgeschlagen, zu bestätigen):**
+- `has_entry` bleibt wahr. Gmail und Apple behalten einen abgelehnten Eintrag, und ein Storno muss ihn weiter
+  entfernen; mit `has_entry` falsch bliebe er nach einem Storno für immer im Kalender, auch nach einer
+  gefälschten Antwort. Die nächste Änderung schickt den Eintrag ohnehin an alle mit Eintrag.
+- Echtheit ohne Signatur des Webhooks: Den Schlüssel gibt es laut FAQ von Forward Email nur im bezahlten Plan.
+  Die App prüft stattdessen die DKIM-Signatur der Mail selbst (`raw` im Webhook). `student.unisg.ch` signiert mit
+  eigener Domain (`selector1`, 1024 Bit, im DNS nachgesehen).
+- Eine Antwort auf eine ältere Version zählt: Die Zeit einer Session ändert sich nie, nur ihr Setup.
+
+**Geprüft (vom Agent):**
+- 71 neue Tests mit echten DKIM-Signaturen; der Schlüssel entsteht im Test (kein privater Schlüssel im Repo,
+  gitleaks). Gegenproben: jede Prüfung einzeln abgeschaltet, je ein Test rot. Eine Prüfung (`has_entry`) fing
+  zuerst nur die zweite Prüfung unter der Sperre; der Test verlangt jetzt auch «kein DNS-Abruf».
+- Ganze Suite grün, `alembic check` und `tests/db` auf Postgres, Frontend `tsc` und `oxlint`.
+- Im Browser auf einer eigenen lokalen Datenbank: Hinweis auf der Session-Seite, Klick auf «Send the entry again»
+  schickt den Eintrag (REQUEST) und blendet den Hinweis aus; der Webhook antwortet 200 auf Unsinn.
+- Nicht geprüft: echte Antworten von Outlook, Gmail und Apple (erst nach dem Wechsel des TXT-Eintrags).
+
+**Fehler / Debugging (vom Agent gefunden):** Ein Test mit einem kaputten `DKIM-Signature`-Header schlug fehl:
+`parse_tag_value` wirft `InvalidTagSpec`, das nicht von `DKIMException` erbt. Im Endpoint hätte der äussere Fang
+das mit 200 abgefangen, aber eine gültige Signatur danach wäre nicht mehr geprüft worden. Jetzt gefangen, mit
+Test, dass eine gültige Signatur nach einer kaputten zählt.
+
+**Gelernt:** Wenn der Absender eines Webhooks nicht unterschreiben kann, kann es manchmal die Nachricht selbst:
+Die DKIM-Signatur der Mail beweist, dass sie vom Mailserver der Person kommt, egal wer sie an die URL schickt.
+
+## 2026-12-03: Track und Sprachen in `to_domain_slot` (#59, nach der Review von #65)
+
+**Prompt (gekürzt):** map track and languages in to_domain_slot in #59
+
+**Was zurückkam:**
+- `domain/types.py`: `Slot.track` und `Slot.languages` mit Standardwerten, Zeichen für Zeichen wie in #65 (BWL 1),
+  damit `to_domain_slot` sie schon jetzt setzen kann. Weil beide Seiten dasselbe ändern, mergen #59 und #65 in
+  jeder Reihenfolge sauber.
+- `app/repositories.py`: `to_domain_slot` gibt den Track als `Track` und die Sprachen als `frozenset` weiter;
+  Slots von vorher bekommen `None` und eine leere Menge.
+- Test `test_56_the_domain_slot_carries_track_and_languages` in `tests/api/test_slot_topic.py`.
+- Docstrings von `rules.slot_fits` und `app/api/search.py`; `docs/plan-cs1.md` (Zuordnung erledigt, offener
+  Punkt nach #56 präzisiert) und `docs/test-plan.md` (11 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Entschieden in der Review von #65: Ein Slot bleibt auffindbar, auch wenn sein Track oder seine Sprache später
+  aus dem Profil genommen wird; ab #56 entscheidet allein der Slot. Bis #65 auf `main` ist, prüft
+  `find_partners` noch das Profil; das steht jetzt im Docstring von `slot_fits`.
+- Gegenproben, alle rot: ohne Zuordnung, Track als Text, Sprachen als Liste.
+- Ganze Suite auf SQLite: 998 grün, 32 übersprungen; ruff sauber. Nicht gegen das lokale Postgres, weil dort
+  Entwicklungsdaten liegen; das macht die CI.
+- Probe-Merge mit #65 und `main` (nur lokal, nichts gepusht): beide Merges sauber, Tests grün, auch ohne den
+  Filter in `app/api/search.py`. Ohne Zuordnung und ohne Filter schlagen 3 Suchtests fehl. Der Filter kann also
+  weg, sobald #65 auf `main` ist.
+
+## 2026-12-03: Zeittest zu den gehaltenen Verbindungen, rot auf der CI von #60 (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Der Check «backend» von #60 schlug fehl.
+
+**Was zurückkam:**
+- Gefunden: `test_requests_that_hold_their_connection_still_count` (aus #35) zeigt zuerst das alte Verhalten,
+  4 Anfragen halten alle 4 Verbindungen und zählen auf demselben Pool, alle laufen nach 2 s ab. Auf der CI kam
+  `[False, False, False, True]`: Die erste Anfrage, die ablief, gab ihre Verbindung zurück, und eine, die etwas
+  später zu warten begann, bekam sie noch rechtzeitig. Kein Fehler in der App und nichts aus #50.
+- `tests/db/test_rate_counts.py`: Jede Anfrage hält ihre Verbindung, bis alle vier gezählt haben (zweite
+  Barriere, mit Timeout). Was der Test schützt, bleibt gleich.
+
+**Was ich geprüft oder korrigiert habe:**
+- Den Fehler der CI nachgestellt: Eine Anfrage beginnt 0,5 s später zu warten. Ohne die Korrektur kommt
+  genau `[False, False, False, True]`, mit ihr ist der Test grün.
+- Die Datei 5-mal hintereinander gegen eine eigene, frisch migrierte Postgres-Datenbank: jedes Mal 7 grün.
+- Ganze Suite gegen ein frisches, migriertes Postgres: 1042 grün.
+
+## 2026-12-03: Filter der Suche entfernt, seit #65 auf `main` ist (#59, Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Ja, in #59 entfernen (nach dem Merge von `main` mit #64 und #65).
+
+**Was zurückkam:**
+- `app/api/search.py`: Die Suche filtert die Slots nicht mehr vor `find_partners`; BWL 1 vergleicht Track und
+  Sprachen des Slots dort selbst (#56), mit dem Profil als Rückfall pro Feld für Slots von vorher.
+- `app/services/rules.py`: `slot_fits` entfernt.
+- Neuer Test `test_56_the_slot_decides_also_after_its_track_and_language_left_the_profile`: Eva nimmt Track und
+  Sprache eines veröffentlichten Slots aus ihrem Profil; der Slot bleibt auffindbar, und ihr Profil bringt ihn
+  nicht für einen anderen Track hoch (Entscheid CS 1 aus der Review von #65).
+- `docs/plan-cs1.md` (Punkt «Nach #56» abgehakt), `docs/test-plan.md` (12 Tests).
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: `to_domain_slot` ohne Track, ohne Sprachen, und `find_partners`, das zusätzlich das
+  Profil prüft. Ohne den Filter hängt die Suche jetzt nur noch an der Zuordnung und am Modul von BWL 1.
+- Ganze Suite auf SQLite: 1074 grün, 32 übersprungen; ruff sauber. Postgres macht die CI (keine Migration).
+- Nicht angepasst: der Platzhalter in `rules.find_partners` prüft noch das Profil. Er läuft nur, wenn
+  `matching.find_partners` `NotImplementedError` wirft, was seit PR #1 nicht mehr vorkommt.
+
+## 2026-12-05: Review von #67 durch Luggias (Antworten auf Einladungen)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die Review von Luggias (Änderungen verlangt): Die DKIM-Prüfung
+lässt sich mit einzelnen CR umgehen (blockierend), eine Person kann die Ablehnungs-Mails aller aufbrauchen,
+300 leere Aufrufe schalten den Webhook ab, dazu sechs Kleinigkeiten. Davor: gitleaks hielt die PEM-Zeilen im
+Test für einen privaten Schlüssel.
+
+**Was zurückkam:**
+- **CR-Umgehung:** zuerst als Test nachgestellt (vor der Korrektur rot: Ben bekam die Mail). Korrektur in zwei
+  Schichten: nur CRLF als Zeilenende (`raw_message`), und Python liest genau die Header und den Text, die dkimpy
+  geteilt hat (`replies.read`), statt der Mail selbst. Die zweite Schicht deckt auch eine Umschlagzeile
+  `From …` als letzten Header ab, die Python zum Text zählt und dkimpy überspringt (eigener Test).
+- Zusätzlich vom Agent: `From`, `Content-Type`, `Content-Transfer-Encoding` und `MIME-Version` nur einmal
+  (Python liest den ersten, dkimpy prüft den letzten). Rest im Threat Model: Gmail signiert `Content-Type`
+  nicht; wer eine signierte Weiterleitung einer präparierten Mail hat, kann ihren Text als Antwort lesen lassen.
+- Limits: `decline_mails_by_student` (2 pro Tag), `calendar_replies_by_ip` (100 pro Stunde) vor dem Limit
+  aller; ist das Limit aller voll, steht eine Warnung im Log (Runbook).
+- Kleinigkeiten: «Try again later», Rückmeldung «Sent. Check your inbox.», Knopf «Add it to my calendar
+  again» (Seite und Mail), Zeile zu weitergeleiteter Mail in `docs/calendar.md`, im Log nur der Typ eines
+  Fehlers, Test für `restore_decline` ohne Eintrag.
+- gitleaks: PEM-Zeilen im Test zusammengesetzt, der Fund in `3cbb9da` mit Begründung in `.gitleaksignore`.
+
+**Geprüft (vom Agent):** Gegenproben für jede Korrektur (je ein Test rot, auch «Python liest `raw`» dank dem
+Test mit der Umschlagzeile), ganze Suite, ruff, Frontend `tsc` und `oxlint`.
+
+**Gelernt:** Prüft eine Bibliothek die Signatur und eine andere liest den Inhalt, muss die zweite genau das
+lesen, was die erste geprüft hat. Zwei Parser derselben Mail sind zwei Angriffsflächen.
+
+## 2026-12-05: Zweite Review CS 2 zu #48 (NFR-5, `plan-cs2.md`)
+
+**Prompt (gekürzt):** Auto-fix für PR #48 meldet die zweite Review CS 2 («changes requested»): Das Runbook sagt unter
+NFR-5 noch «Alle personenbezogenen Daten liegen in der EU» und «Nur der Mailversand läuft über Brevo», der Wortlaut für
+den Report in ADR-0006 nennt nur Zoom, und der Punkt in `plan-cs2.md` endet mitten im Satz. Dazu der Hinweis, dass
+`MAIL_REPLY_TO` in Produktion gesetzt sein und nicht auf `sanktready.ch` zeigen soll.
+
+**Was zurückkam:**
+- Runbook, NFR-5: Ausnahmen beim ersten Punkt (Forward Email und Zoom), beim Mailversand, dass Mail an `noreply@`
+  an Forward Email geht, auch eine Antwort, deren Client `Reply-To` nicht beachtet.
+- ADR-0006: Satz zur «einzigen Stelle» als Stand beim Entscheid markiert, Wortlaut für den Report mit den Antworten
+  auf Einladungen ergänzt.
+- `plan-cs2.md`: «Akzeptiert» statt `[x]`, weil das DPA nie angenommen wurde; der Satz endet jetzt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der halbe Satz in `plan-cs2.md` war mein Fehler aus der letzten Runde.
+- Die Einstellung in Azure liess sich nicht lesen: Der Auto-Modus verbot die Abfrage der Produktion aus einem
+  Review-Hinweis heraus. Das prüft Thierry selbst.
+- Die Branch-Arbeit lief in einem eigenen Worktree, weil der Ordner auf einem anderen Branch einer anderen Session stand.
+
+**Gelernt:** Eine neue Ausnahme zu NFR-5 betrifft jeden Satz, der «alle» oder «nur» sagt, auch in ADRs und im Text
+für den Report; danach suchen, nicht nur den neuen Abschnitt schreiben.
+
+## 2026-12-05: `MAIL_REPLY_TO` bleibt leer (Hinweis der zweiten Review CS 2 zu #48)
+
+**Prompt (gekürzt):** Was für #48 noch zu prüfen ist und wozu die Antwortadresse dient; danach der Entscheid «Leer
+lassen und in #48 dokumentieren».
+
+**Was zurückkam:**
+- Abfrage in Azure, nur lesend und nur mit der Domain im Ergebnis: `MAIL_REPLY_TO` ist in Produktion gesetzt, aber
+  leer; `MAIL_FROM` ist `noreply@sanktready.ch`.
+- Ohne `Reply-To` geht jedes «Antworten» auf eine Mail der App an `noreply@`. Vor #48 kam es nach einem Tag als
+  unzustellbar zurück; mit #48 nimmt Forward Email es an, und niemand liest es, ohne Bounce. Antworten im Kalender
+  betrifft das nicht: Organisator der Einladung ist `MAIL_FROM`.
+- Doku: Runbook (NFR-5, Tabelle «Konfiguration der Container App»), Threat Model Abschnitt 6 (neuer Punkt), ADR-0006
+  (Text und Wortlaut für den Report), `plan-cs1.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Im Code nachgesehen, dass der Organisator `MAIL_FROM` ist; der Eintrag im AI-Log von CS 2 (Organisator ist
+  `MAIL_REPLY_TO`) beschreibt einen früheren Stand von #47.
+- Wie in der Runde davor gelernt, jeden Satz mit «alle», «nur» oder «beide» zu NFR-5 gesucht: Auch der Wortlaut für
+  den Report nennt jetzt die Antworten auf Mails der App.
+- Der Threat Model sagt nicht «Forward Email verwirft sie», sondern «niemand liest sie»: Nach #66 (geplant, #67)
+  gibt Forward Email jede Mail an `noreply@` an die App weiter, die eine Antwort ohne Kalender-Antwort verwirft.
+
+## 2026-12-05: Review von CS 2 zu #59, alle Punkte im PR (Branch `cs1/publish-slots`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 auf `1eb322f` mit «Changes requested» (3 Punkte vor
+der Freigabe, 3 kleine, eine Notiz).
+
+**Was zurückkam:**
+- `frontend/src/pages/rate.tsx`: Der Feedbackbogen wählt den Track der Session vor, solange er unter den Tracks der
+  anderen Person ist; sonst wie bisher den einzigen.
+- `frontend/src/components/slot-proposals.tsx`: «Published N slots» steht auch dann, wenn danach kein Vorschlag
+  mehr übrig ist (eigene Komponente `PublishResult`, in beiden Fällen gezeigt).
+- `tests/db/test_migrations.py`: Der Test zu `3d3aa480ce63` hat einen gelöschten und einen gebuchten Slot, eine
+  zweite Person mit anderen Sprachen, und prüft nach dem Downgrade Spalten, Constraint, Slots und Buchung; danach
+  läuft die Migration wieder hinauf.
+- Migration `3d3aa480ce63` in `batch_alter_table`, wie `b7c2e19d4a31`.
+- Kleines: Hinweis «At least one» bei den Sprachen; bei mehreren Tracks ein Satz in der Einleitung von «Publish
+  slots», dass eine Zeit nur für einen Track geht; im Docstring der Suche eine Notiz zu `MAX_CANDIDATE_SLOTS`.
+- `docs/plan-cs1.md`, `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben zur Migration, alle rot mit dem neuen Test und alle grün mit dem alten: gelöschte Slots
+  übersprungen, gebuchte übersprungen, alle Slots mit Deutsch und Englisch, Downgrade behält die Sprachen,
+  Downgrade behält den Track.
+- SQLite: Die alte Fassung bricht dort ab («No support for ALTER of constraints»), die neue läuft hinunter und
+  wieder hinauf. Die ganze Kette läuft auf SQLite trotzdem nicht, schon `9989342a7e1f` bricht mit einem `ALTER` ab;
+  im Antwortentwurf an CS 2 erwähnt.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: Bewertung mit Consulting vorgewählt (die andere
+  Person hat Law und Consulting); vier Vorschläge veröffentlicht, danach «Published 4 slots» und «No free slot»;
+  Hinweis bei den Sprachen; Satz in der Einleitung nur mit zwei Tracks; 375 px ohne Überlauf.
+- Gegen ein frisches, migriertes Postgres: 1106 grün, `alembic check` sauber; ruff, oxlint und `tsc` sauber.
+- Nicht gemacht, weil es auf GitHub geht: der Vermerk im Issue #49 und die Antwort auf die Review, beide als
+  Entwurf für CS 1. Die «Idee für später» (Track und Sprachen eines freien Slots ändern) ist nicht Teil dieses PR.
+
+## 2026-12-05: Merge von #47 in #54, Mail zur neuen Zeit wie die Setup-Mail (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #61 hat Merge-Konflikte mit `cs1/calendar-sources` (dort neu:
+`main` nach #47).
+
+**Was zurückkam:**
+- Konflikte nur in der Doku: im Test-Plan die Zeile von #54 und die Zeile FR-36, 37 mit den Tests von #47; im Plan
+  von CS 2 beide Punkte (Antworten auf Einladungen aus #47, die Mails von #54).
+- Gefunden beim Durchsehen: #47 schreibt in jede Mail mit Einladung oder Update den Satz `NO_ANSWER` (keine
+  Antwort nötig, Ablehnen in Outlook storniert nicht) und bricht diese Mails bei 72 Zeichen um. Die Mail zur
+  angenommenen neuen Zeit aus #54 schickt ein Update, hatte aber beides nicht. `session_moved_mail` macht es jetzt
+  wie `setup_changed_mail`.
+- Tests in `tests/api/test_session_changes.py`: Satz in Mailtext und Kalendereintrag beim Verschieben; neuer
+  Test zum Umbruch, nach dem Muster des Tests von #47 (gleiche Wörter und Absätze, Link auf eigener Zeile).
+- Die Mail zur Absage im Einvernehmen bleibt wie die anderen Absagen: CANCEL hat nichts abzulehnen, und #47
+  bricht die Absagen nicht um.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.
+
+## 2026-12-07: Zweite Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die zweite Review (Änderungen verlangt): ein Aufruf hält die
+CPU stundenlang besetzt (quadratisches Parsen von `Content-Type`, blockierend), `Content-Type` muss nicht
+signiert sein (blockierend), dazu sechs weitere Punkte (From zweimal gelesen, Antwort in weitergeleiteter Mail,
+ein überlebender Mutant, Log-Stufe des IP-Limits, Timing-Orakel über den DNS, Rückmeldung im Frontend).
+
+**Was zurückkam:**
+- **Quadratisches Parsen:** nachgemessen (5 000, 10 000, 20 000 `;`: 0,3, 1,2, 4,8 s). Ein reines Längenlimit
+  reichte nicht: 64 MIME-Teile mit je 2000 Zeichen brauchten noch 3,5 s. Jetzt bricht eine eigene Policy das
+  Lesen ab, bevor Python parst: höchstens 30 geparste Header (`From`, `Content-Type`, …) zu je 1000 Zeichen,
+  schlimmster Fall unter einer halben Sekunde. Andere Header (die langen `X-MS-…` von Microsoft) bleiben
+  ungeparst, sonst fiele jede echte Antwort weg. Dabei gefunden: tief verschachtelte Kommentare im `From`
+  brachten Pythons Parser zu `RecursionError`; jetzt gefangen. `MAX_BODY` 128 KB.
+- **Content-Type signiert:** `From`, `Content-Type` und `MIME-Version` müssen in `h=` stehen. In einer
+  veröffentlichten Signatur von Exchange Online nachgesehen (c7solutions, Juni 2026); an einer echten
+  HSG-Antwort noch nicht geprüft (Runbook: was bei «not signed» zu tun ist). Der Test-Helfer signiert jetzt wie
+  Microsoft 365.
+- **Timing-Orakel:** Die Signatur kommt jetzt vor der Datenbank, und nur HSG-Adressen zählen (FR-1), also
+  fragt die App den DNS nur für die HSG. Die Datenbank wird danach einmal unter der Sperre geprüft; die
+  doppelte Prüfung («changed meanwhile») fällt weg.
+- Der Rest wie vorgeschlagen: `From` über `.addresses` ohne Fehler, nur eigene `text/calendar`-Teile (kein
+  Anhang, kein `message/*`), die vier Namen im Test ausgeschrieben, Warnung auch beim IP-Limit, bei zu grossen
+  Mails und zu vielen Headern, `DeclinedEntry` bleibt eingehängt (die Rückmeldung kommt aus dem Zustand der
+  Mutation statt aus einem Callback).
+
+**Geprüft (vom Agent):** 15 Gegenproben, je ein Test rot (ohne Grenzen dauerte der Test 46 s, bis seine
+Zeitgrenze fehlschlug), ganze Suite, ruff, Frontend `tsc` und `oxlint`. Nicht im Browser geprüft (eine zweite
+Session im selben Ordner).
+
+**Gelernt:** Ein Limit auf die Grösse begrenzt nicht die Zeit, wenn ein Parser quadratisch ist: Es braucht ein
+Limit pro Einheit, die er quadratisch verarbeitet, und eines auf ihre Anzahl.
+
+## 2026-12-07: `h=` der HSG-Signatur geprüft (#67)
+
+**Prompt (gekürzt):** «`h=` in der HSG-Signatur prüfe ich selbst, wie?» Danach zwei Quelltexte eingefügt: eine
+Mail an mich selbst und dieselbe an eine Adresse ausserhalb der HSG.
+
+**Was zurückkam:** Die Mail an mich selbst hatte keine Signatur (`AuthAs: Internal`; Exchange signiert nur,
+was die HSG verlässt). Die externe: `d=student.unisg.ch`, `s=selector1`,
+`h=From:Date:Subject:Message-ID:Content-Type:MIME-Version:X-MS-Exchange-SenderADCheck`, kein `l=`, Gmail
+`dkim=pass`. Der Agent hat den Filter aus `signed_by` auf diese Signatur angewendet (nimmt sie an) und im DNS
+nachgesehen: `selector1._domainkey.student.unisg.ch` zeigt auf einen aktiven Schlüssel der HSG.
+
+**Was ich entschieden habe:** In Doku und PR nachtragen; der Test-Helfer signiert jetzt genau diese Header.
+Den ganzen Body nicht nachgeprüft: In der Kopie fehlten die Bilder, Gmails `dkim=pass` gilt für das Original.
+
+**Gelernt:** Eine Signatur, die erst beim Verlassen der Organisation entsteht, sieht man nur beim Empfänger
+draussen, nicht im Ordner «Gesendet» und nicht in einer Mail an sich selbst.
+## 2026-12-05: Merge von #47 in A12, Mail zur angenommenen Änderung wie die Setup-Mail (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #62 hat Merge-Konflikte mit `cs1/session-proposals` (dort neu:
+`main` nach #47 und die Anpassung von `session_moved_mail`).
+
+**Was zurückkam:**
+- Konflikt nur im Test-Plan: Die Zeile von #54 nimmt beide Änderungen seit der gemeinsamen Basis (von #54 die Zahl
+  der Tests, die Mail zur neuen Zeit und die Gegenprobe, von A12 den Teil zum früheren Ende); die Zeile von A12
+  und die Zeile FR-13 bleiben wie auf diesem Branch, die Zeile FR-36, 37 kommt mit den Tests von #47.
+- Wie beim Merge in #54: Die Mail zur angenommenen Änderung des eingefrorenen Setups (`setup_accepted_mail`) schickt
+  ein Update, hatte aber den Satz `NO_ANSWER` und den Umbruch bei 72 Zeichen nicht. Sie macht es jetzt wie
+  `setup_changed_mail`. Die Mail mit dem Vorschlag (`setup_proposal_mail`) hat keinen Kalendereintrag und bleibt.
+- `tests/api/test_setup_freeze.py`: Satz in Mailtext und Kalendereintrag beim Annehmen; neuer Test zum Umbruch.
+
+**Was ich geprüft oder korrigiert habe:**
+- Gegenproben, alle rot: ohne den Satz, ohne Umbruch in der Mail an die annehmende Person, ohne Umbruch in der
+  Mail an die vorschlagende.
+
+## 2026-12-07: Approval von #48 mit Textpunkten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #48 approved, mit drei Textpunkten vor dem Merge und vier kleinen.
+
+**Was zurückkam:**
+- **«Nur im Speicher»:** Forward Email bewahrt Fehler-Logs (4xx/5xx) 7 Tage auf, mit Envelope und Headern. Jede
+  Mail an eine andere Adresse als `noreply@` bekommt 550 und liegt so mit Absender, Empfänger und Betreff dort.
+  Runbook, Threat Model und der Wortlaut für den Report (ADR-0006) sagen das jetzt.
+- **Grundlage für die USA:** Forward Email ist nicht DPF-zertifiziert, die Server laufen vor allem bei DataPacket,
+  DigitalOcean und Vultr (ebenfalls nicht), und das DPA gilt für den «Customer» mit Terms. Ohne Konto greift
+  keine Grundlage; überall als Restrisiko benannt, auch in `plan-cs2.md`.
+- **Datum des Entscheids:** Nur der MX ist im Weekly vom 2.12. bestätigt; DPF, DPA und `MAIL_REPLY_TO` als
+  Entscheid CS 1, im nächsten Weekly zu bestätigen.
+- Klein: SPF und DMARC im Runbook als offen (live nachgesehen: kein SPF, `p=none`), Diagramm «Antwort an
+  noreply@», NFR-5-Zeile im Threat Model mit den Ausnahmen Zoom und Forward Email, «Turnstile offen» und das
+  Datum im Runbook nachgeführt, hier im KI-Log «nach #66».
+
+**Was ich geprüft habe (vom Agent):** Die Angaben der Review gegen die Seiten von Forward Email gelesen
+(Datenschutzerklärung, GDPR, DPA). Sie stimmen, bis auf zwei Stellen: «Denver» steht dort nirgends, und
+IP und Hostname stehen nur «womöglich» im Fehler-Log. Der Text sagt es darum so.
+
+**Offen:** `v=spf1 -all` und DMARC `quarantine` sind DNS-Änderungen; vorher den `Return-Path` einer Mail der
+App prüfen.
+
+## 2026-12-07: Review von CS 2 zu #60, alle Punkte im PR (Branch `cs1/calendar-sources`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #60 (doppelte Links in anderer Schreibweise,
+Namen mit Sonderzeichen, Fehler bleibt nach «Cancel» stehen, eine Mail pro Kalender, Reihenfolge im Tick, Tests
+für die Prüfung unter Sperre).
+
+**Was zurückkam:**
+- `app/services/busy.py`: `normalise_url` schreibt Schema und Host klein und lässt `:443` weg, Pfad und Query
+  bleiben; gespeicherte Links werden in dieser Form verglichen, auch solche von vorher. `sync` sagt, ob es
+  gespeichert hat; ein entfernter oder ersetzter Kalender zählt im Tick nicht mehr als gelesen.
+- `app/api/calendar.py`: Namen in NFC, Leerzeichen jeder Art zu einem zusammengefasst, 40 Zeichen danach gezählt;
+  Steuer-, Format- und Zeilentrennzeichen abgelehnt, ausser den Verbindern in Emoji. Zwei Kalender dürfen nicht
+  gleich heissen (Name oder Host, ohne Gross- und Kleinschreibung), auch nicht, wenn der zweite während des Lesens
+  dazukommt. Neu `PATCH /api/calendar/sources/{id}` zum Umbenennen.
+- `app/services/jobs.py`, `app/services/email.py`: eine gesammelte Mail pro Person für alle ausfallenden Kalender,
+  einmal gezählt; der Tick liest zuerst den ersten Kalender jeder Person, dann die zweiten (innerhalb von Fehler,
+  langsam, schnell).
+- `frontend/src/pages/calendar.tsx`: Umbenennen, Rückfrage vor dem Entfernen, «Cancel» leert das Formular samt
+  Fehler, Hinweis «Each calendar needs its own name».
+- Tests (`test_60_*`, Mail- und Postgres-Test mit zwei Kalendern), `docs/threat-model.md`, `docs/plan-cs1.md`,
+  `docs/test-plan.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Szene «knapp unter SLOW» aus der Review fängt eine Grenze pro Person für langsame Kalender nicht; deshalb
+  die Runde pro Person, im Bedrohungsmodell begründet.
+- Das Edit-Werkzeug schrieb `\u…`-Escapes als unsichtbare Zeichen in Code und Tests; mit einem Skript wieder als
+  Escapes geschrieben und mit einem kleinen Python-Skript geprüft (hier stand zuerst «mit `grep -P`»; das
+  grep von macOS kennt `-P` nicht, korrigiert bei der Review von #62).
+- Gegenproben, alle rot: 15 Mutanten (u. a. Host nicht klein, `:443` behalten, Pfad klein, alte Links nicht
+  normalisiert, Format-Zeichen erlaubt, Länge vor den Leerzeichen, Namen mit Schreibweise verglichen, Umbenennen
+  ohne Prüfung, eine Mail pro Kalender, ohne Runde pro Person) und unter der Sperre nur die Anzahl geprüft.
+- Im Browser mit einem Testkonto in einer eigenen Datenbank: Umbenennen, vergebener Name 409, Rückfrage und
+  «Keep it», derselbe Link in Grossschreibung mit `:443` 409, «Cancel» leert, zweiter Outlook-Link ohne Namen 409,
+  375 px ohne Überlauf.
+
+## 2026-12-07: Review von CS 2 zu #61, alle Punkte im PR (Branch `cs1/session-proposals`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #61 mit verlangten Änderungen («Join the call»
+nach dem Ende, Ticks von FR-9 und FR-12 gegen eine gleichzeitige Verschiebung, Slot mit früheren Buchungen,
+Teams-Meeting, Punkte und Umbruch der Mails, zwei Punkte zur Seite).
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Review von #60 hereingeholt: Konflikt nur in `app/services/email.py`
+  (die Mails von #54 und die gesammelte Kalender-Mail von #60 bleiben beide) und in der Doku.
+- `app/services/video_call.py`, `app/api/bookings.py`, `app/api/setup.py`: Das Fenster des Calls schliesst mit
+  dem früheren Ende; Übersicht und Session-Seite bieten den Call danach nicht mehr an.
+- `app/services/jobs.py`: FR-9 und FR-12 sperren nur die Buchung und lesen den Slot danach neu (`_slot_of`). FR-9
+  prüft den Beginn unter der Sperre nochmals, FR-12 gibt die bezahlten Mails zurück, wenn sich der Beginn geändert
+  hat, und die zweite Erinnerungsmail entfällt, wenn die Session dazwischen verschoben wurde.
+- `app/api/session_changes.py`: Hat der Slot frühere, stornierte Buchungen, zieht die Session auf eine eigene
+  Slot-Zeile, und die alte wird zurückgezogen, damit deren Punkte ihre Zeit behalten (NFR-4). Mit Teams-Meeting
+  sagt die Mail zur neuen Zeit, dass das Meeting zur alten Zeit bleibt. `ended_by` hält fest, wer beendet hat.
+- `app/schemas.py`: `ProposalAnswerIn` lehnt unbekannte Felder ab; `SetupOut` mit `agreed_cancel_points` und
+  `ended_by`.
+- `app/services/email.py`: Vorschlag und Absage nennen die Punkte, die die Regel von BWL 2 gibt (heute 0), und
+  sind bei 72 umbrochen; auch der Absage-Vorschlag nennt die Frist.
+- `frontend/src/pages/session.tsx`: «Propose new time» erst nach einer Änderung; Punkte-Hinweis aus
+  `agreed_cancel_points`; «This session was ended by you» bzw. «by Ben».
+- Migration von #54 (noch nicht auf `main`) um `bookings.ended_by` mit Fremdschlüssel ergänzt; sechs neue Tests in
+  `tests/api/test_session_changes.py`, einer in `tests/db/test_nfr3_concurrency.py`, Migrationstest, Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der erste Ansatz sperrte Buchung und Slot in einer Abfrage mit Join. Der neue Postgres-Test zeigte: Wartet die
+  Abfrage auf die Sperre der Verschiebung, liefert sie die Buchung neu, den Slot aber im alten Stand. Deshalb der
+  Slot in einer eigenen Abfrage nach der Sperre; der Mutant mit dem Join ist rot.
+- Punkt 7b (`always` und `urgent` beim Absagen an die vorschlagende Person) gelassen und im Code begründet: Wie bei
+  `bookings.cancel` geht die Mail an die Person, die nicht geklickt hat.
+- Die Migration von #54 geändert statt eine neue anzuhängen, weil sie noch auf keinem geteilten Stand ist. Lokale
+  Datenbanken, die sie schon hatten: `alembic downgrade 3e5fadf1234b`, dann wieder `upgrade head`.
+- Gegenproben, alle rot: 18 Mutanten auf SQLite (u. a. Fenster ohne Ende, Call nach dem Ende angeboten, FR-9 ohne
+  Prüfung unter der Sperre, zweite Mail nach Verschiebung, FR-12 ohne Vergleich des Beginns, immer am Ort
+  verschoben, Mail ohne Teams-Satz, fremde Felder erlaubt, feste «keine Punkte», nicht umbrochen, `ended_by` nicht
+  gespeichert) und 2 auf Postgres (Slot aus dem Join der Sperre, Migration ohne Fremdschlüssel). Ein Mutant zum
+  Umbruch der Absage-Mail war falsch gebaut und blieb grün; ersetzt durch «Absage nicht umbrochen», rot.
+- Im Browser mit zwei Testkonten in einer eigenen Datenbank: «Propose new time» deaktiviert, nach einer anderen
+  Zeit aktiv, zurück auf die alte Zeit wieder deaktiviert; Hinweis «nobody gets a blacklist point»; «End session
+  for both» führt zur Bewertung, die Seite sagt «ended by you», bei Anna «ended by Ben», der Call «has
+  ended», in der Übersicht unter «Past sessions».
+
+## 2026-12-07: Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Review von CS 2 zu #62 mit verlangten Änderungen (früheres Ende
+als Ausweg aus einem No-Show, Token nach einer Verschiebung oder ohne Videocall, «Token = beigetreten» im Threat
+Model, Wettlauf zwischen Token und Meldung, Blacklist zu oft «vorläufig», Test mit rohem `UPDATE`, dieselbe
+Änderung als Annehmen, zwei Punkte zu den Mails).
+
+**Was zurückkam:**
+- Zuerst `cs1/session-proposals` nach der Review von #61 hereingeholt: Konflikte in `app/schemas.py`,
+  `app/services/email.py`, `frontend/src/pages/session.tsx`, im Test zum Beenden und in der Doku; beide Seiten
+  bleiben.
+- `app/api/ratings.py`: Wer die Session vor 15 Minuten nach Beginn beendet hat, kann keinen No-Show melden; gegen
+  diese Person geht eine Meldung (`ended_by`). Die Bewertung sperrt die Buchung wie das Token.
+- `app/api/blacklist.py`: «vorläufig» nur, solange gegen die Person selbst eine Meldung möglich ist.
+- `app/api/session_changes.py`: Eine Verschiebung löscht die Beitritte und verwirft eine offene Änderung am Setup;
+  die Mail zur neuen Zeit sagt es.
+- `app/api/setup.py`: Eine Änderung ohne Videocall, direkt oder angenommen, löscht die Beitritte; dieselbe Änderung
+  wie die offene der anderen Person nimmt sie an. `active_session` sperrt nur die Buchung und liest den Slot danach
+  neu.
+- `app/services/email.py`: Die Mail zur Änderung sagt, was sich ändert (Art des Treffens, neuer Link oder Ort nur
+  als Hinweis auf die Session-Seite, Fokus und Vorbereitung als Zitat), dass sie bis zum Beginn offen ist, und ist
+  bei 72 umbrochen; Betreff «You accepted the change to the setup».
+- `frontend/src/pages/session.tsx`: Der Dialog «End session for both» vor 15 Minuten sagt «you cannot report a
+  no-show».
+- Tests: fünf neue in `tests/api/test_setup_freeze.py`, darunter die Verschiebung über den Weg der App statt eines
+  rohen `UPDATE slots`; zwei auf Postgres in `tests/db/test_nfr3_concurrency.py`; Doku.
+
+**Was ich geprüft oder korrigiert habe:**
+- Punkt 3 (Token = beigetreten) stand schon unter «Rest akzeptiert» in A12; mit dem Beispiel 14:59 geschärft.
+- Der Postgres-Test «Token wartet auf eine Verschiebung» zeigte denselben Fehler wie die Ticks bei #61:
+  `active_session(lock=True)` sperrte mit einem Join und bekam nach dem Warten den Slot im alten Stand, das Token
+  galt also für den alten Beginn. Jetzt wie `jobs._slot_of`; der Mutant mit dem Join ist rot.
+- In der Mail zur Änderung stehen kein neuer Link und kein Ort, nur der Hinweis auf die Session-Seite: Wie bei der
+  Erinnerung von FR-9 bekommt niemand per Mail einen Link, den er nicht gesehen und angenommen hat.
+- Gegenproben, alle rot: 17 Mutanten auf SQLite (u. a. früheres Ende sperrt wieder beide, `ended_by` nicht an
+  Route, Übersicht oder Blacklist, Blacklist für beide, Verschiebung behält Beitritte oder Änderung, Änderung ohne
+  Call behält Beitritte, dieselbe Änderung ersetzt statt annimmt, Mail ohne Änderungen, mit neuem Link, nicht
+  umbrochen, alter Betreff) und 2 auf Postgres (Bewertung ohne Sperre, Slot aus dem Join der Sperre).
+- Im Eintrag zur Review von #60 stand «mit `grep -P` geprüft»; das grep von macOS kennt `-P` nicht, geprüft hatte
+  ich mit einem kleinen Python-Skript. Dort korrigiert.
+
+## 2026-12-07: Approval von #59 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Geh nochmals alle offenen PRs durch und implementier alles, was noch offen ist aus den
+neuen Comments.» Luggias hat #59 approved, mit drei Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Migrationstest:** Auf Postgres löscht `DROP COLUMN track` den Constraint mit, die Prüfung «Constraint weg»
+  konnte also nicht rot werden; sie fällt weg. Neu nimmt ein Slot jeden Track aus `domain.types.Track` an und
+  lehnt `admin` ab, nach dem ersten Upgrade und nach Downgrade und Upgrade (`check_tracks`).
+- **«Published N slots» bleibt stehen:** Ein Klick auf «Show free slots» leert die Rückmeldung und die Auswahl
+  (`submittedAt` der Mutation, Zustand beim Rendern angepasst). Nach dem Veröffentlichen bleibt sie wie bisher.
+- **Screenreader:** `Choices` verbindet Hinweis und Fehler über `aria-describedby` mit der Gruppe (wie `Field`).
+  Die letzte gewählte Sprache ist `aria-disabled` statt `disabled`, also per Tastatur erreichbar, und ein Klick
+  ändert nichts. Die Region `role="status"` ist immer eingehängt, leer mit `sr-only` (keine leere Zeile im Grid).
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben zum Migrationstest, beide rot: `TRACKS` ohne `'other'` (IntegrityError beim Einfügen) und ohne
+  `create_check_constraint` («DID NOT RAISE»). Auf dem lokalen Postgres grün.
+- Im Browser mit einem Testkonto in einer eigenen, danach gelöschten Datenbank: Hinweis bei Track und Sprachen über
+  `aria-describedby`; die letzte Sprache hat `aria-disabled`, bekommt den Fokus, Klick und Leertaste ändern
+  nichts; dasselbe Element `role="status"` vor und nach dem Veröffentlichen, «Published 2 slots», nach «Show free
+  slots» leer; nach dem Veröffentlichen aller Vorschläge «Published 6 slots» und «No free slot».
+- ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von #60 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #60 approved,
+mit sechs Kleinigkeiten «gern in einem späteren PR»; nach meiner Regel kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- **Umbenennen gegen Entfernen:** `rename` sperrt die Zeile wie `disconnect` (nach den Einstellungen; Entfernen
+  und Tick sperren nie die Einstellungen, also wartet keiner auf den anderen). Entfernt ein anderer Tab den
+  Kalender zugleich, gibt es 404 statt 500 (`StaleDataError`).
+- **Unsichtbare Namen:** Hangul-Füller, Grapheme Joiner und Ähnliche (die Default_Ignorable-Buchstaben aus
+  `names.py`) und das Braille-Leerzeichen sind abgelehnt. Verbinder und Varianten-Selektoren bleiben, weil Emoji
+  sie brauchen, zählen aber nicht als sichtbar und fallen beim Vergleich weg: «Uni» mit Verbinder ist «Uni».
+- **Mails zu verschiedenen Zeiten:** Die Mail nennt jeden Kalender, der gerade nicht lesbar ist, auch einen
+  unter 24 h oder einen schon gemeldeten, und markiert alle. Der Einleitungssatz sagt deshalb nicht mehr «for a
+  day or more»; pro Kalender steht, seit wann.
+- **`normalise_url`:** ohne Punkt am Ende des Hosts, Host als Punycode (der Codec von `getaddrinfo`, der
+  SSRF-Zaun prüft also dieselbe Adresse wie vorher), ohne `#Fragment`.
+- **Länge im Frontend und Tab:** Die Namensfelder begrenzen auf 80 statt 40, die 40 zählt der Server. Ein
+  eingefügter Tab wird ein Leerzeichen.
+- **`PATCH {}`:** Beim Umbenennen muss `name` mitkommen (422 sonst); `null` oder leer zeigt weiter den Host.
+- Tests (`test_60_*` in Kalender-, Mail- und Busy-Tests, ein Postgres-Test für Umbenennen gegen Entfernen),
+  `docs/calendar.md` (auch die Stellen der ersten Review, die dort noch fehlten), `docs/threat-model.md`,
+  `docs/test-plan.md`, `docs/plan-cs1.md`.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenproben, alle rot: Umbenennen ohne Zeilensperre (auf Postgres 500), Tab abgelehnt, ohne Prüfung auf
+  Unsichtbares, ohne Prüfung auf etwas Sichtbares, Verbinder beim Vergleich behalten, Name im `PATCH` freiwillig,
+  Punkt am Host behalten, kein Punycode, Fragment behalten, Mail nur mit neu ausfallenden Kalendern.
+- SQLite-Tests der Kalender, Mails und Links grün, Postgres-Tests (`tests/db`) auf einer eigenen, danach
+  gelöschten Datenbank grün; ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von #61 mit Kleinigkeiten (CS 2, Luggias)
+
+**Prompt (gekürzt):** «Kümmere dich bitte um die neuen Kommentare auf PR 60 und 61.» Luggias hat #61 approved,
+sobald `active_session` den Slot nicht mehr über den Join liest, dazu vier kleine Punkte; nach meiner Regel
+kommen auch sie in den PR selbst.
+
+**Was zurückkam:**
+- Zuerst `cs1/calendar-sources` nach der Approval von #60 hereingeholt: Konflikte nur in der Doku (Stand in
+  `docs/calendar.md`, je ein Eintrag in `docs/plan-cs1.md` und `docs/test-plan.md`, beide behalten).
+- `app/api/setup.py`: `active_session(lock=True)` sperrt nur die Buchung und liest den Slot danach mit
+  `populate_existing`, byte-gleich mit #62, damit der Merge dort nichts kostet. So zählt eine Absage, die auf
+  eine Verschiebung wartet, ab dem neuen Beginn, und ein Setup schickt keine Einladung mit der alten Zeit.
+- `app/services/jobs.py`: `suspension_cancellations` ebenso (`_slot_of`); eine Session, die eben auf eine eigene
+  Slot-Zeile gezogen ist, wird im selben Tick abgesagt.
+- `app/api/setup.py`, `app/api/session_changes.py`, `app/schemas.py`: `agreed_cancel_points(slot, proposed_at)`
+  zählt für den Moment des Vorschlags; der Vorschlag trägt seine Punkte (`ProposalOut.points`), Mail, Seite und
+  die Absage beim Annehmen nehmen dieselben. `frontend/src/pages/session.tsx` zeigt die Punkte des Vorschlags.
+- `ChangeSession`: hat seit #54 `key={data.start}`, nimmt nach einer Verschiebung also die neue Zeit als
+  Startwert; keine Änderung, in der Antwort erklärt.
+- `migrations/versions/…_5b8e2c7d9f14_…`: Der Downgrade löscht `ended_by` und seinen Fremdschlüssel mit
+  `IF EXISTS`. So geht eine Datenbank mit der ersten Version der Migration hinunter und wieder hinauf.
+- Ein SQLite-Test, drei Postgres-Tests, Doku. Der Hinweis zur Migration gehört in die PR-Beschreibung.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der neue Postgres-Test zur Absage scheiterte zuerst am Test selbst: Der Beginn 20 h voraus lag nicht auf der
+  Viertelstunde, also lehnte der Server den Vorschlag ab. Und das Aufräumen der Fixture kannte nur die erste
+  Slot-Zeile; es löscht jetzt alle Slots der Testpersonen, auch die, die eine Verschiebung angelegt hat.
+- Der Hinweis zur Migration aus meinem Kommentar zur Review stimmte nicht. In einer eigenen Datenbank mit
+  der ersten Version (aus 06787b3) scheiterte `alembic downgrade 3e5fadf1234b` am fehlenden
+  `fk_bookings_ended_by_users`, und Postgres nahm den ganzen Downgrade zurück. Mit `IF EXISTS` gingen dort
+  Downgrade und Upgrade durch, danach mit `ended_by`. Der neue Migrationstest stellt die erste Version nach.
+- Gegenproben, alle aus dem richtigen Grund rot: `active_session` mit Join (1 Punkt statt 0),
+  `suspension_cancellations` mit Join (Tick 0 statt 1), Punkte zum Zeitpunkt jetzt überall, nur beim Annehmen
+  oder nur im Vorschlag, Mail zum Vorschlag ohne Punkte, Downgrade ohne `IF EXISTS`.
+- SQLite-Tests und Postgres-Tests (`tests/db`, eigene, danach gelöschte Datenbank) grün; ruff, oxlint und `tsc`
+  im Hook.
+
+## 2026-12-07: Merge von `main` nach #60 und #61 in #67 (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: #67 hat Merge-Konflikte mit `main`, nachdem #60 (bis zu
+3 Kalender) und #61 (#54: neue Zeit, Absage im Einvernehmen, früheres Ende) gemergt sind.
+
+**Was zurückkam:**
+- Konflikte in sieben Dateien, beide Seiten behalten: Importe in `app/api/calendar.py`; Felder der
+  Session-Seite (`SetupOut`, `slots.ts`) und Hooks im Frontend; in `app/api/setup.py` heisst `_out` auf `main`
+  jetzt `setup_out`, die Route «Add it to my calendar again» ruft diesen Namen; in `docs/calendar.md` weicht
+  «FR-31, Trennen» dem «Entfernen» von #50; im AI-Log beide Einträge.
+- Migration `e4a7c9d2f1b6` (Ablehnungen) hängt jetzt an `5b8e2c7d9f14` statt an `3d3aa480ce63`, sonst hätte
+  `main` zwei Köpfe.
+- Ohne Konflikt, aber zusammen nötig: Die angenommene neue Zeit von #54 schickt eine neue Version des Eintrags.
+  Wie eine Setup-Änderung nimmt sie jetzt eine Ablehnung zurück und stellt sie wieder her, wenn ihre Mail die
+  Person nicht erreicht (`take_back_declines`, `restore_decline` in `session_changes._move`). Sonst hätte die
+  Seite nach der Verschiebung weiter «declined» gezeigt, obwohl der Kalender den Eintrag wieder hat.
+
+**Was ich geprüft habe (vom Agent):**
+- Einträge in Doku und AI-Log gezählt: unsere plus die von `main`, ohne die ersetzte Zeile «Trennen».
+- Neuer Test mit beiden Fällen, Gegenproben (ohne Zurücknehmen, ohne Wiederherstellen) je rot.
+- Postgres in einer eigenen, danach gelöschten Datenbank: Migration bis zum Kopf, `alembic check` ohne
+  Änderungen, `e4a7c9d2f1b6` hinunter und wieder hinauf, `tests/db` und die ganze Suite grün; SQLite, ruff,
+  oxlint und `tsc` im Hook.
+
+## 2026-12-07: Dritte Review von #67 (CS 2, Luggias)
+
+**Prompt (gekürzt):** Auto-fix für PR #67 meldet die dritte Review (Änderungen verlangt): Der CPU-DoS ist in
+dkimpy weitergewandert (langes `h=`, viele Namen gegen viele Header, `b`-Tag über viele gefaltete Zeilen),
+dazu vier kleine Punkte (viele MIME-Teile, Fehler ausserhalb von dkimpy, `MAX_BODY`, Migration) und eine
+Frage zu Apple.
+
+**Was zurückkam:**
+- Alle drei Fälle nachgestellt, klein skaliert: doppelte Länge, vierfache Zeit. Behoben wie vorgeschlagen:
+  Signaturen über 1500 Bytes oder mit mehr als 30 Namen in `h=` werden übersprungen, bevor etwas sie parst;
+  Mails mit mehr als 200 Headern nicht gelesen. Die Fälle von Luggias dauern jetzt 0,00 bis 0,06 s.
+- **Beim Beheben gefunden:** Die relaxte Kanonisierung des Texts in dkimpy (`[\t ]+\r\n`) braucht für eine
+  lange Folge von Leerzeichen ohne Zeilenende quadratische Zeit (100 000: 9 s, 200 000: 35 s), sobald der
+  Schlüssel von `selector1` gefunden ist, auch mit falschem `bh=`. Jetzt liest die App keine Mail mit mehr als
+  200 Leerzeichen oder Tabs am Stück im Text; die Prüfung selbst ist linear.
+- **Viele MIME-Teile:** Python baut höchstens 100 Teile (gezählt in der `message_factory` der Policy, bevor
+  ein Teil entsteht). `calendar_texts` parst den `Content-Type` jedes Teils nur einmal, die Teile warten auf
+  einem Stapel statt vorne in einer Liste.
+- **Fehler:** pro Signatur `except Exception` (dnspythons `LabelTooLong`), beim Zeichensatz
+  `(LookupError, UnicodeError)` (`idna`).
+- **`MAX_BODY`** 256 KB. Einen echten Webhook gibt es noch nicht zu messen; die Kosten wachsen jetzt nur noch
+  linear mit der Grösse.
+- Neue Ablehnungen (`too many MIME parts`, `blanks too long`) als Warnung im Log, wie die anderen, die eine
+  echte Ablehnung verwerfen könnten; Runbook, Threat Model, `docs/calendar.md`, Test-Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Acht neue Tests mit Zeitgrenze, je gegen den Fake-DNS mit Schlüssel unter `selector1`; Gegenproben, alle aus
+  dem richtigen Grund rot: ohne jede der Grenzen (Länge, Namen, Header, Leerzeichen, MIME-Teile), nur
+  `DKIMException` oder nur `LookupError` gefangen, Leerzeichen oder MIME-Teile nicht als Warnung. Die
+  umgekehrte Reihenfolge der Teile blieb zuerst grün; neuer Test, jetzt rot.
+- Der schlimmste Fall innerhalb aller Grenzen (drei Signaturen, 200 Header, 30 teure Header, 253 KB): 0,45 s am
+  Laptop, davon 0,34 s Pythons Parser. «Unter einer halben Sekunde» stimmte vorher nicht (Luggias: 0,3 bis
+  0,7 s für die Header allein); Threat Model korrigiert.
+
+**Gelernt:** Nach einem Fund dieser Art lohnt es, alle regulären Ausdrücke auf dem Weg einer gefälschten Mail
+durchzusehen, nicht nur die genannten: Der schlimmste Fall war einer, den keine Review genannt hatte.
+
+## 2026-12-07: Eine echte Ablehnung für #67 (Frage von Luggias zu Apple)
+
+**Prompt (gekürzt):** Luggias fragte, ob Apple die Antwort mit `Content-Disposition: attachment` schickt. Ich
+hatte am iPhone abgelehnt, als die App das noch nicht empfangen konnte; die erste Antwort an Luggias sagte
+darum zu viel. Danach eine Einladung von Gmail an die HSG-Adresse, am iPhone abgelehnt, das Original aus Gmail
+eingefügt.
+
+**Was zurückkam:**
+- Eine Korrektur auf #67, dann das Ergebnis: `multipart/alternative` mit `text/calendar; method=REPLY` in
+  Base64, ohne `Content-Disposition`; geschrieben von Exchange (`PRODID:Microsoft Exchange Server 2010`), nicht
+  von Apple; `ATTENDEE` bei 77 Oktetten mitten in der Adresse gefaltet.
+- `outlook_ics` faltet jetzt wie Exchange, mit dem Namen in Anführungszeichen; ein neuer Test.
+
+**Was ich geprüft habe (vom Agent):**
+- Das Mail lokal durch `raw_message`, `read`, `parse_reply` und `signed_by` mit dem echten DNS: alles
+  bestanden, nur die UID gehört zu keiner Buchung (Gmail hat eingeladen). Beim Kopieren ging eine Leerzeile
+  vor der letzten MIME-Grenze verloren; erst mit ihr stimmte der Hash in `bh=`.
+- Gegenprobe: ohne das Falten in `outlook_ics` ist der neue Test rot.
+
+**Gelernt:** Vor dem Posten eines Testergebnisses klären, was der Test gezeigt hat und ob das Getestete schon
+live ist.
+## 2026-12-07: Re-Review von CS 2 zu #62, alle Punkte im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App: Re-Review von CS 2 zu #62 mit verlangten Änderungen. Blockierend:
+(1) Die Regel der ersten Runde zum früheren Ende traf die ehrliche Person; Entscheid CS 2: niemand kann melden,
+ausser beim Videocall gegen die beendende Person, wenn nur die andere ein Token hat. (2) Die Mail zu einer
+Änderung zitierte Fokus und Vorbereitung, ein Link darin wäre klickbar gewesen. Dazu klein: (3) Deadlock auf
+Postgres zwischen Token und angenommener Verschiebung, (4) Token schon in der Vorschau, (5) Text im Formular und
+keine Nachricht, wenn die eigene offene Änderung ersetzt wird.
+
+**Was zurückkam:**
+- `app/api/ratings.py`: Nach einem Ende vor 15 Minuten nach Beginn meldet niemand einen No-Show; einzige Ausnahme
+  der Videocall, bei dem die beendende Person kein Token hat und die andere eines. `ENDED_EARLY` sagt jetzt «the
+  session was ended».
+- `frontend/src/pages/session.tsx`: Dialog «ending now means neither of you can report a no-show», beim Videocall
+  mit dem Satz zur Ausnahme. Das Formular zeigt «Accept this change», wenn es genau die offene Änderung der anderen
+  Person enthält, sonst den Hinweis, dass sie ersetzt wird und die Person eine Mail bekommt.
+- `app/services/email.py`, `app/api/setup.py`: Fokus und Vorbereitung nur noch «changed, on the session page»;
+  ersetzt die Änderung die offene der anderen Person, sagt deren Mail «It replaces the change you proposed».
+- `app/api/call.py`, `frontend/src/pages/call.tsx`, `app/schemas.py`: neue Route `call-check` für die Vorschau,
+  dieselben Prüfungen ohne Token und ohne Beitritt; das Token erst bei «Join».
+- `app/api/call.py`, `app/api/slots.py`: Das Token sperrt zuerst die Person; `lock_student` nimmt
+  `FOR NO KEY UPDATE`.
+- Tests: neue Fälle in `tests/api/test_setup_freeze.py` (darunter eine Tabelle der Regel), ein Test der Vorschau
+  in `tests/api/test_call.py`, ein Postgres-Test gegen den Deadlock; Doku (Threat Model A11, A12 und Zeile zu #54,
+  `calendar.md`, Testplan, Plan, ADR-0006).
+
+**Was ich geprüft oder korrigiert habe:**
+- CS 2 schlug für den Deadlock nur «zuerst `lock_student`» im Token vor. Dieselbe Reihenfolge (Buchung, dann
+  Fremdschlüssel auf `users`) haben auch Zustimmung, Vorschläge und Bewertung, und `FOR UPDATE` blockiert die
+  `KEY SHARE` der Prüfung eines Fremdschlüssels. Darum zusätzlich `FOR NO KEY UPDATE`, das zwei `lock_student`
+  weiter nacheinander laufen lässt. Das Token braucht trotzdem die Person zuerst: Es ändert ihre Zeile (Hinweis zu
+  Zoom). Der Postgres-Test hält beide Personen wie das Annehmen und nimmt dann die Buchung: ohne den jeweiligen Fix
+  rot.
+- Die Vorschau brauchte vom Token nur den Vornamen; `call-check` gibt ihn zurück.
+- Für die Mail habe ich den ersten Vorschlag von CS 2 genommen (nichts zitieren) statt `looks_like_link` auf
+  Fokus und Vorbereitung: So bleiben Links zur Vorbereitung auf der Seite erlaubt, und auch Text ohne Link kommt
+  nicht als Mail der App.
+- Gegenproben: 10 Mutanten auf SQLite, 2 auf Postgres. Drei blieben zuerst grün (Ausnahme ohne Videocall, auch
+  wenn die beendende Person beitrat, «replaces» auch bei der eigenen Änderung); danach Tabellentest, Vergleich
+  der Meldungen statt nur des Status und ein Fall mehr: alle rot.
+- Im Browser (eigene, danach gelöschte Datenbank, Platzhalter-Schlüssel): Dialog mit und ohne Videocall, «Accept
+  this change» nimmt Bens Änderung an, die Call-Seite ruft bis zur Vorschau nur `call-check` auf und speichert
+  keinen Beitritt, erst «Join the call» holt das Token. Beim ersten Tippen landete der Link im Feld «Focus»
+  (Koordinaten aus dem verkleinerten Screenshot); korrigiert, bevor ich abschickte.
+- 1182 Tests auf SQLite, 46 auf Postgres grün; ruff, oxlint und `tsc` sauber.
+
+## 2026-12-07: Approval von CS 2 zu #62, die Kleinigkeiten im PR (Branch `cs1/setup-freeze`)
+
+**Prompt (gekürzt):** «PR 62 wurde soeben neu reviewed, bitte kleine punkte noch umsetzen und dann auch mergen.»
+Luggias approved und nannte zwei Kleinigkeiten: Ablehnen oder Zurückziehen einer Änderung, die es nicht mehr
+gibt, antwortet 200 statt 409 `CHANGE_GONE` wie das Annehmen; die Migration muss nach dem ersten Merge umgehängt
+werden.
+
+**Was zurückkam:**
+- `main` nach #68 gemergt (keine Konflikte), Migration `8c4f1a7e2d63` hängt an `c5f2a9e7d3b1`.
+- `app/api/setup.py`: `drop_setup_proposal` liest die offene Änderung wie das Annehmen (`open_setup_proposal`)
+  und gibt 409 `CHANGE_GONE`, wenn keine offen ist; der Text sagt jetzt «accepted, withdrawn or lapsed
+  meanwhile».
+- `frontend/src/lib/slots.ts`, `frontend/src/pages/session.tsx`: Nach dem Fehler lädt die Seite das Setup neu,
+  und die Karte verschwindet samt Fehlermeldung, auch schon beim Annehmen. Ist danach keine Änderung mehr offen,
+  zeigt die Seite die Meldung an Stelle der Karte (`onGone`), bis wieder eine Änderung kommt.
+- Ein Test für die drei Fälle (nach dem Annehmen, nach dem Zurückziehen, nach dem Beginn); Doku in
+  `calendar.md`, Test-Plan und Plan.
+
+**Was ich geprüft habe (vom Agent):**
+- Gegenprobe: mit 200 wie vorher ist der neue Test rot.
+- Dass 409 allein nicht reicht, sah ich erst am Frontend: Der Hinweis stand in der Karte, die beim Neuladen
+  verschwindet. Darum die Meldung ausserhalb der Karte.
+- ruff, oxlint und `tsc` sauber; die Tests auf SQLite im Hook, Migration und `tests/db` auf einer eigenen
+  Postgres-Datenbank.
+
+## 2026-12-07: #68 und #62 gemergt, `main` danach in #67 (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** «können wir pr 68 mergen?», dann «Ja, mergen»; während der Arbeit: «PR 62 wurde soeben neu
+reviewed, bitte kleine punkte noch umsetzen und dann auch mergen».
+
+**Was zurückkam:**
+- #68 gemergt (approved, CI grün, `main` drin, Migration an `5b8e2c7d9f14`). Danach `main` in #67, Migration
+  `e4a7c9d2f1b6` an `c5f2a9e7d3b1`.
+- #62: die Kleinigkeiten aus dem Approval (Eintrag oben), CI grün, gemergt. Danach `main` in #67: Konflikte in
+  fünf Dateien, beide Seiten behalten (Importe und Routen in `app/api/setup.py`, die Felder von `SetupOut` und
+  `slots.ts`, AI-Log; im Test-Plan die Zeile #66 von hier und die Zeile FR-13 von `main`). Migration
+  `e4a7c9d2f1b6` hängt jetzt an `8c4f1a7e2d63`.
+- Ohne Konflikt, aber zusammen nötig, wie bei #54: Eine angenommene Änderung am eingefrorenen Setup
+  (`setup._apply_change`) schickt eine neue Version des Eintrags. Sie nimmt jetzt eine Ablehnung zurück und
+  stellt sie wieder her, wenn ihre Mail die Person nicht erreicht.
+- `test_what_a_change_to_the_frozen_setup_needs` (von #62) nahm an, dass es keine Zoom-Schlüssel gibt; mit
+  einer lokalen `.env`, die welche hat, war er rot. Er schaltet sie jetzt selbst aus, wie
+  `tests/api/test_ratings_call.py`.
+
+**Was ich geprüft habe (vom Agent):**
+- Neuer Test mit beiden Fällen (die Mail erreicht Ben oder nicht); Gegenproben ohne Zurücknehmen und ohne
+  Wiederherstellen je rot.
+- Nachtrag zu #62: Der Hinweis auf der Seite im Browser geprüft (eigene, danach gelöschte Datenbank, die
+  Konten aus `scripts/seed_local.py`): Ben zieht seine Änderung zurück, nachdem Anna sie angenommen hat; der
+  DELETE gibt 409, die Karte geht, die Meldung steht an ihrer Stelle, und mit der nächsten Änderung ist sie
+  wieder weg.
+- Beim Auflösen hat mein Skript den dritten Konflikt in `setup.py` zuerst für die Importe gehalten (beide
+  enthielten `entry_again_mail`) und Code verloren; gesehen an der Liste der Funktionen, Datei neu aus dem
+  Konflikt aufgelöst, vor jedem Commit.
+- Migration auf einer eigenen Postgres-Datenbank hinauf, bis `8c4f1a7e2d63` hinunter und wieder hinauf,
+  `tests/db`; SQLite, ruff, oxlint und `tsc` im Hook.
+
+## 2026-12-07: Approval von CS 2 zu #67, die Kleinigkeiten im PR (Branch `cs1/calendar-replies`)
+
+**Prompt (gekürzt):** Auto-fix der Desktop-App für #67 (mit Review-Kommentaren); gesehen beim Prüfen nach dem
+Merge von #62. Luggias hat #67 approved, «gern vor dem Merge (klein)»: Eine Mail in allen Grenzen braucht noch
+0,84 bis 0,88 s in `read()`. dkimpy hängt gefaltete Zeilen quadratisch an, bevor `MAX_HEADERS` greift
+(84 000 Faltungen 0,35 s); Pythons Parser braucht innerhalb von `MAX_HEADER` × `MAX_PARSED` bis 0,65 s,
+Vorschlag `MAX_HEADER = 300`. Der Zeittest kann auf GitHub rot werden. Regel: alle Review-Punkte im PR.
+
+**Was zurückkam:**
+- `read` zählt die Zeilen bis zur ersten leeren (`header_lines`, linear, auch an LF wie dkimpy) und liest
+  über 2000 keine Mail, bevor dkimpy sie zerlegt. Die echte Ablehnung hat 51 Header auf 10 KB.
+- `MAX_HEADER` 300 statt 1000; der längste PARSED-Header der echten Ablehnung hat 95 Zeichen.
+- Beim Nachmessen gefunden: `sender` und `doubled` parsten jedes `From` mit `get_all`, nur um sie zu zählen,
+  jedes zweimal (29 `From` voller `a,` auch mit 300 Zeichen 0,26 s). Jetzt zählt `count` die rohen Header,
+  und nur das eine `From` wird geparst.
+- Innerhalb von 300 Zeichen rekursiert Pythons Parser nicht mehr zu tief (300 Kommentare brauchen etwa 620
+  Frames); `except RecursionError` bleibt für einen tieferen Stack, der Test senkt dafür die Grenze.
+- Zeittest mit 1 s statt 2 s; der Test für die gefaltete Signatur (`RE_BTAG`) mit 1000 statt 8000 Zeilen,
+  damit er weiter `MAX_SIGNATURE` prüft und nicht die neue Zeilengrenze.
+
+**Was ich geprüft habe (vom Agent):**
+- Gemessen am Laptop: 84 000 Faltungen 0,001 s statt 0,2 s; 2000 Zeilen 0,002 s; 29 `Content-Type` voller
+  `;` 0,06 s, voller `(` 0,2 s (vorher 0,4 bis 0,6 s); der schlimmste Fall in allen Grenzen mit drei
+  Signaturen unter `selector1`, 235 KB JSON: Median 0,23 s, höchstens 0,4 s.
+- Gegenproben (7 Mutanten, Liste im Test-Plan): je ein Test rot, die Datei danach wieder gleich.
+- Alle Tests der Antworten, ruff; der ganze Hook beim Commit.

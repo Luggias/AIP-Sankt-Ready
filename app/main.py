@@ -21,6 +21,7 @@ from app.api import (
     profile,
     ratings,
     search,
+    session_changes,
     setup,
     slots,
 )
@@ -65,6 +66,7 @@ ROUTERS = [
     ("/api", blacklist.router),
     ("/api", search.router),
     ("/api", setup.router),
+    ("/api", session_changes.router),
     ("/api", calendar.router),
     ("/api", call.router),
     ("/internal", internal.router),

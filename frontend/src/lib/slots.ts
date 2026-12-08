@@ -1,8 +1,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 import { useNavigate } from "react-router"
 
 import { api } from "@/lib/api"
-import type { Format, Gpa, Track } from "@/lib/auth"
+import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 export interface Person {
@@ -12,14 +13,33 @@ export interface Person {
   tracks: string[]
   languages: string[]
   target_firms: string[]
+  other_track?: string | null // #51: shown as "Other (Marketing)"
   scores?: Scores | null // FR-15: averages, null below 3 ratings
   ratings_count?: number | null // how many ratings the scores come from
+}
+
+/** #51: the card in the search shows more than a person elsewhere (app/schemas.py PersonCardOut). */
+export interface PersonCard extends Person {
+  semester: number
+  gpa: Gpa | null
+  internships_tier1: number
+  internships_tier2: number
+  internships_tier3: number
+  linkedin_url: string | null
+}
+
+/** A track as shown to people: "Other (Marketing)" with the text the student gave (#51). */
+export function trackLabel(track: string, otherTrack?: string | null): string {
+  const name = TRACKS.find((t) => t.value === track)?.label ?? track
+  return track === "other" && otherTrack ? `${name} (${otherTrack})` : name
 }
 
 export interface MySlot {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   booked: boolean
@@ -32,6 +52,8 @@ export interface FreeSlot {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   calendar_busy: boolean // my connected calendar is busy then (next four weeks only)
@@ -39,7 +61,7 @@ export interface FreeSlot {
 
 /** FR-6: a student who fits the search, with their free slots, earliest first. */
 export interface Match {
-  person: Person
+  person: PersonCard
   slots: FreeSlot[]
 }
 
@@ -64,6 +86,8 @@ export interface Session {
   id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   online: boolean
   role: "booker" | "owner"
@@ -75,8 +99,9 @@ export interface Session {
   video_call: boolean // ADR-0006: the setup is the video call in Sankt Ready
   call_available: boolean // and this student can join it (Zoom keys, not suspended)
   call_opens_at: string | null // 10 minutes before the start
-  call_closes_at: string | null // 30 minutes after the planned end
-  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (no setup both agreed to, or the video call could not run)
+  call_closes_at: string | null // 30 minutes after the planned end, or when the session was ended early (#54)
+  no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (see no_show_refusal)
+  no_show_refusal: string | null // A12: why not (no agreed setup, no video call, the partner joined it, ended early)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
 }
 
@@ -99,10 +124,28 @@ export interface SetupFields {
   preparation: string
 }
 
+/** #54: a new time (start) or a cancellation one of the two proposed; the other accepts or declines. */
+export interface Proposal {
+  kind: "time" | "cancel"
+  start: string | null
+  by_me: boolean
+  created_at: string // sent back when accepting or declining, like the setup's version
+  expires_at: string // the earlier of the session's start and the new start
+  points: number // a cancellation: the points of the one who proposed it, fixed when proposed
+}
+
+/** A12: a change to the frozen setup, waiting for the partner; the agreed setup applies meanwhile. */
+export interface SetupProposal extends SetupFields {
+  by_me: boolean
+  created_at: string // sent back when accepting or declining, like the setup's version
+}
+
 export interface Setup extends SetupFields {
   booking_id: number
   start: string
   format: Format
+  track: Track | null // #49: what the slot is for; null only for slots published before
+  languages: string[] // #49: the languages it can be held in; empty only for slots published before
   duration_minutes: number
   role: "booker" | "owner"
   partner: Person
@@ -118,8 +161,15 @@ export interface Setup extends SetupFields {
   video_call_available: boolean // the server has Zoom keys, so the form offers the call
   call_available: boolean // the video call, and this student can join it (Zoom keys, not suspended)
   call_opens_at: string // 10 minutes before the start
-  call_closes_at: string // 30 minutes after the planned end
+  call_closes_at: string // 30 minutes after the planned end, or when the session was ended early (#54)
   call_notice_accepted: boolean // the notice on what Zoom receives (NFR-5), asked once per student
+  proposal: Proposal | null // #54: the open proposal, if any
+  agreed_cancel_points: number // #54: what a cancellation proposed now gives the one who proposes it
+  ended_at: string | null // #54: one of the two ended the session early
+  ended_by: "me" | "partner" | null // and who; null if that account is gone
+  entry_declined: boolean // #66: this student declined the calendar invitation; offer to send it again
+  setup_frozen: boolean // A12: both agreed and it starts within 24 h, so a change waits for the partner
+  setup_proposal: SetupProposal | null // A12: the open change to the frozen setup, if any
 }
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
@@ -149,23 +199,63 @@ export function useSearch(criteria: Criteria | undefined) {
 export const useOverview = () =>
   useQuery({ queryKey: keys.overview, queryFn: () => api<Overview>("/overview") })
 
-/** After any change, everything that shows slots or sessions is fetched again. */
+/**
+ * After any change, everything that shows slots or sessions is fetched again, also the proposals
+ * from the calendar (FR-33): they leave out the times of one's slots and sessions, and since #49
+ * they are on the same page as the form.
+ */
 function useRefresh() {
   const client = useQueryClient()
   return () => {
     client.invalidateQueries({ queryKey: ["slots"] })
     client.invalidateQueries({ queryKey: keys.overview })
+    client.invalidateQueries({ queryKey: ["proposals"] })
   }
 }
 
 export function usePublishSlot() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: (body: { start: string; format: Format; duration_minutes: number; online: boolean }) =>
+    mutationFn: (body: {
+      start: string
+      format: Format
+      duration_minutes: number
+      online: boolean
+      track: Track // #49: one of the profile's tracks
+      languages: string[] // #49: some of the profile's languages, at least one
+    }) =>
       api<MySlot>("/slots", { method: "POST", body: JSON.stringify(body) }),
     onSuccess: refresh,
   })
 }
+
+/**
+ * #49 (weekly of 2.12.2026): what a slot is for, chosen from the profile. Exactly one track,
+ * preselected when the profile has only one; the languages the session can be held in, all of the
+ * profile's preselected and at least one. The server checks both against the profile again.
+ *
+ * Only the student's changes are kept, the rest follows the profile: it may still be loading, or
+ * change in another tab.
+ */
+export function useSlotTopic() {
+  const profile = useMe().data?.profile
+  const tracks = profile?.tracks ?? []
+  const all = profile?.languages ?? []
+  const [picked, setPicked] = useState<Track>()
+  const [dropped, setDropped] = useState<string[]>([])
+  const track = picked && tracks.includes(picked) ? picked : tracks.length === 1 ? tracks[0] : undefined
+  const kept = all.filter((l) => !dropped.includes(l))
+  return {
+    tracks,
+    all,
+    track,
+    languages: kept.length ? kept : all,
+    setTrack: setPicked,
+    setLanguages: (next: string[]) => setDropped(all.filter((l) => !next.includes(l))),
+  }
+}
+
+export type SlotTopic = ReturnType<typeof useSlotTopic>
 
 export function useDeleteSlot() {
   const refresh = useRefresh()
@@ -214,13 +304,24 @@ export const useSetup = (bookingId: number | null) =>
     refetchInterval: 30_000,
   })
 
-/** Saving or agreeing updates the setup in place and refreshes the overview. */
-function useSetupChange<T>(bookingId: number, request: (body: T) => Promise<Setup>) {
+/**
+ * Saving or agreeing updates the setup in place and refreshes the overview. `onGone`: when the
+ * answer to a change fails and the reloaded setup has no change any more (accepted, withdrawn or
+ * lapsed meanwhile), why: its card is gone, and the error with it (A12, review of #62 by CS 2).
+ */
+function useSetupChange<T>(
+  bookingId: number,
+  request: (body: T) => Promise<Setup>,
+  onGone?: (message: string) => void,
+) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: request,
     onSuccess: (setup) => client.setQueryData(setupKey(bookingId), setup),
-    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onError: async (error) => {
+      await client.invalidateQueries({ queryKey: setupKey(bookingId) }) // e.g. it changed meanwhile
+      if (onGone && !client.getQueryData<Setup>(setupKey(bookingId))?.setup_proposal) onGone(errorMessage(error))
+    },
     onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
   })
 }
@@ -234,6 +335,83 @@ export const useAgreeSetup = (bookingId: number) =>
   useSetupChange(bookingId, (version: string) =>
     api<Setup>(`/bookings/${bookingId}/setup/agree`, { method: "POST", body: JSON.stringify({ version }) }),
   )
+
+/** #66: the calendar entry again, after the student declined it in their calendar. */
+export const useSendEntryAgain = (bookingId: number) =>
+  useSetupChange(bookingId, () => api<Setup>(`/bookings/${bookingId}/calendar-entry`, { method: "POST" }))
+
+/** #54: propose a new start or to cancel; replaces an open proposal. */
+export const usePropose = (bookingId: number) =>
+  useSetupChange(bookingId, (body: { kind: Proposal["kind"]; start?: string }) =>
+    api<Setup>(`/bookings/${bookingId}/proposal`, { method: "POST", body: JSON.stringify(body) }),
+  )
+
+/** #54: decline the partner's proposal or withdraw one's own, in the version seen. */
+export const useDropProposal = (bookingId: number) =>
+  useSetupChange(bookingId, (createdAt: string) =>
+    api<Setup>(`/bookings/${bookingId}/proposal?created_at=${encodeURIComponent(createdAt)}`, { method: "DELETE" }),
+  )
+
+/**
+ * #54: accept the partner's proposal. A new time updates the page; an agreed cancellation goes to the
+ * overview with its notice, like useCancelSession (no point).
+ */
+export function useAcceptProposal(bookingId: number, teams = false) {
+  const refresh = useRefresh()
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: (createdAt: string) =>
+      api<{ cancelled: boolean; setup: Setup | null }>(`/bookings/${bookingId}/proposal/accept`, {
+        method: "POST",
+        body: JSON.stringify({ created_at: createdAt }),
+      }),
+    onSuccess: ({ cancelled, setup }) => {
+      if (!cancelled) return client.setQueryData(setupKey(bookingId), setup)
+      navigate(`/overview?cancelled=0${teams ? "&teams=1" : ""}`)
+      client.removeQueries({ queryKey: setupKey(bookingId) })
+    },
+    onError: () => client.invalidateQueries({ queryKey: setupKey(bookingId) }), // e.g. it changed meanwhile
+    onSettled: refresh,
+  })
+}
+
+/** A12: accept the partner's change to the frozen setup, in the version seen; it applies for both. */
+export const useAcceptSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal/accept`, {
+        method: "POST",
+        body: JSON.stringify({ created_at: createdAt }),
+      }),
+    onGone,
+  )
+
+/** A12: decline the partner's change to the frozen setup or withdraw one's own; the agreed setup stays. */
+export const useDropSetupProposal = (bookingId: number, onGone: (message: string) => void) =>
+  useSetupChange(
+    bookingId,
+    (createdAt: string) =>
+      api<Setup>(`/bookings/${bookingId}/setup/proposal?created_at=${encodeURIComponent(createdAt)}`, {
+        method: "DELETE",
+      }),
+    onGone,
+  )
+
+/** #54: end the session for both, then rate it. */
+export function useEndSession(bookingId: number) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    mutationFn: () => api<Setup>(`/bookings/${bookingId}/end`, { method: "POST" }),
+    onSuccess: (setup) => {
+      client.setQueryData(setupKey(bookingId), setup)
+      navigate(`/sessions/${bookingId}/rate`)
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: keys.overview }),
+  })
+}
 
 /**
  * Microsoft Teams opens its form for a new meeting, filled in with the time, a title and the

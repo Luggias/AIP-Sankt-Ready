@@ -1,4 +1,4 @@
-import { LogOut, ShieldAlert, UserRound } from "lucide-react"
+import { CalendarDays, LogOut, ShieldAlert, UserRound } from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -15,11 +15,12 @@ import {
 import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
+// The calendar is in the account menu since #50 (weekly of 2.12.2026): set up once, rarely opened.
 const NAV = [
   { to: "/overview", label: "Overview" },
   { to: "/find", label: "Book a slot" },
-  { to: "/slots", label: "My slots" },
-  { to: "/calendar", label: "Calendar" },
+  { to: "/slots", label: "Publish slots" },
+  { to: "/ratings", label: "Ratings" }, // #53
 ]
 
 export function SiteHeader() {
@@ -39,7 +40,7 @@ export function SiteHeader() {
           {/* Phones: the links get their own row under the logo and the account button, so nothing overflows. */}
           <nav
             aria-label="Main"
-            className="order-last -mx-3 flex w-[calc(100%+1.5rem)] items-center gap-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto"
+            className="order-last -mx-2 flex w-[calc(100%+1rem)] items-center sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-1"
           >
             {NAV.map((item) => (
               <NavLink
@@ -47,7 +48,8 @@ export function SiteHeader() {
                 to={item.to}
                 className={({ isActive }) =>
                   cn(
-                    "rounded-full px-3 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                    // Phones: less padding, so the links fit on 360 px also with "Publish slots" (#49).
+                    "rounded-full px-2 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:px-3",
                     isActive ? "font-medium text-foreground" : "text-muted-foreground",
                   )
                 }
@@ -85,7 +87,9 @@ function initials(me: Me): string {
 /** Round button with the initials; opens a menu with the profile and logging out. */
 function AccountMenu({ me }: { me: Me }) {
   const navigate = useNavigate()
-  const onProfile = useLocation().pathname.startsWith("/profile")
+  // The button is marked while one of its pages is open, as the main links are.
+  const path = useLocation().pathname
+  const onMenuPage = ["/profile", "/calendar", "/blacklist"].some((page) => path.startsWith(page))
   // After choosing an entry the menu puts the focus back on its button, also when the page has
   // just opened its "Leave without saving?" dialog; the dialog keeps it instead (review of PR #18).
   const leaving = useRef(false)
@@ -101,7 +105,7 @@ function AccountMenu({ me }: { me: Me }) {
         className={cn(
           // 40 px on phones (easy to tap), 36 px from sm up like the other header buttons.
           "flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-sm font-medium text-accent-foreground transition-colors hover:bg-accent/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:ring-2 data-[state=open]:ring-ring sm:size-9",
-          onProfile && "ring-2 ring-primary/40",
+          onMenuPage && "ring-2 ring-primary/40",
         )}
       >
         {initials(me)}
@@ -120,6 +124,11 @@ function AccountMenu({ me }: { me: Me }) {
         <DropdownMenuItem onSelect={() => go("/profile")}>
           <UserRound />
           Profile
+        </DropdownMenuItem>
+        {/* #50: from the main links into the menu, between the profile and the blacklist. */}
+        <DropdownMenuItem onSelect={() => go("/calendar")}>
+          <CalendarDays />
+          Calendar
         </DropdownMenuItem>
         {/* FR-27: one's points; in the menu, so the main links stay short on phones. */}
         <DropdownMenuItem onSelect={() => go("/blacklist")}>

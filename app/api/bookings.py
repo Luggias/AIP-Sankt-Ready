@@ -14,7 +14,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
-from app.api.ratings import no_show_allowed, received_out
+from app.api.ratings import joined_in_time, no_show_refusal, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
 from app.api.slots import clash, lock_student, person
 from app.auth import CurrentUser
@@ -157,6 +157,8 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         start=slot.start,
         format=slot.format,
         duration_minutes=slot.duration_minutes,
+        track=slot.track,
+        languages=slot.languages,
         online=slot.online,
         role="booker",
         partner=person(owner),
@@ -266,6 +268,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     agreed: dict[int, set[int]] = {}
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
+    joined = joined_in_time(db, [(b.id, s.start) for b, s, *_ in rows])  # A12: no-show refused
 
     mine = set(  # FR-13: the sessions I rated already
         db.scalars(
@@ -285,16 +288,29 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
         partner = owner if mine_to_book else booker
         setup = setups.get(booking.id)
         call = bool(setup and setup.online and setup.video_call)
-        opens, closes = video_call.window(slot.start, slot.duration_minutes)
+        opens, closes = video_call.window(slot.start, slot.duration_minutes, booking.ended_at)
         both = {booking.booker_id, slot.owner_id} <= agreed.get(booking.id, set())
+        refusal = no_show_refusal(  # FR-26 with A12: what the rating route would answer
+            slot.owner_id,
+            booking.booker_id,
+            agreed.get(booking.id, set()),
+            setup,
+            start=slot.start,
+            ended_at=booking.ended_at,
+            ended_by=booking.ended_by,
+            joined=joined.get(booking.id, set()),
+            against=partner.student_id,
+        )
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
             format=slot.format,
             duration_minutes=slot.duration_minutes,
+            track=slot.track,
+            languages=slot.languages,
             online=setup.online if setup else slot.online,
             video_call=call,
-            call_available=call and joinable,
+            call_available=call and joinable and booking.ended_at is None,  # #54
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
@@ -303,18 +319,14 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             agree_by=agree_by(booking, slot, both, now),
             rating=_rating_state(booking.id in mine, slot, now),
             # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
-            no_show_from=(
-                slot.start + NO_SHOW_DELAY
-                if no_show_allowed(
-                    slot.owner_id, booking.booker_id, agreed.get(booking.id, set()), setup
-                )
-                else None
-            ),
+            no_show_from=slot.start + NO_SHOW_DELAY if refusal is None else None,
+            no_show_refusal=refusal,
             received=received_out(*received[booking.id], *sub.get(booking.id, (None, {})))
             if booking.id in received
             else None,
         )
-        ended = slot.start + timedelta(minutes=slot.duration_minutes) <= now
+        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
+        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link

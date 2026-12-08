@@ -1,9 +1,10 @@
 import type { ReactNode } from "react"
 
 import { SiteHeader } from "@/components/site-header"
-import type { Format } from "@/lib/auth"
-import { formatScore, SCORE_FIELDS, type Scores } from "@/lib/ratings"
-import { label, type Person } from "@/lib/slots"
+import type { Format, Track } from "@/lib/auth"
+import { languageName } from "@/lib/languages"
+import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
+import { label, type Person, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
@@ -32,24 +33,33 @@ export function EmptyState({ title, children }: { title: string; children: React
 /**
  * When a session takes place, in the viewer's time zone. For a viewer outside St. Gallen
  * (exchange semester), the St. Gallen time follows, because the partner is usually there.
+ * Since #49 also the track and the languages of the slot; slots published before have neither.
  */
 export function SessionTime({
   start,
   minutes,
   format,
   online,
+  track = null,
+  languages = [],
 }: {
   start: string
   minutes: number
   format: Format
   online: boolean
+  track?: Track | null
+  languages?: string[]
 }) {
+  const details = [
+    label(format),
+    track && label(track),
+    languages.map(languageName).join(", "),
+    online ? "Online" : "In person",
+  ]
   return (
     <p className="text-lg tabular-nums">
       {formatTimeRange(start, minutes)}
-      <span className="ml-3 text-sm text-muted-foreground">
-        {label(format)} · {online ? "Online" : "In person"}
-      </span>
+      <span className="ml-3 text-sm text-muted-foreground">{details.filter(Boolean).join(" · ")}</span>
       {isAbroad && (
         <span className="mt-0.5 block text-sm text-muted-foreground">
           {formatDay(start, HOME_ZONE) !== formatDay(start) && `${formatDay(start, HOME_ZONE)}, `}
@@ -75,17 +85,18 @@ export function Deadline({ iso }: { iso: string }) {
  * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
  * each slot (Session 2), so it is shown with the time, not here.
  */
-export function PersonSummary({ prefix, person }: { prefix?: string; person: Person }) {
+/** `name`: what stands for the name, e.g. the button of the card in the search (#51). */
+export function PersonSummary({ prefix, person, name }: { prefix?: string; person: Person; name?: ReactNode }) {
   const names = new Intl.DisplayNames(["en"], { type: "language" })
   const tags = [
-    ...person.tracks.map(label),
+    ...person.tracks.map((t) => trackLabel(t, person.other_track)),
     ...person.languages.map((l) => names.of(l) ?? l),
   ]
   return (
     <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
       <p>
         {prefix && `${prefix} `}
-        <span className="font-medium text-foreground">{person.name}</span>, {person.programme}
+        {name ?? <span className="font-medium text-foreground">{person.name}</span>}, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}
@@ -104,8 +115,7 @@ export function PersonSummary({ prefix, person }: { prefix?: string; person: Per
 export function ScoreLine({ scores, count }: { scores: Scores; count?: number | null }) {
   return (
     <p aria-label="Average ratings from 1 to 5">
-      {SCORE_FIELDS.filter((f) => f.key !== "performance")
-        .map((f) => `${f.label} ${formatScore(scores[f.key as keyof Scores])}`)
+      {RATED_FIELDS.map((f) => `${f.label} ${formatScore(scores[f.key])}`)
         .join(" · ")}
       {count ? <span className="text-muted-foreground"> · from {count} ratings</span> : null}
     </p>

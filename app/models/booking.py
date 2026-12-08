@@ -1,4 +1,5 @@
-"""Slots, bookings and the session setup. FR-4, FR-7, FR-10, FR-11, FR-12, NFR-3."""
+"""Slots, bookings and the session setup. FR-4, FR-7, FR-10, FR-11, FR-12, NFR-3; proposals of a
+new time or a cancellation, and ending a session early (#54)."""
 
 import enum
 from datetime import datetime
@@ -7,8 +8,8 @@ from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, Str
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
-from app.models._columns import created_at, str_enum, tz_datetime, updated_at
-from domain.types import Format
+from app.models._columns import Json, created_at, str_enum, tz_datetime, updated_at
+from domain.types import Format, Track
 
 
 class Slot(Base):
@@ -24,6 +25,11 @@ class Slot(Base):
     duration_minutes: Mapped[int] = mapped_column(Integer)
     # Session 2: the format belongs to the slot; its duration is one of DURATIONS[format].
     format: Mapped[Format] = mapped_column(str_enum(Format, "slot_format"))
+    # #49 (weekly of 2.12.2026): the track the session is for, one of the owner's profile, and
+    # the languages it can be held in, some of the profile's. The search compares these, not the
+    # profile. NULL and [] only for slots published before; the search treats them as before.
+    track: Mapped[Track | None] = mapped_column(str_enum(Track, "slot_track"), nullable=True)
+    languages: Mapped[list[str]] = mapped_column(Json, default=list, server_default="[]")
     online: Mapped[bool] = mapped_column(Boolean)
     created_at: Mapped[datetime] = created_at()
     deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # FR-4: soft delete
@@ -38,6 +44,7 @@ class CancelReason(enum.Enum):
     BY_STUDENT = "by_student"  # FR-10: points via booking_rules.cancellation_points
     SETUP_TIMEOUT = "setup_timeout"  # FR-12: no points
     SUSPENSION = "suspension"  # FR-29: no points for the other student
+    AGREED = "agreed"  # #54: both agreed to cancel, no points (booking_rules, agreed_by_both)
 
 
 class Booking(Base):
@@ -78,6 +85,16 @@ class Booking(Base):
     booker_invited: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # #66: the student declined the invitation in their calendar (a signed reply, app/services/
+    # replies.py), so the entry is probably gone there. Only while they have one (``*_invited``,
+    # which stays true: Gmail and Apple keep a declined entry, and a cancellation must remove it).
+    # The next entry sent to them takes the mark back (calendar.set_entry, setup._tell_both).
+    owner_declined: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    booker_declined: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     # FR-9: when both were reminded of the session (24 h before); sent once (package H).
     reminded_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     cancelled_at: Mapped[datetime | None] = tz_datetime(nullable=True)
@@ -90,6 +107,14 @@ class Booking(Base):
     # ADR-0006: the name of the Zoom session, random so nobody can guess it. Created with the
     # first token and kept, so both students always land in the same session.
     call_topic: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # #54: one of the two ended the session early, for both: no call token after it, and the
+    # session counts as over on the pages. Calendar entries, the slot and FR-26 stay as planned.
+    ended_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    # and who of the two ended it, shown on the session page: helps if a no-show is disputed
+    # (review of #61 by CS 2). Like cancelled_by.
+    ended_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class BookingSetup(Base):
@@ -145,3 +170,65 @@ class PendingNotice(Base):
     )
     kind: Mapped[NoticeKind] = mapped_column(str_enum(NoticeKind, "notice_kind"))
     created_at: Mapped[datetime] = created_at()
+
+
+class ProposalKind(enum.Enum):
+    TIME = "time"  # move the session to ``start``
+    CANCEL = "cancel"  # cancel it without points once both agree
+
+
+class SessionProposal(Base):
+    """#54 (weekly of 2.12.2026): a new time or a cancellation one student proposed and the other
+    has not answered yet. At most one per session: a new one, by either, replaces it. It expires
+    at the start of the session, a new time also at its own start, whichever comes first
+    (app/api/session_changes.py); declined or withdrawn, the row is deleted."""
+
+    __tablename__ = "session_proposals"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    proposer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[ProposalKind] = mapped_column(str_enum(ProposalKind, "proposal_kind"))
+    start: Mapped[datetime | None] = tz_datetime(nullable=True)  # the new start, for TIME
+    # Sent back when accepting, so nobody accepts a proposal that was replaced in the meantime.
+    created_at: Mapped[datetime] = created_at()
+
+
+class SetupProposal(Base):
+    """A change to a frozen setup (A12, after #54): once both agreed and the session starts within
+    the 24 h of FR-12's deadline, a change no longer replaces the agreed setup. It waits here until
+    the partner accepts it; until then the agreed setup applies (app/api/setup.py). At most one per
+    session, a new one by either replaces it; it lapses at the start. Declined or withdrawn, the row
+    is deleted."""
+
+    __tablename__ = "setup_proposals"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    proposer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    # The fields of BookingSetup, as proposed
+    focus: Mapped[str] = mapped_column(String(200), default="")
+    online: Mapped[bool] = mapped_column(Boolean, default=True)
+    location: Mapped[str] = mapped_column(String(500), default="")
+    video_call: Mapped[bool] = mapped_column(Boolean, default=False)
+    preparation: Mapped[str] = mapped_column(Text, default="")
+    # Sent back when accepting, so nobody accepts a proposal that was replaced in the meantime.
+    created_at: Mapped[datetime] = created_at()
+
+
+class CallJoin(Base):
+    """A student's first token for the session's video call (A12): who got one up to 15 minutes
+    after the start (FR-26's NO_SHOW_DELAY) cannot be reported as a no-show (app/api/ratings.py).
+    The server cannot see whether the student stayed in the call; a token is the closest it gets."""
+
+    __tablename__ = "call_joins"
+
+    booking_id: Mapped[int] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    joined_at: Mapped[datetime] = created_at()

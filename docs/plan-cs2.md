@@ -116,6 +116,9 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
 - [x] `PUT /api/me/profile` mit derselben Validierung wie die Registrierung; Tiers weiter vom Server
 - [x] Tests: jede Feldregel (Semester, GPA-Kategorie, Sprachen, Programm aus der Liste)
 - [x] Neueren CV hochladen: Änderungen zum Ankreuzen; `FileDrop` mit Hover für alle Uploads
+- [x] #51 (Weekly 2.12.2026, Branch `cs2/profile-extras`): LinkedIn-Link (jede Länder-Subdomain, gespeichert als
+  `www`, auch als Vorschlag aus dem CV), Text zu «Other» (Regel eines Namens plus Ziffern, `&`, `/`), Karte mit
+  Profil in «Book a slot» (GPA sieht jede Person, Entscheid Lukas), eigene Checkbox statt der nativen
 - [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
 - [ ] Konto löschen und Datenauskunft (DSG), inklusive Kalenderdaten aus #14
 
@@ -151,10 +154,21 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] **Vorschlag an BWL 3:** «No-Show nur mit vereinbartem Setup» in `validate_rating` übernehmen (PR #40,
   Issue #29; die Route prüft weiter als zweite Absicherung, A12 im Threat Model nachgeführt)
 - [x] FR-15: «from N ratings» zählt die App seit PR #40 mit `ratings_with_scores` von BWL 3 (Issue #29)
-- [ ] **Eigener PR mit CS 1:** Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
+- [x] **Eigener PR mit CS 1** (umgesetzt von CS 1 nach #54, 3.12.2026, Review durch CS 2): Setup nach der Frist von FR-12 einfrieren (eine Änderung wird zum Vorschlag, das
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
   No-Show gegen jemanden zulassen, der beigetreten ist (A12 im Threat Model)
+- [x] #53 (Weekly 2.12.2026, Branch `cs2/ratings-page`): Performance ist der Mittelwert des Feedbackbogens
+  (`performance_of` von BWL 3, #58), mindestens ein Score Pflicht (`require_score`), Spalte `NUMERIC(2, 1)`
+  (Migration `a7d3f9c1e5b2`, alte Bewertungen behalten ihre Zahl), live im Formular angezeigt. Seite `/ratings` in der
+  Hauptleiste: öffentliche Scores, Verlauf mit Recharts (eine Grafik, vier Linien, nur mit der Seite geladen),
+  Mittelwert pro Kriterium, «What to work on» mit den zwei schwächsten Kriterien (mind. 2 Scores, über alle
+  Bewertungen; Entscheide Lukas 8.12.2026), dazu Anker der 5 und die neuesten Kommentare. Die Profilseite zeigt keine
+  Bewertungen mehr. Blacklist: «How points work» mit den Werten aus der Domain (`BlacklistOut.rules`), die Kopie von
+  `MAX_POINTS` im Frontend fällt weg
+  - Dazu (Entscheid Lukas 8.12.2026): ein fester Übungstipp pro Kriterium (`app/services/practice_tips.py`, in der
+    App statt im Modul von BWL 3; ein Test verlangt einen Tipp für jedes Kriterium), Hinweis «Work on: …» in der
+    Übersicht und in «Book a slot» mit dem Format, das den schwächsten Punkt trainiert
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)
@@ -182,14 +196,30 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
 - [x] FR-12: Erinnerung und Absage nach `setup_status` (CS 1, `jobs.setup_deadlines`, auf `main`); mein Teil: Texte prüfen
 - [x] FR-29: Mails an alle Betroffenen einer Sperre, an die gesperrte Person mit Enddatum (CS 1, #25, gemergt 29.11.2026); die Absage im Kalender kommt mit #14
 - [x] FR-36 (CS 1): Einladungen mit `.ics` in #14 (gemergt); Texte geprüft (siehe oben)
+- [x] Antworten auf Einladungen: Outlook schickt «Angenommen» trotz `RSVP=FALSE` an `noreply`, das ohne MX
+  nichts annimmt; die Zusage kam nach einem Tag als unzustellbar zurück (1.12.2026). Einladung, Update und die
+  Mails mit neuer Einladung sagen jetzt, dass keine Antwort nötig ist und Ablehnen nicht storniert. Empfang auf
+  `sanktready.ch`: erledigt mit #48 (CS 1, Issue #46, Runbook «MX auf Forward Email»)
+- [ ] #54 (CS 1, Branch `cs1/session-proposals`): drei neue Mails in `app/services/email.py`,
+  `proposal_mail` (neue Zeit oder Absage vorgeschlagen), `session_moved_mail` (neue Zeit angenommen, mit
+  Einladung) und `cancel_agreed_mail` (Absage im Einvernehmen, ohne Punkt); Texte prüfen. Nach einer neuen
+  Zeit kommen die Erinnerungen von FR-9 und FR-12 ab dem neuen Beginn nochmals (`reminded_at` und
+  `setup_reminded_at` zurückgesetzt)
 - [x] Mail, wenn der verbundene Kalender seit 24 h nicht lesbar ist (`jobs.calendar_failing_mails`,
-  Spalte `calendar_settings.source_failing_mailed_at`): einmal pro Ausfall, die nächste erst nach
+  Spalte `calendar_settings.source_failing_mailed_at`, seit #50 `calendar_sources.failing_mailed_at` pro
+  Kalender): einmal pro Ausfall, die nächste erst nach
   einem erfolgreichen Lesen; Hinweis in der Übersicht und `CalendarOut.failing` aus #24
 - [x] Jede Mail des Ticks höchstens einmal, mit Markierung in der DB unter Zeilensperre: FR-9
   (`reminded_at`), FR-12 (`setup_reminded_at`, CS 1), FR-27 (`suspension_notices`, mit Wiederholung),
-  Kalender (`source_failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
+  Kalender (`failing_mailed_at`), je mit einem Postgres-Test für zwei gleichzeitige Ticks;
   FR-12- und FR-29-Absagen über den Status der Buchung. Mails aus Anfragen gehen einmal pro Anfrage
 - [ ] Brevo-DPA für NFR-5 ablegen (mit CS 1): braucht das Brevo-Konto, offen
+- **Akzeptiert**, kein DPA abgelegt: Forward Email für NFR-5 (#46, CS 1, aus der Review von #48, 3.12.2026).
+  Keine Zertifizierung unter dem Data Privacy Framework, die Server vor allem bei DataPacket, DigitalOcean und Vultr
+  (ebenfalls nicht zertifiziert); das DPA (`forwardemail.net/en/dpa`) passt die Standardvertragsklauseln für die
+  Schweiz nur an und gilt für den «Customer», der die Terms angenommen hat. Gratis-Plan ohne Konto, also greift
+  keine Grundlage für die Übermittlung (nachgesehen am 7.12.2026). Im Runbook unter NFR-5 und im Threat Model
+  (Abschnitt 6) als Restrisiko festgehalten.
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`

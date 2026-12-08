@@ -71,3 +71,24 @@ def _too_many_accents(name: str) -> bool:
         if marks > 2:
             return True
     return False
+
+
+# The text a student gives to the track "Other" (#51), e.g. "Marketing", "M&A", "Tech/Product",
+# "Web3". Shown to others next to the track, so the rule of a name holds, with digits, "&" and
+# "/" on top: none of them makes a link, since a dot still only ends a word ("evil.ch" fails).
+_TRACK_SIGNS = set("0123456789&/")
+# Enough digits for a phone number or a code are no part of a track ("Web3", "M&A 2027" are):
+# others see the text on the card (review CS 1 of #68). Counted in the whole text, not in a row,
+# so "079 123 45 67" does not get through in groups.
+MAX_TRACK_DIGITS = 4
+
+
+def is_a_track_name(text: str) -> bool:
+    """True if ``text`` (in NFC, spaces collapsed) keeps to the rule of a name, with digits, "&"
+    and "/" allowed as well: at most MAX_TRACK_DIGITS digits, and at least one letter."""
+    if unicodedata.normalize("NFKC", text) != text:  # before the signs are replaced below
+        return False
+    digits = sum(c in "0123456789" for c in text)
+    if digits > MAX_TRACK_DIGITS or not any(c.isalpha() for c in text):
+        return False
+    return is_a_name("".join("a" if c in _TRACK_SIGNS else c for c in text))

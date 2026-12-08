@@ -4,3 +4,7 @@ f1b58983d6d8d1518a61eac4b027dac1ca497111:.env.example:generic-api-key:17
 # False alarm in commit 312f3fa (PR #14, sixth review round): the test value "s3cr3t-0123456789" in
 # test_the_fork_server_starts_without_the_secrets is a placeholder, no key. Replaced afterwards.
 312f3fa204464815f8918eb2ef4c86c670ca8364:tests/test_busy.py:generic-api-key:961
+# False alarm in commit 3cbb9da (PR #67, #66): the key fixture of test_calendar_replies.py had the
+# PEM labels as literals around a key it generates while the tests run; no key is in the file.
+# The labels are put together since then.
+3cbb9da56d2b512bacc3fb3edc3c7ee29e715728:tests/api/test_calendar_replies.py:private-key:88

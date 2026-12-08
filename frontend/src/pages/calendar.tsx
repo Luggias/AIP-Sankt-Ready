@@ -2,39 +2,37 @@ import { type FormEvent, useId, useRef, useState } from "react"
 import { Link } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
-import { TimeInput } from "@/components/date-time"
-import { Choices, Field, FormError } from "@/components/form"
+import { Field, FormError } from "@/components/form"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
-import { errorMessage, type Format } from "@/lib/auth"
+import { Checkbox } from "@/components/ui/checkbox"
+import { errorMessage } from "@/lib/auth"
 import {
+  type CalendarSource,
   type CalendarState,
-  type Window,
-  WEEKDAYS,
+  sourceName,
   useCalendar,
   useConnect,
   useCreateFeed,
   useDisconnect,
-  useProposals,
-  useSetAvailability,
+  useRename,
   useSetInvitations,
   useStopFeed,
 } from "@/lib/calendar"
-import { DURATIONS, FORMATS, label, usePublishSlot } from "@/lib/slots"
-import { byDay, formatMoment, formatTimeRange, isAbroad } from "@/lib/time"
+import { formatMoment } from "@/lib/time"
 
 /**
  * The student's calendar (CS 1). Sessions get into their calendar by invitations by e-mail
- * (FR-36, FR-37) or by subscribing to the own feed; their calendar's busy times come from the link
- * of a published calendar (FR-31, FR-32) and give proposed slots (FR-33). No sign-in with
- * Microsoft or Google: the HSG tenant does not allow calendar rights for other apps.
+ * (FR-36, FR-37) or by subscribing to the own feed; their busy times come from the links of up to
+ * three published calendars (FR-31, FR-32, #50) and give proposed slots (FR-33), which are chosen on
+ * the page Publish slots since #49. No sign-in with Microsoft or Google: the HSG tenant does not
+ * allow calendar rights for other apps. In the account menu since #50, not in the main links.
  */
 export function CalendarPage() {
   const calendar = useCalendar()
   return (
     <AppShell
       title="Calendar"
-      intro="Get your sessions into your own calendar, and let Sankt Ready propose slots when your calendar is free."
+      intro="Get your sessions into your own calendar, and let Sankt Ready know when you are busy, to propose slots when you are free."
     >
       {calendar.isPending && <p className="text-muted-foreground">Loading…</p>}
       {calendar.isError && <p className="text-destructive">{errorMessage(calendar.error)}</p>}
@@ -42,7 +40,6 @@ export function CalendarPage() {
         <div className="grid max-w-3xl gap-14">
           <Sessions state={calendar.data} />
           <BusyTimes state={calendar.data} />
-          {calendar.data.connected && <Availability state={calendar.data} />}
         </div>
       )}
     </AppShell>
@@ -130,12 +127,11 @@ function Sessions({ state }: { state: CalendarState }) {
             <p>Your calendar link is active. Lost it? Create a new one: the old link stops working.</p>
           )}
           <label className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 size-4 accent-primary"
+            <Checkbox
+              className="mt-1"
               checked={state.invitations}
               disabled={invitations.isPending}
-              onChange={(e) => invitations.mutate(e.target.checked)}
+              onCheckedChange={(checked) => invitations.mutate(checked)}
             />
             <span>
               Also send me calendar invitations by e-mail
@@ -163,48 +159,187 @@ function Sessions({ state }: { state: CalendarState }) {
   )
 }
 
-/** FR-31, FR-32: connect the calendar by the link of a published calendar. */
+/**
+ * FR-31, FR-32: connect calendars by the links of published calendars, up to max_sources (#50, e.g. one for
+ * the university and one for work). Busy in any of them is busy.
+ */
 function BusyTimes({ state }: { state: CalendarState }) {
-  const connect = useConnect()
+  return (
+    <Section title="Your busy times">
+      {state.connected ? (
+        <p className="text-sm text-muted-foreground">
+          Sankt Ready reads only when you are busy in the next four weeks, never what you do. You count as busy when
+          any of your calendars says so. The free times are proposed under{" "}
+          <Link to="/slots" className="text-foreground underline underline-offset-4">
+            Publish slots
+          </Link>
+          .
+        </p>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Connect your calendar, and Sankt Ready proposes slots under Publish slots when you are free and warns you
+          when an open slot clashes with your calendar. It reads only when you are busy, never titles or participants.
+          You can connect up to {state.max_sources} calendars, for example one for the university and one for work.
+        </p>
+      )}
+      {state.sources.length > 0 && (
+        <ul className="grid gap-3">
+          {state.sources.map((source) => (
+            <SourceItem key={source.id} source={source} />
+          ))}
+        </ul>
+      )}
+      {state.sources.length < state.max_sources ? (
+        // A new key when the last one is removed, so the form opens again on its own.
+        <ConnectForm key={state.connected ? "more" : "first"} first={!state.connected} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          These are {state.max_sources} calendars, the most you can connect. Remove one to add another.
+        </p>
+      )}
+    </Section>
+  )
+}
+
+/**
+ * One connected calendar. Review of #60 by CS 2: it can be renamed without connecting it again,
+ * and removing it asks first, since with three calendars a click lands on the wrong one more easily.
+ */
+function SourceItem({ source }: { source: CalendarSource }) {
   const disconnect = useDisconnect()
-  const [url, setUrl] = useState("")
-  const [consent, setConsent] = useState(false)
-  const consentId = useId()
+  const name = sourceName(source)
+  const [action, setAction] = useState<"rename" | "remove" | null>(null)
 
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    connect.mutate(url, { onSuccess: () => setUrl("") })
-  }
-
-  if (state.connected) {
-    return (
-      <Section title="Your busy times">
-        <div className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
-          <p>
-            Your calendar is connected.{" "}
-            {state.synced_at ? `Last read ${formatMoment(state.synced_at)}.` : ""} Sankt Ready reads only when you
-            are busy in the next four weeks, never what you do.
-          </p>
-          {state.error && (
-            <p role="alert" className="text-destructive">
-              It could not be read the last time: {state.error}
-            </p>
-          )}
-          <Button variant="outline" size="sm" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>
-            Disconnect and delete my busy times
-          </Button>
-          <FormError>{disconnect.isError && errorMessage(disconnect.error)}</FormError>
-        </div>
-      </Section>
-    )
+  function keep() {
+    disconnect.reset()
+    setAction(null)
   }
 
   return (
-    <Section title="Your busy times">
-      <p className="text-sm text-muted-foreground">
-        Connect your calendar, and Sankt Ready proposes slots when you are free and warns you when an open slot
-        clashes with your calendar. It reads only when you are busy, never titles or participants.
-      </p>
+    <li className="grid justify-items-start gap-3 rounded-2xl bg-muted px-5 py-4 text-sm">
+      {action === "rename" ? (
+        <RenameForm source={source} onDone={() => setAction(null)} />
+      ) : (
+        <div className="grid gap-0.5">
+          <p className="font-medium break-all">{name}</p>
+          <p className="text-muted-foreground">
+            {source.name && <span className="break-all">{source.host} · </span>}
+            {source.synced_at ? `Last read ${formatMoment(source.synced_at)}.` : "Not read yet."}
+          </p>
+        </div>
+      )}
+      {source.error && (
+        <p role="alert" className="text-destructive">
+          It could not be read the last time: {source.error}
+        </p>
+      )}
+      {action === "remove" && (
+        <div className="grid gap-3">
+          <p>
+            Remove <span className="font-medium break-all">{name}</span>? Its link and its busy times are deleted.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={disconnect.isPending}
+              onClick={() => disconnect.mutate(source.id)}
+            >
+              Remove and delete its busy times
+            </Button>
+            <Button variant="ghost" size="sm" onClick={keep}>
+              Keep it
+            </Button>
+          </div>
+          <FormError>{disconnect.isError && errorMessage(disconnect.error)}</FormError>
+        </div>
+      )}
+      {action === null && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" aria-label={`Rename ${name}`} onClick={() => setAction("rename")}>
+            Rename
+          </Button>
+          <Button variant="outline" size="sm" aria-label={`Remove ${name}`} onClick={() => setAction("remove")}>
+            Remove
+          </Button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+// The server allows 40 characters, counted after the spaces and in code points; the browser
+// counts what is typed, in UTF-16 units. So it only stops long pastes here, and the server says
+// what is too long (re-review of #60 by CS 2).
+const NAME_TYPED_MAX = 80
+
+/** A new name for a connected calendar; empty shows the host of its link again. */
+function RenameForm({ source, onDone }: { source: CalendarSource; onDone: () => void }) {
+  const rename = useRename()
+  const [name, setName] = useState(source.name ?? "")
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    rename.mutate({ id: source.id, name }, { onSuccess: onDone })
+  }
+
+  return (
+    <form onSubmit={submit} className="grid w-full gap-3" noValidate>
+      <Field
+        label={`Name of the calendar from ${source.host}`}
+        placeholder="For example Uni or Work"
+        hint="Without a name, the calendar shows as the website of its link."
+        autoComplete="off"
+        autoFocus
+        maxLength={NAME_TYPED_MAX}
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <FormError>{rename.isError && errorMessage(rename.error)}</FormError>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={rename.isPending}>
+          Save name
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** The link of one more calendar, with a name of the student's choice and explicit consent (FR-31). */
+function ConnectForm({ first }: { first: boolean }) {
+  const connect = useConnect()
+  const [open, setOpen] = useState(first)
+  const [url, setUrl] = useState("")
+  const [name, setName] = useState("")
+  const [consent, setConsent] = useState(false)
+  const consentId = useId()
+
+  /** Empty again, also the error of the last try (review of #60 by CS 2: a 409 stayed under the form). */
+  function close() {
+    connect.reset()
+    setUrl("")
+    setName("")
+    setConsent(false) // each calendar gets its own consent
+    setOpen(false)
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    connect.mutate({ url, name }, { onSuccess: close })
+  }
+
+  if (!open)
+    return (
+      <Button variant="outline" size="sm" className="justify-self-start" onClick={() => setOpen(true)}>
+        Add another calendar
+      </Button>
+    )
+
+  return (
+    <div className="grid gap-4">
       <details className="rounded-2xl bg-muted px-5 py-4 text-sm">
         <summary className="cursor-pointer font-medium">Where do I find the link?</summary>
         <ul className="mt-3 grid list-disc gap-2 pl-5">
@@ -226,234 +361,34 @@ function BusyTimes({ state }: { state: CalendarState }) {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
+        <Field
+          label="Name (optional)"
+          placeholder="For example Uni or Work"
+          hint="Without a name, the calendar shows as the website of its link. Each calendar needs its own name."
+          autoComplete="off"
+          maxLength={NAME_TYPED_MAX}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
         <label htmlFor={consentId} className="flex items-start gap-3 text-sm">
-          <input
-            id={consentId}
-            type="checkbox"
-            className="mt-1 size-4 accent-primary"
-            checked={consent}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
+          <Checkbox id={consentId} className="mt-1" checked={consent} onCheckedChange={setConsent} />
           <span>
-            I agree that Sankt Ready reads when I am busy in the next four weeks, about every 10 minutes, until I disconnect.
-            Disconnecting deletes the link and all busy times.
+            I agree that Sankt Ready reads when I am busy in this calendar in the next four weeks, about every 10
+            minutes, until I remove it. Removing it deletes the link and its busy times.
           </span>
         </label>
         <FormError>{connect.isError && errorMessage(connect.error)}</FormError>
-        <Button type="submit" className="justify-self-start" disabled={!consent || !url.trim() || connect.isPending}>
-          {connect.isPending ? "Reading your calendar…" : "Connect calendar"}
-        </Button>
-      </form>
-    </Section>
-  )
-}
-
-const short = (time: string) => time.slice(0, 5)
-
-/** FR-33: weekly windows, then the proposed slots to publish. */
-function Availability({ state }: { state: CalendarState }) {
-  const save = useSetAvailability()
-  const [windows, setWindows] = useState<Window[]>(() =>
-    state.windows.length
-      ? state.windows.map((w) => ({ ...w, earliest: short(w.earliest), latest: short(w.latest) }))
-      : [{ weekday: 1, earliest: "14:00", latest: "18:00" }],
-  )
-  const [format, setFormat] = useState<Format>(state.format ?? "case_study")
-  const [minutes, setMinutes] = useState(String(state.minutes ?? DURATIONS[state.format ?? "case_study"][0]))
-  const lengths = DURATIONS[format]
-
-  function chooseFormat(next: Format) {
-    setFormat(next)
-    if (!DURATIONS[next].includes(Number(minutes))) setMinutes(String(DURATIONS[next][0]))
-  }
-  const change = (i: number, patch: Partial<Window>) =>
-    setWindows(windows.map((w, j) => (j === i ? { ...w, ...patch } : w)))
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    save.mutate({ windows, minutes: Number(minutes), format })
-  }
-
-  return (
-    <Section title="Propose slots from your calendar">
-      <form onSubmit={submit} className="grid gap-5" noValidate>
-        <p className="text-sm text-muted-foreground">
-          When do you usually have time? {isAbroad ? "Times are St. Gallen time." : ""}
-        </p>
-        <div className="grid gap-3">
-          {windows.map((w, i) => (
-            <div
-              key={i}
-              className="grid grid-cols-[6.5rem_6.5rem_auto] items-start gap-2 sm:grid-cols-[1fr_6.5rem_6.5rem_auto]"
-            >
-              {/* Phones: the day gets its own row above the times. */}
-              <div className="col-span-3 sm:col-span-1">
-                <WeekdaySelect value={w.weekday} onChange={(weekday) => change(i, { weekday })} />
-              </div>
-              <TimeInput label="From" value={w.earliest} onChange={(earliest) => change(i, { earliest })} />
-              <TimeInput label="To" value={w.latest} onChange={(latest) => change(i, { latest })} />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="mt-7.5"
-                aria-label={`Remove ${WEEKDAYS[w.weekday]} ${w.earliest}–${w.latest}`}
-                onClick={() => setWindows(windows.filter((_, j) => j !== i))}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="justify-self-start"
-            onClick={() => setWindows([...windows, { weekday: 3, earliest: "14:00", latest: "18:00" }])}
-          >
-            Add a time window
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={!consent || !url.trim() || connect.isPending}>
+            {connect.isPending ? "Reading your calendar…" : first ? "Connect calendar" : "Add calendar"}
           </Button>
-        </div>
-        <Choices
-          legend="Format"
-          multiple={false}
-          options={FORMATS}
-          value={[format]}
-          onChange={([f]) => chooseFormat(f as Format)}
-        />
-        <Choices
-          legend="Length"
-          multiple={false}
-          options={lengths.map((d) => ({ value: String(d), label: `${d} min` }))}
-          value={[minutes]}
-          onChange={([m]) => setMinutes(m)}
-        />
-        <FormError>{save.isError && errorMessage(save.error)}</FormError>
-        <Button type="submit" className="justify-self-start" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Show free slots"}
-        </Button>
-      </form>
-      {state.minutes && state.windows.length > 0 && <Proposals />}
-    </Section>
-  )
-}
-
-function WeekdaySelect({ value, onChange }: { value: number; onChange: (weekday: number) => void }) {
-  const id = useId()
-  return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>Day</Label>
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-11 w-full rounded-xl border border-input bg-background px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-      >
-        {WEEKDAYS.map((day, i) => (
-          <option key={day} value={i}>
-            {day}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
-/** The proposals of FR-33; the student picks which to publish (FR-4 rules apply as usual). */
-function Proposals() {
-  const proposals = useProposals(true)
-  const publish = usePublishSlot()
-  const [chosen, setChosen] = useState<Set<string>>(new Set())
-  const [online, setOnline] = useState(true)
-  const [result, setResult] = useState<{ done: number; failed: string[] }>()
-
-  if (proposals.isPending) return <p className="text-sm text-muted-foreground">Looking for free slots…</p>
-  if (proposals.isError) return <p className="text-sm text-destructive">{errorMessage(proposals.error)}</p>
-  if (!proposals.data.length)
-    return (
-      <p className="text-sm text-muted-foreground">
-        No free slot in these windows in the next four weeks: your calendar, your slots or your sessions take them.
-      </p>
-    )
-
-  const toggle = (start: string) => {
-    const next = new Set(chosen)
-    if (next.has(start)) next.delete(start)
-    else next.add(start)
-    setChosen(next)
-  }
-
-  async function publishChosen() {
-    const failed: string[] = []
-    let done = 0
-    for (const p of proposals.data!.filter((p) => chosen.has(p.start))) {
-      try {
-        await publish.mutateAsync({ start: p.start, format: p.format, duration_minutes: p.duration_minutes, online })
-        done += 1
-      } catch (error) {
-        failed.push(`${formatMoment(p.start)}: ${errorMessage(error)}`)
-      }
-    }
-    setChosen(new Set())
-    setResult({ done, failed })
-    proposals.refetch()
-  }
-
-  return (
-    <div className="grid gap-5">
-      <p className="text-sm">
-        Free in your calendar ({label(proposals.data[0].format)}, {proposals.data[0].duration_minutes} min). Choose
-        the ones to publish.
-      </p>
-      {byDay(proposals.data).map((group) => (
-        <fieldset key={group.day} className="grid gap-2">
-          <legend className="mb-2 text-sm font-medium text-muted-foreground">{group.day}</legend>
-          <div className="flex flex-wrap gap-2">
-            {group.items.map((p) => (
-              <label
-                key={p.start}
-                className={`cursor-pointer rounded-full border px-4 py-2 text-sm select-none has-focus-visible:ring-3 has-focus-visible:ring-ring/50 ${
-                  chosen.has(p.start) ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"
-                }`}
-              >
-                <input type="checkbox" className="sr-only" checked={chosen.has(p.start)} onChange={() => toggle(p.start)} />
-                {formatTimeRange(p.start, p.duration_minutes)}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-      ))}
-      <Choices
-        legend="Where"
-        multiple={false}
-        options={[
-          { value: "online", label: "Online" },
-          { value: "in-person", label: "In person" },
-        ]}
-        value={[online ? "online" : "in-person"]}
-        onChange={([m]) => setOnline(m === "online")}
-      />
-      {result && (
-        <div role="status" className="grid gap-1 text-sm">
-          {result.done > 0 && (
-            <p className="text-success">
-              Published {result.done} slot{result.done === 1 ? "" : "s"}. See them under{" "}
-              <Link to="/slots" className="underline underline-offset-4">
-                My slots
-              </Link>
-              .
-            </p>
+          {!first && (
+            <Button type="button" variant="ghost" onClick={close}>
+              Cancel
+            </Button>
           )}
-          {result.failed.map((f) => (
-            <p key={f} className="text-destructive">
-              {f}
-            </p>
-          ))}
         </div>
-      )}
-      <Button className="justify-self-start" disabled={!chosen.size || publish.isPending} onClick={publishChosen}>
-        {publish.isPending ? "Publishing…" : `Publish ${chosen.size || ""} slot${chosen.size === 1 ? "" : "s"}`}
-      </Button>
+      </form>
     </div>
   )
 }

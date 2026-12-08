@@ -286,13 +286,13 @@ PR statt als Issue.
   war. Wer sich in einem anderen Tab abmeldete oder in der Zeit gesperrt wurde, konnte im offenen Call-Tab
   noch bis zu 20 Minuten beitreten, ohne dass der Server nochmals prüfte. Jetzt holt «Join» immer ein neues
   Token. Das Token der Vorschau bleibt als frühe Prüfung, wer beitreten darf (Zeiten, Hinweis, Sperre), und
-  dient nicht mehr zum Beitreten. Ein 401 führt wie beim Laden der Seite zum Login (vorher «Please log in.»
-  mit dem Knopf zurück zur Session). Pro Versuch zählen zwei Tokens: Das Limit von 60 pro Stunde lässt 30
-  Versuche. Das Token der Vorschau kommt weiterhin in den Browser und gilt 30 Minuten, ebenso das von
-  «Join»: Wer eines absichtlich aus den Entwicklertools kopiert, kommt damit auch nach dem Abmelden noch in
-  die eigene Session. Das ist dieselbe Lücke wie bei «Storno während eines Calls» (oben; Zoom kann ein
-  Token nicht zurückziehen). Geschlossen ist der Fall, der ohne Absicht passiert: der offene Tab nach dem
-  Abmelden (Review von CS 2 zu #43).
+  dient nicht mehr zum Beitreten (seit dem Re-Review von #62 ein Check ohne Token, unten). Ein 401 führt wie
+  beim Laden der Seite zum Login (vorher «Please log in.» mit dem Knopf zurück zur Session). Pro Versuch
+  zählen zwei Tokens: Das Limit von 60 pro Stunde lässt 30 Versuche. Das Token der Vorschau kommt weiterhin in
+  den Browser und gilt 30 Minuten, ebenso das von «Join»: Wer eines absichtlich aus den Entwicklertools
+  kopiert, kommt damit auch nach dem Abmelden noch in die eigene Session. Das ist dieselbe Lücke wie bei
+  «Storno während eines Calls» (oben; Zoom kann ein Token nicht zurückziehen). Geschlossen ist der Fall, der
+  ohne Absicht passiert: der offene Tab nach dem Abmelden (Review von CS 2 zu #43).
 - **Daten des SDK im `sessionStorage`:** Nach dem Beitritt legt das SDK einen Eintrag `zoom-storage-<mid>`
   an (`mid`: Zooms Meeting-ID aus der Antwort auf den Beitritt), darin u. a. ein Meeting-Token von Zoom und
   der Name. Der Schlüssel ist base64-kodiert wie `zoom-local-storage`, URL-sicher und ohne `=` (im Bundle
@@ -336,6 +336,18 @@ PR statt als Issue.
 
   Nicht mit echtem Call und echten Geräten geprüft.
 
+**Re-Review CS 2 zu #62 (07.12.2026), umgesetzt:** Die Vorschau holt kein Token mehr. Seit A12 zählt das erste
+Token als Beitritt (`call_joins`): Wer es vor 15 Minuten nach Beginn holt, kann nicht als No-Show gemeldet
+werden. Mit dem Token der Vorschau galt schon als beigetreten, wer die Call-Seite nur öffnete und wieder
+schloss. Jetzt fragt die Vorschau `POST /api/bookings/{id}/call-check`: dieselben Prüfungen wie das Token
+(Zeiten, Hinweis, Sperre, Zoom-Keys) und der Hinweis wird gespeichert, aber ohne Token, ohne Zoom-Thema und
+ohne Beitritt; die Antwort bringt nur den Vornamen für die Vorschau. Das Token kommt erst mit «Join», wie seit
+der Review zu #37 frisch geprüft. Der Check zählt wie ein Token auf das Limit von 60 pro Stunde; pro Versuch
+also weiter zwei Anfragen, aber nur noch ein Token im Browser. Das Token sperrt zuerst die Person, dann die
+Buchung, wie das Annehmen einer Verschiebung (sonst Deadlock auf Postgres, Threat Model A12). Getestet in
+`tests/api/test_call.py` und im eingebauten Browser mit Platzhalter-Schlüsseln (bis zur Vorschau nur
+`call-check`, kein Beitritt in der Datenbank; «Join the call» holt das Token und speichert ihn).
+
 ## Stand der offenen Punkte (28.11.2026)
 
 1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Offen: Zooms DPA ablegen und
@@ -353,8 +365,10 @@ PR statt als Issue.
 ### Punkt 1: NFR-5
 
 NFR-5 verlangt, dass die Daten in der Schweiz oder der EU liegen. Alles, was Sankt Ready speichert, erfüllt das
-weiterhin (Runbook, Abschnitt NFR-5). Der Videocall ist die einzige Stelle, an der Daten die EU verlassen
-können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, nicht als Teil des Kerns:
+weiterhin (Runbook, Abschnitt NFR-5). Der Videocall war beim Entscheid die einzige Stelle, an der Daten die EU
+verlassen können; seit #48 (2.12.2026) kommen Antworten auf Kalender-Einladungen und auf Mails der App dazu, die
+über Forward Email in den USA laufen (seit #66 an die App, die davon nur eine Ablehnung als Markierung behält).
+Den Call behandeln wir als **freiwillige Erweiterung mit Hinweis**, nicht als Teil des Kerns:
 
 - **Ton, Bild, Bildschirm und Chat** laufen über Zoom-Server in Frankfurt und Amsterdam (getestet). Bei uns wird
   nichts davon gespeichert, und es gibt keine Aufzeichnung.
@@ -371,12 +385,20 @@ können. Wir behandeln ihn deshalb als **freiwillige Erweiterung mit Hinweis**, 
   > processes it in the US. If you prefer not to use Zoom, agree on a Teams link with your partner in the setup
   > instead.
 
-- **Wortlaut für den Report:**
+- **Wortlaut für den Report** (ergänzt mit #48 um die Antworten auf Einladungen und auf Mails der App, dazu
+  Fehler-Logs und Grundlage von Forward Email, Reviews CS 2; mit #66 um den Webhook an die App):
 
   > NFR-5 applies to all data that Sankt Ready stores and processes: the database, the logs and the mail
-  > delivery stay in the EU. The optional in-app video call (an extension of FR-11) uses the Zoom Video SDK.
-  > Audio and video are routed through Zoom's data centres in Germany and the Netherlands; connection and usage
-  > data go to Zoom in the US. Students are told this before they join and can use a Teams link instead.
+  > delivery stay in the EU. Two exceptions involve the US. The optional in-app video call (an extension of
+  > FR-11) uses the Zoom Video SDK. Audio and video are routed through Zoom's data centres in Germany and the
+  > Netherlands; connection and usage data go to Zoom in the US. Students are told this before they join and can
+  > use a Teams link instead. Replies to the no-reply address, whether a calendar app answers an invitation or a
+  > student answers one of the app's e-mails, pass through Forward Email, a US mail service, which hands them
+  > to Sankt Ready. Sankt Ready only reads whether an invitation was declined, keeps nothing but that mark on
+  > the booking and discards everything else. Forward Email handles the mail in memory only, but keeps logs
+  > of rejected mail (sender, recipient and subject, no content) for seven days. Forward Email is not certified
+  > under the Data Privacy Framework, and without an account its data processing agreement does not apply, so
+  > this transfer to the US has no legal basis; the group accepts it as a residual risk.
 
 ### Punkt 5: Report
 

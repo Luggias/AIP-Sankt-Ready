@@ -65,8 +65,18 @@ export function localDate(offsetDays = 0, zone = VIEWER_ZONE) {
   return `${p.year}-${p.month}-${p.day}`
 }
 
+/** An instant as a form's day and time in the zone: { date: "2026-12-10", time: "14:00" }. */
+export function toLocalParts(iso: string, zone = VIEWER_ZONE) {
+  const p = parts(zone, Date.parse(iso))
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }
+}
+
 /** Short name of a zone for labels: "Lisbon" from "Europe/Lisbon". */
 export const zoneLabel = (zone = VIEWER_ZONE) => zone.split("/").pop()!.replaceAll("_", " ")
+
+/** "29 Oct", for chart axes (#53). */
+export const formatShortDay = (iso: string, zone = VIEWER_ZONE) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(new Date(iso))
 
 /** "Thursday 10 December" in the zone */
 export const formatDay = (iso: string, zone = VIEWER_ZONE) =>
