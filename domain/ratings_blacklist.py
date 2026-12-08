@@ -76,6 +76,9 @@ NO_SHOW_NEEDS_AGREED_SETUP = (
 )
 # Issue #58: the performance is the mean of the feedback sheet, so the sheet needs a score
 SUB_SCORE_REQUIRED = "Give at least one point of the feedback sheet a score."
+# #53 (review of #70 by CS 1): exported, so the app can say it for three scores without matching
+# the wording; the text is unchanged
+SCORES_INVALID = "All four scores must be whole numbers from 1 to 5."
 PERFORMANCE_INVALID = "The performance is a number from 1.0 to 5.0 with at most one decimal."
 MUTUAL_FREE_WINDOW = timedelta(days=120)  # option D: one free mutual no-show per 120 days
 POINTS_EXPIRY = timedelta(days=120)  # FR-30: points expire after 120 days without a new one
@@ -516,7 +519,7 @@ def validate_rating(rating: Rating, booking: Booking, existing: list[Rating]) ->
         or (isinstance(rating.performance, int) and not _is_score(rating.performance))
         or not all(_is_score(getattr(rating, f)) for f in PUBLIC_SCORES)
     ):
-        errors.append("All four scores must be whole numbers from 1 to 5.")
+        errors.append(SCORES_INVALID)
     elif not _is_performance(rating.performance):
         errors.append(PERFORMANCE_INVALID)
 

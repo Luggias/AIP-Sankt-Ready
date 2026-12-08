@@ -287,9 +287,9 @@ def sub_feedback_errors(
 
 
 # #53: the domain's message speaks of four scores; the student gives three now, the performance
-# comes from the sheet (performance_of), whose own check says when it has no score. BWL 3's text is
-# no constant, so test_fr13_three_scores_from_1_to_5 fails if its wording changes.
-FOUR_SCORES = "All four scores must be whole numbers from 1 to 5."
+# comes from the sheet (performance_of), whose own check says when it has no score. BWL 3's
+# constant (review of #70 by CS 1), so a change of its wording changes nothing here.
+FOUR_SCORES = ratings_blacklist.SCORES_INVALID
 THREE_SCORES = "Punctuality, engagement and preparation must be whole numbers from 1 to 5."
 
 

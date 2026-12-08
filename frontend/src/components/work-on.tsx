@@ -1,20 +1,20 @@
 import { Link } from "react-router"
 
 import { Button } from "@/components/ui/button"
-import type { Format } from "@/lib/auth"
-import { type Focus, formatScore, useReceived, useSubSheet } from "@/lib/ratings"
+import { type Format, type Track, useMe } from "@/lib/auth"
+import { type Focus, formatScore, type SessionKind, sessionToPractise, useReceived, useSubSheet } from "@/lib/ratings"
 import { label } from "@/lib/slots"
 
 /**
  * #53 (decision Lukas, 8.12.2026): the weakest points of the feedback sheet outside the ratings page, so they are
  * seen without opening it. Nothing while there are none (fewer than 2 scores per point) or while loading.
  */
-function useWeakest(): { focus: Focus[]; name: (key: string) => string } | null {
+function useWeakest(): { focus: Focus[]; name: (key: string) => string; general: string[] } | null {
   const received = useReceived()
   const sheet = useSubSheet().data
   const focus = received.data?.focus.filter((f) => sheet?.criteria[f.key]) ?? []
   if (!sheet || focus.length === 0) return null
-  return { focus, name: (key) => sheet.criteria[key].label }
+  return { focus, name: (key) => sheet.criteria[key].label, general: sheet.general }
 }
 
 /** Overview: «Work on: Mental math (2.5) and Communication (2.7)», with a link to the tips. */
@@ -39,23 +39,39 @@ export function WorkOnNotice() {
 }
 
 /**
- * Book a slot: the first weak point that one format trains (Mental math: technical), with a button to that format
- * when another one is chosen. Points of every sheet (presence, communication) need no hint here.
+ * Book a slot: the first weak point a session of the student's tracks trains (Mental math: technical, consulting),
+ * with a button that sets format and track when the filters show another kind of session (review of #70 by CS 1:
+ * the format alone booked sessions whose sheet does not have the point).
  */
-export function PracticeHint({ format, onFormat }: { format: Format; onFormat: (format: Format) => void }) {
+export function PracticeHint({
+  format,
+  track,
+  onChange,
+}: {
+  format: Format
+  track: Track
+  onChange: (session: SessionKind) => void
+}) {
   const weakest = useWeakest()
-  const point = weakest?.focus.find((f) => f.formats.length === 1)
-  if (!weakest || !point) return null
-  const trains = point.formats[0]
+  const myTracks = useMe().data?.profile?.tracks ?? []
+  const current = { format, track }
+  const found = weakest?.focus
+    .map((f) => ({ f, session: sessionToPractise(f, myTracks, weakest.general, current) }))
+    .find((x) => x.session)
+  if (!weakest || !found?.session) return null
+  const { f: point, session } = found
+  const kind = `${label(session.format).toLowerCase()} sessions for ${label(session.track)}`
+  const shown = session.format === format && session.track === track
   return (
     <div className="mb-8 grid max-w-3xl justify-items-start gap-2 rounded-2xl border px-5 py-4 text-sm">
       <p>
         <span className="font-medium">{weakest.name(point.key)}</span> is one of your weakest points (
-        {formatScore(point.mean)} / 5). {label(trains)} sessions train it.
+        {formatScore(point.mean)} / 5). {kind[0].toUpperCase() + kind.slice(1)} train it
+        {shown ? ", and the filters show them." : "."}
       </p>
-      {format !== trains && (
-        <Button variant="outline" size="sm" onClick={() => onFormat(trains)}>
-          Show {label(trains).toLowerCase()} slots
+      {!shown && (
+        <Button variant="outline" size="sm" onClick={() => onChange(session)}>
+          Show {kind.replace(" sessions", " slots")}
         </Button>
       )}
     </div>

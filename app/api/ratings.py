@@ -29,6 +29,7 @@ from app.schemas import (
     RatingOut,
     ReceivedOut,
     ReceivedRatingOut,
+    SessionKindOut,
     SubSheetOut,
 )
 from app.services import practice_tips, rules
@@ -257,7 +258,9 @@ def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
                 count=n,
                 comments=c,
                 tip=practice_tips.tip(k),
-                formats=practice_tips.formats_for(k),
+                sessions=[
+                    SessionKindOut(format=f, track=t) for f, t in practice_tips.sessions_for(k)
+                ],
             )
             for k, mean, n, c in focus
         ],

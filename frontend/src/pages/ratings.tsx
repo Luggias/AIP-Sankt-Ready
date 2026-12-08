@@ -3,8 +3,16 @@ import { Link } from "react-router"
 
 import { AppShell, EmptyState, ScoreLine } from "@/components/app-shell"
 import { ReceivedList } from "@/components/received-ratings"
-import { errorMessage } from "@/lib/auth"
-import { type CriterionStat, type Focus, formatScore, type SubSheet, useReceived, useSubSheet } from "@/lib/ratings"
+import { errorMessage, type Track, useMe } from "@/lib/auth"
+import {
+  type CriterionStat,
+  type Focus,
+  formatScore,
+  sessionToPractise,
+  type SubSheet,
+  useReceived,
+  useSubSheet,
+} from "@/lib/ratings"
 import { label } from "@/lib/slots"
 
 // Recharts only with this page (#53: an eye on the bundle size)
@@ -19,6 +27,7 @@ const RatingsChart = lazy(() => import("@/components/ratings-chart"))
 export function RatingsPage() {
   const received = useReceived()
   const sheetQuery = useSubSheet()
+  const myTracks = useMe().data?.profile?.tracks ?? []
   const sheet = sheetQuery.data
   const data = received.data
   const scored = data?.ratings.filter((r) => !r.no_show) ?? []
@@ -69,7 +78,7 @@ export function RatingsPage() {
             ) : data.focus.length > 0 && sheet ? (
               <ul className="grid gap-4">
                 {data.focus.map((f) => (
-                  <FocusItem key={f.key} focus={f} sheet={sheet} />
+                  <FocusItem key={f.key} focus={f} sheet={sheet} myTracks={myTracks} />
                 ))}
               </ul>
             ) : (
@@ -106,8 +115,9 @@ export function RatingsPage() {
 
 const scores = (n: number) => `${n} ${n === 1 ? "score" : "scores"}`
 
-function FocusItem({ focus, sheet }: { focus: Focus; sheet: SubSheet }) {
+function FocusItem({ focus, sheet, myTracks }: { focus: Focus; sheet: SubSheet; myTracks: Track[] }) {
   const criterion = sheet.criteria[focus.key]
+  const session = sessionToPractise(focus, myTracks, sheet.general) // format and track (review of #70)
   if (!criterion) return null
   return (
     <li className="grid gap-2 rounded-2xl border px-5 py-4">
@@ -127,12 +137,12 @@ function FocusItem({ focus, sheet }: { focus: Focus; sheet: SubSheet }) {
         <span className="text-muted-foreground">A 5 looks like this: </span>
         {criterion.high}
       </p>
-      {focus.formats.length === 1 && (
+      {session && (
         <Link
-          to={`/find?format=${focus.formats[0]}`}
+          to={`/find?${new URLSearchParams({ format: session.format, track: session.track })}`}
           className="justify-self-start text-sm underline underline-offset-4"
         >
-          Book a {label(focus.formats[0]).toLowerCase()} session to practise it
+          Book a {label(session.format).toLowerCase()} session for {label(session.track)} to practise it
         </Link>
       )}
       {focus.comments.length > 0 && (

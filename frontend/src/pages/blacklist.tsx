@@ -129,7 +129,9 @@ function HowPointsWork({ rules }: { rules: PointRules }) {
     ],
     [
       "How to avoid them",
-      `Cancel more than ${rules.late_cancellation_hours} hours ahead. If it is later, propose the cancellation on the session page: if your partner agrees, there is no point.`,
+      // review of #70 by CS 1: what an agreed cancellation costs is BWL 2's rule (#57 may make it depend on the
+      // time), and the session page says it; this page promises no number for it
+      `Cancel more than ${rules.late_cancellation_hours} hours ahead. If it is later, propose the cancellation on the session page: it says what an agreed cancellation costs.`,
     ],
   ] as const
   return (

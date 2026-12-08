@@ -380,6 +380,8 @@ function FeedbackSheet({
           multiple={false}
           value={track ? [track] : []}
           onChange={([t]) => onTrack(t)}
+          // review of #70 by CS 1: without a track the sheet shows no points, so say what is missing here
+          error={missing && !track ? "Choose a track to see the points." : undefined}
         />
       )}
       {keys.length > 0 && (
@@ -394,10 +396,14 @@ function FeedbackSheet({
           </section>
         </>
       )}
-      <p aria-live="polite" className={missing ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+      {/* the score is asked for only once points are shown; before that, the track is (review of #70) */}
+      <p
+        aria-live="polite"
+        className={missing && keys.length > 0 ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+      >
         {performance !== null
           ? `Performance: ${formatScore(performance)}, the mean of your scores. Only ${partner} sees it.`
-          : missing
+          : missing && keys.length > 0
             ? "Give at least one point of the sheet a score."
             : `Performance: the mean of your scores here, shown once you give one. Only ${partner} sees it.`}
       </p>

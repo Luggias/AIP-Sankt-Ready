@@ -8,7 +8,7 @@ has a tip, so a new one in the module cannot go without.
 """
 
 from domain import ratings_blacklist
-from domain.types import Format
+from domain.types import Format, Track
 
 TIPS: dict[str, str] = {
     # case study, consulting
@@ -206,13 +206,10 @@ def tip(key: str) -> str | None:
     return TIPS.get(key)
 
 
-def formats_for(key: str) -> list[Format]:
-    """The formats whose feedback sheet has this criterion, in the order of Format: the sessions
-    that train it, for the hint in «Book a slot»."""
-    found = {
-        f
-        for f, tracks in ratings_blacklist.SUB_FEEDBACK.items()
-        for keys in tracks.values()
-        if key in keys
-    }
-    return [f for f in Format if f in found]
+def sessions_for(key: str) -> list[tuple[Format, Track]]:
+    """The format and track of every feedback sheet that has this criterion, in the order of the
+    two enums: the sessions that train it, for the hint in «Book a slot». A rating takes the
+    session's track (#49), so the format alone is not enough: Mental math is only in the
+    technical sheet of consulting (review of #70 by CS 1)."""
+    sheets = ratings_blacklist.SUB_FEEDBACK
+    return [(f, t) for f in Format for t in Track if key in sheets.get(f, {}).get(t, ())]

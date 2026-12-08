@@ -700,6 +700,13 @@ class ReceivedRatingOut(BaseModel):
     sub_feedback: dict[str, SubPointOut] = {}
 
 
+class SessionKindOut(BaseModel):
+    """#53: a kind of session, a format with a track, as the filters of «Book a slot» have it."""
+
+    format: Format
+    track: Track
+
+
 class CriterionStatOut(BaseModel):
     """#53: one criterion of the feedback sheet over all ratings received (revealed ones only)."""
 
@@ -713,7 +720,9 @@ class FocusOut(CriterionStatOut):
 
     comments: list[str]  # newest session first, at most rules.FOCUS_COMMENTS
     tip: str | None  # how to practise it (services/practice_tips.py, CS 2)
-    formats: list[Format]  # the sessions whose sheet has it, for the hint in «Book a slot»
+    # the sessions whose sheet has it, for the hint in «Book a slot» (format and track: review of
+    # #70 by CS 1, a rating takes the session's track)
+    sessions: list[SessionKindOut]
 
 
 class ReceivedOut(BaseModel):

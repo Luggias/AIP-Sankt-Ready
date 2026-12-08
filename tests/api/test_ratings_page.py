@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.services import practice_tips, rules
 from domain import ratings_blacklist as rb
-from domain.types import Format
+from domain.types import Format, Track
 from tests.api.test_ratings import GOOD, rate, session
 from tests.api.test_ratings import pair as pair  # noqa: F401  (fixture)
 
@@ -90,7 +90,7 @@ def test_53_the_page_gets_criteria_and_focus_of_revealed_ratings_only(pair, db: 
         "count": 2,
         "comments": ["Practise squares."],
         "tip": practice_tips.TIPS["mental_math"],
-        "formats": ["technical"],
+        "sessions": [{"format": "technical", "track": "consulting"}],
     }
 
 
@@ -112,8 +112,12 @@ def test_53_every_criterion_of_the_sheet_has_a_practice_tip():
     assert all(text.strip() and len(text) <= 300 for text in practice_tips.TIPS.values())
 
 
-def test_53_the_formats_that_train_a_criterion():
-    assert practice_tips.formats_for("mental_math") == [Format.TECHNICAL]
-    assert practice_tips.formats_for("structuring") == [Format.CASE]
-    assert set(practice_tips.formats_for("presence")) == set(Format)  # in every sheet
-    assert practice_tips.formats_for("unknown") == []
+def test_53_the_sessions_that_train_a_criterion():
+    """Review of #70 by CS 1: format and track, since a rating takes the session's track (#49);
+    Mental math is only in the technical sheet of consulting."""
+    assert practice_tips.sessions_for("mental_math") == [(Format.TECHNICAL, Track.CONSULTING)]
+    assert practice_tips.sessions_for("model_setup") == [(Format.CASE, Track.IB)]
+    fit = practice_tips.sessions_for("motivation")  # the same criteria for every track
+    assert {f for f, _ in fit} == {Format.FIT} and {t for _, t in fit} == set(Track)
+    assert len(practice_tips.sessions_for("presence")) == len(Format) * len(Track)
+    assert practice_tips.sessions_for("unknown") == []

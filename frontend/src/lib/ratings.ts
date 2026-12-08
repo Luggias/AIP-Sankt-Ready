@@ -116,7 +116,31 @@ export interface CriterionStat {
 export interface Focus extends CriterionStat {
   comments: string[]
   tip: string | null // how to practise it (app/services/practice_tips.py)
-  formats: Format[] // the sessions whose sheet has it
+  sessions: SessionKind[] // the format and track of every sheet that has it
+}
+
+/** #53: a kind of session as the filters of «Book a slot» have it. */
+export interface SessionKind {
+  format: Format
+  track: Track
+}
+
+/**
+ * #53 (review of #70 by CS 1): the session to book to practise a weak point, of a track the student prepares for. A
+ * rating takes the session's track (#49), so a technical session of another track never rates Mental math. The
+ * current filter first, then the order of the student's tracks; null if none fits or the point is in every sheet
+ * (presence, communication: any session trains it, nothing to suggest).
+ */
+export function sessionToPractise(
+  focus: Focus,
+  myTracks: Track[],
+  general: string[],
+  current?: SessionKind,
+): SessionKind | null {
+  if (general.includes(focus.key)) return null
+  const mine = focus.sessions.filter((s) => myTracks.includes(s.track))
+  if (current && mine.some((s) => s.format === current.format && s.track === current.track)) return current
+  return [...mine].sort((a, b) => myTracks.indexOf(a.track) - myTracks.indexOf(b.track))[0] ?? null
 }
 
 export interface Received {
