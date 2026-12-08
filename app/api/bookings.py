@@ -329,7 +329,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             partner=card(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner_id),
             agree_by=agree_by(booking, slot, both, now),
-            rating=(rating := _rating_state(booking.id in mine, slot, now)),
+            # #52: with a deleted account only a no-show is left; without one, nothing to rate
+            rating=(rating := _rating_state(booking.id in mine, slot, now, partner, refusal)),
             rate_until=rating_closes_at(slot) if rating == "open" else None,
             # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
             no_show_from=slot.start + NO_SHOW_DELAY if refusal is None else None,
@@ -349,10 +350,16 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     )
 
 
-def _rating_state(rated: bool, slot: Slot, now) -> str | None:
-    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating."""
+def _rating_state(
+    rated: bool, slot: Slot, now, partner: Profile | None, refusal: str | None
+) -> str | None:
+    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating. A
+    deleted account (``partner`` None, #52) can only still be reported as a no-show: when that is
+    refused too, there is nothing to rate (design feedback of Lukas, 8.12.2026)."""
     if rated:
         return "done"
+    if partner is None and refusal is not None:
+        return None
     return "open" if slot.start <= now <= rating_closes_at(slot) else None
 
 

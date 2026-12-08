@@ -144,6 +144,19 @@ def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
     assert count(db, m.KeptPoints) == 1  # kept: the session was within the window
 
 
+def test_52_nothing_left_to_rate_is_no_open_rating(pair, db: Session):
+    """Design feedback of Lukas (8.12.2026): the overview asked Ben to rate a session with a
+    deleted account that he could neither rate nor report. Open only while a no-show is possible."""
+    anna, ben, *_ = pair
+    reportable = session(db, anna, ben, timedelta(hours=2))
+    no_setup = session(db, anna, ben, timedelta(hours=2), agreed=False)
+    assert delete(anna).status_code == 204
+    assert overview_entry(ben, reportable)["rating"] == "open"
+    gone = overview_entry(ben, no_setup)
+    assert (gone["rating"], gone["rate_until"]) == (None, None)
+    assert rate(ben, no_setup, no_show=True).status_code == 422  # the route refuses it too
+
+
 def test_52_a_rating_by_a_deleted_account_stays_hidden_until_the_no_show_or_7_days(
     pair, db: Session
 ):

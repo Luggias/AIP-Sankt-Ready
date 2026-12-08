@@ -417,7 +417,8 @@ class BookingOut(BaseModel):
     # the deadline, and for bookings made less than 24 h before the start (no deadline).
     agree_by: datetime | None = None
     # FR-13: "open" (I can rate the session now: from its start until 7 days after its end),
-    # "done" (I rated it), None (not started yet, or the 7 days are over)
+    # "done" (I rated it), None (not started yet, the 7 days are over, or the partner deleted their
+    # account and no no-show can be reported either, #52)
     rating: str | None = None
     # FR-13: until when "open" lasts (the planned end plus the 7 days); None when not "open"
     rate_until: datetime | None = None

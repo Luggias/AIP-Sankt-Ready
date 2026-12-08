@@ -47,14 +47,16 @@ export function RatePage() {
       {overview.isError && <p className="text-destructive">{errorMessage(overview.error)}</p>}
       {overview.data && !session && <p>This session was not found. It may have been cancelled.</p>}
       {session && session.rating === "done" && <p>You have rated this session already.</p>}
-      {session && session.rating === null && (
-        <p>This session cannot be rated: it has not started yet, or the 7 days for rating it are over.</p>
-      )}
-      {/* #52 (decision Lukas): a deleted account can only still be reported as a no-show */}
-      {session && session.rating === "open" && session.partner.deleted && session.no_show_from === null && (
+      {/* #52 (decision Lukas): a deleted account can only still be reported as a no-show; when that is not
+          possible either, the server gives no open rating (design feedback of Lukas, 8.12.2026); its coming
+          sessions were cancelled, so a deleted partner here is always a past session */}
+      {session && session.rating === null && session.partner.deleted && (
         <p>Your partner deleted their account, so this session can no longer be rated.</p>
       )}
-      {session && session.rating === "open" && !(session.partner.deleted && session.no_show_from === null) && (
+      {session && session.rating === null && !session.partner.deleted && (
+        <p>This session cannot be rated: it has not started yet, or the 7 days for rating it are over.</p>
+      )}
+      {session && session.rating === "open" && (
         <>
           <div className="mb-10 grid gap-1">
             <p className="text-sm text-muted-foreground">{formatDay(session.start)}</p>
