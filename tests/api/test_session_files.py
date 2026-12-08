@@ -128,6 +128,10 @@ def test_55_the_name_is_not_in_the_address(pair):
     response = upload(ben, booking, name="CV Anna Müster.pdf")
     assert response.json()["files"][0]["name"] == "CV Anna Müster.pdf"
     assert str(response.request.url).endswith(f"/api/bookings/{booking}/files")
+    # a long name in Chinese is 9 encoded characters each: cut to 100, not refused
+    long = upload(ben, booking, name="漢" * 500 + ".pdf")
+    assert long.status_code == 201, long.text
+    assert long.json()["files"][-1]["name"] == "漢" * (rules.NAME_LENGTH - 4) + ".pdf"
 
 
 def test_55_twenty_uploads_a_day_per_student(pair):

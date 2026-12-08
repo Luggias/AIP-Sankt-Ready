@@ -37,6 +37,7 @@ MINE_FULL = (
 NO_SPACE = "There is no room for more files right now. Try again in a few days."
 NOT_YOURS = "You can only delete files you added."
 FILE_NOT_FOUND = "File not found."
+NAME_HEADER_LENGTH = 4000  # of the encoded X-File-Name
 
 
 def _out(file: SessionFile, user_id: int) -> SessionFileOut:
@@ -127,9 +128,12 @@ async def upload_file(
     request: Request,
     user: CurrentUser,
     db: DbSession,
-    x_file_name: str = Header("", max_length=1000),
+    x_file_name: str = Header(""),
 ) -> SessionFilesOut:
-    name = unquote(x_file_name)
+    # Cut, not refused (re-review of PR #71 by CS 1): the encoded length is up to 9 times the
+    # name's («漢» is %E6%BC%A2), and clean_name keeps 100 characters anyway. A cut escape at the
+    # end stays as text and lies far past those 100.
+    name = unquote(x_file_name[:NAME_HEADER_LENGTH])
     # The database work in threads (like the CV): the session is synchronous, and in the event
     # loop every other request would wait for it.
     await run_in_threadpool(_may_upload, db, booking_id, user.id)
