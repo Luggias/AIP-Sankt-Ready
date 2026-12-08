@@ -21,8 +21,9 @@ How it works [CS 1, package E]:
 Cancelling a session (FR-10) is in bookings.py.
 
 Not here: the deadline of FR-12 (remind 48 h, cancel 24 h before the start without agreement,
-none for bookings made less than 24 h before). That is BWL 2's `setup_status`, run by the tick
-job (app/services/jobs.py, setup_deadlines). The pages only show it (`agree_by`).
+none for bookings made or sessions last moved less than 24 h before, #57). That is BWL 2's
+`setup_status`, run by the tick job (app/services/jobs.py, setup_deadlines). The pages only show
+it (`agree_by`).
 
 Concurrency: saving and agreeing lock the booking row, so the two students' requests for the
 same session run one after the other.
@@ -258,7 +259,7 @@ def can_join_calls(db: DbSession, user_id: int, now: datetime) -> bool:
 def agree_by(booking: Booking, slot: Slot, both_agreed: bool, now: datetime) -> datetime | None:
     """FR-12: the deadline the pages show, while it still matters (see BookingOut.agree_by). Not
     once it is too late for the reminder that was not sent (rules.REMIND_AT_LEAST)."""
-    deadline = rules.setup_deadline(booking.created_at, slot.start)
+    deadline = rules.setup_deadline(booking.created_at, slot.start, booking.moved_at)
     if deadline and booking.setup_reminded_at is None and now > deadline - rules.REMIND_AT_LEAST:
         return None
     return deadline if deadline and not both_agreed and now < deadline else None

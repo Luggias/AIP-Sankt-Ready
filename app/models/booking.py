@@ -68,6 +68,10 @@ class Booking(Base):
         str_enum(BookingStatus, "booking_status"), default=BookingStatus.ACTIVE
     )
     created_at: Mapped[datetime] = created_at()
+    # #57 (BWL 2, after #54): when the last new time was accepted (session_changes._move); NULL
+    # if the session never moved. FR-12 counts from the later of the two: moved to less than
+    # 24 h before the new start, the setup has no deadline, like a booking made then.
+    moved_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     # FR-12: when both were reminded to agree on the setup (48 h before); sent once. Also set
     # when the booker's own limit held their reminder back: the deadline applies then too, the
     # student with the slot is reminded, and the pages show it to both (third and fourth review
