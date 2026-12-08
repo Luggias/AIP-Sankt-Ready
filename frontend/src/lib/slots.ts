@@ -108,6 +108,7 @@ export interface Session {
   no_show_from: string | null // FR-26: from then on a no-show can be reported; null: never (see no_show_refusal)
   no_show_refusal: string | null // A12: why not (no agreed setup, no video call, the partner joined it, ended early)
   received: ReceivedRating | null // FR-17: the partner's rating of me, once revealed
+  partner_files: number // #55: the PDFs the partner added to the session
 }
 
 /** FR-17 with FR-27: the overview also carries the current blacklist points. */

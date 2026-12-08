@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router"
 import { AppShell, Deadline, PersonSummary, SessionTime } from "@/components/app-shell"
 import { Choices, Field, FormError } from "@/components/form"
 import { JoinCallPanel } from "@/components/join-call"
+import { SessionFiles } from "@/components/session-files"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -132,6 +133,7 @@ export function SessionPage() {
         ) : (
           <Summary setup={data} />
         )}
+        <SessionFiles bookingId={bookingId} partner={firstName(data.partner.name)} />
         {/* keyed by the start: after a move, the form starts from the new time */}
         {data.editable && <ChangeSession key={data.start} setup={data} />}
         {data.editable && <CancelSession setup={data} />}

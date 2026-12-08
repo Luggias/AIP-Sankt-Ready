@@ -31,7 +31,15 @@ BEN = "ben.beispiel@student.unisg.ch"
 LINK = {"focus": "", "online": True, "location": "https://zoom.us/j/1", "preparation": ""}
 OTHER = LINK | {"location": "https://zoom.us/j/2"}
 CALL = {"focus": "", "online": True, "location": "", "video_call": True, "preparation": ""}
-GOOD = {"punctuality": 5, "engagement": 4, "preparation": 3, "performance": 2, "feedback": "Ok"}
+# #53: the performance is the mean of the feedback sheet (here 2); "presence" is in every sheet
+GOOD = {
+    "punctuality": 5,
+    "engagement": 4,
+    "preparation": 3,
+    "feedback": "Ok",
+    "track": "consulting",
+    "sub_feedback": {"presence": {"score": 2}},
+}
 
 
 def at_13(days: int) -> datetime:

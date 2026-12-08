@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
-import { formatScore, SCORE_FIELDS, type Scores } from "@/lib/ratings"
+import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
 import { label, type Person, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
@@ -123,8 +123,7 @@ export function PersonSummary({ prefix, person, name }: { prefix?: string; perso
 export function ScoreLine({ scores, count }: { scores: Scores; count?: number | null }) {
   return (
     <p aria-label="Average ratings from 1 to 5">
-      {SCORE_FIELDS.filter((f) => f.key !== "performance")
-        .map((f) => `${f.label} ${formatScore(scores[f.key as keyof Scores])}`)
+      {RATED_FIELDS.map((f) => `${f.label} ${formatScore(scores[f.key])}`)
         .join(" · ")}
       {count ? <span className="text-muted-foreground"> · from {count} ratings</span> : null}
     </p>

@@ -17,6 +17,7 @@ from domain.ratings_blacklist import POINTS_EXPIRY, RATING_WINDOW
 from tests.api.conftest import PASSWORD, Outbox, sign_up
 from tests.api.test_ratings import BEN, GOOD, rate, session
 from tests.api.test_ratings import pair as pair  # noqa: F401  (fixture)
+from tests.api.test_session_files import upload
 from tests.api.test_suspension import book_and_cancel_late, publish
 
 ANNA = "anna.muster@student.unisg.ch"
@@ -251,3 +252,15 @@ def test_52_deleting_the_address_a_second_time_works(pair, db: Session, outbox: 
 def test_52_the_address_without_its_plus_tag():
     """The HSG mail delivers first.last+x@ to first.last@: the points know both."""
     assert accounts.email_key("Ben.Beispiel+x@student.unisg.ch ") == accounts.email_key(BEN)
+
+
+def test_52_the_pdfs_of_the_account_go_at_once(pair, db: Session):
+    """#55 (decision Lukas 8.12.2026): the files the account added go with it, also those of a
+    running session (not cancelled by the deletion); the partner's files stay for the partner."""
+    anna, ben, _, ben_id = pair
+    booking = session(db, anna, ben, timedelta(minutes=10))
+    for client in (anna, ben):
+        assert upload(client, booking).status_code == 201
+    assert delete(anna).status_code == 204
+    left = db.scalars(select(m.SessionFile)).all()
+    assert [f.uploader_id for f in left] == [ben_id]

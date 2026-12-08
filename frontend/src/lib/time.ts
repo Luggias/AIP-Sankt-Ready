@@ -74,6 +74,10 @@ export function toLocalParts(iso: string, zone = VIEWER_ZONE) {
 /** Short name of a zone for labels: "Lisbon" from "Europe/Lisbon". */
 export const zoneLabel = (zone = VIEWER_ZONE) => zone.split("/").pop()!.replaceAll("_", " ")
 
+/** "29 Oct", for chart axes (#53). */
+export const formatShortDay = (iso: string, zone = VIEWER_ZONE) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: zone }).format(new Date(iso))
+
 /** "Thursday 10 December" in the zone */
 export const formatDay = (iso: string, zone = VIEWER_ZONE) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long" }).format(

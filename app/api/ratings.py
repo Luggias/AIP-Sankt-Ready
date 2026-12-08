@@ -24,13 +24,16 @@ from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import BookingSetup, CallJoin, Profile, Slot
 from app.schemas import (
     CriterionOut,
+    CriterionStatOut,
+    FocusOut,
     RatingIn,
     RatingOut,
     ReceivedOut,
     ReceivedRatingOut,
+    SessionKindOut,
     SubSheetOut,
 )
-from app.services import accounts, rules
+from app.services import accounts, practice_tips, rules
 from domain import ratings_blacklist
 from domain import types as d
 
@@ -166,11 +169,14 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     # can still be reported; its points stay with the address (app/services/accounts.py)
     if not body.no_show and accounts.is_deleted(db, partner):
         raise HTTPException(status.HTTP_409_CONFLICT, PARTNER_DELETED)
+    sub_feedback = {k: p.model_dump(exclude_none=True) for k, p in body.sub_feedback.items()}
     rating = d.Rating(
         booking_id=booking.id,
         rater_id=user.id,
         rated_id=partner,
         submitted=utcnow(),
+        # #53, issue #58: the mean of the sheet, never from the request; None for a no-show
+        performance=None if body.no_show else ratings_blacklist.performance_of(sub_feedback),
         **body.model_dump(exclude={"track", "sub_feedback"}),  # FR-13: not in BWL 3's type yet
     )
     domain_booking = repositories.to_domain_booking(db, booking, slot)
@@ -179,12 +185,14 @@ def rate(booking_id: int, body: RatingIn, user: CurrentUser, db: DbSession) -> R
     # wording of validate_rating's message, which BWL 3 may change (review of PR #28 by CS 1).
     if any(r.rater_id == user.id for r in existing):
         raise HTTPException(status.HTTP_409_CONFLICT, ALREADY_RATED)
-    errors = ratings_blacklist.validate_rating(rating, domain_booking, existing)
+    errors = rules.rating_errors(
+        ratings_blacklist.validate_rating(rating, domain_booking, existing),
+        [body.punctuality, body.engagement, body.preparation],
+    )
     # FR-13: a track only with at least one criterion, as on the rating page; nothing shows it
     # alone, so a lone track is neither checked nor stored (independent review of #39's fixes).
     # Personal fit has the same criteria for every track: the page asks for none, none is stored.
     track = body.track if body.sub_feedback and slot.format is not d.Format.FIT else None
-    sub_feedback = {k: p.model_dump(exclude_none=True) for k, p in body.sub_feedback.items()}
     rated = db.get(Profile, partner)  # FR-13: the track must be one of the partner's
     errors += rules.sub_feedback_errors(
         body.no_show, track, sub_feedback, rated.tracks if rated else [], slot.format
@@ -243,9 +251,27 @@ def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
     anyone else's ratings: others only ever see the scores (PersonOut.scores)."""
     rows = repositories.received_with_sessions(db, user.id, utcnow())
     sub = repositories.sub_feedback_received(db, user.id, [r.booking_id for r, _ in rows])
+    # #53: only the sheets of the revealed ratings, newest session first like ``rows``
+    stats, focus = rules.sheet_summary(
+        [sub[r.booking_id][1] for r, _ in rows if r.booking_id in sub]
+    )
     return ReceivedOut(
         scores=ratings_blacklist.scores([r for r, _ in rows]),
         ratings=[received_out(r, slot, *sub.get(r.booking_id, (None, {}))) for r, slot in rows],
+        criteria=[CriterionStatOut(key=k, mean=mean, count=n) for k, mean, n in stats],
+        focus=[
+            FocusOut(
+                key=k,
+                mean=mean,
+                count=n,
+                comments=c,
+                tip=practice_tips.tip(k),
+                sessions=[
+                    SessionKindOut(format=f, track=t) for f, t in practice_tips.sessions_for(k)
+                ],
+            )
+            for k, mean, n, c in focus
+        ],
     )
 
 

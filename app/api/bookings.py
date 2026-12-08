@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
@@ -27,6 +27,7 @@ from app.models import (
     Point,
     Profile,
     Rating,
+    SessionFile,
     SetupAgreement,
     Slot,
 )
@@ -40,7 +41,7 @@ from app.repositories import (
     to_domain_slot,
 )
 from app.schemas import BookingIn, BookingOut, CancelOut, OverviewOut
-from app.services import calendar, rules, session_mail, video_call
+from app.services import calendar, rules, session_files, session_mail, video_call
 from app.services.email import (
     EmailSender,
     booked_mail,
@@ -194,6 +195,7 @@ def cancel(booking_id: int, user: CurrentUser, db: DbSession, mailer: Mailer) ->
     booking.cancelled_at = now
     booking.cancelled_by = user.id
     booking.cancel_reason = CancelReason.BY_STUDENT
+    session_files.drop(db, booking.id)  # #55: at once, not 7 days later
     if points:  # FR-10, FR-27: one late cancellation is one point (domain.types.POINTS)
         db.add(
             Point(
@@ -270,6 +272,13 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     for agreement in db.scalars(select(SetupAgreement).where(SetupAgreement.booking_id.in_(ids))):
         agreed.setdefault(agreement.booking_id, set()).add(agreement.student_id)
     joined = joined_in_time(db, [(b.id, s.start) for b, s, *_ in rows])  # A12: no-show refused
+    partner_files = dict(  # #55: the PDFs the partner added, for a mark in the overview
+        db.execute(
+            select(SessionFile.booking_id, func.count())
+            .where(SessionFile.booking_id.in_(ids), SessionFile.uploader_id != user.id)
+            .group_by(SessionFile.booking_id)
+        ).all()
+    )
 
     mine = set(  # FR-13: the sessions I rated already
         db.scalars(
@@ -326,6 +335,7 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             received=received_out(*received[booking.id], *sub.get(booking.id, (None, {})))
             if booking.id in received
             else None,
+            partner_files=partner_files.get(booking.id, 0),
         )
         planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
         ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early

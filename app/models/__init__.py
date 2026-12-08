@@ -25,6 +25,7 @@ from app.models.calendar import AvailabilityWindow, BusyTime, CalendarSettings, 
 from app.models.limits import RateCount
 from app.models.profile import Profile
 from app.models.rating import Point, Rating, SuspensionNotice
+from app.models.session_file import SessionFile
 
 __all__ = [
     "AuthSession",
@@ -47,6 +48,7 @@ __all__ = [
     "ProposalKind",
     "RateCount",
     "Rating",
+    "SessionFile",
     "SessionProposal",
     "SetupAgreement",
     "SetupProposal",

@@ -87,6 +87,9 @@ class Booking:  # FR-7, FR-11
     booker_id: int
     agreed: frozenset[int]  # students who accepted the setup
     booked_at: datetime  # aware, UTC; FR-12 does not apply to bookings made < 24 h before
+    moved_at: datetime | None = (
+        None  # aware, UTC; last accepted new time (#54); None if never moved
+    )
 
 
 @dataclass(frozen=True)

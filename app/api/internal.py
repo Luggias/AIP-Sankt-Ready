@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.auth import public
 from app.config import get_settings
 from app.db import DbSession, ReleasingRoute, utcnow
-from app.services import accounts, jobs, rules
+from app.services import accounts, jobs, rules, session_files
 from app.services.email import EmailSender, get_email_sender
 
 log = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ def tick(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Wrong tick secret.")
     now = utcnow()
     counts = _guarded(jobs.delete_expired, db, now)
+    counts |= _guarded(session_files.delete_old, db, now)  # #55: 7 days after the session
     counts |= _guarded(accounts.drop_kept, db, now)  # #52: the address once no point counts
     counts |= _guarded(jobs.setup_deadlines, db, now, mailer)
     # Computed once for both jobs (review of PR #28 by CS 1); neither of them adds points.

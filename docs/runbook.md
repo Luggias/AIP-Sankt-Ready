@@ -105,7 +105,8 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
 ## Kosten: Regeln, damit es bei (fast) 0 $ bleibt
 
 - **Postgres:** nur **ein** B1ms-Server. Das Gratis-Kontingent (750 h, 32 GB pro Monat) gilt für alle Server zusammen.
-  Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage.
+  Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage. Die PDFs zu
+  Sessions (#55) liegen in derselben Datenbank: zusammen höchstens 2 GB, nach 7 Tagen gelöscht.
 - **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
 - **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
 - **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).

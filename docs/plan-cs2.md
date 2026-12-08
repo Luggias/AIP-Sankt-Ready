@@ -121,7 +121,7 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
   Profil in «Book a slot» (GPA sieht jede Person, Entscheid Lukas), eigene Checkbox statt der nativen
 - [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
 - [x] #52 (Weekly 2.12.2026, Branch `cs2/delete-account`): Konto löschen mit Passwort; kommende Sessions wie FR-10
-  storniert; Profil, Kalender, Logins, erhaltene Bewertungen weg (No-Show-Meldungen bleiben ohne Text); Verlauf und
+  storniert; Profil, Kalender, Logins, PDFs zu Sessions (#55), erhaltene Bewertungen weg (No-Show-Meldungen bleiben ohne Text); Verlauf und
   Scores der anderen bleiben als «Deleted account»; Punkte bleiben über einen HMAC der Adresse und kommen bei neuer
   Registrierung zurück; danach nur noch No-Show-Meldungen gegen das Konto (Entscheide Lukas, 8.12.2026)
 - [ ] Datenauskunft (DSG)
@@ -162,6 +162,17 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   vereinbarte Setup gilt weiter): niemand entgeht so einer No-Show-Meldung, und eine Änderung kurz vorher wird
   keine kostenlose Absage über `SETUP_TIMEOUT` mehr. Dazu Beitritte zum Videocall pro Person speichern und keinen
   No-Show gegen jemanden zulassen, der beigetreten ist (A12 im Threat Model)
+- [x] #53 (Weekly 2.12.2026, Branch `cs2/ratings-page`): Performance ist der Mittelwert des Feedbackbogens
+  (`performance_of` von BWL 3, #58), mindestens ein Score Pflicht (`require_score`), Spalte `NUMERIC(2, 1)`
+  (Migration `a7d3f9c1e5b2`, alte Bewertungen behalten ihre Zahl), live im Formular angezeigt. Seite `/ratings` in der
+  Hauptleiste: öffentliche Scores, Verlauf mit Recharts (eine Grafik, vier Linien, nur mit der Seite geladen),
+  Mittelwert pro Kriterium, «What to work on» mit den zwei schwächsten Kriterien (mind. 2 Scores, über alle
+  Bewertungen; Entscheide Lukas 8.12.2026), dazu Anker der 5 und die neuesten Kommentare. Die Profilseite zeigt keine
+  Bewertungen mehr. Blacklist: «How points work» mit den Werten aus der Domain (`BlacklistOut.rules`), die Kopie von
+  `MAX_POINTS` im Frontend fällt weg
+  - Dazu (Entscheid Lukas 8.12.2026): ein fester Übungstipp pro Kriterium (`app/services/practice_tips.py`, in der
+    App statt im Modul von BWL 3; ein Test verlangt einen Tipp für jedes Kriterium), Hinweis «Work on: …» in der
+    Übersicht und in «Book a slot» mit dem Format, das den schwächsten Punkt trainiert
 - [x] FR-27: Seite «Blacklist» (`GET /api/blacklist`, Menü oben rechts): aktuelle Punkte, Sperrende,
   jeder Punkt mit Session, Partner und Grund; «vorläufig» bis 7 Tage nach der letzten Session (Notiz BWL 3)
 - [x] FR-28, FR-30: Sperrstatus über `status()` für Suche, Buchen, Veröffentlichen (CS 1, #25, gemergt 29.11.2026)
@@ -213,6 +224,17 @@ Paket D und `ratings_blacklist.py` (#12) sind auf `main`. Schema steht (`app/mod
   Schweiz nur an und gilt für den «Customer», der die Terms angenommen hat. Gratis-Plan ohne Konto, also greift
   keine Grundlage für die Übermittlung (nachgesehen am 7.12.2026). Im Runbook unter NFR-5 und im Threat Model
   (Abschnitt 6) als Restrisiko festgehalten.
+
+### D: PDFs zu Sessions · Branch `cs2/session-files` · #55 (Weekly 2.12.2026)
+- [x] Tabelle `session_files` (`bytea`), `POST`/`GET /api/bookings/{id}/files`, `GET`/`DELETE …/files/{file_id}`;
+  nur die zwei Personen einer aktiven Buchung (sonst 404), Body ist das PDF selbst wie beim CV
+- [x] Bis 3 PDFs pro Person und Session, je 5 MB; 20 Uploads und höchstens 50 MB pro Person, 2 GB für alle Dateien
+  zusammen; Hochladen bis zum Ende der Session, auch wenn sie vorzeitig beendet wurde (Entscheid Lukas, 8.12.2026)
+- [x] Review von PR #71 (CS 1): Plätze und 50 MB pro Person, Name im Header statt in der Adresse (Zugriffslog),
+  Text ohne Dateien nach dem Löschen; offen: Migration nach #70 an `a7d3f9c1e5b2` hängen
+- [x] Gelöscht 7 Tage nach der Session (Tick), sofort bei jeder der vier Absagen (FR-10, FR-12, FR-29, #54)
+- [x] Abschnitt «Files» auf der Session-Seite (eigener Abschnitt, nicht im Setup-Formular, das beim Start schliesst),
+  in der Overview leise «2 files from Ben» mit Link (Entscheid Lukas); Threat Model: Asset, drei Bedrohungen, A14–A16
 
 ### S: Threat Model und Angriffe · Datei `docs/threat-model.md` · bis Session 3
 - [x] Assets, Einstiegspunkte, Vertrauensgrenzen (Report Abschnitt 6), 26.11.2026: `docs/threat-model.md`

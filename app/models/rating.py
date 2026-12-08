@@ -8,6 +8,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -48,7 +49,9 @@ class Rating(Base):
     punctuality: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     engagement: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     preparation: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
-    performance: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # FR-16
+    # FR-16, #53: the mean of the feedback sheet with one decimal (performance_of); old ratings
+    # have whole numbers. Read as a float: domain/ takes int or float, not Decimal.
+    performance: Mapped[float | None] = mapped_column(Numeric(2, 1, asdecimal=False), nullable=True)
     feedback: Mapped[str] = mapped_column(Text, default="")  # FR-16
     # FR-13: the feedback sheet. The target track the rater chose (none for personal fit) and per
     # criterion {"score": 1-5, "comment": text}, each part optional (ratings_blacklist.SUB_FEEDBACK,

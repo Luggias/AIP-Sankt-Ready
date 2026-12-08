@@ -36,7 +36,7 @@ from app.models import (
     User,
 )
 from app.repositories import to_domain_slot
-from app.services import busy, calendar, rate_limit, rules, session_mail
+from app.services import busy, calendar, rate_limit, rules, session_files, session_mail
 from app.services.email import (
     CancelledSession,
     EmailSender,
@@ -123,6 +123,7 @@ def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str
             booking.status = BookingStatus.CANCELLED
             booking.cancelled_at = now
             booking.cancel_reason = CancelReason.SETUP_TIMEOUT  # FR-12: no points
+            session_files.drop(db, booking.id)  # #55
             booking.calendar_sequence += 1  # FR-37: the cancellation removes the entry
             for student_id in (booking.booker_id, slot.owner_id):
                 db.add(_notice(booking, student_id, NoticeKind.SETUP_CANCELLED))
@@ -455,6 +456,7 @@ def suspension_cancellations(
         booking.status = BookingStatus.CANCELLED
         booking.cancelled_at = now
         booking.cancel_reason = CancelReason.SUSPENSION  # FR-29: no points for anyone
+        session_files.drop(db, booking.id)  # #55
         booking.calendar_sequence += 1  # FR-37: the cancellation removes the entry
         if slot.owner_id in until:
             slot.deleted_at = now  # withdrawn, like when the owner cancels (FR-10)

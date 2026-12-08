@@ -426,6 +426,8 @@ class BookingOut(BaseModel):
     no_show_refusal: str | None = None
     # FR-17: the partner's rating of me for this session, once revealed (see ratings_received)
     received: "ReceivedRatingOut | None" = None
+    # #55: how many PDFs the partner put to the session, for a small mark in the overview
+    partner_files: int = 0
 
 
 Text200 = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -635,10 +637,10 @@ class SubPoint(BaseModel):
 
 
 class RatingIn(BaseModel):
-    """FR-13, FR-26: four scores 1-5 and feedback, or a no-show without either. The range is
-    checked by BWL 3's validate_rating, so its messages reach the student; strict ints only, so
-    True or "5" are not read as numbers. Who is rated follows from the booking (extra fields are
-    refused)."""
+    """FR-13, FR-26: three scores 1-5, the feedback sheet and feedback, or a no-show without
+    either. The range is checked by BWL 3's validate_rating, so its messages reach the student;
+    strict ints only, so True or "5" are not read as numbers. Who is rated follows from the
+    booking, the performance from the sheet (#53: performance_of); both are refused as fields."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -646,11 +648,11 @@ class RatingIn(BaseModel):
     punctuality: StrictInt | None = None
     engagement: StrictInt | None = None
     preparation: StrictInt | None = None
-    performance: StrictInt | None = None  # FR-16: only the rated student sees it
     feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_FEEDBACK)] = ""
     # FR-13: the feedback sheet. The partner's target track it is for (none for personal fit)
     # and per criterion of the session's format and that track a score and/or a comment
-    # (ratings_blacklist.SUB_FEEDBACK); each optional, checked by rules.sub_feedback_errors.
+    # (ratings_blacklist.SUB_FEEDBACK), checked by rules.sub_feedback_errors. Without a no-show
+    # at least one criterion has a score: the performance is their mean (#53, issue #58).
     track: Track | None = None
     sub_feedback: Annotated[
         dict[Annotated[str, StringConstraints(max_length=30)], SubPoint],
@@ -703,15 +705,44 @@ class ReceivedRatingOut(BaseModel):
     punctuality: int | None
     engagement: int | None
     preparation: int | None
-    performance: int | None  # FR-16: private
+    performance: float | None  # FR-16: private; #53: one decimal, old ratings whole numbers
     feedback: str  # FR-16: private
     track: Track | None = None  # FR-13: private, like performance; none for personal fit
     sub_feedback: dict[str, SubPointOut] = {}
 
 
+class SessionKindOut(BaseModel):
+    """#53: a kind of session, a format with a track, as the filters of «Book a slot» have it."""
+
+    format: Format
+    track: Track
+
+
+class CriterionStatOut(BaseModel):
+    """#53: one criterion of the feedback sheet over all ratings received (revealed ones only)."""
+
+    key: str  # SUB_CRITERIA of BWL 3; label and anchors come from /ratings/criteria
+    mean: float  # of the scores given, not rounded
+    count: int  # scores given; comments alone do not count
+
+
+class FocusOut(CriterionStatOut):
+    """#53: one of the weakest criteria, with the newest comments on it."""
+
+    comments: list[str]  # newest session first, at most rules.FOCUS_COMMENTS
+    tip: str | None  # how to practise it (services/practice_tips.py, CS 2)
+    # the sessions whose sheet has it, for the hint in «Book a slot» (format and track: review of
+    # #70 by CS 1, a rating takes the session's track)
+    sessions: list[SessionKindOut]
+
+
 class ReceivedOut(BaseModel):
     scores: Scores | None  # FR-15: what others see; None below 3 ratings with scores
     ratings: list[ReceivedRatingOut]  # newest session first
+    # #53: per criterion of the sheet, the best mean first; and what to work on (fixed rules,
+    # no LLM): the two weakest with at least rules.FOCUS_MIN_SCORES scores, the weakest first
+    criteria: list[CriterionStatOut] = []
+    focus: list[FocusOut] = []
 
 
 class PointOut(BaseModel):
@@ -732,6 +763,19 @@ class PointOut(BaseModel):
     partner: str  # the other student's name
 
 
+class PointRulesOut(BaseModel):
+    """#53: how points work, from the domain modules, so the blacklist page copies no number."""
+
+    points: dict[Reason, int]  # FR-10, FR-26: 1 for a late cancellation, 2 for a no-show
+    late_cancellation_hours: int  # FR-10: a cancellation less than this before the start
+    max_points: int  # FR-28: suspended with more than this
+    suspension_days: int  # FR-28
+    expiry_days: int  # FR-30: points expire this long after the last new one
+    mutual_free_days: int  # option D: one free mutual no-show in this many days
+    no_show_report_days: int  # FR-14: a no-show can be reported until this long after the end
+    no_show_after_minutes: int  # FR-26: a no-show can be reported from this long after the start
+
+
 class BlacklistOut(BaseModel):
     """FR-27, FR-28: the current points (after FR-30 expiry), the end of a suspension, and every
     point received, newest first."""
@@ -742,6 +786,7 @@ class BlacklistOut(BaseModel):
     # so the points may still change until then.
     provisional_until: datetime | None
     history: list[PointOut]
+    rules: PointRulesOut
 
 
 class AgreeIn(BaseModel):
@@ -763,6 +808,23 @@ class CallCheckOut(BaseModel):
 class CallTokenOut(CallCheckOut):
     token: str  # signed JWT for the Zoom Video SDK, valid 30 minutes
     topic: str  # the Zoom session to join
+
+
+class SessionFileOut(BaseModel):
+    """#55: one PDF of a session, without its content (GET /bookings/{id}/files/{file_id})."""
+
+    id: int
+    name: str
+    size: int
+    mine: bool  # uploaded by me; only my own files can be deleted
+    uploaded_at: datetime
+
+
+class SessionFilesOut(BaseModel):
+    files: list[SessionFileOut]
+    uploads_open: bool  # until the session is over (also ended early, #54)
+    max_files: int  # per student: each of the two has their own places
+    max_bytes: int
 
 
 class OverviewOut(BaseModel):

@@ -1,7 +1,8 @@
 """Deleting an account (#52, weekly of 2.12.2026, CS 2): what goes, what stays, and the points.
 
 What goes: the profile, the calendar data, the logins and reset links, the notices, the open
-proposals, the ratings received (a no-show report stays without its text: it decides with BWL 3's
+proposals, the PDFs it added to sessions (#55; decision Lukas 8.12.2026: at once, not after the
+7 days), the ratings received (a no-show report stays without its text: it decides with BWL 3's
 option D whether a mutual report frees a point, also the partner's; decision Lukas 8.12.2026) and
 the address and password. What stays without personal data: the row in users (slots, bookings,
 ratings and points point to it), the past sessions in the partner's history and the ratings given,
@@ -41,6 +42,7 @@ from app.models import (
     Point,
     Profile,
     Rating,
+    SessionFile,
     SessionProposal,
     SetupProposal,
     Slot,
@@ -106,6 +108,7 @@ def erase(db: Session, user: User, now: datetime) -> None:
         (SuspensionNotice, SuspensionNotice.student_id),
         (SessionProposal, SessionProposal.proposer_id),
         (SetupProposal, SetupProposal.proposer_id),
+        (SessionFile, SessionFile.uploader_id),  # #55: also those of past sessions
     ]:
         db.execute(delete(model).where(column == uid))
     # free slots: withdrawn like a slot whose owner cancelled (FR-4: soft delete, bookings refer

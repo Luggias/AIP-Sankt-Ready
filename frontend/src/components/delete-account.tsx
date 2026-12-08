@@ -39,7 +39,7 @@ export function DeleteAccount() {
         Delete account
       </h2>
       <p className="text-sm text-muted-foreground">
-        Your profile, calendars and the ratings you received are deleted, and your coming sessions are cancelled.
+        Your profile, calendars, the files you added and the ratings you received are deleted, and your coming sessions are cancelled.
       </p>
       <Button variant="outline" onClick={() => change(true)}>
         Delete account…
@@ -56,7 +56,7 @@ export function DeleteAccount() {
                     Your coming sessions are cancelled, and your partners get an e-mail. Less than 24 hours before a
                     session, this gives a blacklist point as usual.
                   </li>
-                  <li>Your profile, free slots, calendars and the ratings you received are deleted.</li>
+                  <li>Your profile, free slots, calendars, the files you added to sessions and the ratings you received are deleted.</li>
                   <li>
                     Past sessions and the ratings you gave stay for your partners, shown as “Deleted account”.
                   </li>
