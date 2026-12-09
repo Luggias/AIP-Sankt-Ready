@@ -149,8 +149,8 @@ export function PrivacyPage() {
             <strong className="font-medium">Blacklist points:</strong> a late cancellation or a
             no-show gives points, and we store no-show reports. With more than three points you are
             suspended for four months; your coming sessions are then cancelled, and your partners get
-            an e-mail that you can no longer take part, without the reason. Points stop counting 120
-            days after your last point.
+            an e-mail that you can no longer take part, without the reason. Your points go back to zero
+            when a suspension ends or 120 days after your last point.
           </li>
           <li>
             <strong className="font-medium">Calendars (optional):</strong> the link to a calendar you
@@ -184,8 +184,8 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">Technical data:</strong> to protect sign-in, e-mails and
             uploads from abuse, the server counts requests per IP address, per e-mail address and IP
-            address, per student and per pair of students; these counts are kept in memory only. Daily
-            totals for all students together, without personal data, are kept in the database. Server
+            address, per student and per pair of students; these counts are kept in memory only. Totals
+            per hour for all students together, without personal data, are kept in the database. Server
             logs record requests and errors and may contain your IP address.
           </li>
         </List>

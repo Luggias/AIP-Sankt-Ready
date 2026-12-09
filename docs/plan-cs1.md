@@ -217,6 +217,10 @@ Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback C
   Registrierung, Reset-Links, Cookie 14 Tage, Kalender (Name, Fehler, Wochenfenster, eigener Feed), Verfall der
   Punkte, No-Show-Meldungen, Mail bei Sperre, Rate-Limits. Dazu der Dialog zum Löschen, der Satz zu Zoom im
   Runbook und ein Link auf die Datenschutzerklärung beim CV-Upload
+- [x] **Re-Review von CS 2 zu #79** (Approval, 9.12.2026): die zwei Kleinigkeiten im PR (Totals pro Stunde statt pro
+  Tag; Punkte auch nach dem Ende einer Sperre auf 0; Verweis im Runbook in Klammern); Dialog zum Löschen mit dem
+  lokalen Testkonto angesehen. Dazu die Logos verlinkt: esprit auf `espritsg.ch`, HIC auf `investment-club.ch`,
+  neuer Tab (Wunsch CS 1)
 
 ## 6. Hosting
 

@@ -28,10 +28,11 @@ const steps = [
 ]
 
 // Student organisations that use Sankt Ready, shown with their consent (feedback CS 1, 9.12.2026): the
-// logos as the organisations gave them, in their own colours; `h` evens out their visual weight.
+// logos as the organisations gave them, in their own colours, each a link to its website in a new tab;
+// `h` evens out their visual weight.
 const trustedBy = [
-  { name: "esprit St. Gallen", src: esprit, h: "h-8 sm:h-10" },
-  { name: "HIC", src: hic, h: "h-7 sm:h-9" },
+  { name: "esprit St. Gallen", src: esprit, url: "https://espritsg.ch/", h: "h-8 sm:h-10" },
+  { name: "HIC", src: hic, url: "https://investment-club.ch/", h: "h-7 sm:h-9" },
 ]
 
 const tracks = ["Consulting", "Law", "Investment Banking", "Private Equity"]
@@ -91,7 +92,14 @@ export function LandingPage() {
               <ul aria-labelledby="trusted-title" className="flex items-center gap-7 sm:gap-8">
                 {trustedBy.map((org) => (
                   <li key={org.name}>
-                    <img src={org.src} alt={org.name} className={`${org.h} w-auto`} />
+                    <a
+                      href={org.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block rounded-md transition-opacity outline-none hover:opacity-80 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                      <img src={org.src} alt={org.name} className={`${org.h} w-auto`} />
+                    </a>
                   </li>
                 ))}
               </ul>

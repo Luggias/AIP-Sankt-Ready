@@ -58,12 +58,12 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
   Ton, Bild, Bildschirm und Chat gehen über Zoom-Server in Deutschland und den Niederlanden und werden nicht
   aufgezeichnet. Zoom (USA) erhält zusätzlich Verbindungs- und Gerätedaten (IP-Adresse, Browser) und
-  Nutzungsdaten des SDK, verarbeitet in den USA, dazu den Vornamen als Namen im Call (`call.py`, `_first_name`).
+  Nutzungsdaten des SDK, verarbeitet in den USA, dazu den Vornamen als Namen im Call (`call.py`, `_first_name`;
+  Review von CS 2 zu #79).
   Bei uns gespeichert werden der zufällige Name der Zoom-Session pro Buchung, wann jemand den Hinweis dazu
   bestätigt hat und wann jemand zum ersten Mal ein Token holte (`call_joins.joined_at`; sperrt die No-Show-Meldung).
   Unabhängig vom Call speichert eine Buchung, wer sie früher beendet hat und wann (`ended_by`, `ended_at`, #54).
-  Review von CS 2 zu #79. Vor dem ersten Call zeigt die
-  App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
+  Vor dem ersten Call zeigt die App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 - **Kalender (FR-31, FR-32):** Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen.
   Der Link zum veröffentlichten Kalender ist **sensibel**: Er gibt Lesezugriff auf die belegten Zeiten (bei

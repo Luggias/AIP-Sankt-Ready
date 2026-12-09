@@ -3295,3 +3295,19 @@ count»); dort ebenfalls korrigiert, wie die Regel «alle Befunde im PR selbst»
 
 **Was ich geprüft habe (vom Agent):** tsc und oxlint ohne neue Warnungen; im Browser die Datenschutzerklärung und
 der Link beim CV-Upload (Schritt 1 der Registrierung). Nicht angesehen: der Dialog zum Löschen (braucht ein Konto).
+
+## 2026-12-09: Re-Review von CS 2 zu #79, Logos verlinkt (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** «Re-Review ist da. Mach noch Verlinkung zu den Websites bei HIC und esprit Logos», mit
+`https://espritsg.ch/` und `https://investment-club.ch/`.
+
+**Was zurückkam:** Lukas hat approved, mit zwei Kleinigkeiten und der Bitte, den Dialog zum Löschen mit einem
+Testkonto anzusehen. Der Agent hat beide Punkte im Code bestätigt (`RateCount` zählt pro Stunde,
+`app/models/limits.py`; Punkte auf 0 nach dem Ende einer Sperre, FR-30 in `domain/ratings_blacklist.py`) und im
+PR behoben, dazu den Verweis «Review von CS 2 zu #79» im Runbook in Klammern ans Satzende. Die Logos sind jetzt
+Links in einem neuen Tab (`rel="noopener noreferrer"`), mit Fokusring und leichtem Hover.
+
+**Was ich geprüft habe (vom Agent):** tsc und oxlint ohne neue Warnungen. Im Browser mit API und lokaler
+Datenbank: `href`, `target` und `rel` der zwei Links; auf der Profilseite den Dialog zum Löschen geöffnet (die
+korrigierten Sätze stehen da) und mit «Keep my account» geschlossen, nichts gelöscht; die Fusszeile steht auch
+auf den Seiten nach dem Login.
