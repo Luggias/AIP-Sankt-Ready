@@ -27,8 +27,9 @@ export function SiteHeader() {
 
   return (
     <header className="mx-auto flex min-h-16 w-full max-w-[1200px] flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:flex-nowrap sm:px-6 sm:py-0">
+      {/* the logo always leads to the start page; the overview has its own link in the nav (feedback CS 1, 9.12.2026) */}
       <Link
-        to={me.data ? "/overview" : "/"}
+        to="/"
         className="flex items-center gap-2 rounded-full text-[1.05rem] whitespace-nowrap font-medium tracking-[-0.02em]"
       >
         <Logo className="size-6 text-primary" />

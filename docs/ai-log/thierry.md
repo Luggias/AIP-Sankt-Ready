@@ -3202,3 +3202,34 @@ Grenztests bei genau 15 Minuten und 1 Sekunde davor.
 
 **Was ich geprüft habe (vom Agent):** Gegenprobe mit `OPENS_MINUTES = 10`: der neue Test, die Grenztests und
 der Test der Übersicht rot; mit 15 grün. Dazu die ganze Suite, ruff, tsc und oxlint über den Hook beim Commit.
+
+## 2026-12-09: Landing, Impressum und Datenschutzerklärung (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** Logo im Header soll auf die Startseite führen, nicht auf die Übersicht; unten an der
+pastelligen Illustration das unebene Zeug entfernen; die Logos von esprit und HIC als «Trusted by»; die
+Standardseiten mit Impressum, Datenschutz usw. Auf Rückfrage: verantwortlich CS 1 und CS 2, Kontakt über eine neue
+Adresse auf `sanktready.ch`, Seiten englisch; die Logos als Dateien von mir.
+
+**Was zurückkam:**
+- `site-header.tsx`: Das Logo zeigt immer auf `/`.
+- `alpstein.tsx`: Der Pinsel-Filter (Verschiebung) liess die untere Kante der Hügel wackeln, sodass die dunkleren
+  Hügel darunter als Streifen durchschienen. Die vier Formen reichen jetzt links, rechts und unten über das Bild
+  hinaus (flach verlängert, die Kurven bleiben), so wackelt nur ihre obere Kante.
+- Logos unter `frontend/src/assets/trusted/`: esprit als PNG wie geliefert (transparent); HIC als SVG, bei dem
+  der Agent Hintergrund und weisse Teile zu einem Pfad mit `evenodd` zusammengelegt hat, damit Rahmen und
+  Buchstaben durchsichtig sind. Beide einfarbig (`brightness-0`, 60 % Deckkraft).
+- `pages/legal.tsx` mit Impressum und Datenschutzerklärung; die Fakten (Polen, Brevo, Bedrock EU, Zoom, Forward
+  Email, Backups 7 Tage, Logs 30 Tage, Löschen des Kontos) aus Runbook, Threat Model und dem Dialog zum Löschen.
+  Fusszeile mit Links auf allen Seiten ausser dem Call; Link auf die Datenschutzerklärung bei der Registrierung,
+  in einem neuen Tab, damit die eingegebenen Passwörter bleiben.
+- Runbook und Threat Model: `hello@` über Forward Email an CS 1 und CS 2, mit dem Hinweis, dass das Ziel im
+  Gratis-Plan öffentlich im TXT steht (darum gab es bisher keine Weiterleitung).
+
+**Fehler / Debugging:** Der erste Versuch am HIC-SVG verschob das Logo: Nach dem Entfernen des ersten Teilpfads
+stand ein absolutes `M`, und die folgenden Koordinaten galten damit als absolute Linien statt als relative.
+Mit einem `l` nach dem `M` stimmte es; geprüft mit einer Vorschau von `qlmanage`.
+
+**Was ich geprüft habe (vom Agent):** Im Browser (Dev-Server ohne API): Startseite breit und auf dem Handy, untere
+Kante des Bildes, «Trusted by», Impressum, Datenschutzerklärung und die Fusszeile auf der Login-Seite; tsc und
+oxlint ohne neue Warnungen. Nicht angesehen: die Seiten nach dem Login (brauchen die API) und der Link im letzten
+Schritt der Registrierung.

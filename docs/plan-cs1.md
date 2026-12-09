@@ -193,6 +193,17 @@ KI-Assistent (Teil von CS 2), mit [libraries.dev](https://libraries.dev/):
 - `voice-glow`: `VoiceBeam` und `useMicrophone` für einen späteren Voice-Assistenten
 - CS 1 hält dafür nur Platz im Onboarding-Layout frei.
 
+Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback CS 1):
+- [x] Das Logo im Header führt immer auf die Startseite, auch eingeloggt (vorher auf die Übersicht)
+- [x] Hero: Die gemalten Hügel reichen über den Rand des Bildes hinaus, so wackelt nur noch ihre obere Kante; unten
+  zeigten sich vorher dunkle, ausgefranste Streifen
+- [x] «Trusted by» unter dem Hero mit den Logos von esprit St. Gallen und HIC (Dateien von CS 1), einfarbig gedämpft
+- [x] Impressum (`/imprint`) und Datenschutzerklärung (`/privacy`), englisch wie die App, verantwortlich CS 1 und
+  CS 2; Fakten aus Runbook (NFR-5), Threat Model und ADRs. Die Fusszeile mit den Links steht jetzt auf jeder
+  Seite ausser dem Call; die Registrierung verlinkt die Datenschutzerklärung
+- [ ] **Vor dem Merge (CS 1):** Kontaktadresse `hello@sanktready.ch` bei Forward Email einrichten (TXT, Runbook
+  «Eigene Domain»); im nächsten Weekly bestätigen (Threat Model, Restrisiken)
+
 ## 6. Hosting
 
 **Entscheid: Variante B, Azure for Students.** Mail läuft nicht über Azure, sondern über Brevo (Abschnitt 7). Variante A bleibt als Rückfalloption dokumentiert, falls das Studenten-Abo die nötigen Dienste oder Regionen nicht erlaubt.

@@ -1,5 +1,7 @@
 import { Link } from "react-router"
 
+import esprit from "@/assets/trusted/esprit.png"
+import hic from "@/assets/trusted/hic.svg"
 import { Alpstein } from "@/components/alpstein"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
@@ -23,6 +25,14 @@ const steps = [
     title: "Rate each other",
     text: "After the session you rate each other. Detailed feedback is visible only to the person it is about.",
   },
+]
+
+// Student organisations that use Sankt Ready (feedback CS 1, 9.12.2026). The files are the logos as the
+// organisations gave them; HIC without its white parts, so they let the page through like the rest.
+// Shown in one muted colour, so they sit quietly under the panorama; `h` evens out their visual weight.
+const trustedBy = [
+  { name: "esprit St. Gallen", src: esprit, h: "h-10 sm:h-12" },
+  { name: "HIC", src: hic, h: "h-9 sm:h-11" },
 ]
 
 const tracks = ["Consulting", "Law", "Investment Banking", "Private Equity"]
@@ -74,9 +84,22 @@ export function LandingPage() {
           </div>
         </section>
 
+        <section aria-labelledby="trusted-title" className="mx-auto max-w-[1200px] px-4 pt-14 sm:px-6">
+          <h2 id="trusted-title" className="text-center text-sm text-muted-foreground">
+            Trusted by
+          </h2>
+          <ul className="mt-6 flex flex-wrap items-center justify-center gap-x-14 gap-y-6">
+            {trustedBy.map((org) => (
+              <li key={org.name}>
+                <img src={org.src} alt={org.name} className={`${org.h} w-auto brightness-0 opacity-60`} />
+              </li>
+            ))}
+          </ul>
+        </section>
+
         <section
           aria-labelledby="steps-title"
-          className="mx-auto max-w-[1200px] px-4 pt-24 pb-20 sm:px-6 lg:pt-32"
+          className="mx-auto max-w-[1200px] px-4 pt-20 pb-20 sm:px-6 lg:pt-28"
         >
           <h2 id="steps-title" className="max-w-lg text-title font-normal">
             How a session works

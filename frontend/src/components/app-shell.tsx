@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 import { FORMAT_ICON } from "@/components/icons"
 import { PartnerName } from "@/components/person-card"
 import { RIDGE } from "@/components/ridge-progress"
+import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
@@ -36,6 +37,7 @@ export function AppShell({
         {intro && <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p>}
         <div className="mt-10">{children}</div>
       </main>
+      <SiteFooter />
     </div>
   )
 }

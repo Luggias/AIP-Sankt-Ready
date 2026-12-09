@@ -10,13 +10,14 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und gibt sie per Webhook an die App (#46, #66) |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und gibt sie per Webhook an die App (#46, #66); die Kontaktadresse `hello@` aus Impressum und Datenschutzerklärung leitet es an CS 1 und CS 2 weiter (9.12.2026) |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
-  Ausnahmen, beide unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
-  an die App, die davon nur eine Ablehnung als Markierung behält, und der freiwillige Videocall gibt Zoom (USA)
+  Ausnahmen, alle unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
+  an die App, die davon nur eine Ablehnung als Markierung behält; Mail an die Kontaktadresse `hello@` geht über
+  Forward Email in die Postfächer von CS 1 und CS 2; und der freiwillige Videocall gibt Zoom (USA)
   Verbindungs- und Nutzungsdaten.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo. Mail
@@ -34,8 +35,8 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     landet 7 Tage im Log, mit Envelope und Headern (ohne Text und Anhänge) und womöglich IP und Hostname des
     sendenden Servers. Mail an `noreply@` bekommt 250 und kommt nicht ins Log, solange die App den Webhook mit
     200 beantwortet; ist sie nicht erreichbar, bekommt der sendende Server 421 («Webhook statt verwerfen»,
-    Abschnitt «Eigene Domain»), und auch diese Mail liegt 7 Tage im Log. Jede andere Adresse bekommt 550
-    (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
+    Abschnitt «Eigene Domain»), und auch diese Mail liegt 7 Tage im Log. Jede andere Adresse ausser `hello@`
+    (Kontakt, Abschnitt «Eigene Domain») bekommt 550 (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
     Betreff 7 Tage dort, bei einer Antwort auf eine Einladung meist mit dem Namen der anderen Person im
     Betreff.
   - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
@@ -434,7 +435,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
-   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
+   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false,hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten); `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -489,6 +490,18 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      `headers too …`, `too many MIME parts` und `blanks too long`: eine Mail über 256 KB, mit zu langen
      oder zu vielen Headern, mit mehr als 100 MIME-Teilen oder mit mehr als 200 Leerzeichen am Stück. Ablehnungen gehen so
      verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür nichts.
+   - **Kontaktadresse `hello@`** (9.12.2026, Entscheid CS 1): Impressum und Datenschutzerklärung (`/imprint`,
+     `/privacy`, `frontend/src/pages/legal.tsx`) brauchen eine Adresse, an die jemand schreiben kann, etwa für
+     Auskunft oder Löschung nach DSG. Forward Email leitet `hello@` an CS 1 und CS 2 weiter: im selben TXT wie
+     `noreply@`, mit Komma angehängt, `hello:<Adresse>` einmal pro Ziel (Tabelle oben). **Vor dem Merge setzen**,
+     sonst nennen die Seiten eine Adresse, die mit 550 zurückkommt (TTL 24 Minuten, siehe oben). Im Gratis-Plan
+     steht das Ziel **öffentlich** im TXT-Eintrag (darum gab es bisher keine Weiterleitung, auch nicht für
+     `postmaster@`): nur Adressen eintragen, die öffentlich sein dürfen, oder vorher in der FAQ von Forward Email
+     nachsehen, ob der Wert verschlüsselt werden kann. Die Mail geht wie die Antworten über die USA, ohne
+     Grundlage (oben, NFR-5; Datenschutzerklärung, Abschnitt 4); die Postfächer von CS 1 und CS 2 halten dann
+     Personendaten unter NFR-5: Anfragen nach dem Erledigen löschen. **Prüfen:** von aussen eine Mail an
+     `hello@sanktready.ch` schicken; sie kommt in beiden Postfächern an, und eine an `noreply@` geht weiter an
+     die App (`Calendar reply: …` im Log). **Zurück:** die zwei `hello:`-Teile aus dem TXT löschen.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv
