@@ -7,6 +7,7 @@ import { CvUpload } from "@/components/cv-upload"
 import { Field, FormError } from "@/components/form"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
 import { RidgeProgress } from "@/components/ridge-progress"
+import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { api } from "@/lib/api"
@@ -222,6 +223,7 @@ function Shell({
         {intro && <p className="mt-4 leading-relaxed text-muted-foreground">{intro}</p>}
         <div className="mt-10">{children}</div>
       </main>
+      <SiteFooter />
     </div>
   )
 }
@@ -332,6 +334,13 @@ function AccountStep({
         onChange={(e) => setRepeat(e.target.value)}
       />
       <FormError>{register.isError && errorMessage(register.error)}</FormError>
+      {/* informed where the data is collected (FADP); a new tab, so the passwords typed here stay */}
+      <p className="text-sm text-muted-foreground">
+        How we handle your data:{" "}
+        <Link to="/privacy" target="_blank" className="text-foreground underline underline-offset-4">
+          privacy policy
+        </Link>
+      </p>
       <p className="text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link to="/login" className="text-foreground underline underline-offset-4">

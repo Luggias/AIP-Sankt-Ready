@@ -181,6 +181,12 @@ Modell; die Tests ersetzen es durch einen Fake, damit sie nichts kosten und imme
   der App bittet um eine Antwort, alles läuft über die Website, und ein Postfach für Antworten wäre eine weitere
   Stelle mit Personendaten unter NFR-5. Eine Antwort zitiert meist die Mail, also etwa den Namen der anderen Person
   und die Zeit der Session, und geht wie die Antworten auf Einladungen über Forward Email in den USA.
+- **Die Kontaktadresse `hello@` geht über die USA in zwei Postfächer** (Entscheid CS 1, 9.12.2026, abgeklärt und
+  bestätigt am selben Tag): Impressum und Datenschutzerklärung nennen `hello@sanktready.ch`; Forward Email leitet sie
+  an CS 1 und CS 2 weiter (Runbook, «Eigene Domain»). Wer schreibt, schickt Name, Adresse und den Text über die USA,
+  ohne Grundlage wie oben; die Datenschutzerklärung sagt es. Die Ziele stehen verschlüsselt im TXT-Eintrag
+  (nicht öffentlich lesbar), und die zwei Postfächer halten danach Personendaten (NFR-5): Anfragen nach dem Erledigen löschen.
+  Ohne Adresse fehlte im Impressum und in der Datenschutzerklärung der Kontakt, den das DSG verlangt.
 - **POST ohne `Origin`:** nur Nicht-Browser-Clients, die das Cookie ohnehin selbst haben müssten.
 - **Rate-Limits im Prozess:** eine Replica; ein Neustart oder das Herunterskalieren nach einer ruhigen Phase
   (`minReplicas 0`) setzt die Zähler zurück. Die Kosten hält darum das Spend Limit des AWS-Kontos (20 $ pro

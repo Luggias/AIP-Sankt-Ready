@@ -10,13 +10,14 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 | Abo | Azure for Students (Tenant Universität St. Gallen), 100 $ Guthaben |
 | Region | **Poland Central** (`polandcentral`, EU) für alle Ressourcen; Begründung in ADR-0004 |
 | Ressourcengruppe | `rg-sanktready` |
-| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und gibt sie per Webhook an die App (#46, #66) |
+| Mail | Brevo (Daten in der EU), Absender `noreply@sanktready.ch`; Antworten an diese Adresse nimmt Forward Email an und gibt sie per Webhook an die App (#46, #66); die Kontaktadresse `hello@` aus Impressum und Datenschutzerklärung leitet es an CS 1 und CS 2 weiter (9.12.2026) |
 | Image | GHCR: `ghcr.io/luggias/aip-sankt-ready:<commit>` (erster Deploy: `ghcr.io/thierrysuhner/sankt-ready`) |
 
 **NFR-5, Datenstandort:**
 - Alle personenbezogenen Daten liegen in der EU, in Polen: die Datenbank, die Container und die Logs in `polandcentral`.
-  Ausnahmen, beide unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
-  an die App, die davon nur eine Ablehnung als Markierung behält, und der freiwillige Videocall gibt Zoom (USA)
+  Ausnahmen, alle unten: Antworten auf Kalender-Einladungen und auf Mails der App laufen über Forward Email (USA)
+  an die App, die davon nur eine Ablehnung als Markierung behält; Mail an die Kontaktadresse `hello@` geht über
+  Forward Email in die Postfächer von CS 1 und CS 2; und der freiwillige Videocall gibt Zoom (USA)
   Verbindungs- und Nutzungsdaten.
 - Die Schweiz war geplant, Azure hat dort aber keinen Postgres-Server für das Studenten-Abo angelegt (ADR-0004).
 - Der Mailversand läuft über Brevo in der EU. Dabei gehen nur E-Mail-Adresse, Betreff und Mailtext an Brevo. Mail
@@ -34,9 +35,10 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     landet 7 Tage im Log, mit Envelope und Headern (ohne Text und Anhänge) und womöglich IP und Hostname des
     sendenden Servers. Mail an `noreply@` bekommt 250 und kommt nicht ins Log, solange die App den Webhook mit
     200 beantwortet; ist sie nicht erreichbar, bekommt der sendende Server 421 («Webhook statt verwerfen»,
-    Abschnitt «Eigene Domain»), und auch diese Mail liegt 7 Tage im Log. Jede andere Adresse bekommt 550
-    (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
-    Betreff 7 Tage dort, bei einer Antwort auf eine Einladung meist mit dem Namen der anderen Person im
+    Abschnitt «Eigene Domain»), und auch diese Mail liegt 7 Tage im Log. Jede andere Adresse ausser `hello@`
+    (Kontakt, Abschnitt «Eigene Domain») bekommt 550 (auch `postmaster@`, `abuse@` oder ein Tippfehler in
+    `noreply@`): Dann liegen Absender, Empfänger und Betreff 7 Tage dort, bei einer Antwort auf eine
+    Einladung meist mit dem Namen der anderen Person im
     Betreff.
   - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
     Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
@@ -56,9 +58,12 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
   Ton, Bild, Bildschirm und Chat gehen über Zoom-Server in Deutschland und den Niederlanden und werden nicht
   aufgezeichnet. Zoom (USA) erhält zusätzlich Verbindungs- und Gerätedaten (IP-Adresse, Browser) und
-  Nutzungsdaten des SDK, verarbeitet in den USA. Bei uns gespeichert wird nur der zufällige Name der
-  Zoom-Session pro Buchung und, wann jemand den Hinweis dazu bestätigt hat. Vor dem ersten Call zeigt die
-  App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
+  Nutzungsdaten des SDK, verarbeitet in den USA, dazu den Vornamen als Namen im Call (`call.py`, `_first_name`;
+  Review von CS 2 zu #79).
+  Bei uns gespeichert werden der zufällige Name der Zoom-Session pro Buchung, wann jemand den Hinweis dazu
+  bestätigt hat und wann jemand zum ersten Mal ein Token holte (`call_joins.joined_at`; sperrt die No-Show-Meldung).
+  Unabhängig vom Call speichert eine Buchung, wer sie früher beendet hat und wann (`ended_by`, `ended_at`, #54).
+  Vor dem ersten Call zeigt die App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 - **Kalender (FR-31, FR-32):** Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen.
   Der Link zum veröffentlichten Kalender ist **sensibel**: Er gibt Lesezugriff auf die belegten Zeiten (bei
@@ -435,6 +440,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
    | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
+   | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten; gesetzt am 9.12.2026) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -489,6 +495,30 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      `headers too …`, `too many MIME parts` und `blanks too long`: eine Mail über 256 KB, mit zu langen
      oder zu vielen Headern, mit mehr als 100 MIME-Teilen oder mit mehr als 200 Leerzeichen am Stück. Ablehnungen gehen so
      verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür nichts.
+   - **Kontaktadresse `hello@`** (9.12.2026, Entscheid CS 1): Impressum und Datenschutzerklärung (`/imprint`,
+     `/privacy`, `frontend/src/pages/legal.tsx`) brauchen eine Adresse, an die jemand schreiben kann, etwa für
+     Auskunft oder Löschung nach DSG. Forward Email leitet `hello@` an CS 1 und CS 2 weiter, über einen **eigenen,
+     verschlüsselten TXT-Eintrag**; der von `noreply@` bleibt, wie er ist. Laut Quellcode von Forward Email
+     (`helpers/get-forwarding-addresses.js`, `parseTxtRecords`, Stand 9.12.2026) liest es alle TXT-Einträge, die mit
+     `forward-email=` beginnen, und hängt sie mit Komma zusammen; ein verschlüsselter Wert (Base64) wird zuerst
+     entschlüsselt und dann gleich gelesen wie ein offener. Zweimal derselbe Name (`hello:a,hello:b`) geht an
+     beide Ziele. Ohne Verschlüsselung stünden die Ziele öffentlich im DNS (darum gab es bisher keine
+     Weiterleitung, auch nicht für `postmaster@`); verschlüsseln geht laut Forward Email auch im Gratis-Plan.
+     1. Auf `https://forwardemail.net/en/encrypt` den Klartext `forward-email=hello:<Adresse CS 1>,hello:<Adresse CS 2>`
+        verschlüsseln (ohne Leerzeichen).
+     2. Bei Metanet auf `@` einen **neuen** TXT-Eintrag mit dem Ergebnis anlegen; die Einträge von Brevo und
+        `noreply@` nicht ändern. Ist der Wert länger als 255 Zeichen, teilt ihn Metanet in Stücke; Forward Email
+        setzt sie ohne Trennzeichen wieder zusammen.
+     3. **Vor dem Merge**, sonst nennen die Seiten eine Adresse, die mit 550 zurückkommt. Die TTL ist 24 Minuten.
+     **Gesetzt am 9.12.2026** (CS 1): Die drei Nameserver von Metanet und die Resolver 1.1.1.1, 8.8.8.8 und 9.9.9.9
+     lieferten danach beide `forward-email=`-Einträge; der verschlüsselte Wert ist Base64 eines Base64url-Werts, der
+     mit `A` beginnt (Format `encryptV2` im Quellcode). Eine Testmail von einer dritten Adresse kam bei CS 1 und
+     CS 2 an.
+     Die Mail geht wie die Antworten über die USA, ohne Grundlage (oben, NFR-5; Datenschutzerklärung, Abschnitt 4);
+     die Postfächer von CS 1 und CS 2 halten dann Personendaten unter NFR-5: Anfragen nach dem Erledigen löschen.
+     **Prüfen:** `dig +short TXT sanktready.ch` zeigt drei Einträge; von aussen eine Mail an
+     `hello@sanktready.ch` schicken, sie kommt in beiden Postfächern an; eine Ablehnung im Kalender kommt weiter
+     in der App an (`Calendar reply: …` im Log). **Zurück:** den neuen TXT-Eintrag löschen.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

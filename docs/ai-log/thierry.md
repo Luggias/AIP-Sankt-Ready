@@ -3202,3 +3202,112 @@ Grenztests bei genau 15 Minuten und 1 Sekunde davor.
 
 **Was ich geprüft habe (vom Agent):** Gegenprobe mit `OPENS_MINUTES = 10`: der neue Test, die Grenztests und
 der Test der Übersicht rot; mit 15 grün. Dazu die ganze Suite, ruff, tsc und oxlint über den Hook beim Commit.
+
+## 2026-12-09: Durchgang nach dem Merge von #75, #77 und #78, Plan nachgeführt (Branch `cs1/plan-update`)
+
+**Prompt (gekürzt):** «Ja, Durchgang. Dann Plan nachführen». Nach dem Merge der drei PRs die neuen Funktionen
+einmal durchspielen, danach die offenen Punkte in `docs/plan-cs1.md` nachführen.
+
+**Was zurückkam:**
+- Lokal mit den Testkonten aus `scripts/seed_local.py` (Mailpit für die Mails), dazu ein Skript nur für die
+  lokale Datenbank: eine vergangene Session, eine Session in 14 Minuten mit Videocall und zwei Kalender mit
+  belegten Zeiten (einer mit Fehler seit 30 h). Geprüft: Partnerkarte nur bei kommenden Sessions, beim Bewerten
+  und auf der Seite einer vergangenen Session nur der Name; «Your call with Ben is open» 14 Minuten vorher;
+  Wochenansicht mit zusammengeführten Zeiten der zwei Kalender und den Sessions, «Not read for a day»; Dialoge
+  beim Kalender und beim Slot mit Fokus zurück auf den Knopf; Profil gesperrt, Fokus nach «Edit profile» und
+  nach Cancel; Vorschlag zum Absagen: Satz statt Knopf, Chip bei beiden, Ablehnung entfernt ihn bei beiden und
+  schickt Anna die Mail «Ben Demo declined your proposal…». Keine Befunde; danach Kalender entfernt und die
+  Testkonten zurückgesetzt.
+- Live (ohne Login): Seite, `/api/health` und `/api/health/db` ok, Revision mit `28d59a4` ohne Fehler im Log, das
+  Bundle enthält die neuen Texte.
+- Plan: die Frage aus #57 als beantwortet (BWL 2, 03.12.2026; gebaut in #63 und #72), #77, #76 und der Durchgang
+  als erledigt; in Abschnitt 8 Sperre, Format pro Slot und Bedrock-Secret als erledigt. Offen bleiben die
+  Tier-Einteilung (BWL 1) und die DPAs von Brevo und Zoom.
+
+**Fehler / Debugging:** Eine eigene Datenbank für den Durchgang ging nicht, weil die Konfiguration des
+Dev-Servers nicht geändert werden durfte; darum die lokale Datenbank, in der das Seed-Skript nur die drei
+Testkonten zurücksetzt.
+
+## 2026-12-09: Landing, Impressum und Datenschutzerklärung (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** Logo im Header soll auf die Startseite führen, nicht auf die Übersicht; unten an der
+pastelligen Illustration das unebene Zeug entfernen; die Logos von esprit und HIC als «Trusted by»; die
+Standardseiten mit Impressum, Datenschutz usw. Auf Rückfrage: verantwortlich CS 1 und CS 2, Kontakt über eine neue
+Adresse auf `sanktready.ch`, Seiten englisch; die Logos als Dateien von mir.
+
+**Was zurückkam:**
+- `site-header.tsx`: Das Logo zeigt immer auf `/`.
+- `alpstein.tsx`: Der Pinsel-Filter (Verschiebung) liess die untere Kante der Hügel wackeln, sodass die dunkleren
+  Hügel darunter als Streifen durchschienen. Die vier Formen reichen jetzt links, rechts und unten über das Bild
+  hinaus (flach verlängert, die Kurven bleiben), so wackelt nur ihre obere Kante.
+- Logos unter `frontend/src/assets/trusted/`: esprit als PNG wie geliefert (transparent); HIC als SVG, bei dem
+  der Agent Hintergrund und weisse Teile zu einem Pfad mit `evenodd` zusammengelegt hat, damit Rahmen und
+  Buchstaben durchsichtig sind. Beide einfarbig (`brightness-0`, 60 % Deckkraft).
+- `pages/legal.tsx` mit Impressum und Datenschutzerklärung; die Fakten (Polen, Brevo, Bedrock EU, Zoom, Forward
+  Email, Backups 7 Tage, Logs 30 Tage, Löschen des Kontos) aus Runbook, Threat Model und dem Dialog zum Löschen.
+  Fusszeile mit Links auf allen Seiten ausser dem Call; Link auf die Datenschutzerklärung bei der Registrierung,
+  in einem neuen Tab, damit die eingegebenen Passwörter bleiben.
+- Runbook und Threat Model: `hello@` über Forward Email an CS 1 und CS 2, mit dem Hinweis, dass das Ziel im
+  Gratis-Plan öffentlich im TXT steht (darum gab es bisher keine Weiterleitung).
+
+**Fehler / Debugging:** Der erste Versuch am HIC-SVG verschob das Logo: Nach dem Entfernen des ersten Teilpfads
+stand ein absolutes `M`, und die folgenden Koordinaten galten damit als absolute Linien statt als relative.
+Mit einem `l` nach dem `M` stimmte es; geprüft mit einer Vorschau von `qlmanage`.
+
+**Was ich geprüft habe (vom Agent):** Im Browser (Dev-Server ohne API): Startseite breit und auf dem Handy, untere
+Kante des Bildes, «Trusted by», Impressum, Datenschutzerklärung und die Fusszeile auf der Login-Seite; tsc und
+oxlint ohne neue Warnungen. Nicht angesehen: die Seiten nach dem Login (brauchen die API) und der Link im letzten
+Schritt der Registrierung.
+
+**Nachtrag (gleicher Tag):** «Postadresse die Uni, Dufourstrasse 50; Zustimmung haben wir; hilf mir mit dem
+Eintrag der Mail», danach «Trusted by farbig und über dem Pastellbild im unteren Teil, nicht darunter».
+- Impressum: c/o University of St. Gallen, Dufourstrasse 50, 9000 St. Gallen; Logos «with their consent».
+- «Trusted by» jetzt im Hero über der Wiese, auf Glas wie der Chip «Only with an @student.unisg.ch address»; HIC
+  wieder als Originaldatei. Der Text des Hero hat unten Platz für die Logos, damit sie nie über dem Knopf liegen
+  (geprüft bei 375 × 640: Knopf endet bei 460 px, Logos beginnen bei 518 px).
+- Mail: Der Agent liess die FAQ und den Quellcode von Forward Email lesen (`get-forwarding-addresses.js`): Alle
+  TXT mit `forward-email=` werden zusammengehängt, ein verschlüsselter Wert wird entschlüsselt und gleich gelesen,
+  `hello:a,hello:b` geht an beide. Darum ein eigener, verschlüsselter TXT für `hello@`, der Eintrag von `noreply@`
+  bleibt unberührt, und die Ziele stehen nicht öffentlich im DNS. Runbook und Threat Model angepasst.
+- **Fehler:** Beim Verschieben der Logos fiel das schliessende `</section>` des Hero weg; Vite zeigte den
+  Parse-Fehler, sofort behoben. Die Animation des Hero lief im Browser des Agents in der Handy-Ansicht nicht zu
+  Ende; für die Screenshots mit `getAnimations().finish()` abgeschlossen.
+- Eintrag gesetzt (CS 1, verschlüsselt auf `forwardemail.net/en/encrypt`): Der Agent sah ihn mit `dig` auf den drei
+  Nameservern von Metanet und bei 1.1.1.1, 8.8.8.8 und 9.9.9.9, neben dem unveränderten von `noreply@`; die
+  Testmail von einer dritten Adresse kam bei CS 1 und CS 2 an.
+- «Können wir confirmed reinschreiben, das ist abgeklärt»: Threat Model und Plan sagen jetzt, dass `hello@` über
+  Forward Email in zwei Postfächer bestätigt ist, statt «im nächsten Weekly zu bestätigen».
+
+## 2026-12-09: Review von CS 2 zu #79, Datenschutzerklärung nach dem Code (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** «Kommentar ist da». Lukas hat die Datenschutzerklärung Satz für Satz gegen den Code
+geprüft: vier Aussagen falsch, sechs Dinge fehlen, eine überlange Zeile im Runbook, dazu der Vorschlag, beim
+CV-Upload auf die Datenschutzerklärung zu verlinken.
+
+**Was zurückkam:** Der Agent hat jeden Punkt im Code nachgesehen (`CallJoin.joined_at`, `ended_at`/`ended_by`,
+`_first_name` in `call.py` und `userName` beim Beitritt, `accounts.erase` und `_still_counts`, `delete_account` in
+`profile.py`, `PersonOut` und `PersonCardOut`, `partner_email`, `PendingRegistration` und `delete_expired` im Tick,
+`session_days = 14`, die Kalender-Tabellen, `POINTS_EXPIRY`, die Schlüssel der Rate-Limits). Alle zehn stimmen.
+Geändert: Datenschutzerklärung (Konto, Profil, Sessions, Punkte, Kalender, Videocall, technische Daten, Cookie,
+Löschen), der Satz zu Zoom im Runbook (NFR-5), die Zeile im Runbook umbrochen, ein Link beim CV-Upload. Derselbe
+Fehler stand auch im Dialog zum Löschen des Kontos («the ratings you received are deleted», Punkte nur «while they
+count»); dort ebenfalls korrigiert, wie die Regel «alle Befunde im PR selbst».
+
+**Was ich geprüft habe (vom Agent):** tsc und oxlint ohne neue Warnungen; im Browser die Datenschutzerklärung und
+der Link beim CV-Upload (Schritt 1 der Registrierung). Nicht angesehen: der Dialog zum Löschen (braucht ein Konto).
+
+## 2026-12-09: Re-Review von CS 2 zu #79, Logos verlinkt (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** «Re-Review ist da. Mach noch Verlinkung zu den Websites bei HIC und esprit Logos», mit
+`https://espritsg.ch/` und `https://investment-club.ch/`.
+
+**Was zurückkam:** Lukas hat approved, mit zwei Kleinigkeiten und der Bitte, den Dialog zum Löschen mit einem
+Testkonto anzusehen. Der Agent hat beide Punkte im Code bestätigt (`RateCount` zählt pro Stunde,
+`app/models/limits.py`; Punkte auf 0 nach dem Ende einer Sperre, FR-30 in `domain/ratings_blacklist.py`) und im
+PR behoben, dazu den Verweis «Review von CS 2 zu #79» im Runbook in Klammern ans Satzende. Die Logos sind jetzt
+Links in einem neuen Tab (`rel="noopener noreferrer"`), mit Fokusring und leichtem Hover.
+
+**Was ich geprüft habe (vom Agent):** tsc und oxlint ohne neue Warnungen. Im Browser mit API und lokaler
+Datenbank: `href`, `target` und `rel` der zwei Links; auf der Profilseite den Dialog zum Löschen geöffnet (die
+korrigierten Sätze stehen da) und mit «Keep my account» geschlossen, nichts gelöscht; die Fusszeile steht auch
+auf den Seiten nach dem Login.

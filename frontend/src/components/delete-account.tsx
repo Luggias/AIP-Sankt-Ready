@@ -40,7 +40,8 @@ export function DeleteAccount() {
         Delete account
       </h2>
       <p className="text-sm text-muted-foreground">
-        Your profile, calendars, the files you added and the ratings you received are deleted, and your coming sessions are cancelled.
+        Your profile, calendars, the files you added and the scores and feedback you received are deleted, and your coming
+        sessions are cancelled.
       </p>
       <Button variant="destructive" onClick={() => change(true)}>
         <Trash2 aria-hidden />
@@ -58,13 +59,18 @@ export function DeleteAccount() {
                     Your coming sessions are cancelled, and your partners get an e-mail. Less than 24 hours before a
                     session, this gives a blacklist point as usual.
                   </li>
-                  <li>Your profile, free slots, calendars, the files you added to sessions and the ratings you received are deleted.</li>
+                  <li>Your profile, free slots, calendars and the files you added to sessions are deleted.</li>
+                  <li>
+                    The scores and feedback of the ratings you received are deleted; that a rating was given, and a
+                    no-show report, stay.
+                  </li>
                   <li>
                     Past sessions and the ratings you gave stay for your partners, shown as “Deleted account”.
                   </li>
                   <li>
-                    Blacklist points stay with your address while they count. If you sign up again with it, they come
-                    back, and so does a suspension.
+                    Blacklist points stay with your address while they count, and until 7 days after your last
+                    session, when a no-show can still be reported. If you sign up again with it, they come back, and so
+                    does a suspension.
                   </li>
                   <li>Backups of the database are kept for 7 days.</li>
                 </ul>

@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query"
 import { useRef, useState } from "react"
+import { Link } from "react-router"
 
 import { FileDrop } from "@/components/file-drop"
 import { FormError } from "@/components/form"
@@ -129,9 +130,14 @@ export function CvUpload({
         }
       />
 
+      {/* where the data is collected (FADP; review of #79 by CS 2); a new tab keeps the form as it is */}
       <p className="text-sm text-muted-foreground">
         To suggest values, the PDF is sent to Claude on Amazon Bedrock (AWS), processed only in the EU, and
-        then discarded. If you prefer not to, fill in your profile yourself.
+        then discarded. If you prefer not to, fill in your profile yourself. More in the{" "}
+        <Link to="/privacy" target="_blank" className="text-foreground underline underline-offset-4">
+          privacy policy
+        </Link>
+        .
       </p>
 
       <FormError>{localError ?? (upload.isError ? errorMessage(upload.error) : notice)}</FormError>

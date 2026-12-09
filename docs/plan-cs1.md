@@ -171,7 +171,10 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] **Re-Review CS 2 zu #62 (07.12.2026), alle Punkte im PR:** Wird die Session vor 15 Minuten nach Beginn beendet, kann niemand einen No-Show melden; einzige Ausnahme ist der Videocall, bei dem nur die andere Person ein Token hat (Entscheid CS 2; die Fassung der ersten Runde traf die ehrliche Person vor Ort oder mit eigenem Link), Dialog «Ending now means neither of you can report a no-show»; die Mail zu einer Änderung zitiert Fokus und Vorbereitung nicht mehr (ein Link darin wäre klickbar gewesen) und sagt, wenn sie die offene Änderung der anderen Person ersetzt; die Vorschau des Calls holt kein Token mehr (`call-check`), erst «Join»; kein Deadlock mehr zwischen Token und angenommener Verschiebung (Token sperrt zuerst die Person, `lock_student` mit `FOR NO KEY UPDATE`); das Formular zeigt «Accept this change», wenn es genau die offene Änderung der anderen Person enthält
 - [x] **Approval CS 2 zu #62 (07.12.2026), auch die Kleinigkeiten im PR:** Ablehnen oder Zurückziehen einer Änderung, die nicht mehr offen ist (angenommen, zurückgezogen, verfallen), gibt 409 `CHANGE_GONE` wie das Annehmen; die Seite sagt dann, warum die Karte verschwand (`onGone`, das galt auch fürs Annehmen); Migration `8c4f1a7e2d63` hängt nach #68 an `c5f2a9e7d3b1`
 - [x] **#57 nach #63, `moved_at`** (Branch `cs1/moved-at`, #72): Die App speichert beim Annehmen einer neuen Zeit `bookings.moved_at` (Migration `f872c9fc5616`, nach #71 an `d8b2e6f4a1c9`) und gibt es an BWL 2s Regeln weiter (Tick, Bewertung, `can_move`); die Frist der Seiten (`rules.setup_deadline`) rechnet wie BWL 2 ab dem späteren von Buchung und Verschiebung. Die Platzhalter für BWL 2s vier Regeln in `app/services/rules.py` sind entfernt, die 24 h von FR-10 sind BWL 2s Konstante. Die Frage an CS 2, ob FR-9 auch ab `moved_at` rechnen soll, ist in der Review beantwortet: nein. Die Erinnerung bringt Ort, Link und Text der anderen Person, die der Mail zur neuen Zeit fehlen.
-- [ ] **Offen aus #54:** die Frage von BWL 2 in #57 zu Verschiebungen unter 36 h beantworten (in der App: keine Erinnerung und keine Frist von FR-12, `docs/calendar.md`)
+- [x] **Aus #54, Verschiebungen kurz vor Beginn** (erledigt, nachgeführt 09.12.2026): Die Frage in #57 beantwortete BWL 2 am 03.12.2026: Eine Session, die auf weniger als 24 h vor dem neuen Beginn verschoben wird, hat wie eine kurzfristige Buchung keine Frist von FR-12. Gebaut in #63 (`setup_status` ab `moved_at`) und #72 (die App speichert `moved_at`). In der App kommt schon unter 36 h vor dem neuen Beginn keine Erinnerung und keine Frist mehr, wie bei einer Buchung in dieser Zeit (`docs/calendar.md`, Mail-Limits)
+- [x] **#54, Feedback von Lukas** (#77, PR von CS 2, Review und Entscheide CS 1, 09.12.2026): Die Übersicht zeigt den offenen Vorschlag beiden, mit Chip; eine Ablehnung schickt der vorschlagenden Person eine Mail, mit eigenem Limit pro Paar (`decline_mails_by_pair`, gezählt bei der vorschlagenden Person), damit sie keine Kalender-Mails verdrängt; derselbe Vorschlag nochmals ändert nichts (keine Mail, keine neue Version). Dazu die Kalender-Seite mit Status-Karten und Wochenansicht
+- [x] **#76, Call 15 statt 10 Minuten vor Beginn** (Branch `cs1/call-opens-15`, PR #78, 09.12.2026): `video_call.OPENS_MINUTES`; Meldung 409 und Erinnerung von FR-9 nehmen die Zahl von dort, Grenztest bei genau 15 Minuten und 1 s davor. Die No-Show-Regel bleibt
+- [x] **Durchgang nach dem Merge von #75, #77 und #78** (09.12.2026, lokal mit den Testkonten aus `scripts/seed_local.py`, danach live): Partnerkarte nur bei kommenden Sessions, beim Bewerten nur der Name; Profil gesperrt mit Fokus nach «Edit profile»; Dialog beim Slot und beim Kalender mit Fokus zurück; Vorschlag zum Absagen in Übersicht und Session-Seite, Ablehnung mit Mail; Wochenansicht und «Not read for a day»; «Join» ab 15 Minuten vorher. Live: Seite, `/api/health` und `/api/health/db` ok, Revision `28d59a4` ohne Fehler im Log. Keine Befunde
 
 ## 5. Design: angelehnt an duna.com
 
@@ -192,6 +195,32 @@ KI-Assistent (Teil von CS 2), mit [libraries.dev](https://libraries.dev/):
 - `thinking-orbs`: `<ThinkingOrb state="searching" />`, während das LLM den CV ausliest
 - `voice-glow`: `VoiceBeam` und `useMicrophone` für einen späteren Voice-Assistenten
 - CS 1 hält dafür nur Platz im Onboarding-Layout frei.
+
+Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback CS 1):
+- [x] Das Logo im Header führt immer auf die Startseite, auch eingeloggt (vorher auf die Übersicht)
+- [x] Hero: Die gemalten Hügel reichen über den Rand des Bildes hinaus, so wackelt nur noch ihre obere Kante; unten
+  zeigten sich vorher dunkle, ausgefranste Streifen
+- [x] «Trusted by» unter dem Hero mit den Logos von esprit St. Gallen und HIC (Dateien und Zustimmung beider
+  Organisationen über CS 1), einfarbig gedämpft
+- [x] Impressum (`/imprint`) und Datenschutzerklärung (`/privacy`), englisch wie die App, verantwortlich CS 1 und
+  CS 2, Postadresse c/o Universität St. Gallen, Dufourstrasse 50 (Entscheid CS 1); Fakten aus Runbook (NFR-5), Threat Model und ADRs. Die Fusszeile mit den Links steht jetzt auf jeder
+  Seite ausser dem Call; die Registrierung verlinkt die Datenschutzerklärung
+- [x] «Trusted by» auf Wunsch von CS 1 doch farbig und auf dem unteren Teil des Hero, auf Glas wie der Chip darüber
+- [x] Kontaktadresse `hello@sanktready.ch` bei Forward Email eingerichtet (eigener, verschlüsselter TXT, Runbook
+  «Eigene Domain», 9.12.2026): Testmail kam bei CS 1 und CS 2 an
+- [x] Bestätigt (abgeklärt, CS 1, 9.12.2026): `hello@` über Forward Email (USA) in zwei Postfächer (Threat Model,
+  Restrisiken)
+- [x] **Review von CS 2 zu #79** (9.12.2026): Datenschutzerklärung Satz für Satz gegen den Code korrigiert und
+  ergänzt: Videocall (erster Beitritt, Vorname an Zoom), früheres Ende, erhaltene Bewertungen beim Löschen nur
+  geleert, Hash der Adresse auch 7 Tage nach der letzten Session, Punkt beim Löschen, kleinere Karte nach der
+  Session, HSG-Adresse für den Partner, GPA und Semester für alle, Anzahl Bewertungen, «Other», offene
+  Registrierung, Reset-Links, Cookie 14 Tage, Kalender (Name, Fehler, Wochenfenster, eigener Feed), Verfall der
+  Punkte, No-Show-Meldungen, Mail bei Sperre, Rate-Limits. Dazu der Dialog zum Löschen, der Satz zu Zoom im
+  Runbook und ein Link auf die Datenschutzerklärung beim CV-Upload
+- [x] **Re-Review von CS 2 zu #79** (Approval, 9.12.2026): die zwei Kleinigkeiten im PR (Totals pro Stunde statt pro
+  Tag; Punkte auch nach dem Ende einer Sperre auf 0; Verweis im Runbook in Klammern); Dialog zum Löschen mit dem
+  lokalen Testkonto angesehen. Dazu die Logos verlinkt: esprit auf `espritsg.ch`, HIC auf `investment-club.ch`,
+  neuer Tab (Wunsch CS 1)
 
 ## 6. Hosting
 
@@ -280,11 +309,11 @@ Beschlossen in Session 2 (24.11.2026, Protokoll `docs/session-2-decisions.md`):
 - ~~Sperrdauer~~: 120 Tage
 - ~~Bachelor-Abkürzungen~~: bestätigt
 
-Offen (Stand 25.11.2026):
-- **Sperre in der App** (FR-28 bis FR-30, Branch `cs1/suspension`, 29.11.2026): `rules.suspended_students(db, now)` rechnet mit `status()` aus #12 auf den gespeicherten Punkten; gesperrte Personen können nicht buchen, nicht veröffentlichen und werden nicht gefunden. Gegenseitige No-Shows nach Option D, sobald Paket G Bewertungen speichert. **FR-29:** Der Tick-Job storniert die künftigen Buchungen einer gesperrten Person (`CancelReason.SUSPENSION`, keine Punkte), zieht ihre Slots zurück und schreibt beiden: der gesperrten Person mit dem Enddatum, der anderen ohne Grund («can no longer take part»). Die Absage im Kalender kommt mit #14 dazu (29.11.2026). **Offen:** die Mail «Sperre aufgehoben» macht CS 2 in Paket G.
-- **Tier-Einteilung der Firmen** (`domain/firms.py`): BWL 1 prüft noch.
-- **Format pro Slot und FR-12-Frist:** in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
-- **Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.
+Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
+- ~~**Sperre in der App**~~ (erledigt; die Mail «Sperre aufgehoben» gibt es, `tests/api/test_suspension_lifted.py`) (FR-28 bis FR-30, Branch `cs1/suspension`, 29.11.2026): `rules.suspended_students(db, now)` rechnet mit `status()` aus #12 auf den gespeicherten Punkten; gesperrte Personen können nicht buchen, nicht veröffentlichen und werden nicht gefunden. Gegenseitige No-Shows nach Option D, sobald Paket G Bewertungen speichert. **FR-29:** Der Tick-Job storniert die künftigen Buchungen einer gesperrten Person (`CancelReason.SUSPENSION`, keine Punkte), zieht ihre Slots zurück und schreibt beiden: der gesperrten Person mit dem Enddatum, der anderen ohne Grund («can no longer take part»). Die Absage im Kalender kommt mit #14 dazu (29.11.2026). **Offen:** die Mail «Sperre aufgehoben» macht CS 2 in Paket G.
+- **Tier-Einteilung der Firmen** (`domain/firms.py`): BWL 1 prüft noch (Stand 09.12.2026: im Code weiter als Annahme markiert).
+- ~~**Format pro Slot und FR-12-Frist:**~~ (erledigt mit #7, #1 und #11, gemergt 25. und 29.11.2026) in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
+- ~~**Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.~~ Erledigt: Secret `aws-bedrock-token` in der Container App (`AWS_BEARER_TOKEN_BEDROCK`).
 - **Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.
 - **Videocall (ADR-0006):** Zooms DPA ablegen und die Zertifizierung unter dem Data Privacy Framework prüfen; Zählung der Minuten im Zoom-Dashboard nachsehen; nach dem Deploy ein Call länger als 30 Minuten auf `sanktready.ch`.
 - ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:

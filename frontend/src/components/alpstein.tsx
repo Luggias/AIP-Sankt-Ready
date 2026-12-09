@@ -3,7 +3,9 @@ import type { CSSProperties } from "react"
 /**
  * Painted-style panorama of the Alpstein with the Säntis (and its antenna) at dusk,
  * as seen from St. Gallen. Pure SVG: no image file, no licence question, scales to any width.
- * Edges get a slight brush wobble (displacement) and the whole picture a paper grain.
+ * Edges get a slight brush wobble (displacement) and the whole picture a paper grain. The brushed shapes
+ * reach past the picture at the sides and the bottom, so only their top edge wobbles: at the bottom edge
+ * the wobble let the darker hills show through as ragged streaks (feedback CS 1, 9.12.2026).
  */
 export function Alpstein({ className }: { className?: string }) {
   const rise = (delay: number, distance = 28) =>
@@ -65,7 +67,7 @@ export function Alpstein({ className }: { className?: string }) {
         <path
           filter="url(#brush)"
           fill="url(#far)"
-          d="M0,660 C60,655 110,648 160,640 C280,620 360,590 460,600 C540,608 590,570 660,550 C720,532 760,560 810,540 L880,500 L930,515 L980,460 L1020,438 L1040,416 L1060,440 L1100,470 L1135,455 L1170,446 L1205,480 L1250,492 L1300,530 L1360,540 L1440,585 L1440,900 L0,900 Z"
+          d="M-60,660 L0,660 C60,655 110,648 160,640 C280,620 360,590 460,600 C540,608 590,570 660,550 C720,532 760,560 810,540 L880,500 L930,515 L980,460 L1020,438 L1040,416 L1060,440 L1100,470 L1135,455 L1170,446 L1205,480 L1250,492 L1300,530 L1360,540 L1440,585 L1500,585 L1500,960 L-60,960 Z"
         />
         {/* Säntis transmitter tower and summit building */}
         <path d="M1036.5,418 L1038.5,382 L1041.5,382 L1043.5,418 Z" fill="#8a7eab" />
@@ -79,21 +81,21 @@ export function Alpstein({ className }: { className?: string }) {
         style={rise(140)}
         filter="url(#brush)"
         fill="#8e89ad"
-        d="M0,670 C140,630 260,655 360,640 C470,623 540,670 660,660 C780,650 840,615 960,630 C1080,645 1160,610 1280,625 C1360,635 1400,645 1440,640 L1440,900 L0,900 Z"
+        d="M-60,670 L0,670 C140,630 260,655 360,640 C470,623 540,670 660,660 C780,650 840,615 960,630 C1080,645 1160,610 1280,625 C1360,635 1400,645 1440,640 L1500,640 L1500,960 L-60,960 Z"
       />
       <path
         className="ridge"
         style={rise(280)}
         filter="url(#brush)"
         fill="#8f9c7b"
-        d="M0,730 C160,680 300,705 420,690 C560,672 640,730 800,720 C940,710 1040,670 1180,685 C1300,698 1380,680 1440,690 L1440,900 L0,900 Z"
+        d="M-60,730 L0,730 C160,680 300,705 420,690 C560,672 640,730 800,720 C940,710 1040,670 1180,685 C1300,698 1380,680 1440,690 L1500,690 L1500,960 L-60,960 Z"
       />
       <path
         className="ridge"
         style={rise(420, 36)}
         filter="url(#brush)"
         fill="url(#meadow)"
-        d="M0,775 C220,735 420,760 640,750 C860,740 1060,715 1260,733 C1340,741 1400,750 1440,753 L1440,900 L0,900 Z"
+        d="M-60,775 L0,775 C220,735 420,760 640,750 C860,740 1060,715 1260,733 C1340,741 1400,750 1440,753 L1500,753 L1500,960 L-60,960 Z"
       />
 
       <rect width="1440" height="900" filter="url(#grain)" opacity="0.16" />

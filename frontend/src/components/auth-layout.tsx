@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 
 import { Alpstein } from "@/components/alpstein"
+import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 
 /**
@@ -32,6 +33,7 @@ export function AuthLayout({
           <Alpstein className="absolute inset-0 size-full" />
         </div>
       </main>
+      <SiteFooter />
     </div>
   )
 }
