@@ -1510,7 +1510,11 @@ kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vors
 - Die base64-Schlüssel in Node nachgerechnet, wie das SDK sie bildet (CryptoJS, Standard-base64).
 - Im eingebauten Browser gegen ein nachgebautes Backend getestet (ohne Zoom): ohne Verbindung, 429 und 502
   bleibt die Vorschau mit «Try again», 409 führt zur Fehlerseite, 401 zum Login, und alle Schlüssel sind
-  danach weg, fremde bleiben. Nicht mit echtem Call geprüft.
+  danach weg, fremde bleiben.
+- Danach selbst in Chrome mit echtem Call und echten Geräten getestet (05.12.2026, `main` nach #47): zwei
+  Tokens pro Beitritt; `zoom-storage-<mid>` nach Neuladen im Call vorhanden und nach dem Abmelden weg, ebenso
+  alle Schlüssel im `localStorage` oben; «Join» nach Abmelden in einem zweiten Tab führt zum Login, «Join»
+  offline zu «Try again». Alles wie erwartet.
 - oxlint und TypeScript sauber.
 
 **Fehler / Debugging:** Der neue Prop hiess zuerst `problem` und überdeckte in der Vorschau eine Funktion
