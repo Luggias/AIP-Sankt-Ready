@@ -406,7 +406,7 @@ Gesetzt von CS 1 am 28.11.2026; wirksam ab dem Deploy dieses Branches.
 Framework zertifiziert ist (wie beim Brevo-DPA); nachsehen, ob Zoom die Minuten pro Person zählt.
 
 **Wie es läuft:**
-- Ab 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
+- Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
   ein Token bei `POST /api/bookings/<id>/call-token` (`app/api/call.py`). Nur die zwei Teilnehmenden einer
   aktiven Buchung, nicht gesperrt (FR-28), Besitzerin des Slots als Host.
 - Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen.

@@ -402,7 +402,7 @@ class BookingOut(BaseModel):
     languages: list[str] = Field(default_factory=list)
     online: bool  # from the setup once there is one, otherwise from the slot
     # ADR-0006: the setup is the video call in Sankt Ready; the overview shows "Join" between
-    # call_opens_at and call_closes_at (10 minutes before the start until 30 after the end, or
+    # call_opens_at and call_closes_at (15 minutes before the start until 30 after the end, or
     # until one of the two ended the session, #54)
     video_call: bool = False
     call_available: bool = False  # and this student can join it (api/setup.can_join_calls)

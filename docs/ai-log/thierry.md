@@ -3181,3 +3181,24 @@ Antwort auf die Frage zu FR-9: so lassen. Regel: alle Review-Punkte im PR, auch 
   CS 2 (der Mail zur neuen Zeit fehlen Ort, Link und Text der anderen Person, die Erinnerung bringt sie).
 
 **Was ich geprüft habe (vom Agent):** der geänderte Test und ruff; der ganze Hook beim Commit.
+
+## 2026-12-08: Videocall öffnet 15 statt 10 Minuten vor Beginn (#76, Branch `cs1/call-opens-15`)
+
+**Prompt (gekürzt):** «fix issue 76 on new branch». Issue #76 von Aurel: Der Call soll 15 Minuten vor Beginn
+öffnen, damit Zeit bleibt, Kamera und Mikrofon zu testen; das Ende bleibt 30 Minuten nach dem geplanten Ende.
+Grenztests bei genau 15 Minuten und 1 Sekunde davor.
+
+**Was zurückkam:**
+- `video_call.OPENS_MINUTES = 15`, `OPENS_BEFORE` daraus. Die Meldung 409 in `app/api/call.py` und der Satz in
+  der Erinnerung (FR-9, `email.py`) nehmen die Zahl von dort, damit Text und Fenster nicht mehr auseinanderlaufen.
+  `call_opens_at` in Übersicht und Session-Seite kommt aus demselben `window`, also zeigt auch «Join» ab 15.
+- Neuer Test `test_76_the_call_opens_exactly_15_minutes_before_the_start`: Uhr der Route auf genau 15 min vor dem
+  Beginn (Token) und 1 s davor (409 mit «15 minutes»). Die bestehenden Grenztests auf 16/15 Minuten, die
+  erwarteten Texte in `test_call.py`, `test_session_reminder.py` und `test_nfr3_concurrency.py` auf 15.
+- Kommentare im Frontend und der Satz im Setup («from 15 minutes before the start»); ADR-0006, Runbook,
+  Testplan (22 Tests) und `plan-cs1.md` mit Verweis auf #76.
+- Nicht geändert: die No-Show-Regel. `joined_in_time` prüft nur, ob der Beitritt vor Beginn + 15 Minuten lag,
+  ein früherer Beitritt zählt weiter als rechtzeitig.
+
+**Was ich geprüft habe (vom Agent):** Gegenprobe mit `OPENS_MINUTES = 10`: der neue Test, die Grenztests und
+der Test der Übersicht rot; mit 15 grün. Dazu die ganze Suite, ruff, tsc und oxlint über den Hook beim Commit.

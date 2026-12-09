@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app.api import call
 from app.config import get_settings
 from app.main import app
 from app.services import rate_limit, rules, video_call
@@ -156,8 +157,8 @@ def test_the_notice_on_zoom_is_accepted_once(session, db: Session):
 
 @pytest.mark.parametrize(
     ("minutes", "expected"),
-    [(11, 409), (10, 200), (-60 - 29, 200), (-60 - 31, 409)],
-    ids=["too early", "10 min before", "29 min after the end", "31 min after the end"],
+    [(16, 409), (15, 200), (-60 - 29, 200), (-60 - 31, 409)],
+    ids=["too early", "15 min before", "29 min after the end", "31 min after the end"],
 )
 def test_tokens_only_around_the_session(session, db: Session, minutes, expected):
     anna, _, booking = session
@@ -169,7 +170,26 @@ def test_tokens_only_around_the_session(session, db: Session, minutes, expected)
     assert response.status_code == expected, response.text
     setup = anna.get(setup_url(booking)).json()
     opens = datetime.fromisoformat(setup["call_opens_at"])
-    assert datetime.fromisoformat(setup["start"]) - opens == timedelta(minutes=10)
+    assert datetime.fromisoformat(setup["start"]) - opens == timedelta(minutes=15)  # #76
+
+
+def test_76_the_call_opens_exactly_15_minutes_before_the_start(
+    session, db: Session, monkeypatch: pytest.MonkeyPatch
+):
+    """#76: the call opens 15 minutes before the start (was 10), so there is time to test camera
+    and microphone. A token from exactly then; a second earlier 409, the message saying 15."""
+    anna, _, booking = session
+    anna.put(setup_url(booking), json=CALL)
+    starts_in(db, booking, 60)
+    start = db.get(m.Slot, db.get(m.Booking, booking).slot_id).start
+    monkeypatch.setattr(call, "utcnow", lambda: start - timedelta(minutes=15, seconds=1))
+    early = anna.post(token_url(booking), json={"accept_notice": True})
+    assert (early.status_code, early.json()["detail"]) == (
+        409,
+        "The call opens 15 minutes before the start.",
+    )
+    monkeypatch.setattr(call, "utcnow", lambda: start - timedelta(minutes=15))
+    assert anna.post(token_url(booking), json={"accept_notice": True}).status_code == 200
 
 
 def test_no_token_for_other_students_cancelled_sessions_or_links(
@@ -233,8 +253,8 @@ def test_the_preview_is_checked_like_the_token_but_is_no_join(session, db: Sessi
     session and no join kept. The token comes on "Join"."""
     anna, ben, booking = session
     anna.put(setup_url(booking), json=CALL)
-    starts_in(db, booking, 11)
-    too_early = (409, "The call opens 10 minutes before the start.")
+    starts_in(db, booking, 16)
+    too_early = (409, "The call opens 15 minutes before the start.")
     assert answers(anna, booking, {"accept_notice": True}) == [too_early] * 2
     starts_in(db, booking, 5)
     notice = (409, "Read and accept the notice on Zoom first.")
@@ -258,7 +278,7 @@ def test_the_preview_is_checked_like_the_token_but_is_no_join(session, db: Sessi
 
 def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):
     """The overview shows "Join" while the call is open, so it gets the same window as the session
-    page (10 minutes before the start until 30 minutes after the end)."""
+    page (15 minutes before the start until 30 minutes after the end)."""
     anna, _, booking = session
     entry = anna.get("/api/overview").json()["upcoming"][0]
     assert entry["video_call"] is False  # nothing agreed yet: no call
@@ -266,7 +286,7 @@ def test_the_overview_knows_the_call_and_when_it_opens(session, db: Session):
     entry = anna.get("/api/overview").json()["upcoming"][0]
     start = datetime.fromisoformat(entry["start"])
     assert entry["video_call"] is True
-    assert datetime.fromisoformat(entry["call_opens_at"]) == start - timedelta(minutes=10)
+    assert datetime.fromisoformat(entry["call_opens_at"]) == start - timedelta(minutes=15)
     end = start + timedelta(minutes=entry["duration_minutes"] + 30)
     assert datetime.fromisoformat(entry["call_closes_at"]) == end
     in_person = CALL | {"online": False, "video_call": False, "location": "Room 1"}

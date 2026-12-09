@@ -1,5 +1,5 @@
 /**
- * ADR-0006: joining the video call of a session. The call opens 10 minutes before the start and
+ * ADR-0006: joining the video call of a session. The call opens 15 minutes before the start (#76) and
  * closes 30 minutes after the planned end; the server checks the same times (app/api/call.py).
  * While it is open, the join button is the most important thing on the overview and the session
  * page, so it comes first there, large and in the brand colour.

@@ -18,7 +18,9 @@ GEO_REGIONS = "DE,NL"
 # The shortest validity Zoom accepts. A token cannot be revoked: after a cancellation, whoever
 # fetched one just before can still join for this long (ADR-0006, "Storno während eines Calls").
 TOKEN_LIFETIME = timedelta(minutes=30)
-OPENS_BEFORE = timedelta(minutes=10)  # the call opens 10 minutes before the start
+# The call opens 15 minutes before the start, to test camera and microphone in time (#76, was 10).
+OPENS_MINUTES = 15
+OPENS_BEFORE = timedelta(minutes=OPENS_MINUTES)
 CLOSES_AFTER = timedelta(minutes=30)  # and gives no new tokens 30 minutes after the planned end
 HOST, PARTICIPANT = 1, 0
 

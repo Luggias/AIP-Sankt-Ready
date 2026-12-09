@@ -667,7 +667,7 @@ def test_a12_a_token_that_waits_for_a_move_sees_the_new_start(
         thread.start()
     for thread in threads:
         thread.join(timeout=60)
-    opens_later = (409, "The call opens 10 minutes before the start.")
+    opens_later = (409, "The call opens 15 minutes before the start.")
     assert results == {"move": 200, "token": opens_later}, results
     with Session(engine) as db:
         assert db.scalar(select(m.CallJoin).where(m.CallJoin.booking_id == booking_id)) is None

@@ -83,7 +83,7 @@ weil das UI Toolkit sein eigenes React 18 und globale Styles mitbringt; so bleib
 fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
 
 **Ablauf**
-1. Ab 10 Minuten vor Beginn zeigt die Session-Seite den Knopf «Join the call», wenn im Setup «Online» und
+1. Ab 15 Minuten vor Beginn (seit #76, vorher 10) zeigt die Session-Seite den Knopf «Join the call», wenn im Setup «Online» und
    «Video call in Sankt Ready» gewählt ist. Daneben bleibt alles wie heute: ein eingefügter Teams-, Zoom- oder
    Meet-Link, der Teams-Knopf aus PR #16 oder ein Ort.
    Vor dem ersten Beitritt zeigt die Seite einmal einen Hinweis, was an Zoom geht, mit dem Teams-Link als
@@ -92,7 +92,7 @@ fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
 3. Das Backend prüft:
    - Nur die zwei Teilnehmenden einer aktiven Buchung bekommen ein Token.
    - Keine der beiden Personen ist gesperrt (FR-28).
-   - Nur von 10 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende.
+   - Nur von 15 Minuten vor Beginn bis 30 Minuten nach dem geplanten Ende.
    - Höchstens 60 Tokens pro Person und Stunde (zweite Review von #34 durch CS 2).
    - **Nicht** geprüft wird, ob beide dem Setup zugestimmt haben (FR-12), mit Absicht (Review PR #23 durch
      CS 2): Zustimmen geht nur bis zum Beginn. Würde der Call darauf warten, sperrte eine Änderung kurz vor
@@ -113,7 +113,7 @@ fern, und die 6 MB Code lädt nur, wer dem Call beitritt.
 **Storno während eines Calls:** Ein ausgestelltes Token lässt sich nicht zurückziehen. Wer kurz vor dem
 Storno ein Token geholt hat, kann damit höchstens 30 Minuten lang der Session beitreten; einen laufenden Call
 beendet das Storno nicht. Danach stellt das Backend keine Tokens mehr aus. Das nehmen wir in Kauf: Der Raum ist
-nur den beiden bekannt, und ein Token gibt es frühestens 10 Minuten vor Beginn.
+nur den beiden bekannt, und ein Token gibt es frühestens 15 Minuten vor Beginn.
 
 **Was wir bewusst weglassen:** keine Aufzeichnung, keine Transkription, kein Speichern von Chat oder Inhalten
 bei uns. Gespeichert wird bei uns nur der Name der Session und, wann jemand den Hinweis zu Zoom bestätigt hat.
@@ -160,7 +160,7 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 **Rückmeldung CS 1 nach eigenem Test (30.11.2026), umgesetzt:**
 - **Vorauswahl:** «Online» heisst bei einem neuen Setup jetzt «Video call in Sankt Ready», nicht «Meeting link».
   Wer von «In person» zurück auf «Online» wechselt und noch keinen Link hat, landet wieder beim Call.
-- **Join gut sichtbar:** Ab 10 Minuten vor Beginn steht zuoberst auf der Übersicht und auf der Session-Seite
+- **Join gut sichtbar:** Ab 15 Minuten vor Beginn (#76) steht zuoberst auf der Übersicht und auf der Session-Seite
   ein farbiger Block «Your call with <Vorname> is open» mit grossem «Join the call»
   (`src/components/join-call.tsx`), dazu ein Knopf im Eintrag der Übersicht. Die Übersicht bekommt dafür
   `video_call`, `call_opens_at` und `call_closes_at` pro Session (Test in `tests/api/test_call.py`).
@@ -406,7 +406,7 @@ Der Call ist kein neues FR, sondern eine **Erweiterung von FR-11**. Im Report ko
 Abschnitt mit den Entscheiden und Erweiterungen der Gruppe, nicht als Änderung einer bestehenden Anforderung.
 
 > **FR-11, extension (in-app video call):** For online sessions, students can also choose "Video call in
-> Sankt Ready". From 10 minutes before the start, both participants can join the call directly on the session
+> Sankt Ready". From 15 minutes before the start, both participants can join the call directly on the session
 > page, without creating a meeting elsewhere. The call uses the Zoom Video SDK; nothing is recorded or stored by
 > Sankt Ready. The existing options remain: a location, any meeting link, or the button that pre-fills a new
 > Teams meeting. The Teams link is also the fallback if the video call is unavailable.
