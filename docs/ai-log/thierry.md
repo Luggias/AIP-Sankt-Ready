@@ -3365,3 +3365,8 @@ Domain, bei 1.1.1.1 und 8.8.8.8 nachgesehen. Im selben Quelltext fiel ihm der He
 Brevo auf. Laut Hilfe von Brevo ist er ausser im Enterprise-Plan Pflicht, und eine Abmeldung sperrt die Person
 für alle Transaktions-Mails. Die Sperrliste war leer (API, nur Anzahl). Als Risiko mit Prüfung und Freigabe ins
 Runbook eingetragen.
+
+**Nachtrag Bewertungen in der Profilkarte:** Wunsch von CS 1, die Durchschnitte auf der Karte visueller, aber klein
+und unten zu zeigen. Der Agent ersetzte dort die Textzeile durch drei dünne Balken von 0 bis 5 mit der Zahl daneben
+und der Anzahl Bewertungen darüber, unter dem LinkedIn-Link (`person-card.tsx`, `ScoreBars`). Anderswo bleibt die
+Textzeile (`ScoreLine`). Lokal mit drei Testbewertungen für die Seed-Person Anna im Browser angesehen.
