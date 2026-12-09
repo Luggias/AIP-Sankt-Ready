@@ -3336,3 +3336,9 @@ Frage zum DPA klärt. Der Agent hat festgehalten, dass UTM etwas anderes ist als
 Klicks, und im Code nachgesehen: Die App schickt nur Text, also kein Zählpixel; ob Brevo Links umschreibt, zeigt
 der Quelltext einer Mail. Das Privacy Statement (im Browser gelesen) gilt auch für das Video SDK, nennt aber
 weder das DPA noch das SDK; die Frage bleibt offen.
+
+**Korrektur am selben Tag:** Die Annahme «nur Text, also kein Pixel» war falsch. CS 1 sah im Quelltext einer Mail
+`Content-Type: text/html` und Links direkt auf `sanktready.ch`. Der Agent hat darauf die Zahlen von Brevo gelesen
+(`aggregatedReport`, nur Summen, ohne Adressen): 175 Öffnungen bei 139 Mails, 0 Klicks. Brevo zählt also
+Öffnungen. Den Weg zum Abschalten (Einwilligung pro Kontakt, Unbekannte nicht tracken) hat er in der Hilfe von
+Brevo gelesen und im Runbook eingetragen; schalten muss CS 1 im Konto.

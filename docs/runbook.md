@@ -38,12 +38,18 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     Betreff, Zeit, eine Vorschau des Inhalts (in den Einstellungen abschaltbar) und, mit Pixel und umgeschriebenen
     Links, Öffnungen und Klicks mit der IP-Adresse. Für die Fristen sind laut DPA wir zuständig (4.3); eine Frist
     für die Logs nennt es nicht.
-  - **Tracking (Stand 9.12.2026):** Das UTM-Tracking in Brevo ist aus (CS 1); es hängt nur Parameter an Links für
-    die Statistik der Zielseite an. Öffnungen kann Brevo bei uns nicht zählen: Die App schickt nur Text
-    (`textContent` in `app/services/email.py`, kein HTML), und ein Zählpixel braucht HTML. **Offen (CS 1):** im
-    Quelltext einer Mail der App nachsehen, ob sie nur `text/plain` ist und ob die Links direkt auf
-    `sanktready.ch` zeigen (sonst schreibt Brevo sie für das Zählen von Klicks um); dazu im Brevo-Konto die
-    Vorschau in den Logs ausschalten. Wenn Brevo Klicks zählt: abschalten oder in die Datenschutzerklärung.
+  - **Tracking (Stand 9.12.2026):** Das UTM-Tracking ist aus (CS 1); es hängt nur Parameter an Links an, für die
+    Statistik der Zielseite. Die Mails kommen als `text/html` an, obwohl die App nur `textContent` schickt
+    (`app/services/email.py`): Brevo macht daraus HTML. Die Links zeigen direkt auf `sanktready.ch`, Klicks zählt
+    Brevo also nicht. **Öffnungen zählt Brevo** mit einem Pixel: In den 30 Tagen bis 9.12.2026 waren es 139
+    zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
+    nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
+  - **Abschalten (offen, CS 1, im Brevo-Konto):** über die Einwilligung pro Kontakt, die laut Brevo auch für die
+    API gilt: Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
+    unknown» auf **No**. Unsere Empfänger haben keine Einwilligung, also zählt Brevo dann weder Öffnungen noch
+    Klicks (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
+    Danach im `aggregatedReport` nachsehen, ob die Öffnungen nicht mehr steigen. Dazu die Vorschau in den Logs
+    ausschalten. Bis das Pixel aus ist, fehlt es in der Datenschutzerklärung.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
