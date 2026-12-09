@@ -435,7 +435,8 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
-   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false,hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten); `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten) |
+   | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
+   | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -492,16 +493,24 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
      verloren (Threat Model). **Zurück:** den alten TXT-Wert setzen; die App braucht dafür nichts.
    - **Kontaktadresse `hello@`** (9.12.2026, Entscheid CS 1): Impressum und Datenschutzerklärung (`/imprint`,
      `/privacy`, `frontend/src/pages/legal.tsx`) brauchen eine Adresse, an die jemand schreiben kann, etwa für
-     Auskunft oder Löschung nach DSG. Forward Email leitet `hello@` an CS 1 und CS 2 weiter: im selben TXT wie
-     `noreply@`, mit Komma angehängt, `hello:<Adresse>` einmal pro Ziel (Tabelle oben). **Vor dem Merge setzen**,
-     sonst nennen die Seiten eine Adresse, die mit 550 zurückkommt (TTL 24 Minuten, siehe oben). Im Gratis-Plan
-     steht das Ziel **öffentlich** im TXT-Eintrag (darum gab es bisher keine Weiterleitung, auch nicht für
-     `postmaster@`): nur Adressen eintragen, die öffentlich sein dürfen, oder vorher in der FAQ von Forward Email
-     nachsehen, ob der Wert verschlüsselt werden kann. Die Mail geht wie die Antworten über die USA, ohne
-     Grundlage (oben, NFR-5; Datenschutzerklärung, Abschnitt 4); die Postfächer von CS 1 und CS 2 halten dann
-     Personendaten unter NFR-5: Anfragen nach dem Erledigen löschen. **Prüfen:** von aussen eine Mail an
-     `hello@sanktready.ch` schicken; sie kommt in beiden Postfächern an, und eine an `noreply@` geht weiter an
-     die App (`Calendar reply: …` im Log). **Zurück:** die zwei `hello:`-Teile aus dem TXT löschen.
+     Auskunft oder Löschung nach DSG. Forward Email leitet `hello@` an CS 1 und CS 2 weiter, über einen **eigenen,
+     verschlüsselten TXT-Eintrag**; der von `noreply@` bleibt, wie er ist. Laut Quellcode von Forward Email
+     (`helpers/get-forwarding-addresses.js`, `parseTxtRecords`, Stand 9.12.2026) liest es alle TXT-Einträge, die mit
+     `forward-email=` beginnen, und hängt sie mit Komma zusammen; ein verschlüsselter Wert (Base64) wird zuerst
+     entschlüsselt und dann gleich gelesen wie ein offener. Zweimal derselbe Name (`hello:a,hello:b`) geht an
+     beide Ziele. Ohne Verschlüsselung stünden die Ziele öffentlich im DNS (darum gab es bisher keine
+     Weiterleitung, auch nicht für `postmaster@`); verschlüsseln geht laut Forward Email auch im Gratis-Plan.
+     1. Auf `https://forwardemail.net/en/encrypt` den Klartext `forward-email=hello:<Adresse CS 1>,hello:<Adresse CS 2>`
+        verschlüsseln (ohne Leerzeichen).
+     2. Bei Metanet auf `@` einen **neuen** TXT-Eintrag mit dem Ergebnis anlegen; die Einträge von Brevo und
+        `noreply@` nicht ändern. Ist der Wert länger als 255 Zeichen, teilt ihn Metanet in Stücke; Forward Email
+        setzt sie ohne Trennzeichen wieder zusammen.
+     3. **Vor dem Merge**, sonst nennen die Seiten eine Adresse, die mit 550 zurückkommt. Die TTL ist 24 Minuten.
+     Die Mail geht wie die Antworten über die USA, ohne Grundlage (oben, NFR-5; Datenschutzerklärung, Abschnitt 4);
+     die Postfächer von CS 1 und CS 2 halten dann Personendaten unter NFR-5: Anfragen nach dem Erledigen löschen.
+     **Prüfen:** `dig +short TXT sanktready.ch` zeigt drei Einträge; von aussen eine Mail an
+     `hello@sanktready.ch` schicken, sie kommt in beiden Postfächern an; eine Ablehnung im Kalender kommt weiter
+     in der App an (`Calendar reply: …` im Log). **Zurück:** den neuen TXT-Eintrag löschen.
    ```bash
    az containerapp env show -g rg-sanktready -n cae-sanktready-plc --query "{ip:properties.staticIp, asuid:properties.customDomainConfiguration.customDomainVerificationId}"
    az containerapp show -g rg-sanktready -n ca-sanktready --query properties.configuration.ingress.fqdn -o tsv

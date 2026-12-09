@@ -27,12 +27,11 @@ const steps = [
   },
 ]
 
-// Student organisations that use Sankt Ready (feedback CS 1, 9.12.2026). The files are the logos as the
-// organisations gave them; HIC without its white parts, so they let the page through like the rest.
-// Shown in one muted colour, so they sit quietly under the panorama; `h` evens out their visual weight.
+// Student organisations that use Sankt Ready, shown with their consent (feedback CS 1, 9.12.2026): the
+// logos as the organisations gave them, in their own colours; `h` evens out their visual weight.
 const trustedBy = [
-  { name: "esprit St. Gallen", src: esprit, h: "h-10 sm:h-12" },
-  { name: "HIC", src: hic, h: "h-9 sm:h-11" },
+  { name: "esprit St. Gallen", src: esprit, h: "h-8 sm:h-10" },
+  { name: "HIC", src: hic, h: "h-7 sm:h-9" },
 ]
 
 const tracks = ["Consulting", "Law", "Investment Banking", "Private Equity"]
@@ -60,7 +59,8 @@ export function LandingPage() {
         <section className="relative mx-2 overflow-hidden rounded-[2rem] bg-[#cfc8e6] sm:mx-4">
           {/* On phones the panorama covers only the lower half, so the Säntis sits below the text. */}
           <Alpstein className="absolute inset-x-0 bottom-0 h-[52%] w-full [mask-image:linear-gradient(to_bottom,transparent,black_20%)] sm:h-full sm:[mask-image:none]" />
-          <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem)] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] text-center text-[#1d1a20]">
+          {/* pb: room for the logos at the bottom, so a tall text never runs under them */}
+          <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem)] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] pb-32 text-center text-[#1d1a20] sm:pb-28">
             <h1 className="text-display font-normal text-balance">Practise before it counts.</h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-pretty text-[#1d1a20]/75">
               Sankt Ready pairs HSG students for mock interviews. Take turns on case, technical or
@@ -82,24 +82,26 @@ export function LandingPage() {
               )}
             </div>
           </div>
-        </section>
-
-        <section aria-labelledby="trusted-title" className="mx-auto max-w-[1200px] px-4 pt-14 sm:px-6">
-          <h2 id="trusted-title" className="text-center text-sm text-muted-foreground">
-            Trusted by
-          </h2>
-          <ul className="mt-6 flex flex-wrap items-center justify-center gap-x-14 gap-y-6">
-            {trustedBy.map((org) => (
-              <li key={org.name}>
-                <img src={org.src} alt={org.name} className={`${org.h} w-auto brightness-0 opacity-60`} />
-              </li>
-            ))}
-          </ul>
+          {/* over the meadow at the bottom of the panorama, on glass like the chip above (feedback CS 1) */}
+          <div className="hero-copy absolute inset-x-0 bottom-5 flex justify-center px-4 sm:bottom-8">
+            <div className="flex flex-col items-center gap-2 rounded-[1.5rem] border border-white/60 bg-white/50 px-6 py-3 backdrop-blur-md sm:flex-row sm:gap-8 sm:rounded-full sm:px-8">
+              <p id="trusted-title" className="text-sm text-[#1d1a20]/65">
+                Trusted by
+              </p>
+              <ul aria-labelledby="trusted-title" className="flex items-center gap-7 sm:gap-8">
+                {trustedBy.map((org) => (
+                  <li key={org.name}>
+                    <img src={org.src} alt={org.name} className={`${org.h} w-auto`} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </section>
 
         <section
           aria-labelledby="steps-title"
-          className="mx-auto max-w-[1200px] px-4 pt-20 pb-20 sm:px-6 lg:pt-28"
+          className="mx-auto max-w-[1200px] px-4 pt-24 pb-20 sm:px-6 lg:pt-32"
         >
           <h2 id="steps-title" className="max-w-lg text-title font-normal">
             How a session works

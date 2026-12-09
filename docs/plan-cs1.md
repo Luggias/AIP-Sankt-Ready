@@ -197,12 +197,14 @@ Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback C
 - [x] Das Logo im Header führt immer auf die Startseite, auch eingeloggt (vorher auf die Übersicht)
 - [x] Hero: Die gemalten Hügel reichen über den Rand des Bildes hinaus, so wackelt nur noch ihre obere Kante; unten
   zeigten sich vorher dunkle, ausgefranste Streifen
-- [x] «Trusted by» unter dem Hero mit den Logos von esprit St. Gallen und HIC (Dateien von CS 1), einfarbig gedämpft
+- [x] «Trusted by» unter dem Hero mit den Logos von esprit St. Gallen und HIC (Dateien und Zustimmung beider
+  Organisationen über CS 1), einfarbig gedämpft
 - [x] Impressum (`/imprint`) und Datenschutzerklärung (`/privacy`), englisch wie die App, verantwortlich CS 1 und
-  CS 2; Fakten aus Runbook (NFR-5), Threat Model und ADRs. Die Fusszeile mit den Links steht jetzt auf jeder
+  CS 2, Postadresse c/o Universität St. Gallen, Dufourstrasse 50 (Entscheid CS 1); Fakten aus Runbook (NFR-5), Threat Model und ADRs. Die Fusszeile mit den Links steht jetzt auf jeder
   Seite ausser dem Call; die Registrierung verlinkt die Datenschutzerklärung
-- [ ] **Vor dem Merge (CS 1):** Kontaktadresse `hello@sanktready.ch` bei Forward Email einrichten (TXT, Runbook
-  «Eigene Domain»); im nächsten Weekly bestätigen (Threat Model, Restrisiken)
+- [x] «Trusted by» auf Wunsch von CS 1 doch farbig und auf dem unteren Teil des Hero, auf Glas wie der Chip darüber
+- [ ] **Vor dem Merge (CS 1):** Kontaktadresse `hello@sanktready.ch` bei Forward Email einrichten (eigener,
+  verschlüsselter TXT, Runbook «Eigene Domain»); im nächsten Weekly bestätigen (Threat Model, Restrisiken)
 
 ## 6. Hosting
 

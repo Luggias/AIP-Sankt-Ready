@@ -3233,3 +3233,17 @@ Mit einem `l` nach dem `M` stimmte es; geprüft mit einer Vorschau von `qlmanage
 Kante des Bildes, «Trusted by», Impressum, Datenschutzerklärung und die Fusszeile auf der Login-Seite; tsc und
 oxlint ohne neue Warnungen. Nicht angesehen: die Seiten nach dem Login (brauchen die API) und der Link im letzten
 Schritt der Registrierung.
+
+**Nachtrag (gleicher Tag):** «Postadresse die Uni, Dufourstrasse 50; Zustimmung haben wir; hilf mir mit dem
+Eintrag der Mail», danach «Trusted by farbig und über dem Pastellbild im unteren Teil, nicht darunter».
+- Impressum: c/o University of St. Gallen, Dufourstrasse 50, 9000 St. Gallen; Logos «with their consent».
+- «Trusted by» jetzt im Hero über der Wiese, auf Glas wie der Chip «Only with an @student.unisg.ch address»; HIC
+  wieder als Originaldatei. Der Text des Hero hat unten Platz für die Logos, damit sie nie über dem Knopf liegen
+  (geprüft bei 375 × 640: Knopf endet bei 460 px, Logos beginnen bei 518 px).
+- Mail: Der Agent liess die FAQ und den Quellcode von Forward Email lesen (`get-forwarding-addresses.js`): Alle
+  TXT mit `forward-email=` werden zusammengehängt, ein verschlüsselter Wert wird entschlüsselt und gleich gelesen,
+  `hello:a,hello:b` geht an beide. Darum ein eigener, verschlüsselter TXT für `hello@`, der Eintrag von `noreply@`
+  bleibt unberührt, und die Ziele stehen nicht öffentlich im DNS. Runbook und Threat Model angepasst.
+- **Fehler:** Beim Verschieben der Logos fiel das schliessende `</section>` des Hero weg; Vite zeigte den
+  Parse-Fehler, sofort behoben. Die Animation des Hero lief im Browser des Agents in der Handy-Ansicht nicht zu
+  Ende; für die Screenshots mit `getAnimations().finish()` abgeschlossen.

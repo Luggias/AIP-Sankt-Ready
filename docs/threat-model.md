@@ -184,8 +184,8 @@ Modell; die Tests ersetzen es durch einen Fake, damit sie nichts kosten und imme
 - **Die Kontaktadresse `hello@` geht über die USA in zwei Postfächer** (Entscheid CS 1, 9.12.2026, im nächsten
   Weekly zu bestätigen): Impressum und Datenschutzerklärung nennen `hello@sanktready.ch`; Forward Email leitet sie
   an CS 1 und CS 2 weiter (Runbook, «Eigene Domain»). Wer schreibt, schickt Name, Adresse und den Text über die USA,
-  ohne Grundlage wie oben; die Datenschutzerklärung sagt es. Die Ziele stehen im Gratis-Plan öffentlich im
-  TXT-Eintrag, und die zwei Postfächer halten danach Personendaten (NFR-5): Anfragen nach dem Erledigen löschen.
+  ohne Grundlage wie oben; die Datenschutzerklärung sagt es. Die Ziele stehen verschlüsselt im TXT-Eintrag
+  (nicht öffentlich lesbar), und die zwei Postfächer halten danach Personendaten (NFR-5): Anfragen nach dem Erledigen löschen.
   Ohne Adresse fehlte im Impressum und in der Datenschutzerklärung der Kontakt, den das DSG verlangt.
 - **POST ohne `Origin`:** nur Nicht-Browser-Clients, die das Cookie ohnehin selbst haben müssten.
 - **Rate-Limits im Prozess:** eine Replica; ein Neustart oder das Herunterskalieren nach einer ruhigen Phase

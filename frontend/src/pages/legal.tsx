@@ -59,7 +59,11 @@ export function ImprintPage() {
         <p>
           Thierry Suhner and Lukas Kapferer
           <br />
-          St. Gallen, Switzerland
+          c/o University of St. Gallen
+          <br />
+          Dufourstrasse 50
+          <br />
+          9000 St. Gallen, Switzerland
           <br />
           E-mail: <Contact />
         </p>
@@ -75,8 +79,8 @@ export function ImprintPage() {
       </Section>
       <Section title="Logos and names">
         <p>
-          The logos of esprit St. Gallen and HIC belong to these organisations. Sankt Ready shows them
-          as organisations that use it.
+          The logos of esprit St. Gallen and HIC belong to these organisations. Sankt Ready shows them,
+          with their consent, as organisations that use it.
         </p>
       </Section>
       <Section title="Privacy">
