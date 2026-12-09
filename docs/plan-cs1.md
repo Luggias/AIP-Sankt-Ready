@@ -205,7 +205,8 @@ Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback C
 - [x] «Trusted by» auf Wunsch von CS 1 doch farbig und auf dem unteren Teil des Hero, auf Glas wie der Chip darüber
 - [x] Kontaktadresse `hello@sanktready.ch` bei Forward Email eingerichtet (eigener, verschlüsselter TXT, Runbook
   «Eigene Domain», 9.12.2026): Testmail kam bei CS 1 und CS 2 an
-- [ ] Im nächsten Weekly bestätigen: `hello@` über Forward Email (USA) in zwei Postfächer (Threat Model, Restrisiken)
+- [x] Bestätigt (abgeklärt, CS 1, 9.12.2026): `hello@` über Forward Email (USA) in zwei Postfächer (Threat Model,
+  Restrisiken)
 
 ## 6. Hosting
 

@@ -3250,3 +3250,5 @@ Eintrag der Mail», danach «Trusted by farbig und über dem Pastellbild im unte
 - Eintrag gesetzt (CS 1, verschlüsselt auf `forwardemail.net/en/encrypt`): Der Agent sah ihn mit `dig` auf den drei
   Nameservern von Metanet und bei 1.1.1.1, 8.8.8.8 und 9.9.9.9, neben dem unveränderten von `noreply@`; die
   Testmail von einer dritten Adresse kam bei CS 1 und CS 2 an.
+- «Können wir confirmed reinschreiben, das ist abgeklärt»: Threat Model und Plan sagen jetzt, dass `hello@` über
+  Forward Email in zwei Postfächer bestätigt ist, statt «im nächsten Weekly zu bestätigen».
