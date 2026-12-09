@@ -3444,3 +3444,9 @@ Wettlaufsituation zwischen Tick und Route nimmt CS 2 an.
 - Im Browser mit dem Seed-Konto von Anna in einer eigenen Datenbank, Sperre von Hand auf den 3.11.2025 gesetzt:
   «Since 3 November 2025», Klick, Toast, Meldung weg; der neue Text in der Datenschutzerklärung. Ein Satz dort
   klang holprig («so it does if …») und ist umformuliert. Nicht geprüft: Brevo selbst, wie in der ersten Runde.
+
+**Nachtrag main gemergt (nach #80 und #81):** Merge statt Rebase, damit die Kommentare der Review bleiben. Konflikt
+nur hier im AI-Log (beide Seiten hängten an), die Nachträge zu #81 zuerst. Die Datenschutzerklärung danach als
+Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz «E-mails» in Abschnitt 2 passen
+zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
+mit Verweis auf Abschnitt 2 ergänzt.

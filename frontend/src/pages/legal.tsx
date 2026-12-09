@@ -264,7 +264,8 @@ export function PrivacyPage() {
             the ratings you gave stay for your partners, shown as “Deleted account”. A keyed hash of your
             address stays while your points count, and until 7 days after your last session, when a
             no-show can still be reported, also without points; so points cannot be removed by signing
-            up again. Backups of the database are kept for 7 days.
+            up again. If Brevo blocks your address, it stays on Brevo's list until we take it off
+            (section 2). Backups of the database are kept for 7 days.
           </li>
         </List>
       </Section>
