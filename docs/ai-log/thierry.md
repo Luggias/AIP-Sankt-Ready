@@ -3347,3 +3347,9 @@ Brevo gelesen und im Runbook eingetragen; schalten muss CS 1 im Konto.
 gelesen: Zoom gibt das DPA allen Kunden über die Nutzungsbedingungen und nennt dabei Entwickler ausdrücklich.
 Damit ist die offene Frage, ob das DPA für das Video-SDK-Konto gilt, im Runbook, in ADR-0006 und im Plan als
 geklärt eingetragen, mit dem Hinweis, dass die Terms selbst enger formuliert sind.
+
+**Nachtrag Pixel, Logs und Minuten:** CS 1 hat das Pixel ausgeschaltet. Für die Vorschau hat der Agent die
+Hilfe von Brevo gelesen: Ohne eigene Regel bleiben Logs und Vorschau unbegrenzt; eingetragen ist die Regel mit
+1 Monat und «Never store previews», einstellen muss CS 1. Zu Zoom hat er die Doku des Build-Dashboards gelesen:
+Abgerechnet wird pro Person (Summe der Verbindungsminuten), und das Dashboard aktualisiert sich einmal am Tag.
+Runbook, ADR-0006 und Plan nachgeführt.

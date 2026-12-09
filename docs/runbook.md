@@ -44,12 +44,18 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     Brevo also nicht. **Öffnungen zählt Brevo** mit einem Pixel: In den 30 Tagen bis 9.12.2026 waren es 139
     zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
     nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
-  - **Abschalten (offen, CS 1, im Brevo-Konto):** über die Einwilligung pro Kontakt, die laut Brevo auch für die
-    API gilt: Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
+  - **Abgeschaltet (CS 1, 9.12.2026)** über die Einwilligung pro Kontakt, die laut Brevo auch für die API gilt:
+    Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
     unknown» auf **No**. Unsere Empfänger haben keine Einwilligung, also zählt Brevo dann weder Öffnungen noch
     Klicks (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
-    Danach im `aggregatedReport` nachsehen, ob die Öffnungen nicht mehr steigen. Dazu die Vorschau in den Logs
-    ausschalten. Bis das Pixel aus ist, fehlt es in der Datenschutzerklärung.
+    Prüfen: `aggregatedReport` mit `startDate` ab dem 10.12.2026; bei zugestellten Mails müssen die Öffnungen 0
+    bleiben.
+  - **Logs und Vorschau:** Ohne eigene Regel behält Brevo die Logs und die Vorschau jeder Mail **unbegrenzt**
+    (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
+    Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,
+    Brevo braucht es für Spam-Erkennung und Reputation), und «**Never store previews**». Die Frist wirkt auch auf
+    alte Logs, die Einstellung zur Vorschau nur auf neue Mails. **Offen (CS 1):** einstellen; danach in der
+    Datenschutzerklärung die Vorschau streichen und die Frist nennen.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
@@ -454,7 +460,11 @@ Zoom Communications, Inc. in San Jose (USA).
   indem es das DPA in die Nutzungsbedingungen aufnimmt, und nennt dabei ausdrücklich Entwickler, die Zooms
   Dienste nutzen. Die Terms selbst nennen Business-, Enterprise- und Education-Konten (31.3, Stand 7.12.2026)
   und schliessen Entwickler nicht aus. Eine Übermittlungs-Folgenabschätzung bietet Zoom für das SDK nicht an; mit
-  dem Swiss-U.S. DPF braucht es für die USA keine. Offen bleibt nur, ob Zoom die Minuten pro Person zählt.
+  dem Swiss-U.S. DPF braucht es für die USA keine.
+- **Minuten:** Zoom zählt pro Person. Abgerechnet werden «Session minutes», die Summe der Verbindungsminuten aller
+  Teilnehmenden, angefangene Minuten aufgerundet (`developers.zoom.us/docs/build/dashboard/`). Ein Call von 60
+  Minuten zu zweit kostet also 120 der 10 000 Gratisminuten. Nachsehen im Web-Portal des Build-Kontos unter
+  **Dashboard** (Nutzung, Session Minutes, Teilnehmende); die Daten kommen einmal am Tag um 12:00 GMT.
 - **Privacy Statement von Zoom** (`zoom.com/en/trust/privacy/privacy-statement/`, Stand 7.12.2026): Es gilt
   auch für das Video SDK, denn das steht nicht unter den Produkten mit eigener Policy. Es bestätigt das DPF
   (EU-U.S., UK, Swiss-U.S.) und für andere Länder Standardvertragsklauseln. Das DPA und das SDK nennt es nicht.
