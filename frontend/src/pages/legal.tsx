@@ -203,15 +203,19 @@ export function PrivacyPage() {
       <Section title="3. Where your data is stored">
         <p>
           The app, its database and its logs run on Microsoft Azure in the region Poland Central (EU).
-          The only exceptions are the video call and replies to our e-mail addresses, described above,
-          which involve the USA.
+          The exceptions are the video call and replies to our e-mail addresses, described above, which
+          involve the USA, and Brevo's network provider Cloudflare (section 4).
         </p>
       </Section>
 
       <Section title="4. Service providers">
         <List>
           <li>Microsoft (Azure): hosting, database, logs; Poland, EU</li>
-          <li>Brevo: sending e-mails; EU</li>
+          <li>
+            Brevo: sending e-mails; servers in France and Belgium (EU), behind Cloudflare (USA) as network
+            and firewall provider, with servers in the USA and the EU, under the Data Privacy Framework and
+            standard contractual clauses
+          </li>
           <li>Amazon Web Services (Amazon Bedrock): reading an uploaded CV; EU regions</li>
           <li>Zoom Communications: the optional video call; servers in Germany and the Netherlands, connection and usage data in the USA</li>
           <li>Forward Email: replies to noreply@ and e-mails to {CONTACT_EMAIL}; USA</li>

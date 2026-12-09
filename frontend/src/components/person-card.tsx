@@ -1,10 +1,10 @@
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react"
+import { Fragment, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react"
 
-import { ScoreLine } from "@/components/app-shell"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { formatTiers } from "@/lib/firms"
 import { languageName } from "@/lib/languages"
 import { GPAS } from "@/lib/profile"
+import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
 import { type Person, type PersonCard, trackLabel } from "@/lib/slots"
 
 /*
@@ -117,7 +117,6 @@ function CardBody({ person }: { person: PersonCard }) {
         <Row term="Internships">{tiers || "None yet"}</Row>
         <Row term="GPA">{gpa}</Row>
       </dl>
-      {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}
       {/* every write goes through app/services/linkedin.py; a link put into the database another
           way is not shown */}
       {person.linkedin_url?.startsWith("https://www.linkedin.com/in/") && (
@@ -125,12 +124,45 @@ function CardBody({ person }: { person: PersonCard }) {
           href={person.linkedin_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="justify-self-start underline underline-offset-4"
+          className="self-start underline underline-offset-4"
         >
           LinkedIn profile
         </a>
       )}
+      {person.scores && <ScoreBars scores={person.scores} count={person.ratings_count} />}
     </>
+  )
+}
+
+/** The bar spans the scale from 1 to 5, so a 1.0 is empty (review CS 2 of #81). */
+const barWidth = (score: number) => `${Math.min(100, Math.max(0, ((score - 1) / 4) * 100))}%`
+
+/**
+ * FR-15 in the card: the three averages as thin bars, small and last (wish CS 1, 9.12.2026). The number
+ * stays next to each bar; elsewhere the averages remain one line of text (ScoreLine).
+ */
+function ScoreBars({ scores, count }: { scores: Scores; count?: number | null }) {
+  return (
+    <div className="grid gap-1.5 border-t pt-3 text-xs">
+      <p className="text-muted-foreground">{count ? `Average from ${count} ratings` : "Average ratings"}</p>
+      <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2.5 gap-y-1">
+        {RATED_FIELDS.map((field) => (
+          <Fragment key={field.key}>
+            <dt className="text-muted-foreground">{field.label}</dt>
+            <dd aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-primary/70"
+                style={{ width: barWidth(scores[field.key]) }}
+              />
+            </dd>
+            <dd className="tabular-nums">
+              {formatScore(scores[field.key])}
+              <span className="sr-only"> out of 5</span>
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
   )
 }
 

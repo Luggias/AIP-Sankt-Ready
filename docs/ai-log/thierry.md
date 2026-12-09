@@ -1510,7 +1510,11 @@ kleinen PR umsetzen statt als Issue: «Join» soll nicht mehr das Token der Vors
 - Die base64-Schlüssel in Node nachgerechnet, wie das SDK sie bildet (CryptoJS, Standard-base64).
 - Im eingebauten Browser gegen ein nachgebautes Backend getestet (ohne Zoom): ohne Verbindung, 429 und 502
   bleibt die Vorschau mit «Try again», 409 führt zur Fehlerseite, 401 zum Login, und alle Schlüssel sind
-  danach weg, fremde bleiben. Nicht mit echtem Call geprüft.
+  danach weg, fremde bleiben.
+- Danach selbst in Chrome mit echtem Call und echten Geräten getestet (05.12.2026, `main` nach #47): zwei
+  Tokens pro Beitritt; `zoom-storage-<mid>` nach Neuladen im Call vorhanden und nach dem Abmelden weg, ebenso
+  alle Schlüssel im `localStorage` oben; «Join» nach Abmelden in einem zweiten Tab führt zum Login, «Join»
+  offline zu «Try again». Alles wie erwartet.
 - oxlint und TypeScript sauber.
 
 **Fehler / Debugging:** Der neue Prop hiess zuerst `problem` und überdeckte in der Vorschau eine Funktion
@@ -3365,6 +3369,17 @@ Domain, bei 1.1.1.1 und 8.8.8.8 nachgesehen. Im selben Quelltext fiel ihm der He
 Brevo auf. Laut Hilfe von Brevo ist er ausser im Enterprise-Plan Pflicht, und eine Abmeldung sperrt die Person
 für alle Transaktions-Mails. Die Sperrliste war leer (API, nur Anzahl). Als Risiko mit Prüfung und Freigabe ins
 Runbook eingetragen.
+
+**Nachtrag Bewertungen in der Profilkarte:** Wunsch von CS 1, die Durchschnitte auf der Karte visueller, aber klein
+und unten zu zeigen. Der Agent ersetzte dort die Textzeile durch drei dünne Balken von 0 bis 5 mit der Zahl daneben
+und der Anzahl Bewertungen darüber, unter dem LinkedIn-Link (`person-card.tsx`, `ScoreBars`). Anderswo bleibt die
+Textzeile (`ScoreLine`). Lokal mit drei Testbewertungen für die Seed-Person Anna im Browser angesehen.
+
+**Nachtrag Review CS 2 zu #81 (approved, drei Kleinigkeiten, alle im PR):** (1) Die Prüfungen der Brevo-Statistik
+ab 10.12. und der Zoom-Rezertifizierung am 19.12. stehen jetzt als `[ ]` im Plan, Abschnitt 8. (2) Die
+Datenschutzerklärung nennt in Abschnitt 4 Cloudflare (USA) vor Brevo, mit DPF und Standardvertragsklauseln, wie im
+DPA (Annex 2). Der Agent passte auch Abschnitt 3 an, der sonst «only exceptions» ohne Cloudflare behauptet hätte.
+(3) Die Balken laufen jetzt von 1 bis 5 statt von 0 bis 5, eine 1.0 ist also leer.
 
 ## 2026-12-09: Abmelden-Link von Brevo in der App (Branch `cs1/mail-block`)
 
