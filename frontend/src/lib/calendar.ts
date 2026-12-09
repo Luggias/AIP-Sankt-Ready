@@ -43,6 +43,16 @@ const key = ["calendar"]
 
 export const useCalendar = () => useQuery({ queryKey: key, queryFn: () => api<CalendarState>("/calendar") })
 
+/** What Sankt Ready read: the seven days from today, times only (feedback of Lukas, 8.12.2026). */
+export interface Week {
+  start: string // today, midnight in St. Gallen
+  end: string
+  busy: { start: string; end: string }[] // over all calendars, merged; own sessions left out (FR-38)
+  sessions: { start: string; end: string }[]
+}
+
+export const useWeek = () => useQuery({ queryKey: ["calendar-week"], queryFn: () => api<Week>("/calendar/week") })
+
 function useChange<T>(request: (body: T) => Promise<CalendarState | void>) {
   const client = useQueryClient()
   return useMutation({
@@ -57,6 +67,7 @@ function useChange<T>(request: (body: T) => Promise<CalendarState | void>) {
         }))
       client.invalidateQueries({ queryKey: ["proposals"] })
       client.invalidateQueries({ queryKey: ["slots"] })
+      client.invalidateQueries({ queryKey: ["calendar-week"] }) // a calendar added or removed
     },
     onSettled: (state) => {
       if (!state) client.invalidateQueries({ queryKey: key })

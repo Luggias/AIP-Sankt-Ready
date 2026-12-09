@@ -512,6 +512,12 @@ cancel_mails_by_sender = RateLimiter(10, DAY)  # to others
 # the updated entry. A bit higher, for normal back and forth.
 invitation_mails_by_pair = RateLimiter(10, DAY)
 invitation_mails_by_recipient = RateLimiter(50, DAY)
+# #54, review of #77: a declined proposal mails the one who proposed it. A pair of its own (the
+# proposer and their partner), so declines never use up the pairs that carry calendar entries:
+# neither the mail that moves the proposer's entry when a new time is accepted, nor the
+# proposer's own entries. Each decline answers a proposal, so a pair gets at most as many as
+# the proposer sends.
+decline_mails_by_pair = RateLimiter(10, DAY)
 
 # Turning invitations on again sends the entries of the sessions already booked (FR-36): at most
 # this many a day, and like every mail a student causes on session_mails_by_sender (fifth round).
@@ -586,6 +592,7 @@ ALL = [
     cancel_mails_by_sender,
     invitation_mails_by_pair,
     invitation_mails_by_recipient,
+    decline_mails_by_pair,
     calendar_resends_by_student,
     calendar_replies_by_ip,
     calendar_replies,

@@ -6,11 +6,12 @@ Proposals [CS 1]:
 * Either student proposes a new start (same length and format) or to cancel. One open proposal
   per session; a new one replaces the old (``SessionProposal``, keyed by the booking).
 * The partner accepts it in the version they saw (``created_at``, like agreeing to the setup) or
-  declines it; the one who proposed may withdraw it. Declined or withdrawn, the row is deleted
-  without a mail: the session simply stays. Each answer to a proposal no longer open is 409 with
-  GONE, declining and withdrawing too, and the page says why (as for A12's changes to the frozen
-  setup, review of #62 by CS 2). Except after an agreed cancellation: the session is gone, and
-  every route of it is 404, as is the page (review of #69 by CS 2).
+  declines it; the one who proposed may withdraw it. Declined or withdrawn, the row is deleted:
+  the session simply stays. A decline sends the one who proposed a mail, so they learn of it
+  (feedback of Lukas, 8.12.2026); withdrawing sends none. Each answer to a proposal no longer
+  open is 409 with GONE, declining and withdrawing too, and the page says why (as for A12's
+  changes to the frozen setup, review of #62 by CS 2). Except after an agreed cancellation: the
+  session is gone, and every route of it is 404, as is the page (review of #69 by CS 2).
 * A proposal lapses at the start of the session, a new time also at its own start (the earlier of
   the two, setup.proposal_expires). The pages then show none, and it cannot be accepted.
 * A new time is checked when it is proposed and again when it is accepted, since the calendars may
@@ -44,7 +45,8 @@ who ended it when only the other got a token for the video call in the app (A12,
 ratings.ENDED_EARLY, re-review of #62 by CS 2).
 
 Mails, within the limits of session_mail.py: a proposal and a move count like a setup change
-(``invitation``), an agreed cancellation like a cancellation. Declining and ending send none.
+(``invitation``), and so does a decline; an agreed cancellation like a cancellation. Withdrawing
+and ending send none.
 
 Concurrency: every change locks the booking row, like saving a setup. Accepting a new time first
 locks both students, in the order of book() (bookings.py), so a slot they publish or a session
@@ -90,6 +92,7 @@ from app.services.email import (
     EmailSender,
     cancel_agreed_mail,
     get_email_sender,
+    proposal_declined_mail,
     proposal_mail,
     session_moved_mail,
 )
@@ -175,6 +178,18 @@ def propose(
     elif body.start is not None:
         raise HTTPException(INVALID, "A proposal to cancel has no start.")
 
+    # Review of #77 by CS 1: the same proposal again (a second tab, a second click) changes
+    # nothing. A new created_at would make the partner's answer to the version seen a 409, and
+    # the partner would get the same mail twice.
+    open_one = open_proposal(db, booking, slot, now)
+    if (
+        open_one is not None
+        and open_one.proposer_id == user.id
+        and open_one.kind == ProposalKind(body.kind)
+        and open_one.start == start
+    ):
+        return setup_out(db, booking, slot, user.id)
+
     # Changed in place, not deleted and added: one flush could insert before it deletes.
     proposal = db.get(SessionProposal, booking.id)
     if proposal is None:
@@ -207,19 +222,36 @@ def drop_proposal(
     created_at: Annotated[AwareDatetime, Query()],
     user: CurrentUser,
     db: DbSession,
+    mailer: Mailer,
 ) -> SetupOut:
     """#54: decline the partner's proposal or withdraw one's own, in the version seen. Nothing
-    else changes, and nobody gets a mail. One no longer open is 409 like accepting it: 200 said
-    the answer went through, and the page dropped its card without a word. After an agreed
-    cancellation it is 404 (active_session), like the session page itself."""
+    else changes; a decline mails the one who proposed it. One no longer open is 409 like
+    accepting it: 200 said the answer went through, and the page dropped its card without a
+    word. After an agreed cancellation it is 404 (active_session), like the session page itself.
+
+    Review of #77 by CS 1: the decline mail has a pair of its own (kind "decline",
+    rate_limit.decline_mails_by_pair): on the invitation pairs it would use up the mails that move
+    the proposer's calendar entry or carry their own entries. It counts on the budget of the one
+    who proposed (sender=proposer): each new proposal would otherwise cost the one who declines."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     proposal = open_proposal(db, booking, slot, utcnow())
     if proposal is None:
         raise HTTPException(CONFLICT, GONE)
     if abs(proposal.created_at - created_at) > SAME_VERSION:
         raise HTTPException(CONFLICT, CHANGED)
+    proposer, new_start = proposal.proposer_id, proposal.start
     db.delete(proposal)
     db.commit()
+    if proposer != user.id:  # declined, not withdrawn
+        mail = proposal_declined_mail(
+            calendar.email_of(db, proposer),
+            db.get(Profile, user.id).name,
+            slot.start,
+            calendar.session_link(booking.id),
+            new_start=new_start,
+        )
+        release(db)  # nothing held while it is counted and sent (db.release)
+        session_mail.send(mailer, mail, sender=proposer, kind="decline", booking_id=booking.id)
     return setup_out(db, booking, slot, user.id)
 
 

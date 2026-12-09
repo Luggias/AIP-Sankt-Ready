@@ -814,6 +814,26 @@ def proposal_mail(
     return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
 
 
+def proposal_declined_mail(
+    to: str, partner: str, start: datetime, link: str, *, new_start: datetime | None
+) -> Mail:
+    """#54 (feedback of Lukas, 8.12.2026): the partner declined the student's proposal to move
+    (``new_start``) or to cancel. Without it, the proposal was simply gone from the page. Nothing
+    changed, which the mail says; wrapped at 72 like the other mails of #54."""
+    partner = visible_name(partner)  # only visible characters (package H, #32)
+    what = (
+        f"to move your session on {_when(start)} (Zurich time) to {_when(new_start)}"
+        if new_start is not None
+        else f"to cancel your session on {_when(start)} (Zurich time)"
+    )
+    body = (
+        _wrap(f"{partner} declined your proposal {what}. The session stays as it is:")
+        + f"\n\n{link}\n"
+    )
+    subject = f"{partner} declined your proposal for your mock interview"
+    return Mail(to=to, subject=subject, text=f"Hello,\n\n{body}\nSankt Ready")
+
+
 _KINDS = {
     "call": "the video call in Sankt Ready",
     "link": "online, with a meeting link",

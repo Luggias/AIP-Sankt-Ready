@@ -63,6 +63,12 @@ LIMITS = {
         rate_limit.invitation_mails_by_recipient,
         None,
     ),
+    # a declined proposal (#54): its own pair, the inbox shared with the invitations
+    "decline": (
+        rate_limit.decline_mails_by_pair,
+        rate_limit.invitation_mails_by_recipient,
+        None,
+    ),
 }
 
 
@@ -71,7 +77,7 @@ def send(
     mail: Mail,
     *,
     sender: int,
-    kind: Literal["cancel", "invitation", "resend"],
+    kind: Literal["cancel", "invitation", "decline", "resend"],
     booking_id: int,
     own: bool = False,
     always: bool = False,

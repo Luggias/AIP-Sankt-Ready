@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 import app.models as m
 from app import repositories
-from app.api import session_changes, setup
+from app.api import bookings, session_changes, setup
 from app.config import get_settings
 from app.main import app
 from app.services import email, jobs, rate_limit, rules
@@ -341,11 +341,18 @@ def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
     assert declined.status_code == 200
     assert declined.json()["proposal"] is None
     assert setup_of(ben, booking_id)["proposal"] is None
-    assert outbox.mails == []  # no mail: the session simply stays
+    # feedback of Lukas (8.12.2026): Ben learns of the decline; before, it was simply gone
+    (mail,) = outbox.mails
+    assert mail.to == BEN
+    assert mail.subject == "Anna Muster declined your proposal for your mock interview"
+    assert "The session stays as it is" in " ".join(mail.text.split())  # wherever the line breaks
+    assert f"/sessions/{booking_id}" in mail.text
     assert accept(anna, booking_id, proposal).status_code == 409
 
     proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+    outbox.mails.clear()
     assert drop(ben, booking_id, proposal).json()["proposal"] is None  # withdrawn
+    assert outbox.mails == []  # his own: nobody to tell
 
     # Earlier than now: it lapses at its own start, before the session's
     earlier = start - timedelta(days=1)
@@ -359,6 +366,28 @@ def test_declining_withdrawing_or_no_answer_leave_the_session_as_it_is(
     db.expire_all()
     assert db.get(m.Slot, slot_id).start == start
     assert db.get(m.Booking, booking_id).calendar_sequence == 0
+
+
+def test_the_overview_shows_the_open_proposal_to_both(booked, outbox: Outbox, monkeypatch):
+    """Feedback of Lukas (8.12.2026): after proposing to cancel, the overview said nothing about
+    it; now both see it, each from their side, until it is answered or lapses."""
+    anna, ben, booking_id, start = booked
+    proposal = propose(ben, booking_id, kind="cancel").json()["proposal"]
+
+    def shown(client):
+        (entry,) = client.get("/api/overview").json()["upcoming"]
+        return entry["proposal"] and (entry["proposal"]["kind"], entry["proposal"]["by_me"])
+
+    assert (shown(ben), shown(anna)) == (("cancel", True), ("cancel", False))
+    outbox.mails.clear()
+    assert drop(anna, booking_id, proposal).status_code == 200
+    assert shown(ben) is None
+    (mail,) = outbox.mails
+    assert mail.to == BEN and "declined your proposal to cancel your session" in mail.text
+
+    propose(ben, booking_id, kind="cancel")
+    monkeypatch.setattr(bookings, "utcnow", lambda: start + timedelta(minutes=1))  # the overview
+    assert shown(anna) is None  # lapsed at the start
 
 
 def test_declining_or_withdrawing_a_proposal_no_longer_open_is_409_as_accepting_it(
@@ -642,6 +671,44 @@ def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outb
     assert len(outbox.mails) == 9
     proposal = setup_of(anna, booking_id)["proposal"]
     assert datetime.fromisoformat(proposal["start"]) == start + timedelta(days=11)
+
+
+def test_declines_have_a_limit_of_their_own_and_leave_the_calendar_entries(booked, outbox: Outbox):
+    """Review of #77 by CS 1 and its code review: ten declines a day used up the pair of the mail
+    that moves the proposer's calendar entry; counted on the proposer's own pair instead, they
+    would use up the mails of their own entries. Now declines have a pair of their own."""
+    anna, ben, booking_id, start = booked
+    for _ in range(10):
+        proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+        assert drop(anna, booking_id, proposal).status_code == 200
+    declined = [m for m in outbox.mails if m.to == BEN and "declined" in m.subject]
+    assert len(declined) == 10  # none taken by the booking's mails
+
+    def moved_entry_of_ben(proposer, accepter, days):
+        propose(proposer, booking_id, start + timedelta(days=days))
+        outbox.mails.clear()
+        response = accept(accepter, booking_id, setup_of(accepter, booking_id)["proposal"])
+        assert response.status_code == 200
+        (mail,) = [m for m in outbox.mails if m.to == BEN]
+        return mail.calendar
+
+    assert moved_entry_of_ben(ben, anna, 2) is not None  # sent by Anna's accepting
+    assert moved_entry_of_ben(anna, ben, 3) is not None  # his own entry, as he accepts
+
+
+@pytest.mark.parametrize("kind", ["time", "cancel"])
+def test_the_same_proposal_again_changes_nothing(booked, outbox: Outbox, kind):
+    """Review of #77 by CS 1: the same proposal from a second tab neither mails the partner again
+    nor gives it a new version, so the partner can still answer the one they saw."""
+    anna, ben, booking_id, start = booked
+    new_start = start + timedelta(days=1) if kind == "time" else None
+    first = propose(ben, booking_id, new_start, kind=kind).json()["proposal"]
+    outbox.mails.clear()
+    again = propose(ben, booking_id, new_start, kind=kind)
+    assert again.status_code == 200
+    assert again.json()["proposal"]["created_at"] == first["created_at"]
+    assert outbox.mails == []
+    assert accept(anna, booking_id, first).status_code == 200
 
 
 def test_a_session_moved_while_the_fr9_tick_runs_is_reminded_for_its_new_start(
