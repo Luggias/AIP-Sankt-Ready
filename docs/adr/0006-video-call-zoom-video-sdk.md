@@ -351,8 +351,8 @@ Buchung, wie das Annehmen einer Verschiebung (sonst Deadlock auf Postgres, Threa
 ## Stand der offenen Punkte (28.11.2026)
 
 1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Nachtrag 9.12.2026: Zooms DPA
-   (Version November 2024) gelesen, Zoom unter dem Swiss-U.S. DPF aktiv (Runbook, Abschnitt «Videocall»); offen
-   ist nur, ob das DPA für unser Video-SDK-Konto gilt.
+   (Version November 2024) gelesen, Zoom unter dem Swiss-U.S. DPF aktiv; das DPA gilt laut Zoom für alle Kunden
+   über die Nutzungsbedingungen, ausdrücklich auch für Entwickler (Runbook, Abschnitt «Videocall»).
 2. **Zählung der Minuten:** noch offen, siehe Kosten.
 3. **Konto:** erledigt. Keine Kreditkarte nötig, CS 1 verwaltet Konto und Budget.
 4. **Browser und Sicherheits-Header:** erledigt, siehe Test vom 28.11.2026. Es geht ohne Isolation und ohne

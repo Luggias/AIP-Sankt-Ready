@@ -3342,3 +3342,8 @@ weder das DPA noch das SDK; die Frage bleibt offen.
 (`aggregatedReport`, nur Summen, ohne Adressen): 175 Öffnungen bei 139 Mails, 0 Klicks. Brevo zählt also
 Öffnungen. Den Weg zum Abschalten (Einwilligung pro Kontakt, Unbekannte nicht tracken) hat er in der Hilfe von
 Brevo gelesen und im Runbook eingetragen; schalten muss CS 1 im Konto.
+
+**Nachtrag Zoom:** CS 1 schickte Zooms DSGVO-Seite (`zoom.com/de/trust/gdpr/`). Der Agent hat sie im Browser
+gelesen: Zoom gibt das DPA allen Kunden über die Nutzungsbedingungen und nennt dabei Entwickler ausdrücklich.
+Damit ist die offene Frage, ob das DPA für das Video-SDK-Konto gilt, im Runbook, in ADR-0006 und im Plan als
+geklärt eingetragen, mit dem Hinweis, dass die Terms selbst enger formuliert sind.

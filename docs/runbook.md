@@ -449,15 +449,17 @@ Zoom Communications, Inc. in San Jose (USA).
   Exhibit A). Eine feste Frist nennt Zoom nicht, nur «so lange wie für die Zwecke nötig».
 - Unterauftragnehmer stehen auf `explore.zoom.us/docs/en-us/subprocessors.html`. Über neue informiert Zoom 30
   Arbeitstage vorher, aber nur, wer dort eine Adresse einträgt (5.3).
-- **Offen (CS 1):** Das PDF ist die Vorlage, mit leerem Feld für unsere Unterschrift. Zooms Terms binden das DPA
-  für Business-, Enterprise- und Education-Konten ein (31.3, Stand 7.12.2026), sagen aber nicht ausdrücklich, ob
-  das für unser Video-SDK-Konto gilt. Klären, ob es gilt oder ob wir es unterschreiben müssen. Ebenfalls offen:
-  ob Zoom die Minuten pro Person zählt.
+- **Gilt für unser Konto, ohne Unterschrift:** Das PDF ist die Vorlage, mit leerem Feld für eine Unterschrift. Zooms
+  Seite zur DSGVO (`zoom.com/de/trust/gdpr/`, Stand 8.8.2024) sagt aber, Zoom gebe die Garantie **allen Kunden**,
+  indem es das DPA in die Nutzungsbedingungen aufnimmt, und nennt dabei ausdrücklich Entwickler, die Zooms
+  Dienste nutzen. Die Terms selbst nennen Business-, Enterprise- und Education-Konten (31.3, Stand 7.12.2026)
+  und schliessen Entwickler nicht aus. Eine Übermittlungs-Folgenabschätzung bietet Zoom für das SDK nicht an; mit
+  dem Swiss-U.S. DPF braucht es für die USA keine. Offen bleibt nur, ob Zoom die Minuten pro Person zählt.
 - **Privacy Statement von Zoom** (`zoom.com/en/trust/privacy/privacy-statement/`, Stand 7.12.2026): Es gilt
   auch für das Video SDK, denn das steht nicht unter den Produkten mit eigener Policy. Es bestätigt das DPF
-  (EU-U.S., UK, Swiss-U.S.) und für andere Länder Standardvertragsklauseln. Das DPA und das SDK nennt es nicht;
-  die offene Frage oben klärt es also nicht. Es beschreibt, was Zoom als eigener Verantwortlicher tut, und ist
-  kein Vertrag über eine Verarbeitung in unserem Auftrag.
+  (EU-U.S., UK, Swiss-U.S.) und für andere Länder Standardvertragsklauseln. Das DPA und das SDK nennt es nicht.
+  Es beschreibt, was Zoom als eigener Verantwortlicher tut, und ist kein Vertrag über eine Verarbeitung in
+  unserem Auftrag.
 
 **Wie es läuft:**
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
