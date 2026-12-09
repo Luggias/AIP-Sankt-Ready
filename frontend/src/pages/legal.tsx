@@ -177,7 +177,7 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject, time and a preview of the text). Replies to
+            log of each e-mail (recipient, subject and time) but not its text. Replies to
             noreply@sanktready.ch, such as “Accepted” or “Declined” from your calendar, go through
             Forward Email (USA) to the app, which keeps only whether you declined an invitation.
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
@@ -240,7 +240,10 @@ export function PrivacyPage() {
             Files for a session: until 7 days after the session; at once if it is cancelled.
           </li>
           <li>Busy times of your calendars: only the next four weeks, read again every 10 minutes.</li>
-          <li>Server logs: 30 days. Forward Email keeps logs of failed deliveries for 7 days.</li>
+          <li>
+            Server logs: 30 days. Brevo keeps its log of sent e-mails for one month; Forward Email keeps
+            logs of failed deliveries for 7 days.
+          </li>
           <li>
             When you delete your account (on your profile page), your coming sessions are cancelled;
             less than 24 hours before a session this gives a blacklist point as usual. Your profile,

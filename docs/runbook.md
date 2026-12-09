@@ -54,8 +54,9 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
     Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,
     Brevo braucht es für Spam-Erkennung und Reputation), und «**Never store previews**». Die Frist wirkt auch auf
-    alte Logs, die Einstellung zur Vorschau nur auf neue Mails. **Offen (CS 1):** einstellen; danach in der
-    Datenschutzerklärung die Vorschau streichen und die Frist nennen.
+    alte Logs, die Einstellung zur Vorschau nur auf neue Mails; die Vorschauen von vorher verschwinden mit ihren
+    Logs nach spätestens einem Monat. **Eingestellt von CS 1 am 9.12.2026**; die Datenschutzerklärung nennt die
+    Frist und keine Vorschau mehr.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).

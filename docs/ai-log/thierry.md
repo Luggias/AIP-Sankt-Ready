@@ -3353,3 +3353,7 @@ Hilfe von Brevo gelesen: Ohne eigene Regel bleiben Logs und Vorschau unbegrenzt;
 1 Monat und «Never store previews», einstellen muss CS 1. Zu Zoom hat er die Doku des Build-Dashboards gelesen:
 Abgerechnet wird pro Person (Summe der Verbindungsminuten), und das Dashboard aktualisiert sich einmal am Tag.
 Runbook, ADR-0006 und Plan nachgeführt.
+
+**Nachtrag Logs:** CS 1 hat in Brevo 1 Monat und «Never store previews» eingestellt. Die Datenschutzerklärung
+sagt jetzt, dass Brevo pro Mail Empfänger, Betreff und Zeit, aber nicht den Text behält, und nennt die Frist von
+einem Monat bei «How long we keep your data».
