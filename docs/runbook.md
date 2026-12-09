@@ -24,6 +24,21 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
   an `noreply@` geht nicht an Brevo, sondern an Forward Email (nächster Punkt): Antworten auf Einladungen und jede
   Antwort auf eine Mail der App, denn `MAIL_REPLY_TO` ist in Produktion bewusst leer (Abschnitt «Konfiguration der
   Container App»).
+  - **Auftragsverarbeitung (DPA, gelesen am 9.12.2026):** Das DPA ist Anhang 3 der Terms of Service von Brevo
+    (`brevo.com/legal/termsofuse/`, Version vom 1.10.2025) und gilt mit dem Konto, ohne eigene Unterschrift.
+    Vertragspartner ist Brevo SAS in Paris; die Zusatzbedingungen mit Brevo GmbH (Berlin) gelten nur für Firmen
+    mit Sitz in der Schweiz, Deutschland oder Österreich. Wir sind Verantwortliche, Brevo ist Auftragsverarbeiter
+    (3.1). Gehostet wird bei OVH in Frankreich und bei Google Cloud in Belgien; davor steht Cloudflare (USA) als
+    CDN und Firewall, mit Servern in den USA und der EU, über das DPF und Standardvertragsklauseln (Annex 2). Die
+    Schweiz zählt im DPA zum EWR; Übermittlungen ausserhalb stützen sich auf Standardvertragsklauseln oder das DPF
+    (9). Neue Unterauftragnehmer meldet Brevo per Mail oder im Konto, und bei einem Verstoss gegen EU-Recht kann
+    man innert 30 Tagen kündigen (7.3). Nach dem Ende des Vertrags löscht Brevo auf Anfrage innert 3 Monaten
+    (5.3).
+  - **Was Brevo speichert:** Beim Versand über die API, wie bei uns, nur Nutzungsdaten (Annex 1): Empfänger,
+    Betreff, Zeit, eine Vorschau des Inhalts (in den Einstellungen abschaltbar) und, mit Pixel und umgeschriebenen
+    Links, Öffnungen und Klicks mit der IP-Adresse. Für die Fristen sind laut DPA wir zuständig (4.3); eine Frist
+    für die Logs nennt es nicht. **Offen (CS 1, im Brevo-Konto):** die Vorschau ausschalten und nachsehen, ob
+    unsere Mails Öffnungen und Klicks tracken. Wenn ja: abschalten, oder es in die Datenschutzerklärung schreiben.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
@@ -407,8 +422,26 @@ für Regionen, die im Konto aktiviert sind. Ohne diese Einstellung lief der Test
 `ZOOM_SDK_SECRET`), dann `infra/set-secrets.sh zoom`. Danach bietet das Setup «Video call in Sankt Ready» an.
 Gesetzt von CS 1 am 28.11.2026; wirksam ab dem Deploy dieses Branches.
 
-**Offen:** Zooms Auftragsverarbeitungsvertrag (DPA) ablegen und prüfen, ob Zoom unter dem EU-US Data Privacy
-Framework zertifiziert ist (wie beim Brevo-DPA); nachsehen, ob Zoom die Minuten pro Person zählt.
+**Auftragsverarbeitung (gelesen am 9.12.2026):** Zooms «Global Data Processing Addendum», Version November 2024
+(`explore.zoom.us/docs/doc/Zoom_GLOBAL_DPA.pdf`, dieselbe Adresse wie im DPF-Eintrag von Zoom). Vertragspartner ist
+Zoom Communications, Inc. in San Jose (USA).
+- Wir sind Verantwortliche, Zoom ist Auftragsverarbeiter (2.1). Selbst verantwortlich ist Zoom nur für eine
+  abschliessende Liste eigener Zwecke: Konto und Abrechnung, rechtliche Pflichten, Schutz vor Missbrauch, und
+  pseudonymisiert oder aggregiert für Betrieb, Planung und Verbesserung (2.4); nicht für Werbung (2.5).
+- Zoom darf die Daten in die USA übermitteln und dort verarbeiten (7.2). Grundlage sind die
+  Standardvertragsklauseln der EU, für die Schweiz angepasst, mit dem EDÖB als Aufsicht (7.3 d, Exhibit A).
+- **Data Privacy Framework:** Auf der offiziellen Liste (`dataprivacyframework.gov/list`, nachgesehen am
+  9.12.2026) ist Zoom Communications, Inc. unter dem EU-U.S. DPF, der UK Extension und dem **Swiss-U.S. DPF**
+  aktiv, für HR- und andere Daten; die nächste Zertifizierung ist am 19.12.2026 fällig, danach nochmals
+  nachsehen. Seit dem 15.9.2024 gelten zertifizierte Firmen in den USA für die Schweiz als angemessen.
+- Die Telemetrie des SDK (Gerät, Browser, IP-Adresse, Ereignisse) zählt im DPA zu den Diagnosedaten (1.6 e,
+  Exhibit A). Eine feste Frist nennt Zoom nicht, nur «so lange wie für die Zwecke nötig».
+- Unterauftragnehmer stehen auf `explore.zoom.us/docs/en-us/subprocessors.html`. Über neue informiert Zoom 30
+  Arbeitstage vorher, aber nur, wer dort eine Adresse einträgt (5.3).
+- **Offen (CS 1):** Das PDF ist die Vorlage, mit leerem Feld für unsere Unterschrift. Zooms Terms binden das DPA
+  für Business-, Enterprise- und Education-Konten ein (31.3, Stand 7.12.2026), sagen aber nicht ausdrücklich, ob
+  das für unser Video-SDK-Konto gilt. Klären, ob es gilt oder ob wir es unterschreiben müssen. Ebenfalls offen:
+  ob Zoom die Minuten pro Person zählt.
 
 **Wie es läuft:**
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`

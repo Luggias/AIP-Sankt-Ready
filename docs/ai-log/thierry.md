@@ -3311,3 +3311,22 @@ Links in einem neuen Tab (`rel="noopener noreferrer"`), mit Fokusring und leicht
 Datenbank: `href`, `target` und `rel` der zwei Links; auf der Profilseite den Dialog zum Löschen geöffnet (die
 korrigierten Sätze stehen da) und mit «Keep my account» geschlossen, nichts gelöscht; die Fusszeile steht auch
 auf den Seiten nach dem Login.
+
+## 2026-12-09: DPA von Brevo und Zoom (Branch `cs1/dpa`)
+
+**Prompt (gekürzt):** «Mach aus dem Branch ein PR» (`cs1/call-device-test-43`), dazu der Link auf die Terms von
+Brevo mit dem DPA und Zooms «Global Data Processing Addendum» als PDF.
+
+**Was zurückkam:** Der Agent hat das Zoom-PDF gelesen (Rollen, Zwecke von Zoom als eigener Verantwortlicher,
+Übermittlung in die USA mit Standardvertragsklauseln und Schweizer Anpassung, Unterauftragnehmer) und Anhang 3
+der Brevo-Terms im Browser (Abruf ohne JavaScript lieferte nichts). Auf der offiziellen DPF-Liste hat er Zoom
+nachgesehen: EU-U.S., UK Extension und Swiss-U.S. aktiv, Rezertifizierung am 19.12.2026. Eingetragen im Runbook
+(NFR-5 und «Videocall»), in ADR-0006 und im Plan. Zwei Funde daraus: Brevo speichert pro Mail Empfänger,
+Betreff, Zeit und eine Vorschau des Inhalts und trackt je nach Einstellung Öffnungen und Klicks, und Zooms PDF
+ist eine Vorlage zum Unterschreiben, deren Geltung für ein Video-SDK-Konto die Terms nicht klar regeln. Beides
+steht als offen im Runbook; die Datenschutzerklärung nennt jetzt das Log von Brevo und Zooms heutigen Namen
+(Zoom Communications).
+
+**Was ich geprüft habe (vom Agent):** die Abschnittsnummern gegen das PDF und den Text des Anhangs, den Eintrag
+auf `dataprivacyframework.gov` mit dem vollen Profil. Nicht geprüft: die Einstellungen im Brevo-Konto (Vorschau,
+Tracking), dazu braucht es den Login von CS 1.

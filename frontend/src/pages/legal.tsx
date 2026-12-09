@@ -167,7 +167,7 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">Video call (optional):</strong> the call in the app uses
             the Zoom Video SDK. Audio, video, screen sharing and chat go through Zoom servers in Germany
-            and the Netherlands and are not recorded. Zoom Video Communications (USA) also receives
+            and the Netherlands and are not recorded. Zoom Communications (USA) also receives
             connection and device data (IP address, browser) and usage data of the SDK, processed in the
             USA. Zoom also gets your first name, shown to your partner in the call. We store a random
             name of the call for each session, when you confirmed the notice about it and when you first
@@ -176,7 +176,8 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
-            through Brevo (EU); only your address, the subject and the text go to Brevo. Replies to
+            through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
+            log of each e-mail (recipient, subject, time and a preview of the text). Replies to
             noreply@sanktready.ch, such as “Accepted” or “Declined” from your calendar, go through
             Forward Email (USA) to the app, which keeps only whether you declined an invitation.
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
@@ -204,7 +205,7 @@ export function PrivacyPage() {
           <li>Microsoft (Azure): hosting, database, logs; Poland, EU</li>
           <li>Brevo: sending e-mails; EU</li>
           <li>Amazon Web Services (Amazon Bedrock): reading an uploaded CV; EU regions</li>
-          <li>Zoom Video Communications: the optional video call; servers in Germany and the Netherlands, connection and usage data in the USA</li>
+          <li>Zoom Communications: the optional video call; servers in Germany and the Netherlands, connection and usage data in the USA</li>
           <li>Forward Email: replies to noreply@ and e-mails to {CONTACT_EMAIL}; USA</li>
         </List>
         <p>
