@@ -3203,6 +3203,31 @@ Grenztests bei genau 15 Minuten und 1 Sekunde davor.
 **Was ich geprüft habe (vom Agent):** Gegenprobe mit `OPENS_MINUTES = 10`: der neue Test, die Grenztests und
 der Test der Übersicht rot; mit 15 grün. Dazu die ganze Suite, ruff, tsc und oxlint über den Hook beim Commit.
 
+## 2026-12-09: Durchgang nach dem Merge von #75, #77 und #78, Plan nachgeführt (Branch `cs1/plan-update`)
+
+**Prompt (gekürzt):** «Ja, Durchgang. Dann Plan nachführen». Nach dem Merge der drei PRs die neuen Funktionen
+einmal durchspielen, danach die offenen Punkte in `docs/plan-cs1.md` nachführen.
+
+**Was zurückkam:**
+- Lokal mit den Testkonten aus `scripts/seed_local.py` (Mailpit für die Mails), dazu ein Skript nur für die
+  lokale Datenbank: eine vergangene Session, eine Session in 14 Minuten mit Videocall und zwei Kalender mit
+  belegten Zeiten (einer mit Fehler seit 30 h). Geprüft: Partnerkarte nur bei kommenden Sessions, beim Bewerten
+  und auf der Seite einer vergangenen Session nur der Name; «Your call with Ben is open» 14 Minuten vorher;
+  Wochenansicht mit zusammengeführten Zeiten der zwei Kalender und den Sessions, «Not read for a day»; Dialoge
+  beim Kalender und beim Slot mit Fokus zurück auf den Knopf; Profil gesperrt, Fokus nach «Edit profile» und
+  nach Cancel; Vorschlag zum Absagen: Satz statt Knopf, Chip bei beiden, Ablehnung entfernt ihn bei beiden und
+  schickt Anna die Mail «Ben Demo declined your proposal…». Keine Befunde; danach Kalender entfernt und die
+  Testkonten zurückgesetzt.
+- Live (ohne Login): Seite, `/api/health` und `/api/health/db` ok, Revision mit `28d59a4` ohne Fehler im Log, das
+  Bundle enthält die neuen Texte.
+- Plan: die Frage aus #57 als beantwortet (BWL 2, 03.12.2026; gebaut in #63 und #72), #77, #76 und der Durchgang
+  als erledigt; in Abschnitt 8 Sperre, Format pro Slot und Bedrock-Secret als erledigt. Offen bleiben die
+  Tier-Einteilung (BWL 1) und die DPAs von Brevo und Zoom.
+
+**Fehler / Debugging:** Eine eigene Datenbank für den Durchgang ging nicht, weil die Konfiguration des
+Dev-Servers nicht geändert werden durfte; darum die lokale Datenbank, in der das Seed-Skript nur die drei
+Testkonten zurücksetzt.
+
 ## 2026-12-09: Landing, Impressum und Datenschutzerklärung (Branch `cs1/landing-legal`)
 
 **Prompt (gekürzt):** Logo im Header soll auf die Startseite führen, nicht auf die Übersicht; unten an der
