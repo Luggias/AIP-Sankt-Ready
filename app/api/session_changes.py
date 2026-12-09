@@ -178,6 +178,18 @@ def propose(
     elif body.start is not None:
         raise HTTPException(INVALID, "A proposal to cancel has no start.")
 
+    # Review of #77 by CS 1: the same proposal again (a second tab, a second click) changes
+    # nothing. A new created_at would make the partner's answer to the version seen a 409, and
+    # the partner would get the same mail twice.
+    open_one = open_proposal(db, booking, slot, now)
+    if (
+        open_one is not None
+        and open_one.proposer_id == user.id
+        and open_one.kind == ProposalKind(body.kind)
+        and open_one.start == start
+    ):
+        return setup_out(db, booking, slot, user.id)
+
     # Changed in place, not deleted and added: one flush could insert before it deletes.
     proposal = db.get(SessionProposal, booking.id)
     if proposal is None:
@@ -214,9 +226,13 @@ def drop_proposal(
 ) -> SetupOut:
     """#54: decline the partner's proposal or withdraw one's own, in the version seen. Nothing
     else changes; a decline mails the one who proposed it. One no longer open is 409 like
-    accepting it: 200 said
-    the answer went through, and the page dropped its card without a word. After an agreed
-    cancellation it is 404 (active_session), like the session page itself."""
+    accepting it: 200 said the answer went through, and the page dropped its card without a
+    word. After an agreed cancellation it is 404 (active_session), like the session page itself.
+
+    Review of #77 by CS 1: the decline mail has a pair of its own (kind "decline",
+    rate_limit.decline_mails_by_pair): on the invitation pairs it would use up the mails that move
+    the proposer's calendar entry or carry their own entries. It counts on the budget of the one
+    who proposed (sender=proposer): each new proposal would otherwise cost the one who declines."""
     booking, slot = active_session(db, booking_id, user.id, lock=True)
     proposal = open_proposal(db, booking, slot, utcnow())
     if proposal is None:
@@ -235,7 +251,7 @@ def drop_proposal(
             new_start=new_start,
         )
         release(db)  # nothing held while it is counted and sent (db.release)
-        session_mail.send(mailer, mail, sender=user.id, kind="invitation", booking_id=booking.id)
+        session_mail.send(mailer, mail, sender=proposer, kind="decline", booking_id=booking.id)
     return setup_out(db, booking, slot, user.id)
 
 

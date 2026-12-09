@@ -482,11 +482,14 @@ function SourceItem({ source }: { source: CalendarSource }) {
   const removed = useRef(false)
   const renameButton = useRef<HTMLButtonElement>(null)
   // Feedback of Lukas (8.12.2026): where each calendar stands, in the chips of the overview.
+  // Review of #77 by CS 1: also `failing` (not read for 24 h), as the status card above counts it.
   const [label, tone]: [string, ChipTone] = source.error
     ? ["Can't be read", "due"]
-    : source.synced_at
-      ? ["Working", "done"]
-      : ["Not read yet", "waiting"]
+    : source.failing
+      ? ["Not read for a day", "due"]
+      : source.synced_at
+        ? ["Working", "done"]
+        : ["Not read yet", "waiting"]
 
   function change(open: boolean) {
     if (!open) disconnect.reset()
@@ -516,7 +519,7 @@ function SourceItem({ source }: { source: CalendarSource }) {
           <CalendarDays aria-hidden className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
           <div className="grid min-w-0 flex-1 justify-items-start gap-1.5">
             <p className="font-medium break-all">{name}</p>
-            <StatusChip tone={tone} icon={source.error ? CircleAlert : undefined}>
+            <StatusChip tone={tone} icon={source.error || source.failing ? CircleAlert : undefined}>
               {label}
             </StatusChip>
             <p className="text-muted-foreground">

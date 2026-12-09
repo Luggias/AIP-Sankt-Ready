@@ -673,6 +673,44 @@ def test_proposal_mails_stay_within_the_session_mail_limits(booked, outbox: Outb
     assert datetime.fromisoformat(proposal["start"]) == start + timedelta(days=11)
 
 
+def test_declines_have_a_limit_of_their_own_and_leave_the_calendar_entries(booked, outbox: Outbox):
+    """Review of #77 by CS 1 and its code review: ten declines a day used up the pair of the mail
+    that moves the proposer's calendar entry; counted on the proposer's own pair instead, they
+    would use up the mails of their own entries. Now declines have a pair of their own."""
+    anna, ben, booking_id, start = booked
+    for _ in range(10):
+        proposal = propose(ben, booking_id, start + timedelta(days=1)).json()["proposal"]
+        assert drop(anna, booking_id, proposal).status_code == 200
+    declined = [m for m in outbox.mails if m.to == BEN and "declined" in m.subject]
+    assert len(declined) == 10  # none taken by the booking's mails
+
+    def moved_entry_of_ben(proposer, accepter, days):
+        propose(proposer, booking_id, start + timedelta(days=days))
+        outbox.mails.clear()
+        response = accept(accepter, booking_id, setup_of(accepter, booking_id)["proposal"])
+        assert response.status_code == 200
+        (mail,) = [m for m in outbox.mails if m.to == BEN]
+        return mail.calendar
+
+    assert moved_entry_of_ben(ben, anna, 2) is not None  # sent by Anna's accepting
+    assert moved_entry_of_ben(anna, ben, 3) is not None  # his own entry, as he accepts
+
+
+@pytest.mark.parametrize("kind", ["time", "cancel"])
+def test_the_same_proposal_again_changes_nothing(booked, outbox: Outbox, kind):
+    """Review of #77 by CS 1: the same proposal from a second tab neither mails the partner again
+    nor gives it a new version, so the partner can still answer the one they saw."""
+    anna, ben, booking_id, start = booked
+    new_start = start + timedelta(days=1) if kind == "time" else None
+    first = propose(ben, booking_id, new_start, kind=kind).json()["proposal"]
+    outbox.mails.clear()
+    again = propose(ben, booking_id, new_start, kind=kind)
+    assert again.status_code == 200
+    assert again.json()["proposal"]["created_at"] == first["created_at"]
+    assert outbox.mails == []
+    assert accept(anna, booking_id, first).status_code == 200
+
+
 def test_a_session_moved_while_the_fr9_tick_runs_is_reminded_for_its_new_start(
     booked, db: Session, outbox: Outbox, monkeypatch
 ):
