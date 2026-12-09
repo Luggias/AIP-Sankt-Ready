@@ -3277,3 +3277,21 @@ Eintrag der Mail», danach «Trusted by farbig und über dem Pastellbild im unte
   Testmail von einer dritten Adresse kam bei CS 1 und CS 2 an.
 - «Können wir confirmed reinschreiben, das ist abgeklärt»: Threat Model und Plan sagen jetzt, dass `hello@` über
   Forward Email in zwei Postfächer bestätigt ist, statt «im nächsten Weekly zu bestätigen».
+
+## 2026-12-09: Review von CS 2 zu #79, Datenschutzerklärung nach dem Code (Branch `cs1/landing-legal`)
+
+**Prompt (gekürzt):** «Kommentar ist da». Lukas hat die Datenschutzerklärung Satz für Satz gegen den Code
+geprüft: vier Aussagen falsch, sechs Dinge fehlen, eine überlange Zeile im Runbook, dazu der Vorschlag, beim
+CV-Upload auf die Datenschutzerklärung zu verlinken.
+
+**Was zurückkam:** Der Agent hat jeden Punkt im Code nachgesehen (`CallJoin.joined_at`, `ended_at`/`ended_by`,
+`_first_name` in `call.py` und `userName` beim Beitritt, `accounts.erase` und `_still_counts`, `delete_account` in
+`profile.py`, `PersonOut` und `PersonCardOut`, `partner_email`, `PendingRegistration` und `delete_expired` im Tick,
+`session_days = 14`, die Kalender-Tabellen, `POINTS_EXPIRY`, die Schlüssel der Rate-Limits). Alle zehn stimmen.
+Geändert: Datenschutzerklärung (Konto, Profil, Sessions, Punkte, Kalender, Videocall, technische Daten, Cookie,
+Löschen), der Satz zu Zoom im Runbook (NFR-5), die Zeile im Runbook umbrochen, ein Link beim CV-Upload. Derselbe
+Fehler stand auch im Dialog zum Löschen des Kontos («the ratings you received are deleted», Punkte nur «while they
+count»); dort ebenfalls korrigiert, wie die Regel «alle Befunde im PR selbst».
+
+**Was ich geprüft habe (vom Agent):** tsc und oxlint ohne neue Warnungen; im Browser die Datenschutzerklärung und
+der Link beim CV-Upload (Schritt 1 der Registrierung). Nicht angesehen: der Dialog zum Löschen (braucht ein Konto).

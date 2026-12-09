@@ -36,8 +36,9 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     sendenden Servers. Mail an `noreply@` bekommt 250 und kommt nicht ins Log, solange die App den Webhook mit
     200 beantwortet; ist sie nicht erreichbar, bekommt der sendende Server 421 («Webhook statt verwerfen»,
     Abschnitt «Eigene Domain»), und auch diese Mail liegt 7 Tage im Log. Jede andere Adresse ausser `hello@`
-    (Kontakt, Abschnitt «Eigene Domain») bekommt 550 (auch `postmaster@`, `abuse@` oder ein Tippfehler in `noreply@`): Dann liegen Absender, Empfänger und
-    Betreff 7 Tage dort, bei einer Antwort auf eine Einladung meist mit dem Namen der anderen Person im
+    (Kontakt, Abschnitt «Eigene Domain») bekommt 550 (auch `postmaster@`, `abuse@` oder ein Tippfehler in
+    `noreply@`): Dann liegen Absender, Empfänger und Betreff 7 Tage dort, bei einer Antwort auf eine
+    Einladung meist mit dem Namen der anderen Person im
     Betreff.
   - **Was eine Antwort enthalten kann:** Name und Adresse der antwortenden Person und ihre Zusage oder
     Absage, dazu alles aus der Einladung: der Titel mit dem Namen der anderen Person und dem Format, Beginn
@@ -57,8 +58,11 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
 - Der **Videocall in der App** (ADR-0006, Erweiterung von FR-11, freiwillig) läuft über das Zoom Video SDK.
   Ton, Bild, Bildschirm und Chat gehen über Zoom-Server in Deutschland und den Niederlanden und werden nicht
   aufgezeichnet. Zoom (USA) erhält zusätzlich Verbindungs- und Gerätedaten (IP-Adresse, Browser) und
-  Nutzungsdaten des SDK, verarbeitet in den USA. Bei uns gespeichert wird nur der zufällige Name der
-  Zoom-Session pro Buchung und, wann jemand den Hinweis dazu bestätigt hat. Vor dem ersten Call zeigt die
+  Nutzungsdaten des SDK, verarbeitet in den USA, dazu den Vornamen als Namen im Call (`call.py`, `_first_name`).
+  Bei uns gespeichert werden der zufällige Name der Zoom-Session pro Buchung, wann jemand den Hinweis dazu
+  bestätigt hat und wann jemand zum ersten Mal ein Token holte (`call_joins.joined_at`; sperrt die No-Show-Meldung).
+  Unabhängig vom Call speichert eine Buchung, wer sie früher beendet hat und wann (`ended_by`, `ended_at`, #54).
+  Review von CS 2 zu #79. Vor dem ersten Call zeigt die
   App diesen Hinweis; wer Zoom nicht will, nimmt einen Teams-Link.
 - Im Repository stehen keine echten Daten und keine Schlüssel; gitleaks prüft das in der CI.
 - **Kalender (FR-31, FR-32):** Gespeichert werden nur Beginn und Ende belegter Zeiten der nächsten vier Wochen.

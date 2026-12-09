@@ -210,6 +210,13 @@ Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback C
   «Eigene Domain», 9.12.2026): Testmail kam bei CS 1 und CS 2 an
 - [x] Bestätigt (abgeklärt, CS 1, 9.12.2026): `hello@` über Forward Email (USA) in zwei Postfächer (Threat Model,
   Restrisiken)
+- [x] **Review von CS 2 zu #79** (9.12.2026): Datenschutzerklärung Satz für Satz gegen den Code korrigiert und
+  ergänzt: Videocall (erster Beitritt, Vorname an Zoom), früheres Ende, erhaltene Bewertungen beim Löschen nur
+  geleert, Hash der Adresse auch 7 Tage nach der letzten Session, Punkt beim Löschen, kleinere Karte nach der
+  Session, HSG-Adresse für den Partner, GPA und Semester für alle, Anzahl Bewertungen, «Other», offene
+  Registrierung, Reset-Links, Cookie 14 Tage, Kalender (Name, Fehler, Wochenfenster, eigener Feed), Verfall der
+  Punkte, No-Show-Meldungen, Mail bei Sperre, Rate-Limits. Dazu der Dialog zum Löschen, der Satz zu Zoom im
+  Runbook und ein Link auf die Datenschutzerklärung beim CV-Upload
 
 ## 6. Hosting
 

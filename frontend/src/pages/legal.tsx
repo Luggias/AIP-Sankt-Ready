@@ -117,14 +117,18 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">Account:</strong> your HSG e-mail address and your
             password, which we store only as a hash. We need them to sign you in and to send you e-mails
-            about your sessions.
+            about your sessions. Until you click the link in the confirmation e-mail, your address,
+            password hash and profile wait for up to 24 hours and are then deleted. Links to reset your
+            password are valid for one hour, and your sign-ins are kept as long as they are valid.
           </li>
           <li>
-            <strong className="font-medium">Profile:</strong> name, programme, semester, tracks,
-            languages, GPA, the firms of your internships, the firms you are preparing for and,
-            if you add it, your LinkedIn link. Other signed-in students see your profile when they
-            search for a partner, and your partner sees it until your session has ended. They see your
-            internships only as a count per tier, never the firms.
+            <strong className="font-medium">Profile:</strong> name, programme, semester, tracks (with
+            your own text if you choose “Other”), languages, GPA, the firms of your internships, the
+            firms you are preparing for and, if you add it, your LinkedIn link. All signed-in students
+            see your profile when they search for a partner, <strong className="font-medium">including
+            your GPA and semester</strong>; your internships only as a count per tier, never the firms.
+            Your partner sees the same until your session has ended, and afterwards your name,
+            programme, tracks, languages, the firms you are preparing for and your average ratings.
           </li>
           <li>
             <strong className="font-medium">CV (optional):</strong> if you upload your CV, the PDF goes
@@ -135,19 +139,26 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">Slots, sessions and ratings:</strong> the slots you
             publish, your bookings, what you agree on for a session (focus, place, preparation), your
-            proposals and cancellations, and the ratings you give and receive. A rating cannot be changed
-            once given. Others see only the averages for punctuality, engagement and preparation, from
-            three ratings on; detailed feedback is visible only to the person it is about.
+            proposals and cancellations, who ended a session early and when, and the ratings you give
+            and receive. A rating cannot be changed once given. Others see only the averages for
+            punctuality, engagement and preparation, from three ratings on, and how many ratings they
+            come from; detailed feedback is visible only to the person it is about. Your partner gets
+            your HSG e-mail address, for example to invite you to a Microsoft Teams meeting.
           </li>
           <li>
             <strong className="font-medium">Blacklist points:</strong> a late cancellation or a
-            no-show gives points; with more than three you are suspended for four months.
+            no-show gives points, and we store no-show reports. With more than three points you are
+            suspended for four months; your coming sessions are then cancelled, and your partners get
+            an e-mail that you can no longer take part, without the reason. Points stop counting 120
+            days after your last point.
           </li>
           <li>
             <strong className="font-medium">Calendars (optional):</strong> the link to a calendar you
-            published. Every 10 minutes the app reads it and stores only the start and end of your busy
-            times in the next four weeks, so that your slots do not clash with them. The link stays on
-            our server and is deleted when you remove the calendar.
+            published, its name, when the app last read it and any error. Every 10 minutes the app reads
+            it and stores only the start and end of your busy times in the next four weeks, so that your
+            slots do not clash with them. The link stays on our server and is deleted when you remove
+            the calendar. If you set them, we also store the times of the week you are available, and
+            for your own feed of sessions to subscribe to, a hash of its secret link.
           </li>
           <li>
             <strong className="font-medium">Files for a session (optional):</strong> PDFs you add to
@@ -158,8 +169,10 @@ export function PrivacyPage() {
             the Zoom Video SDK. Audio, video, screen sharing and chat go through Zoom servers in Germany
             and the Netherlands and are not recorded. Zoom Video Communications (USA) also receives
             connection and device data (IP address, browser) and usage data of the SDK, processed in the
-            USA. We store only a random name of the call for each session and when you confirmed the
-            notice about it. If you do not want this, agree on a Microsoft Teams link instead.
+            USA. Zoom also gets your first name, shown to your partner in the call. We store a random
+            name of the call for each session, when you confirmed the notice about it and when you first
+            joined the call (this counts as showing up). If you do not want this, agree on a Microsoft
+            Teams link instead.
           </li>
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
@@ -169,9 +182,11 @@ export function PrivacyPage() {
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
           </li>
           <li>
-            <strong className="font-medium">Technical data:</strong> to protect sign-in and e-mails
-            from abuse, the server counts requests per IP address; these counts are kept in memory only.
-            Server logs record requests and errors and may contain your IP address.
+            <strong className="font-medium">Technical data:</strong> to protect sign-in, e-mails and
+            uploads from abuse, the server counts requests per IP address, per e-mail address and IP
+            address, per student and per pair of students; these counts are kept in memory only. Daily
+            totals for all students together, without personal data, are kept in the database. Server
+            logs record requests and errors and may contain your IP address.
           </li>
         </List>
       </Section>
@@ -202,7 +217,8 @@ export function PrivacyPage() {
       <Section title="5. Cookies and storage in your browser">
         <List>
           <li>
-            One cookie keeps you signed in. It is technically necessary and is deleted when you log out.
+            One cookie keeps you signed in. It is technically necessary and is deleted when you log out;
+            otherwise it expires after 14 days.
           </li>
           <li>
             While you create your profile, the form keeps a draft in this browser tab, never your
@@ -225,11 +241,14 @@ export function PrivacyPage() {
           <li>Busy times of your calendars: only the next four weeks, read again every 10 minutes.</li>
           <li>Server logs: 30 days. Forward Email keeps logs of failed deliveries for 7 days.</li>
           <li>
-            When you delete your account (on your profile page), your profile, free slots, calendars,
-            files and the ratings you received are deleted, and your coming sessions are cancelled.
-            Past sessions and the ratings you gave stay for your partners, shown as “Deleted account”.
-            Blacklist points stay with a keyed hash of your address while they count, so they cannot be
-            removed by signing up again. Backups of the database are kept for 7 days.
+            When you delete your account (on your profile page), your coming sessions are cancelled;
+            less than 24 hours before a session this gives a blacklist point as usual. Your profile,
+            free slots, calendars and files are deleted. Of the ratings you received, the scores and the
+            feedback are deleted; that a rating was given, and a no-show report, stay. Past sessions and
+            the ratings you gave stay for your partners, shown as “Deleted account”. A keyed hash of your
+            address stays while your points count, and until 7 days after your last session, when a
+            no-show can still be reported, also without points; so points cannot be removed by signing
+            up again. Backups of the database are kept for 7 days.
           </li>
         </List>
       </Section>
