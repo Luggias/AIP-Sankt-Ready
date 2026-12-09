@@ -436,7 +436,7 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
    | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
-   | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten) |
+   | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten; gesetzt am 9.12.2026) |
 
    - Auf `@` ein **A-Eintrag**: Ein CNAME geht auf der Domain selbst nicht, und dort liegt auch der Brevo-TXT.
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
@@ -506,6 +506,10 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
         `noreply@` nicht ändern. Ist der Wert länger als 255 Zeichen, teilt ihn Metanet in Stücke; Forward Email
         setzt sie ohne Trennzeichen wieder zusammen.
      3. **Vor dem Merge**, sonst nennen die Seiten eine Adresse, die mit 550 zurückkommt. Die TTL ist 24 Minuten.
+     **Gesetzt am 9.12.2026** (CS 1): Die drei Nameserver von Metanet und die Resolver 1.1.1.1, 8.8.8.8 und 9.9.9.9
+     lieferten danach beide `forward-email=`-Einträge; der verschlüsselte Wert ist Base64 eines Base64url-Werts, der
+     mit `A` beginnt (Format `encryptV2` im Quellcode). Eine Testmail von einer dritten Adresse kam bei CS 1 und
+     CS 2 an.
      Die Mail geht wie die Antworten über die USA, ohne Grundlage (oben, NFR-5; Datenschutzerklärung, Abschnitt 4);
      die Postfächer von CS 1 und CS 2 halten dann Personendaten unter NFR-5: Anfragen nach dem Erledigen löschen.
      **Prüfen:** `dig +short TXT sanktready.ch` zeigt drei Einträge; von aussen eine Mail an

@@ -3247,3 +3247,6 @@ Eintrag der Mail», danach «Trusted by farbig und über dem Pastellbild im unte
 - **Fehler:** Beim Verschieben der Logos fiel das schliessende `</section>` des Hero weg; Vite zeigte den
   Parse-Fehler, sofort behoben. Die Animation des Hero lief im Browser des Agents in der Handy-Ansicht nicht zu
   Ende; für die Screenshots mit `getAnimations().finish()` abgeschlossen.
+- Eintrag gesetzt (CS 1, verschlüsselt auf `forwardemail.net/en/encrypt`): Der Agent sah ihn mit `dig` auf den drei
+  Nameservern von Metanet und bei 1.1.1.1, 8.8.8.8 und 9.9.9.9, neben dem unveränderten von `noreply@`; die
+  Testmail von einer dritten Adresse kam bei CS 1 und CS 2 an.

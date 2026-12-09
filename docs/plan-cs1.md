@@ -203,8 +203,9 @@ Landing und rechtliche Seiten (Branch `cs1/landing-legal`, 9.12.2026, Feedback C
   CS 2, Postadresse c/o Universität St. Gallen, Dufourstrasse 50 (Entscheid CS 1); Fakten aus Runbook (NFR-5), Threat Model und ADRs. Die Fusszeile mit den Links steht jetzt auf jeder
   Seite ausser dem Call; die Registrierung verlinkt die Datenschutzerklärung
 - [x] «Trusted by» auf Wunsch von CS 1 doch farbig und auf dem unteren Teil des Hero, auf Glas wie der Chip darüber
-- [ ] **Vor dem Merge (CS 1):** Kontaktadresse `hello@sanktready.ch` bei Forward Email einrichten (eigener,
-  verschlüsselter TXT, Runbook «Eigene Domain»); im nächsten Weekly bestätigen (Threat Model, Restrisiken)
+- [x] Kontaktadresse `hello@sanktready.ch` bei Forward Email eingerichtet (eigener, verschlüsselter TXT, Runbook
+  «Eigene Domain», 9.12.2026): Testmail kam bei CS 1 und CS 2 an
+- [ ] Im nächsten Weekly bestätigen: `hello@` über Forward Email (USA) in zwei Postfächer (Threat Model, Restrisiken)
 
 ## 6. Hosting
 
