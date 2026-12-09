@@ -71,20 +71,29 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
       will die Mails seiner Sessions. Die Übersicht zeigt dann «Our e-mails no longer reach you» mit dem Knopf
       «Receive e-mails again» (`DELETE /api/me/mail-block`); die App gibt bei Brevo nur die eigene Adresse frei
       (`DELETE /v3/smtp/blockedContacts/{email}`, 404 heisst «nicht gesperrt» und gilt als erledigt). Brevo fragt
-      sie dabei nur, solange der Tick die Adresse gesperrt fand. Mails aus der Zeit der Sperre kommen nicht nach.
+      sie dabei nur, solange der Tick die Adresse gesperrt fand, und höchstens 5-mal in 15 Minuten pro Konto
+      (`rate_limit.mail_unblocks_by_user`, danach 429). Mails aus der Zeit der Sperre kommen nicht nach.
+    - **Nie ein Teil der Liste** (Review von PR #82 durch CS 2): Eine unvollständige Liste würde die Meldung aller
+      Fehlenden löschen. Darum bricht der Tick ab, wenn die Liste mehr als 5000 Adressen hat, wenn sich `count` von
+      Brevo zwischen den Seiten ändert (eine Freigabe während des Lesens verschiebt die Seiten danach) oder wenn
+      das Lesen länger als 20 Sekunden dauert (der Job läuft als letzter, und `curl` gibt dem Tick 90). Das Ende
+      ist die erste nicht volle Seite; nach einer vollen 50. Seite fragt er einmal mehr.
     - **Nur mit `MAIL_BACKEND=brevo`**, lokal und in der CI fragt die App Brevo nie. Beim Wechsel auf das SMTP-Relay
       (`MAIL_BACKEND=smtp`) ist die Prüfung aus, obwohl die Sperrliste dort genauso gilt: dann `make_blocklist`
       anpassen.
-    - **Fehler:** Erreicht der Tick Brevo nicht, steht in seiner Antwort `sync_mail_blocks_failed: 1` und im Log
-      «Tick job sync_mail_blocks failed»; die Konten behalten ihren Stand. Beim Freigeben antwortet die App mit 502
-      («Our mail service could not be reached»), und die Meldung bleibt.
+    - **Fehler:** Erreicht der Tick Brevo nicht oder bricht er ab (siehe oben), steht in seiner Antwort
+      `sync_mail_blocks_failed: 1` und im Log «Tick job sync_mail_blocks failed» mit dem Grund; die Konten behalten
+      ihren Stand, der nächste Tick versucht es wieder. Beim Freigeben antwortet die App mit 502 («Our mail service
+      could not be reached»), und die Meldung bleibt.
     - **Von Hand:** Settings → Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder
       freigeben nur, wenn die Person es will; die Meldung in der App verschwindet mit dem nächsten Tick.
     - **Nach dem Deploy prüfen (offen):** mit einer eigenen Adresse in einer Mail der App «Abmelden» klicken; nach
       höchstens 10 Minuten steht die Meldung in der Übersicht. «Receive e-mails again» drücken, danach ist die
       Adresse nicht mehr auf der Liste und eine neue Mail kommt an. Die App lässt `startDate` und `endDate` weg,
       und die Referenz von Brevo nennt dafür keinen Standard-Zeitraum: Zeigt die API später weniger Adressen als die
-      Liste im Konto, braucht es beide (ab 2026-11-22, dem Tag des Kontos).
+      Liste im Konto, braucht es beide (ab 2026-11-22, dem Tag des Kontos). Die Referenz sagt auch nicht, ob `count`
+      die ganze Liste zählt oder nur die Seite: Bei mehr als 100 Adressen und `count` pro Seite bricht jeder Tick
+      mit «Brevo's block list changed while it was read» ab; dann den Vergleich in `blocked()` anpassen.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).

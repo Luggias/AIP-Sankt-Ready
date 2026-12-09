@@ -365,6 +365,11 @@ confirm_by_link = RateLimiter(5, DAY)
 # laptop) cannot guess the password to delete the account
 delete_account_by_user = RateLimiter(5, 15 * MINUTE)
 
+# «Receive e-mails again» (app/api/profile.py, lift_mail_block): each try asks Brevo with the key of
+# the whole app, and requests sent together all find the block still stored before the first one
+# clears it (review of PR #82 by CS 2). Per account; only tries that reach Brevo count.
+mail_unblocks_by_user = RateLimiter(5, 15 * MINUTE)
+
 # E-mails (confirmation, hint, reset).
 mails_by_account_and_ip = RateLimiter(3, HOUR)  # the student's own repeats: answer 429
 mails_by_account = RateLimiter(10, DAY)  # protects an inbox: further requests send nothing
@@ -558,6 +563,7 @@ searches_by_student = RateLimiter(300, HOUR)
 ALL = [
     confirm_by_link,
     delete_account_by_user,
+    mail_unblocks_by_user,
     cv_requests_by_ip,
     cv_by_ip,
     cv_by_ip_day,

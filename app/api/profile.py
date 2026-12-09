@@ -43,6 +43,7 @@ def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> MeOut:
 
 
 MAIL_SERVICE_DOWN = "Our mail service could not be reached. Try again in a few minutes."
+TOO_MANY_LIFTS = "Too many tries. Try again in 15 minutes."
 
 
 @router.delete("/me/mail-block")
@@ -53,8 +54,11 @@ def lift_mail_block(
 ) -> MeOut:
     """«Receive e-mails again» on the overview: takes the student's own address off Brevo's block
     list (app/services/mail_blocks.py). Brevo is asked only while the tick found the address on
-    it, so pressing again asks nothing; without Brevo (locally) only the time is cleared."""
+    it, so pressing again asks nothing; without Brevo (locally) only the time is cleared. At most
+    5 tries in 15 minutes reach Brevo (rate_limit.mail_unblocks_by_user)."""
     if user.mail_blocked_at is not None and blocklist is not None:
+        if not rate_limit.mail_unblocks_by_user.try_hit(str(user.id)):
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOO_MANY_LIFTS)
         release(db)  # no connection held while Brevo answers (db.release)
         try:
             blocklist.unblock(user.email or "")

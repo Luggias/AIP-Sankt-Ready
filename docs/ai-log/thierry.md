@@ -3392,3 +3392,40 @@ eigenen lokalen Datenbank, `alembic check` und die Migration hin und zurück. Im
 Anna, die Sperre von Hand in der lokalen Datenbank gesetzt: Meldung in Desktop- und Handybreite, Klick, Toast,
 Meldung weg, Feld in der Datenbank leer; dazu der neue Satz in der Datenschutzerklärung. Nicht geprüft: Brevo
 selbst, lokal ist kein Schlüssel gesetzt. Das steht im Plan als offen (nach dem Deploy mit einer eigenen Adresse).
+
+## 2026-12-09: Review von CS 2 zu #82, alle Punkte im PR (Branch `cs1/mail-block`)
+
+**Prompt (gekürzt, aus der Session zu #81):** Review von CS 2 (Luggias) zu #82 auf `0e355ff`, alle sechs Punkte im
+PR beheben: Fehler bei genau 5000 Adressen, Verschieben der Seiten bei einer Freigabe während des Lesens, kein
+Limit auf `DELETE /api/me/mail-block`, keine Frist für das Lesen der ganzen Liste, Datenschutzerklärung nennt nur
+«Unsubscribe» und nicht, dass die Adresse nach dem Löschen des Kontos bei Brevo bleibt, Datum ohne Jahr. Die
+Wettlaufsituation zwischen Tick und Route nimmt CS 2 an.
+
+**Was zurückkam:**
+- `app/services/mail_blocks.py`, `blocked()`: Nach einer vollen 50. Seite fragt der Tick einmal mehr und bricht
+  nur ab, wenn dort noch eine Adresse steht, oder gleich nach der ersten Seite, wenn `count` von Brevo über 5000
+  liegt. Ändert sich `count` zwischen den Seiten, bricht er ab, statt Meldungen zu löschen. Für alle Seiten
+  zusammen 20 Sekunden (`DEADLINE`), jede Anfrage bekommt höchstens die Zeit, die noch bleibt.
+- `app/services/rate_limit.py`, `app/api/profile.py`: `mail_unblocks_by_user`, 5 Versuche in 15 Minuten pro Konto
+  wie `delete_account_by_user`, mit `try_hit` geprüft und gezählt, nur für Versuche, die zu Brevo gehen; danach
+  429.
+- `frontend/src/pages/legal.tsx`: alle Gründe (Spam-Meldung, Hard Bounce, Sperre bei Brevo) und dass die Adresse
+  nach dem Löschen des Kontos auf der Liste von Brevo bleibt, bis wir sie entfernen. `frontend/src/lib/time.ts`:
+  `formatDate` mit Jahr für die Meldung.
+- Fünf neue Tests, Runbook und Threat Model nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der Vorschlag von CS 2, beim Lesen nach `count` aufzuhören, hängt daran, dass `count` die ganze Liste zählt. Die
+  Referenz von Brevo sagt nur «Count of blocked or unsubscribed contact» (vom Agent nachgelesen). Zählte es nur
+  die Seite, hörte der Tick nach 100 auf und löschte die Meldung aller danach. Darum bleibt das Ende die erste
+  nicht volle Seite, und `count` dient nur zum Vergleich und für die Grenze von 5000. Im Runbook steht, woran man
+  nach dem Deploy merkt, dass `count` doch pro Seite zählt.
+- Rest, im Threat Model akzeptiert: Eine Freigabe und eine neue Sperre zwischen denselben zwei Seiten lassen
+  `count` gleich; dann fehlt einem Konto die Meldung bis zum nächsten Tick. Erst ab mehr als 100 gesperrten
+  Adressen möglich.
+- Gegenproben, alle rot: sieben Mutanten (eine Seite weniger, kein Vergleich von `count`, keine Grenze über
+  `count`, keine Grenze über die Seite danach, keine Frist, volle 10 Sekunden pro Anfrage, kein Limit in der
+  Route).
+- Im Browser mit dem Seed-Konto von Anna in einer eigenen Datenbank, Sperre von Hand auf den 3.11.2025 gesetzt:
+  «Since 3 November 2025», Klick, Toast, Meldung weg; der neue Text in der Datenschutzerklärung. Ein Satz dort
+  klang holprig («so it does if …») und ist umformuliert. Nicht geprüft: Brevo selbst, wie in der ersten Runde.

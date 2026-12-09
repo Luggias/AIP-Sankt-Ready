@@ -93,6 +93,12 @@ export const formatDay = (iso: string, zone = VIEWER_ZONE) =>
     new Date(iso),
   )
 
+/** "9 December 2026" in the zone: a day that may lie in an earlier year, like the start of a mail block */
+export const formatDate = (iso: string, zone = VIEWER_ZONE) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "long", year: "numeric" }).format(
+    new Date(iso),
+  )
+
 /** "Wed 9 Dec, 14:00" in the zone: a moment that is not a session, like the FR-12 deadline */
 export const formatMoment = (iso: string, zone = VIEWER_ZONE) =>
   new Intl.DateTimeFormat("en-GB", {

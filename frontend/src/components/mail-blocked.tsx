@@ -4,7 +4,7 @@ import { useId } from "react"
 import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, useLiftMailBlock, useMe } from "@/lib/auth"
-import { formatDay } from "@/lib/time"
+import { formatDate } from "@/lib/time"
 
 /**
  * Runbook, NFR-5 («Abmelden-Link»): Brevo adds its own “Unsubscribe” link to every e-mail, and one click on it stops
@@ -26,7 +26,7 @@ export function MailBlockedNotice() {
         Our e-mails no longer reach you
       </h2>
       <p className="text-muted-foreground">
-        Since {formatDay(me.mail_blocked_at)}, our mail service has dropped every e-mail to {me.email}, usually after a
+        Since {formatDate(me.mail_blocked_at)}, our mail service has dropped every e-mail to {me.email}, usually after a
         click on “Unsubscribe” in one of them. You get no e-mails about bookings and changes, no reminders and no calendar
         invitations. E-mails of this time do not come again; your sessions are all on this page.
       </p>

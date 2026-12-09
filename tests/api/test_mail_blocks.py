@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 import app.models as m
-from app.api.profile import MAIL_SERVICE_DOWN
+from app.api.profile import MAIL_SERVICE_DOWN, TOO_MANY_LIFTS
 from app.config import Settings, get_settings
 from app.main import app
 from app.services import mail_blocks
@@ -41,6 +41,8 @@ class FakeBrevo:
         self.contacts = list(contacts)
         self.status = status
         self.delete_status = delete_status
+        self.give_count = True  # the reference marks ``count`` optional
+        self.after = lambda: None  # called after each page: the list changes, time passes
         self.requests: list[httpx.Request] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
@@ -56,7 +58,10 @@ class FakeBrevo:
             return httpx.Response(self.status, json=error)
         offset, limit = int(request.url.params["offset"]), int(request.url.params["limit"])
         page = self.contacts[offset : offset + limit]
-        body = {"count": len(self.contacts)} | ({"contacts": page} if page else {})
+        body = ({"count": len(self.contacts)} if self.give_count else {}) | (
+            {"contacts": page} if page else {}
+        )
+        self.after()
         return httpx.Response(200, json=body)
 
     def blocklist(self) -> BrevoBlocklist:
@@ -124,11 +129,58 @@ def test_an_error_of_brevo_is_raised_not_read_as_an_empty_list():
         FakeBrevo(status=401).blocklist().blocked()
 
 
-def test_a_list_too_long_to_read_whole_is_an_error(monkeypatch):
+def students(n: int) -> list[dict]:
+    return [contact(f"s{i}@student.unisg.ch") for i in range(n)]
+
+
+def test_a_full_last_page_is_read_whole(monkeypatch):
+    """Exactly as many as fit (review of PR #82 by CS 2): one more request finds the end."""
     monkeypatch.setattr(mail_blocks, "MAX_PAGES", 2)
-    fake = FakeBrevo([contact(f"s{i}@student.unisg.ch") for i in range(200)])
+    fake = FakeBrevo(students(200))
+    assert len(fake.blocklist().blocked()) == 200
+    assert [r.url.params["offset"] for r in fake.requests] == ["0", "100", "200"]
+
+
+@pytest.mark.parametrize("give_count", [True, False])
+def test_a_list_too_long_to_read_whole_is_an_error(monkeypatch, give_count: bool):
+    """With Brevo's count after the first page; without it, once the page after the last has
+    an address."""
+    monkeypatch.setattr(mail_blocks, "MAX_PAGES", 2)
+    fake = FakeBrevo(students(201))
+    fake.give_count = give_count
     with pytest.raises(RuntimeError, match="more than 200"):
         fake.blocklist().blocked()
+    assert len(fake.requests) == (1 if give_count else 3)
+
+
+def test_a_block_lifted_while_reading_is_an_error():
+    """An address would slide onto the page read already, and the tick would lift its notice
+    (review of PR #82 by CS 2): Brevo's count differs between the pages."""
+    fake = FakeBrevo(students(150))
+
+    def lifted() -> None:
+        if len(fake.requests) == 1:
+            del fake.contacts[0]
+
+    fake.after = lifted
+    with pytest.raises(RuntimeError, match="changed while it was read"):
+        fake.blocklist().blocked()
+
+
+def test_reading_the_list_stops_at_the_deadline(monkeypatch):
+    """20 s for all pages, not 10 s for each of 50 (review of PR #82 by CS 2): the job runs last
+    in the tick, which curl stops after 90 s. Each request gets at most the time left."""
+    clock = [0.0]
+    monkeypatch.setattr(mail_blocks, "monotonic", lambda: clock[0])
+    fake = FakeBrevo(students(350))
+
+    def slow() -> None:
+        clock[0] += 8
+
+    fake.after = slow
+    with pytest.raises(TimeoutError, match="within 20 s"):
+        fake.blocklist().blocked()
+    assert [r.extensions["timeout"]["read"] for r in fake.requests] == [10, 10, 4]
 
 
 def test_unblock_sends_the_address_url_encoded():
@@ -243,6 +295,20 @@ def test_if_brevo_fails_the_notice_stays(
     brevo.delete_status = 500
     response = lift(client)
     assert (response.status_code, response.json()["detail"]) == (502, MAIL_SERVICE_DOWN)
+    assert client.get("/api/me").json()["mail_blocked_at"] == "2026-12-09T10:30:00Z"
+
+
+def test_at_most_five_tries_in_15_minutes_reach_brevo(
+    client: TestClient, outbox: Outbox, brevo: FakeBrevo, db: Session
+):
+    """Each try asks Brevo with the key of the whole app (review of PR #82 by CS 2)."""
+    sign_up(client, outbox)
+    anna_blocked(db)
+    brevo.delete_status = 500
+    assert [lift(client).status_code for _ in range(5)] == [502] * 5
+    response = lift(client)
+    assert (response.status_code, response.json()["detail"]) == (429, TOO_MANY_LIFTS)
+    assert len(brevo.requests) == 5
     assert client.get("/api/me").json()["mail_blocked_at"] == "2026-12-09T10:30:00Z"
 
 
