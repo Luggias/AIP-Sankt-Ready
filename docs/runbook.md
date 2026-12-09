@@ -57,6 +57,14 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     alte Logs, die Einstellung zur Vorschau nur auf neue Mails; die Vorschauen von vorher verschwinden mit ihren
     Logs nach spätestens einem Monat. **Eingestellt von CS 1 am 9.12.2026**; die Datenschutzerklärung nennt die
     Frist und keine Vorschau mehr.
+  - **Abmelden-Link (Risiko):** Brevo hängt jeder Mail einen Header `List-Unsubscribe` mit einem Link zu Brevo an
+    (gesehen an einer Mail der App vom 8.12.2026). Outlook und Gmail zeigen dafür «Abmelden». Abschalten oder durch
+    `List-Help` ersetzen geht laut Brevo nur im Enterprise-Plan. Wer sich so abmeldet, landet auf der Sperrliste für
+    Transaktions-Mails (DPA 6.1: Brevo führt Abmeldungen selbst aus). Danach stellt Brevo dieser Person **keine Mail
+    der App mehr zu**, auch keine Buchung und keine Einladung; im Log steht «Blocked», und die App merkt nichts.
+    Stand 9.12.2026: niemand auf der Liste (`GET /v3/smtp/blockedContacts`, Anzahl 0). Nachsehen: Settings →
+    Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder freigeben nur, wenn die
+    Person es will: dort oder `DELETE /v3/smtp/blockedContacts/{email}`.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
@@ -498,8 +506,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `www` | `ca-sanktready.<…>.polandcentral.azurecontainerapps.io` | `www`, leitet weiter |
    | TXT | `asuid.www` | dieselbe Verifizierungs-ID | Azure prüft `www` |
    | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
+   | TXT | `@` | `v=spf1 -all` | SPF: Die Domain selbst verschickt nichts (gesetzt am 9.12.2026, unten) |
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
-   | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+   | TXT | `_dmarc` | `v=DMARC1; p=quarantine; rua=mailto:rua@dmarc.brevo.com` | DMARC (bis 9.12.2026 `p=none`) |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
    | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
    | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten; gesetzt am 9.12.2026) |
@@ -508,11 +517,14 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
-   - **Kein SPF, DMARC `p=none`** (offen, Review CS 2 zu #48, am 7.12.2026 live nachgesehen): Brevo braucht
-     kein SPF, aber so kann jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnen sie
-     nicht ab. Geplant: auf `@` den TXT `v=spf1 -all` (die Domain selbst verschickt nichts), danach `_dmarc` auf
-     `p=quarantine`. Vorher an einer Mail der App den `Return-Path` prüfen: Steht dort eine Adresse von Brevo,
-     prüfen Empfänger SPF bei Brevo, und `-all` auf unserer Domain ändert für sie nichts.
+   - **SPF `-all` und DMARC `p=quarantine`** (gesetzt von CS 1 am 9.12.2026; offen seit der Review CS 2 zu #48):
+     Vorher konnte jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnten sie nicht ab.
+     Geprüft an einer Mail der App vom 8.12.2026: Der `Return-Path` ist eine Adresse von Brevo
+     (`bounces-…@gx.d.sender-sib.com`). Empfänger prüfen SPF darum bei Brevo (`spf=pass`), und DMARC besteht über
+     DKIM mit `d=sanktready.ch` (`dkim=pass`, `dmarc=pass`). Für unsere Mails ändert `-all` also nichts. Live
+     nachgesehen am selben Tag beim Nameserver der Domain, bei 1.1.1.1 und 8.8.8.8. Wer später **als** `hello@`
+     oder eine andere Adresse der Domain senden will, muss den Dienst in den SPF-Eintrag aufnehmen. Zurück: den
+     SPF-TXT löschen und `_dmarc` wieder auf `p=none`.
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
      (trotz `RSVP=FALSE`, bemerkt am 1.12.2026) an den A-Eintrag (die App, kein Port 25) und meldete nach
      einem Tag «unzustellbar». Jetzt nimmt Forward Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an

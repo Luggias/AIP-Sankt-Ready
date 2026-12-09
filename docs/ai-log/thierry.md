@@ -3357,3 +3357,11 @@ Runbook, ADR-0006 und Plan nachgeführt.
 **Nachtrag Logs:** CS 1 hat in Brevo 1 Monat und «Never store previews» eingestellt. Die Datenschutzerklärung
 sagt jetzt, dass Brevo pro Mail Empfänger, Betreff und Zeit, aber nicht den Text behält, und nennt die Frist von
 einem Monat bei «How long we keep your data».
+
+**Nachtrag SPF, DMARC und Abmelden:** CS 1 schickte den Quelltext einer Mail der App. Der `Return-Path` ist eine
+Adresse von Brevo, SPF besteht bei Brevo, DMARC über DKIM mit unserer Domain; damit war die Bedingung aus dem
+Runbook erfüllt. CS 1 hat `v=spf1 -all` und `p=quarantine` gesetzt, der Agent hat beide beim Nameserver der
+Domain, bei 1.1.1.1 und 8.8.8.8 nachgesehen. Im selben Quelltext fiel ihm der Header `List-Unsubscribe` von
+Brevo auf. Laut Hilfe von Brevo ist er ausser im Enterprise-Plan Pflicht, und eine Abmeldung sperrt die Person
+für alle Transaktions-Mails. Die Sperrliste war leer (API, nur Anzahl). Als Risiko mit Prüfung und Freigabe ins
+Runbook eingetragen.
