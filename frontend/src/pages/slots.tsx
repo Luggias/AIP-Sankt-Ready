@@ -1,5 +1,5 @@
 import { type FormEvent, useId, useState } from "react"
-import { CircleAlert } from "lucide-react"
+import { CircleAlert, Trash2 } from "lucide-react"
 import { Link, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -9,6 +9,13 @@ import { Loading } from "@/components/loading"
 import { CalendarProposals } from "@/components/slot-proposals"
 import { SlotTopicFields } from "@/components/slot-topic"
 import { StatusChip } from "@/components/status-chip"
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, useMe } from "@/lib/auth"
@@ -137,6 +144,14 @@ function PublishForm() {
 function MySlotList() {
   const slots = useMySlots()
   const remove = useDeleteSlot()
+  // decision Lukas (8.12.2026): deleting a slot asks first, in the app's own dialog
+  // `from`: the button that opened the dialog; it gets the focus back (review of #75 by CS 1, the dialog has no Trigger)
+  const [asking, setAsking] = useState<{ id: number; when: string; from: HTMLElement; deleted?: boolean } | null>(null)
+  const [open, setOpen] = useState(false) // apart from `asking`, so the title keeps the time while it fades out
+  const ask = (slot: { id: number; when: string; from: HTMLElement }) => {
+    setAsking(slot)
+    setOpen(true)
+  }
 
   if (slots.isPending) return <Loading label="Loading your slots…" />
   if (slots.isError) return <p className="text-destructive">{errorMessage(slots.error)}</p>
@@ -181,12 +196,20 @@ function MySlotList() {
                   <div className="flex items-center gap-3">
                     <StatusChip tone="waiting">Open</StatusChip>
                     <Button
-                      variant="ghost"
+                      variant="destructive"
                       size="sm"
                       disabled={remove.isPending}
-                      onClick={() => remove.mutate(slot.id, { onSuccess: () => toast("Slot deleted") })}
+                      onClick={(event) => {
+                        remove.reset()
+                        ask({
+                          from: event.currentTarget,
+                          id: slot.id,
+                          when: `${group.day}, ${formatTimeRange(slot.start, slot.duration_minutes)}`,
+                        })
+                      }}
                       aria-label={`Delete slot ${group.day} ${formatTimeRange(slot.start, slot.duration_minutes)}`}
                     >
+                      <Trash2 aria-hidden />
                       Delete
                     </Button>
                   </div>
@@ -196,7 +219,45 @@ function MySlotList() {
           </ul>
         </div>
       ))}
-      <FormError>{remove.isError && errorMessage(remove.error)}</FormError>
+      <AlertDialog open={open} onOpenChange={(next) => !next && !remove.isPending && setOpen(false)}>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            // after «Keep the slot» back to its button; a deleted slot's button goes with the refetch (code review)
+            if (asking && !asking.deleted && asking.from.isConnected) {
+              event.preventDefault()
+              asking.from.focus()
+            }
+          }}
+        >
+          <AlertDialogTitle>Delete the slot on {asking?.when}?</AlertDialogTitle>
+          <AlertDialogDescription>Nobody can book it anymore. You can publish a new one any time.</AlertDialogDescription>
+          <FormError>{remove.isError && errorMessage(remove.error)}</FormError>
+          <div className="flex flex-wrap justify-end gap-2">
+            <AlertDialogCancel asChild>
+              <Button variant="ghost" disabled={remove.isPending}>
+                Keep the slot
+              </Button>
+            </AlertDialogCancel>
+            <Button
+              variant="destructive"
+              disabled={remove.isPending}
+              onClick={() =>
+                asking &&
+                remove.mutate(asking.id, {
+                  onSuccess: () => {
+                    setAsking({ ...asking, deleted: true })
+                    setOpen(false)
+                    toast("Slot deleted")
+                  },
+                })
+              }
+            >
+              <Trash2 aria-hidden />
+              {remove.isPending ? "Deleting…" : "Delete slot"}
+            </Button>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
       <p className="text-sm text-muted-foreground">
         Booked sessions are listed in your <Link to="/overview" className="text-foreground underline underline-offset-4">overview</Link>.
       </p>

@@ -14,7 +14,7 @@
  * for both, the other leaves it. The other page notices it either way, by the toolkit or by asking
  * the server every 5 seconds, and both go on to the rating.
  */
-import { Maximize, Minimize } from "lucide-react"
+import { ArrowLeft, Maximize, Minimize } from "lucide-react"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 
@@ -271,7 +271,8 @@ export function CallPage() {
                 Full screen
               </BarButton>
             )}
-            <a href={sessionPage} className="text-sm underline underline-offset-4">
+            <a href={sessionPage} className="inline-flex items-center gap-1.5 text-sm underline underline-offset-4">
+              <ArrowLeft aria-hidden className="size-4" />
               Back to the session
             </a>
           </span>
@@ -304,7 +305,10 @@ export function CallPage() {
           <div className="mt-10 grid justify-items-start gap-4">
             <p className="text-destructive">{state.message}</p>
             <Button asChild variant="outline">
-              <a href={sessionPage}>Back to the session</a>
+              <a href={sessionPage}>
+              <ArrowLeft aria-hidden />
+              Back to the session
+            </a>
             </Button>
           </div>
         )}
@@ -517,7 +521,10 @@ function Notice({ onAccept }: { onAccept: () => void }) {
       <div className="flex flex-wrap gap-2">
         <Button onClick={onAccept}>Accept and join</Button>
         <Button asChild variant="ghost">
-          <a href={sessionPage}>Back to the session</a>
+          <a href={sessionPage}>
+              <ArrowLeft aria-hidden />
+              Back to the session
+            </a>
         </Button>
       </div>
     </div>

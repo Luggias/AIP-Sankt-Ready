@@ -69,9 +69,17 @@ def person(
 
 
 def card(
-    profile: Profile, scores: dict[str, float] | None = None, count: int | None = None
+    profile: Profile | None,
+    scores: dict[str, float] | None = None,
+    count: int | None = None,
+    *,
+    student_id: int = 0,
 ) -> PersonCardOut:
-    """#51: the card in the search, with what only the search shows (schemas.PersonCardOut)."""
+    """#51: the card in the search (schemas.PersonCardOut); since the UI review of CS 2 also the
+    partner of a session until it ended (``partner_out``), whose name opens the same card. No
+    profile: a deleted account, with nothing on the card (``person``)."""
+    if profile is None:
+        return PersonCardOut(**person(None, student_id=student_id).model_dump(), semester=0)
     return PersonCardOut(
         **person(profile, scores, count).model_dump(),
         semester=profile.semester,
@@ -81,6 +89,22 @@ def card(
         internships_tier3=profile.internships_tier3,
         linkedin_url=profile.linkedin_url,
     )
+
+
+def partner_out(
+    profile: Profile | None,
+    scores: dict[str, float] | None = None,
+    count: int | None = None,
+    *,
+    student_id: int = 0,
+    ended: bool,
+) -> PersonCardOut | PersonOut:
+    """Review of #75 by CS 1 (decision 8.12.2026): the partner's card helps to prepare, so only
+    while the session lies ahead; after it, and so when rating (FR-15 rates the session, not the
+    CV), only what ``person`` shows."""
+    if ended:
+        return person(profile, scores, count, student_id=student_id)
+    return card(profile, scores, count, student_id=student_id)
 
 
 def topic(body: SlotIn, profile: Profile | None) -> tuple[Track, list[str]]:
@@ -176,7 +200,13 @@ def my_slots(user: CurrentUser, db: DbSession) -> list[SlotOut]:
             track=slot.track,
             languages=slot.languages,
             booked=booking is not None,
-            booked_by=person(profile, student_id=booking.booker_id) if booking else None,  # #52
+            # #52; the card only until the session ended, here early (#54): the list drops it after
+            # its planned end (review of #75 by CS 1, security review)
+            booked_by=partner_out(
+                profile, student_id=booking.booker_id, ended=booking.ended_at is not None
+            )
+            if booking
+            else None,
             calendar_clash=slot.id in clashes,
         )
         for slot, booking, profile, setup_online in rows

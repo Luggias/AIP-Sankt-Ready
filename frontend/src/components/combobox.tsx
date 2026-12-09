@@ -250,6 +250,7 @@ export function TagInput({
       footer={footer}
     >
       <div
+        data-tag-box // the profile page styles it while locked
         className="flex min-h-11 w-full cursor-text flex-wrap items-center gap-1.5 rounded-xl border border-input bg-background px-2 py-1.5 transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
         onMouseDown={(e) => {
           if (e.target === e.currentTarget) {

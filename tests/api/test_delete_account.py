@@ -119,6 +119,8 @@ def test_52_the_partner_keeps_history_and_scores(pair, db: Session):
     assert [s["id"] for s in past] == sessions  # newest first: 2, 3, 4 days ago
     assert past[0]["partner"]["name"] == accounts.DELETED_NAME
     assert past[0]["partner"]["deleted"] is True and past[0]["partner"]["programme"] == ""
+    # the card the name opens (UI review of CS 2) is empty too
+    assert not past[0]["partner"].keys() & {"gpa", "linkedin_url"}  # past: no card at all (#75)
     # Ben's ratings of Anna stay as empty rows (FR-14: he rated), without scores or text
     emptied = db.scalars(select(m.Rating).where(m.Rating.rated_id == anna_id)).all()
     assert len(emptied) == 3
@@ -140,6 +142,19 @@ def test_52_only_a_no_show_can_still_be_reported(pair, db: Session):
     assert rate(ben, booking, no_show=True).status_code == 201
     assert rules.status_of(db, anna_id, datetime.now(UTC)).points == 2
     assert count(db, m.KeptPoints) == 1  # kept: the session was within the window
+
+
+def test_52_nothing_left_to_rate_is_no_open_rating(pair, db: Session):
+    """Design feedback of Lukas (8.12.2026): the overview asked Ben to rate a session with a
+    deleted account that he could neither rate nor report. Open only while a no-show is possible."""
+    anna, ben, *_ = pair
+    reportable = session(db, anna, ben, timedelta(hours=2))
+    no_setup = session(db, anna, ben, timedelta(hours=2), agreed=False)
+    assert delete(anna).status_code == 204
+    assert overview_entry(ben, reportable)["rating"] == "open"
+    gone = overview_entry(ben, no_setup)
+    assert (gone["rating"], gone["rate_until"]) == (None, None)
+    assert rate(ben, no_setup, no_show=True).status_code == 422  # the route refuses it too
 
 
 def test_52_a_rating_by_a_deleted_account_stays_hidden_until_the_no_show_or_7_days(

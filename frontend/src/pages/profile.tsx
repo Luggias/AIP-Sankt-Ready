@@ -1,4 +1,5 @@
-import { type FormEvent, type ReactNode, useEffect, useState } from "react"
+import { Lock, LockOpen, Pencil, Save } from "lucide-react"
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { useBlocker } from "react-router"
 
 import { AppShell } from "@/components/app-shell"
@@ -6,6 +7,7 @@ import { CvUpload, type CvSuggestions } from "@/components/cv-upload"
 import { DeleteAccount } from "@/components/delete-account"
 import { FormError } from "@/components/form"
 import { Loading } from "@/components/loading"
+import { toast } from "@/components/toast"
 import { AboutFields, BackgroundFields, GoalFields } from "@/components/profile-fields"
 import {
   AlertDialog,
@@ -60,12 +62,31 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
   const [profile, setProfile] = useState<ProfileDraft>(saved)
   const [suggestion, setSuggestion] = useState<CvSuggestions | null>(null)
   const [showErrors, setShowErrors] = useState(false)
-  const [done, setDone] = useState(false)
+  // UI review of CS 2 (decision Lukas, 8.12.2026): the profile is shown locked; "Edit" unlocks every field
+  const [editing, setEditing] = useState(false)
   const save = useSaveProfile()
+  // Review of #75 by CS 1: the button that was pressed goes away, so the focus moves on with it: to the first field
+  // when editing starts, back to «Edit profile» after saving or cancelling (not on the first render)
+  const fields = useRef<HTMLFieldSetElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
+  const toggled = useRef(false)
+  useEffect(() => {
+    if (!toggled.current) return
+    if (editing) fields.current?.querySelector<HTMLElement>("input, textarea, select, button")?.focus()
+    else editButton.current?.focus()
+  }, [editing])
+  const setEditingAndFocus = (on: boolean) => {
+    toggled.current = true
+    setEditing(on)
+  }
 
-  const update = (patch: Partial<ProfileDraft>) => {
-    setDone(false)
-    setProfile((p) => ({ ...p, ...patch }))
+  const update = (patch: Partial<ProfileDraft>) => setProfile((p) => ({ ...p, ...patch }))
+  const stopEditing = () => {
+    setProfile(saved)
+    setSuggestion(null)
+    setShowErrors(false)
+    save.reset()
+    setEditingAndFocus(false)
   }
   const errors = { ...validateAbout(profile), ...validateGoals(profile), ...validateBackground(profile) }
   const err = (key: string) => (showErrors ? errors[key] : undefined)
@@ -94,13 +115,15 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     save.mutate(profile, {
       onSuccess: (me) => {
         if (me.profile) setProfile(draftOf(me.profile))
-        setDone(true)
+        setEditingAndFocus(false)
+        toast("Profile saved")
       },
     })
   }
 
   return (
     <div className="grid max-w-2xl gap-14">
+      {editing && (
       <Section title="Update from your CV" intro="Upload a newer CV and pick which of its values to take over.">
         <CvUpload onSuggestions={(s) => setSuggestion(s)} />
         {suggestion && (
@@ -116,17 +139,25 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
           />
         )}
       </Section>
+      )}
 
       <form className="grid gap-14" onSubmit={submit} noValidate>
-        <Section title="About you">
-          <AboutFields profile={profile} update={update} err={err} />
-        </Section>
-        <Section title="What you practise for">
-          <GoalFields profile={profile} update={update} err={err} />
-        </Section>
-        <Section title="Your background">
-          <BackgroundFields profile={profile} update={update} err={err} />
-        </Section>
+        {/* disabled: the browser locks every control inside; they stay readable, not greyed out */}
+        <fieldset
+          ref={fields}
+          disabled={!editing}
+          className="grid min-w-0 gap-14 [&:disabled_:disabled]:cursor-default [&:disabled_:disabled]:opacity-100! [&:disabled_input]:border-transparent! [&:disabled_input]:bg-muted! [&:disabled_input]:placeholder:text-transparent [&:disabled_[data-tag-box]]:border-transparent [&:disabled_[data-tag-box]]:bg-muted"
+        >
+          <Section title="About you" locked={!editing}>
+            <AboutFields profile={profile} update={update} err={err} />
+          </Section>
+          <Section title="What you practise for" locked={!editing}>
+            <GoalFields profile={profile} update={update} err={err} />
+          </Section>
+          <Section title="Your background" locked={!editing}>
+            <BackgroundFields profile={profile} update={update} err={err} locked={!editing} />
+          </Section>
+        </fieldset>
 
         <div className="sticky bottom-0 -mx-4 grid gap-3 border-t bg-background/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0">
           <FormError>
@@ -137,16 +168,24 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
             {/* Phones: the status gets its own line above the buttons. */}
             <p role="status" className="w-full text-sm text-muted-foreground empty:hidden sm:mr-auto sm:w-auto">
-              {done && !dirty ? "Saved." : dirty ? "You have unsaved changes." : ""}
+              {editing && dirty ? "You have unsaved changes." : ""}
             </p>
-            {dirty && (
-              <Button type="button" variant="ghost" onClick={() => setProfile(saved)} disabled={save.isPending}>
-                Discard
+            {editing ? (
+              <>
+                <Button type="button" variant="ghost" onClick={stopEditing} disabled={save.isPending}>
+                  {dirty ? "Discard" : "Cancel"}
+                </Button>
+                <Button type="submit" size="lg" disabled={!dirty || save.isPending}>
+                  <Save aria-hidden />
+                  {save.isPending ? "Saving…" : "Save changes"}
+                </Button>
+              </>
+            ) : (
+              <Button key="edit" ref={editButton} type="button" size="lg" onClick={() => setEditingAndFocus(true)}>
+                <Pencil aria-hidden />
+                Edit profile
               </Button>
             )}
-            <Button type="submit" size="lg" disabled={!dirty || save.isPending}>
-              {save.isPending ? "Saving…" : "Save changes"}
-            </Button>
           </div>
         </div>
       </form>
@@ -171,11 +210,30 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
   )
 }
 
-function Section({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+function Section({
+  title,
+  intro,
+  locked,
+  children,
+}: {
+  title: string
+  intro?: string
+  locked?: boolean // undefined: a section without the lock (the CV upload)
+  children: ReactNode
+}) {
+  const Icon = locked ? Lock : LockOpen
   return (
     <section className="grid gap-6">
       <div>
-        <h2 className="text-lg font-medium">{title}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-medium">
+          {title}
+          {locked !== undefined && (
+            <Icon
+              aria-hidden
+              className={`size-4 transition-colors duration-(--t2) ${locked ? "text-muted-foreground" : "text-primary"}`}
+            />
+          )}
+        </h2>
         {intro && <p className="mt-1 text-sm text-muted-foreground">{intro}</p>}
       </div>
       {children}

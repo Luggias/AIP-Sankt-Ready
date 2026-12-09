@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react"
+import { ArrowDown, CircleAlert } from "lucide-react"
 import { useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
@@ -6,7 +6,6 @@ import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/a
 import { Avatar } from "@/components/avatar"
 import { TagInput } from "@/components/combobox"
 import { Loading } from "@/components/loading"
-import { PersonCardButton } from "@/components/person-card"
 import { Choices, Field } from "@/components/form"
 import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
@@ -116,7 +115,11 @@ export function FindPage() {
             {found && found.length > 0 && (
               // On phones the results come after all filters; this jumps there.
               <Button asChild variant="outline" className="justify-self-start lg:hidden">
-                <a href="#search-results">{found.length === 1 ? "Show 1 student" : `Show ${found.length} students`}</a>
+                <a href="#search-results">
+                  <ArrowDown aria-hidden />
+                  {/* it only scrolls to the results below (UI review of CS 2) */}
+                  {found.length === 1 ? "See 1 result" : `See ${found.length} results`}
+                </a>
               </Button>
             )}
           </div>
@@ -345,7 +348,7 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
       <div className="flex items-start gap-3">
         <Avatar name={match.person.name} size="lg" />
         <div className="min-w-0 flex-1">
-          <PersonSummary person={match.person} name={<PersonCardButton person={match.person} />} />
+          <PersonSummary person={match.person} />
         </div>
       </div>
       <ul className="grid gap-2" aria-label={`Free slots of ${match.person.name}`}>

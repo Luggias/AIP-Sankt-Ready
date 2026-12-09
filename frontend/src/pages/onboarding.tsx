@@ -1,3 +1,4 @@
+import { ArrowLeft } from "lucide-react"
 import { useMutation } from "@tanstack/react-query"
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
@@ -242,6 +243,7 @@ function Nav({
     <div className="mt-2 flex items-center justify-between gap-4 border-t pt-6">
       {onBack ? (
         <Button type="button" variant="ghost" onClick={onBack}>
+          <ArrowLeft aria-hidden />
           Back
         </Button>
       ) : (

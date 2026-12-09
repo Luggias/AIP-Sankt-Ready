@@ -16,7 +16,7 @@ from sqlalchemy.orm import aliased
 
 from app.api.ratings import joined_in_time, no_show_refusal, received_out
 from app.api.setup import active_session, agree_by, can_join_calls, has_teams_meeting
-from app.api.slots import clash, lock_student, person
+from app.api.slots import card, clash, lock_student, partner_out
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
@@ -163,7 +163,7 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         languages=slot.languages,
         online=slot.online,
         role="booker",
-        partner=person(owner),
+        partner=card(owner),
         agree_by=deadline,
     )
 
@@ -313,6 +313,8 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             joined=joined.get(booking.id, set()),
             against=partner_id,
         )
+        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
+        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         entry = BookingOut(
             id=booking.id,
             start=slot.start,
@@ -326,10 +328,13 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             call_opens_at=opens,
             call_closes_at=closes,
             role="booker" if mine_to_book else "owner",
-            partner=person(partner, *public.get(partner_id, (None, None)), student_id=partner_id),
+            partner=partner_out(
+                partner, *public.get(partner_id, (None, None)), student_id=partner_id, ended=ended
+            ),
             setup=_setup_state(setup, agreed.get(booking.id, set()), user.id, partner_id),
             agree_by=agree_by(booking, slot, both, now),
-            rating=(rating := _rating_state(booking.id in mine, slot, now)),
+            # #52: with a deleted account only a no-show is left; without one, nothing to rate
+            rating=(rating := _rating_state(booking.id in mine, slot, now, partner, refusal)),
             rate_until=rating_closes_at(slot) if rating == "open" else None,
             # FR-26: from 15 minutes after the start, only when a report is allowed (ratings.py)
             no_show_from=slot.start + NO_SHOW_DELAY if refusal is None else None,
@@ -339,8 +344,6 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
             else None,
             partner_files=partner_files.get(booking.id, 0),
         )
-        planned_end = slot.start + timedelta(minutes=slot.duration_minutes)
-        ended = booking.ended_at is not None or planned_end <= now  # #54: also ended early
         (past if ended else upcoming).append(entry)
     past.reverse()  # newest first
     status = rules.status_of(db, user.id, now)  # FR-27, FR-28: for a notice with a link
@@ -349,10 +352,16 @@ def overview(user: CurrentUser, db: DbSession) -> OverviewOut:
     )
 
 
-def _rating_state(rated: bool, slot: Slot, now) -> str | None:
-    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating."""
+def _rating_state(
+    rated: bool, slot: Slot, now, partner: Profile | None, refusal: str | None
+) -> str | None:
+    """FR-13 for the overview (see BookingOut.rating); the same window as validate_rating. A
+    deleted account (``partner`` None, #52) can only still be reported as a no-show: when that is
+    refused too, there is nothing to rate (design feedback of Lukas, 8.12.2026)."""
     if rated:
         return "done"
+    if partner is None and refusal is not None:
+        return None
     return "open" if slot.start <= now <= rating_closes_at(slot) else None
 
 
