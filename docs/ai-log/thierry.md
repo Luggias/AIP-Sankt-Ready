@@ -3370,3 +3370,9 @@ Runbook eingetragen.
 und unten zu zeigen. Der Agent ersetzte dort die Textzeile durch drei dünne Balken von 0 bis 5 mit der Zahl daneben
 und der Anzahl Bewertungen darüber, unter dem LinkedIn-Link (`person-card.tsx`, `ScoreBars`). Anderswo bleibt die
 Textzeile (`ScoreLine`). Lokal mit drei Testbewertungen für die Seed-Person Anna im Browser angesehen.
+
+**Nachtrag Review CS 2 zu #81 (approved, drei Kleinigkeiten, alle im PR):** (1) Die Prüfungen der Brevo-Statistik
+ab 10.12. und der Zoom-Rezertifizierung am 19.12. stehen jetzt als `[ ]` im Plan, Abschnitt 8. (2) Die
+Datenschutzerklärung nennt in Abschnitt 4 Cloudflare (USA) vor Brevo, mit DPF und Standardvertragsklauseln, wie im
+DPA (Annex 2). Der Agent passte auch Abschnitt 3 an, der sonst «only exceptions» ohne Cloudflare behauptet hätte.
+(3) Die Balken laufen jetzt von 1 bis 5 statt von 0 bis 5, eine 1.0 ist also leer.

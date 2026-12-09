@@ -134,9 +134,12 @@ function CardBody({ person }: { person: PersonCard }) {
   )
 }
 
+/** The bar spans the scale from 1 to 5, so a 1.0 is empty (review CS 2 of #81). */
+const barWidth = (score: number) => `${Math.min(100, Math.max(0, ((score - 1) / 4) * 100))}%`
+
 /**
- * FR-15 in the card: the three averages as thin bars out of 5, small and last (wish CS 1, 9.12.2026). The
- * number stays next to each bar; elsewhere the averages remain one line of text (ScoreLine).
+ * FR-15 in the card: the three averages as thin bars, small and last (wish CS 1, 9.12.2026). The number
+ * stays next to each bar; elsewhere the averages remain one line of text (ScoreLine).
  */
 function ScoreBars({ scores, count }: { scores: Scores; count?: number | null }) {
   return (
@@ -149,7 +152,7 @@ function ScoreBars({ scores, count }: { scores: Scores; count?: number | null })
             <dd aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
               <div
                 className="h-full rounded-full bg-primary/70"
-                style={{ width: `${Math.min(100, (scores[field.key] / 5) * 100)}%` }}
+                style={{ width: barWidth(scores[field.key]) }}
               />
             </dd>
             <dd className="tabular-nums">
