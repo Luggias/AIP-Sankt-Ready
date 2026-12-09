@@ -269,6 +269,25 @@
   }
 }
 
+/*
+ * Every text link answers the pointer (Lukas, 8.12.2026): at rest the underline is quiet, under the
+ * pointer it is full and thicker. The line, not the colour: plum is too close to the text to be seen,
+ * and a colour utility on a link (text-foreground) would win over this layer anyway.
+ */
+@layer base {
+  :where(a, button).underline {
+    text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+    text-decoration-thickness: 1px;
+    transition:
+      text-decoration-color var(--t1) var(--ease),
+      text-decoration-thickness var(--t1) var(--ease);
+  }
+  :where(a, button).underline:hover {
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 2px;
+  }
+}
+
 @layer components {
   .toast-in {
     animation: toast-in var(--t2) var(--ease) both;

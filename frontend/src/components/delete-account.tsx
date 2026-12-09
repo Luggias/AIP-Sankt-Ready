@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react"
 import { type FormEvent, useState } from "react"
 
 import { Field, FormError } from "@/components/form"
@@ -41,7 +42,8 @@ export function DeleteAccount() {
       <p className="text-sm text-muted-foreground">
         Your profile, calendars, the files you added and the ratings you received are deleted, and your coming sessions are cancelled.
       </p>
-      <Button variant="outline" onClick={() => change(true)}>
+      <Button variant="destructive" onClick={() => change(true)}>
+        <Trash2 aria-hidden />
         Delete account…
       </Button>
 
@@ -84,6 +86,7 @@ export function DeleteAccount() {
                 </Button>
               </AlertDialogCancel>
               <Button type="submit" variant="destructive" disabled={!password || remove.isPending}>
+                <Trash2 aria-hidden />
                 {remove.isPending ? "Deleting…" : "Delete account"}
               </Button>
             </div>

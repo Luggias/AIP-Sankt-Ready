@@ -1,3 +1,4 @@
+import { ArrowLeft, CalendarX2 } from "lucide-react"
 import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useParams } from "react-router"
 
@@ -79,7 +80,10 @@ export function SessionPage() {
       <AppShell title="Session">
         <p className="text-destructive">Session not found.</p>
         <Button asChild variant="outline" className="mt-6">
-          <Link to="/overview">Back to the overview</Link>
+          <Link to="/overview">
+            <ArrowLeft aria-hidden />
+            Back to the overview
+          </Link>
         </Button>
       </AppShell>
     )
@@ -96,7 +100,10 @@ export function SessionPage() {
       <AppShell title="Session">
         <p className="text-destructive">{errorMessage(setup.error)}</p>
         <Button asChild variant="outline" className="mt-6">
-          <Link to="/overview">Back to the overview</Link>
+          <Link to="/overview">
+            <ArrowLeft aria-hidden />
+            Back to the overview
+          </Link>
         </Button>
       </AppShell>
     )
@@ -149,7 +156,8 @@ export function SessionPage() {
         {/* keyed by the start: after a move, the form starts from the new time */}
         {data.editable && <ChangeSession key={data.start} setup={data} />}
         {data.editable && <CancelSession setup={data} />}
-        <Link to="/overview" className="justify-self-start text-sm underline underline-offset-4">
+        <Link to="/overview" className="inline-flex items-center gap-1.5 justify-self-start text-sm underline underline-offset-4">
+          <ArrowLeft aria-hidden className="size-4" />
           Back to the overview
         </Link>
       </div>
@@ -596,7 +604,8 @@ function CancelSession({ setup }: { setup: Setup }) {
       <p className="text-muted-foreground">Can’t make it? {cost}</p>
       <AlertDialog open={open} onOpenChange={change}>
         <AlertDialogTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button variant="destructive" size="sm">
+            <CalendarX2 aria-hidden />
             Cancel session
           </Button>
         </AlertDialogTrigger>
@@ -620,6 +629,7 @@ function CancelSession({ setup }: { setup: Setup }) {
               </Button>
             </AlertDialogCancel>
             <Button variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <CalendarX2 aria-hidden />
               {cancel.isPending ? "Cancelling…" : "Yes, cancel the session"}
             </Button>
           </div>

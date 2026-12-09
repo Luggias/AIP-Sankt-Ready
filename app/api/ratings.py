@@ -272,6 +272,8 @@ def received(user: CurrentUser, db: DbSession) -> ReceivedOut:
             )
             for k, mean, n, c in focus
         ],
+        # review of #75 by CS 1: the page tells «nothing to work on» from «too little data»
+        focus_possible=any(n >= rules.FOCUS_MIN_SCORES for _, _, n in stats),
     )
 
 

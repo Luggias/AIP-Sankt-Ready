@@ -272,15 +272,17 @@ def rating_errors(errors: list[str], public_scores: list[int | None]) -> list[st
 FOCUS_COUNT = 2  # the two weakest criteria
 FOCUS_MIN_SCORES = 2  # a criterion needs this many scores to be one of them
 FOCUS_COMMENTS = 3  # the newest comments shown with each
+FOCUS_BELOW = 4.0  # a mean of 4 or more is no recommendation (decision Lukas, 8.12.2026)
 
 
 def sheet_summary(
     sheets: list[dict[str, dict]],
 ) -> tuple[list[tuple[str, float, int]], list[tuple[str, float, int, list[str]]]]:
     """Per criterion (key, mean, number of scores), the best mean first; and the FOCUS_COUNT
-    weakest with at least FOCUS_MIN_SCORES scores, the weakest first, each with up to
-    FOCUS_COMMENTS comments. ``sheets``: the sheets received, newest session first. A tie goes to
-    the criterion with more scores, then by its key, so the order never changes by chance."""
+    weakest with at least FOCUS_MIN_SCORES scores and a mean below FOCUS_BELOW, the weakest
+    first, each with up to FOCUS_COMMENTS comments. ``sheets``: the sheets received, newest
+    session first. A tie goes to the criterion with more scores, then by its key, so the order
+    never changes by chance."""
     scores: dict[str, list[int]] = {}
     comments: dict[str, list[str]] = {}
     for sheet in sheets:
@@ -295,7 +297,8 @@ def sheet_summary(
     stats = [(key, sum(given) / len(given), len(given)) for key, given in scores.items()]
     stats.sort(key=lambda s: (-s[1], -s[2], s[0]))
     weakest = sorted(
-        (s for s in stats if s[2] >= FOCUS_MIN_SCORES), key=lambda s: (s[1], -s[2], s[0])
+        (s for s in stats if s[2] >= FOCUS_MIN_SCORES and s[1] < FOCUS_BELOW),
+        key=lambda s: (s[1], -s[2], s[0]),
     )
     focus = [(*s, comments.get(s[0], [])[:FOCUS_COMMENTS]) for s in weakest[:FOCUS_COUNT]]
     return stats, focus

@@ -3,21 +3,36 @@ import { Clock, Languages, MapPin, Video } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { FORMAT_ICON } from "@/components/icons"
+import { PartnerName } from "@/components/person-card"
 import { RIDGE } from "@/components/ridge-progress"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
 import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
-import { label, type Person, trackLabel } from "@/lib/slots"
+import { label, type Person, type PersonCard, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
 
 /** Frame of the pages for logged-in students. */
-export function AppShell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
+/** `aside`: something small next to the title, such as the blacklist points of the overview. */
+export function AppShell({
+  title,
+  intro,
+  aside,
+  children,
+}: {
+  title: string
+  intro?: ReactNode
+  aside?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className="min-h-svh">
       <SiteHeader />
       <main className="mx-auto max-w-[1200px] px-4 pt-10 pb-24 sm:px-6 sm:pt-14">
-        <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
+          {aside}
+        </div>
         {intro && <p className="mt-4 max-w-2xl leading-relaxed text-muted-foreground">{intro}</p>}
         <div className="mt-10">{children}</div>
       </main>
@@ -105,8 +120,9 @@ export function Deadline({ iso }: { iso: string }) {
  * name, programme, what they prepare for (if given), and tracks and languages. The format belongs to
  * each slot (Session 2), so it is shown with the time, not here.
  */
-/** `name`: what stands for the name, e.g. the button of the card in the search (#51). */
-export function PersonSummary({ prefix, person, name }: { prefix?: string; person: Person; name?: ReactNode }) {
+/** The name opens the person's card, as in the search (#51; since the UI review of CS 2 also for a partner until
+ * the session ended). */
+export function PersonSummary({ prefix, person }: { prefix?: string; person: Person | PersonCard }) {
   if (person.deleted) {
     // #52: nothing left to show but that the account is gone
     return (
@@ -124,7 +140,7 @@ export function PersonSummary({ prefix, person, name }: { prefix?: string; perso
     <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
       <p>
         {prefix && `${prefix} `}
-        {name ?? <span className="font-medium text-foreground">{person.name}</span>}, {person.programme}
+        <PartnerName person={person} />, {person.programme}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}
