@@ -37,8 +37,13 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
   - **Was Brevo speichert:** Beim Versand über die API, wie bei uns, nur Nutzungsdaten (Annex 1): Empfänger,
     Betreff, Zeit, eine Vorschau des Inhalts (in den Einstellungen abschaltbar) und, mit Pixel und umgeschriebenen
     Links, Öffnungen und Klicks mit der IP-Adresse. Für die Fristen sind laut DPA wir zuständig (4.3); eine Frist
-    für die Logs nennt es nicht. **Offen (CS 1, im Brevo-Konto):** die Vorschau ausschalten und nachsehen, ob
-    unsere Mails Öffnungen und Klicks tracken. Wenn ja: abschalten, oder es in die Datenschutzerklärung schreiben.
+    für die Logs nennt es nicht.
+  - **Tracking (Stand 9.12.2026):** Das UTM-Tracking in Brevo ist aus (CS 1); es hängt nur Parameter an Links für
+    die Statistik der Zielseite an. Öffnungen kann Brevo bei uns nicht zählen: Die App schickt nur Text
+    (`textContent` in `app/services/email.py`, kein HTML), und ein Zählpixel braucht HTML. **Offen (CS 1):** im
+    Quelltext einer Mail der App nachsehen, ob sie nur `text/plain` ist und ob die Links direkt auf
+    `sanktready.ch` zeigen (sonst schreibt Brevo sie für das Zählen von Klicks um); dazu im Brevo-Konto die
+    Vorschau in den Logs ausschalten. Wenn Brevo Klicks zählt: abschalten oder in die Datenschutzerklärung.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
@@ -442,6 +447,11 @@ Zoom Communications, Inc. in San Jose (USA).
   für Business-, Enterprise- und Education-Konten ein (31.3, Stand 7.12.2026), sagen aber nicht ausdrücklich, ob
   das für unser Video-SDK-Konto gilt. Klären, ob es gilt oder ob wir es unterschreiben müssen. Ebenfalls offen:
   ob Zoom die Minuten pro Person zählt.
+- **Privacy Statement von Zoom** (`zoom.com/en/trust/privacy/privacy-statement/`, Stand 7.12.2026): Es gilt
+  auch für das Video SDK, denn das steht nicht unter den Produkten mit eigener Policy. Es bestätigt das DPF
+  (EU-U.S., UK, Swiss-U.S.) und für andere Länder Standardvertragsklauseln. Das DPA und das SDK nennt es nicht;
+  die offene Frage oben klärt es also nicht. Es beschreibt, was Zoom als eigener Verantwortlicher tut, und ist
+  kein Vertrag über eine Verarbeitung in unserem Auftrag.
 
 **Wie es läuft:**
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`

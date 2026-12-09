@@ -3330,3 +3330,9 @@ steht als offen im Runbook; die Datenschutzerklärung nennt jetzt das Log von Br
 **Was ich geprüft habe (vom Agent):** die Abschnittsnummern gegen das PDF und den Text des Anhangs, den Eintrag
 auf `dataprivacyframework.gov` mit dem vollen Profil. Nicht geprüft: die Einstellungen im Brevo-Konto (Vorschau,
 Tracking), dazu braucht es den Login von CS 1.
+
+**Nachtrag:** CS 1 hat das UTM-Tracking in Brevo ausgeschaltet und fragte, ob Zooms Privacy Statement die
+Frage zum DPA klärt. Der Agent hat festgehalten, dass UTM etwas anderes ist als das Zählen von Öffnungen und
+Klicks, und im Code nachgesehen: Die App schickt nur Text, also kein Zählpixel; ob Brevo Links umschreibt, zeigt
+der Quelltext einer Mail. Das Privacy Statement (im Browser gelesen) gilt auch für das Video SDK, nennt aber
+weder das DPA noch das SDK; die Frage bleibt offen.
