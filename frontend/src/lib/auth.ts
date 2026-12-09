@@ -34,6 +34,7 @@ export interface Me {
   id: number
   email: string
   profile: Profile | null
+  mail_blocked_at: string | null // Brevo drops our e-mails to the address since then (app/services/mail_blocks.py)
 }
 
 export const ME = ["me"] as const
@@ -92,6 +93,15 @@ export function useDeleteAccount() {
       forgetCallDevices()
       window.location.replace("/")
     },
+  })
+}
+
+/** «Receive e-mails again»: takes one's own address off Brevo's block list (components/mail-blocked.tsx). */
+export function useLiftMailBlock() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<Me>("/me/mail-block", { method: "DELETE" }),
+    onSuccess: (me) => client.setQueryData(ME, me),
   })
 }
 

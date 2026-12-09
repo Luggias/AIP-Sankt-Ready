@@ -57,14 +57,34 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     alte Logs, die Einstellung zur Vorschau nur auf neue Mails; die Vorschauen von vorher verschwinden mit ihren
     Logs nach spätestens einem Monat. **Eingestellt von CS 1 am 9.12.2026**; die Datenschutzerklärung nennt die
     Frist und keine Vorschau mehr.
-  - **Abmelden-Link (Risiko):** Brevo hängt jeder Mail einen Header `List-Unsubscribe` mit einem Link zu Brevo an
-    (gesehen an einer Mail der App vom 8.12.2026). Outlook und Gmail zeigen dafür «Abmelden». Abschalten oder durch
-    `List-Help` ersetzen geht laut Brevo nur im Enterprise-Plan. Wer sich so abmeldet, landet auf der Sperrliste für
-    Transaktions-Mails (DPA 6.1: Brevo führt Abmeldungen selbst aus). Danach stellt Brevo dieser Person **keine Mail
-    der App mehr zu**, auch keine Buchung und keine Einladung; im Log steht «Blocked», und die App merkt nichts.
-    Stand 9.12.2026: niemand auf der Liste (`GET /v3/smtp/blockedContacts`, Anzahl 0). Nachsehen: Settings →
-    Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder freigeben nur, wenn die
-    Person es will: dort oder `DELETE /v3/smtp/blockedContacts/{email}`.
+  - **Abmelden-Link (Risiko, seit `cs1/mail-block` von der App abgefangen):** Brevo hängt jeder Mail einen Header
+    `List-Unsubscribe` mit einem Link zu Brevo an (gesehen an einer Mail der App vom 8.12.2026). Outlook und Gmail
+    zeigen dafür «Abmelden». Abschalten oder durch `List-Help` ersetzen geht laut Brevo nur im Enterprise-Plan. Wer
+    sich so abmeldet, landet auf der Sperrliste für Transaktions-Mails (DPA 6.1: Brevo führt Abmeldungen selbst
+    aus). Danach stellt Brevo dieser Person **keine Mail der App mehr zu**, auch keine Buchung und keine Einladung;
+    im Log steht «Blocked», und beim Senden antwortet die API trotzdem mit Erfolg. Stand 9.12.2026: niemand auf der
+    Liste (`GET /v3/smtp/blockedContacts`, Anzahl 0).
+    - **Was die App tut** (`app/services/mail_blocks.py`): Der Tick liest alle 10 Minuten die ganze Sperrliste (100
+      pro Seite, älteste zuerst) und setzt bei einem Konto mit dieser Adresse `users.mail_blocked_at` auf die Zeit
+      von Brevo; steht die Adresse nicht mehr drauf, löscht er sie. Adressen ohne Konto speichert die App nicht.
+      Jeder Grund zählt (abgemeldet, als Spam markiert, Hard Bounce, im Konto gesperrt): Wer sich einloggen kann,
+      will die Mails seiner Sessions. Die Übersicht zeigt dann «Our e-mails no longer reach you» mit dem Knopf
+      «Receive e-mails again» (`DELETE /api/me/mail-block`); die App gibt bei Brevo nur die eigene Adresse frei
+      (`DELETE /v3/smtp/blockedContacts/{email}`, 404 heisst «nicht gesperrt» und gilt als erledigt). Brevo fragt
+      sie dabei nur, solange der Tick die Adresse gesperrt fand. Mails aus der Zeit der Sperre kommen nicht nach.
+    - **Nur mit `MAIL_BACKEND=brevo`**, lokal und in der CI fragt die App Brevo nie. Beim Wechsel auf das SMTP-Relay
+      (`MAIL_BACKEND=smtp`) ist die Prüfung aus, obwohl die Sperrliste dort genauso gilt: dann `make_blocklist`
+      anpassen.
+    - **Fehler:** Erreicht der Tick Brevo nicht, steht in seiner Antwort `sync_mail_blocks_failed: 1` und im Log
+      «Tick job sync_mail_blocks failed»; die Konten behalten ihren Stand. Beim Freigeben antwortet die App mit 502
+      («Our mail service could not be reached»), und die Meldung bleibt.
+    - **Von Hand:** Settings → Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder
+      freigeben nur, wenn die Person es will; die Meldung in der App verschwindet mit dem nächsten Tick.
+    - **Nach dem Deploy prüfen (offen):** mit einer eigenen Adresse in einer Mail der App «Abmelden» klicken; nach
+      höchstens 10 Minuten steht die Meldung in der Übersicht. «Receive e-mails again» drücken, danach ist die
+      Adresse nicht mehr auf der Liste und eine neue Mail kommt an. Die App lässt `startDate` und `endDate` weg,
+      und die Referenz von Brevo nennt dafür keinen Standard-Zeitraum: Zeigt die API später weniger Adressen als die
+      Liste im Konto, braucht es beide (ab 2026-11-22, dem Tag des Kontos).
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).

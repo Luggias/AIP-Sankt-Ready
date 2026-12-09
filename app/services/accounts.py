@@ -1,12 +1,12 @@
 """Deleting an account (#52, weekly of 2.12.2026, CS 2): what goes, what stays, and the points.
 
 What goes: the profile, the calendar data, the logins and reset links, the notices, the open
-proposals, the PDFs it added to sessions (#55; decision Lukas 8.12.2026: at once, not after the
-7 days), the ratings received (a no-show report stays without its text: it decides with BWL 3's
-option D whether a mutual report frees a point, also the partner's; decision Lukas 8.12.2026) and
-the address and password. What stays without personal data: the row in users (slots, bookings,
-ratings and points point to it), the past sessions in the partner's history and the ratings given,
-shown as «Deleted account».
+proposals, the time of a block at Brevo (mail_blocks.py), the PDFs it added to sessions (#55;
+decision Lukas 8.12.2026: at once, not after the 7 days), the ratings received (a no-show report
+stays without its text: it decides with BWL 3's option D whether a mutual report frees a point, also
+the partner's; decision Lukas 8.12.2026) and the address and password. What stays without personal
+data: the row in users (slots, bookings, ratings and points point to it), the past sessions in the
+partner's history and the ratings given, shown as «Deleted account».
 
 Points: a deleted account does not get rid of them. While they count (FR-30), a suspension runs,
 or a no-show can still be reported against it (until RATING_WINDOW after its last session;
@@ -153,6 +153,7 @@ def erase(db: Session, user: User, now: datetime) -> None:
     user.email = None
     user.password_hash = None
     user.call_notice_at = None
+    user.mail_blocked_at = None
     user.deleted_at = now
 
 

@@ -5,19 +5,25 @@ semester 1-20, at least one track and language. Tier counts are never accepted; 
 derives them from the internship firms (FR-3b), as when the account was created.
 """
 
-from fastapi import APIRouter, HTTPException, Response, status
+import logging
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import or_, select
 
 from app.api import bookings
 from app.api.auth import Mailer, me_out
 from app.api.slots import lock_student
 from app.auth import SESSION_COOKIE, CurrentUser
-from app.db import DbSession, ReleasingRoute, utcnow
+from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot, User
 from app.schemas import DeleteAccountIn, MeOut, ProfileIn, ProfileOut
 from app.services import accounts, rate_limit
+from app.services.mail_blocks import BrevoBlocklist, get_blocklist
 from app.services.security import verify_password
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
 
 
@@ -34,6 +40,30 @@ def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> MeOut:
             setattr(profile, field, value)
     db.commit()
     return me_out(user, profile)
+
+
+MAIL_SERVICE_DOWN = "Our mail service could not be reached. Try again in a few minutes."
+
+
+@router.delete("/me/mail-block")
+def lift_mail_block(
+    user: CurrentUser,
+    db: DbSession,
+    blocklist: Annotated[BrevoBlocklist | None, Depends(get_blocklist)],
+) -> MeOut:
+    """«Receive e-mails again» on the overview: takes the student's own address off Brevo's block
+    list (app/services/mail_blocks.py). Brevo is asked only while the tick found the address on
+    it, so pressing again asks nothing; without Brevo (locally) only the time is cleared."""
+    if user.mail_blocked_at is not None and blocklist is not None:
+        release(db)  # no connection held while Brevo answers (db.release)
+        try:
+            blocklist.unblock(user.email or "")
+        except httpx.HTTPError:
+            log.exception("Lifting the block at Brevo failed for user %s", user.id)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, MAIL_SERVICE_DOWN) from None
+    user.mail_blocked_at = None
+    db.commit()
+    return me_out(user, db.get(Profile, user.id))
 
 
 WRONG_PASSWORD = "The password is wrong. Your account was not deleted."

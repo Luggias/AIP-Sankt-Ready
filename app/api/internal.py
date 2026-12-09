@@ -12,8 +12,9 @@ from sqlalchemy.orm import Session
 from app.auth import public
 from app.config import get_settings
 from app.db import DbSession, ReleasingRoute, utcnow
-from app.services import accounts, jobs, rules, session_files
+from app.services import accounts, jobs, mail_blocks, rules, session_files
 from app.services.email import EmailSender, get_email_sender
+from app.services.mail_blocks import BrevoBlocklist, get_blocklist
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["internal"], include_in_schema=False, route_class=ReleasingRoute)
@@ -48,6 +49,7 @@ def _suspensions(db: Session, now: datetime) -> dict[int, datetime] | None:
 def tick(
     db: DbSession,
     mailer: Annotated[EmailSender, Depends(get_email_sender)],
+    blocklist: Annotated[BrevoBlocklist | None, Depends(get_blocklist)],
     x_tick_secret: Annotated[str, Header()] = "",
 ) -> dict[str, int]:
     # compare_digest takes the same time for every wrong secret (no timing attack).
@@ -72,4 +74,6 @@ def tick(
         | _guarded(jobs.sync_calendars, db, now)
         # after the calendars were read: only those still not readable (package H)
         | _guarded(jobs.calendar_failing_mails, db, now, mailer)
+        # last: nothing waits for it; who unsubscribed through Brevo's link (mail_blocks.py)
+        | _guarded(mail_blocks.sync_mail_blocks, db, now, blocklist)
     )

@@ -173,6 +173,7 @@ def me_out(user: User, profile: Profile | None) -> MeOut:
         id=user.id,
         email=user.email,
         profile=ProfileOut.model_validate(profile) if profile else None,
+        mail_blocked_at=user.mail_blocked_at,
     )
 
 

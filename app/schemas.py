@@ -240,6 +240,8 @@ class MeOut(BaseModel):
     id: int
     email: str
     profile: ProfileOut | None
+    # Brevo drops our mails to the address since then (app/services/mail_blocks.py)
+    mail_blocked_at: AwareDatetime | None = None
 
 
 class Accepted(BaseModel):

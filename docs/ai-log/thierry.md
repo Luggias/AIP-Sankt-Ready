@@ -3365,3 +3365,30 @@ Domain, bei 1.1.1.1 und 8.8.8.8 nachgesehen. Im selben Quelltext fiel ihm der He
 Brevo auf. Laut Hilfe von Brevo ist er ausser im Enterprise-Plan Pflicht, und eine Abmeldung sperrt die Person
 für alle Transaktions-Mails. Die Sperrliste war leer (API, nur Anzahl). Als Risiko mit Prüfung und Freigabe ins
 Runbook eingetragen.
+
+## 2026-12-09: Abmelden-Link von Brevo in der App (Branch `cs1/mail-block`)
+
+**Prompt (gekürzt, aus der Session zu #81):** Wer in einer Mail der App auf «Abmelden» klickt, bekommt still keine
+Mails mehr. Die App soll das merken, es der Person in der App sagen und sie die Mails selbst wieder einschalten
+lassen. Dazu die zwei Endpunkte von Brevo, «so wenig wie möglich speichern», nur mit `MAIL_BACKEND=brevo`, Tests
+mit gemocktem httpx.
+
+**Was zurückkam:** Der Agent hat die API-Referenz von Brevo gelesen (Felder `email`, `reason.code` und
+`blockedAt`, höchstens 100 pro Seite; `DELETE` gibt 204, bei einer Adresse, die nicht gesperrt ist, 404; die
+Adresse URL-kodiert). Er hat sich für einen Job im Tick entschieden statt einer Abfrage beim Laden der Seite:
+Brevo filtert nicht nach einer Adresse, jede Abfrage hätte also die ganze Liste gelesen, und so hängen die Seiten
+nicht an Brevo. Gespeichert wird nur `users.mail_blocked_at` (neue Migration), keine Adressen ohne Konto und keine
+Gründe. Die Übersicht zeigt «Our e-mails no longer reach you» mit «Receive e-mails again»; das gibt über
+`DELETE /api/me/mail-block` nur die eigene Adresse frei und fragt Brevo nur, solange der Tick sie gesperrt fand.
+Antwortet Brevo mit einem Fehler, bleibt alles, wie es war (eine leere Liste hätte alle Meldungen gelöscht).
+Runbook, Plan, Threat Model und Datenschutzerklärung nachgeführt. Drei Entscheide des Agents für CS 1 zum Prüfen:
+Jeder Grund der Sperre zählt, auch Spam-Meldung und Hard Bounce; die Liste kommt ohne `startDate` und `endDate`
+(die Referenz nennt keinen Standard-Zeitraum); und der Branch baut auf `cs1/dpa` (#81) auf, weil dort der Eintrag
+im Runbook steht.
+
+**Was ich geprüft habe (vom Agent):** 18 neue Tests mit `httpx.MockTransport` (Seiten und Parameter, Kodierung
+der Adresse, 404, Fehler von Brevo, Tick, Route, Löschen des Kontos), die ganze Suite, die Postgres-Tests auf einer
+eigenen lokalen Datenbank, `alembic check` und die Migration hin und zurück. Im Browser mit dem Seed-Konto von
+Anna, die Sperre von Hand in der lokalen Datenbank gesetzt: Meldung in Desktop- und Handybreite, Klick, Toast,
+Meldung weg, Feld in der Datenbank leer; dazu der neue Satz in der Datenschutzerklärung. Nicht geprüft: Brevo
+selbst, lokal ist kein Schlüssel gesetzt. Das steht im Plan als offen (nach dem Deploy mit einer eigenen Adresse).

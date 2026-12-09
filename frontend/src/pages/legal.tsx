@@ -177,7 +177,11 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject and time) but not its text. Replies to
+            log of each e-mail (recipient, subject and time) but not its text. If you click
+            “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
+            about your sessions. The app reads Brevo's list of such addresses every 10 minutes and
+            stores only since when yours is on it, to tell you on your overview; “Receive e-mails
+            again” there takes your address off the list, and the app deletes the time. Replies to
             noreply@sanktready.ch, such as “Accepted” or “Declined” from your calendar, go through
             Forward Email (USA) to the app, which keeps only whether you declined an invitation.
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
