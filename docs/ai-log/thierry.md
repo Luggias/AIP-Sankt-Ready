@@ -3315,3 +3315,68 @@ Links in einem neuen Tab (`rel="noopener noreferrer"`), mit Fokusring und leicht
 Datenbank: `href`, `target` und `rel` der zwei Links; auf der Profilseite den Dialog zum Löschen geöffnet (die
 korrigierten Sätze stehen da) und mit «Keep my account» geschlossen, nichts gelöscht; die Fusszeile steht auch
 auf den Seiten nach dem Login.
+
+## 2026-12-09: DPA von Brevo und Zoom (Branch `cs1/dpa`)
+
+**Prompt (gekürzt):** «Mach aus dem Branch ein PR» (`cs1/call-device-test-43`), dazu der Link auf die Terms von
+Brevo mit dem DPA und Zooms «Global Data Processing Addendum» als PDF.
+
+**Was zurückkam:** Der Agent hat das Zoom-PDF gelesen (Rollen, Zwecke von Zoom als eigener Verantwortlicher,
+Übermittlung in die USA mit Standardvertragsklauseln und Schweizer Anpassung, Unterauftragnehmer) und Anhang 3
+der Brevo-Terms im Browser (Abruf ohne JavaScript lieferte nichts). Auf der offiziellen DPF-Liste hat er Zoom
+nachgesehen: EU-U.S., UK Extension und Swiss-U.S. aktiv, Rezertifizierung am 19.12.2026. Eingetragen im Runbook
+(NFR-5 und «Videocall»), in ADR-0006 und im Plan. Zwei Funde daraus: Brevo speichert pro Mail Empfänger,
+Betreff, Zeit und eine Vorschau des Inhalts und trackt je nach Einstellung Öffnungen und Klicks, und Zooms PDF
+ist eine Vorlage zum Unterschreiben, deren Geltung für ein Video-SDK-Konto die Terms nicht klar regeln. Beides
+steht als offen im Runbook; die Datenschutzerklärung nennt jetzt das Log von Brevo und Zooms heutigen Namen
+(Zoom Communications).
+
+**Was ich geprüft habe (vom Agent):** die Abschnittsnummern gegen das PDF und den Text des Anhangs, den Eintrag
+auf `dataprivacyframework.gov` mit dem vollen Profil. Nicht geprüft: die Einstellungen im Brevo-Konto (Vorschau,
+Tracking), dazu braucht es den Login von CS 1.
+
+**Nachtrag:** CS 1 hat das UTM-Tracking in Brevo ausgeschaltet und fragte, ob Zooms Privacy Statement die
+Frage zum DPA klärt. Der Agent hat festgehalten, dass UTM etwas anderes ist als das Zählen von Öffnungen und
+Klicks, und im Code nachgesehen: Die App schickt nur Text, also kein Zählpixel; ob Brevo Links umschreibt, zeigt
+der Quelltext einer Mail. Das Privacy Statement (im Browser gelesen) gilt auch für das Video SDK, nennt aber
+weder das DPA noch das SDK; die Frage bleibt offen.
+
+**Korrektur am selben Tag:** Die Annahme «nur Text, also kein Pixel» war falsch. CS 1 sah im Quelltext einer Mail
+`Content-Type: text/html` und Links direkt auf `sanktready.ch`. Der Agent hat darauf die Zahlen von Brevo gelesen
+(`aggregatedReport`, nur Summen, ohne Adressen): 175 Öffnungen bei 139 Mails, 0 Klicks. Brevo zählt also
+Öffnungen. Den Weg zum Abschalten (Einwilligung pro Kontakt, Unbekannte nicht tracken) hat er in der Hilfe von
+Brevo gelesen und im Runbook eingetragen; schalten muss CS 1 im Konto.
+
+**Nachtrag Zoom:** CS 1 schickte Zooms DSGVO-Seite (`zoom.com/de/trust/gdpr/`). Der Agent hat sie im Browser
+gelesen: Zoom gibt das DPA allen Kunden über die Nutzungsbedingungen und nennt dabei Entwickler ausdrücklich.
+Damit ist die offene Frage, ob das DPA für das Video-SDK-Konto gilt, im Runbook, in ADR-0006 und im Plan als
+geklärt eingetragen, mit dem Hinweis, dass die Terms selbst enger formuliert sind.
+
+**Nachtrag Pixel, Logs und Minuten:** CS 1 hat das Pixel ausgeschaltet. Für die Vorschau hat der Agent die
+Hilfe von Brevo gelesen: Ohne eigene Regel bleiben Logs und Vorschau unbegrenzt; eingetragen ist die Regel mit
+1 Monat und «Never store previews», einstellen muss CS 1. Zu Zoom hat er die Doku des Build-Dashboards gelesen:
+Abgerechnet wird pro Person (Summe der Verbindungsminuten), und das Dashboard aktualisiert sich einmal am Tag.
+Runbook, ADR-0006 und Plan nachgeführt.
+
+**Nachtrag Logs:** CS 1 hat in Brevo 1 Monat und «Never store previews» eingestellt. Die Datenschutzerklärung
+sagt jetzt, dass Brevo pro Mail Empfänger, Betreff und Zeit, aber nicht den Text behält, und nennt die Frist von
+einem Monat bei «How long we keep your data».
+
+**Nachtrag SPF, DMARC und Abmelden:** CS 1 schickte den Quelltext einer Mail der App. Der `Return-Path` ist eine
+Adresse von Brevo, SPF besteht bei Brevo, DMARC über DKIM mit unserer Domain; damit war die Bedingung aus dem
+Runbook erfüllt. CS 1 hat `v=spf1 -all` und `p=quarantine` gesetzt, der Agent hat beide beim Nameserver der
+Domain, bei 1.1.1.1 und 8.8.8.8 nachgesehen. Im selben Quelltext fiel ihm der Header `List-Unsubscribe` von
+Brevo auf. Laut Hilfe von Brevo ist er ausser im Enterprise-Plan Pflicht, und eine Abmeldung sperrt die Person
+für alle Transaktions-Mails. Die Sperrliste war leer (API, nur Anzahl). Als Risiko mit Prüfung und Freigabe ins
+Runbook eingetragen.
+
+**Nachtrag Bewertungen in der Profilkarte:** Wunsch von CS 1, die Durchschnitte auf der Karte visueller, aber klein
+und unten zu zeigen. Der Agent ersetzte dort die Textzeile durch drei dünne Balken von 0 bis 5 mit der Zahl daneben
+und der Anzahl Bewertungen darüber, unter dem LinkedIn-Link (`person-card.tsx`, `ScoreBars`). Anderswo bleibt die
+Textzeile (`ScoreLine`). Lokal mit drei Testbewertungen für die Seed-Person Anna im Browser angesehen.
+
+**Nachtrag Review CS 2 zu #81 (approved, drei Kleinigkeiten, alle im PR):** (1) Die Prüfungen der Brevo-Statistik
+ab 10.12. und der Zoom-Rezertifizierung am 19.12. stehen jetzt als `[ ]` im Plan, Abschnitt 8. (2) Die
+Datenschutzerklärung nennt in Abschnitt 4 Cloudflare (USA) vor Brevo, mit DPF und Standardvertragsklauseln, wie im
+DPA (Annex 2). Der Agent passte auch Abschnitt 3 an, der sonst «only exceptions» ohne Cloudflare behauptet hätte.
+(3) Die Balken laufen jetzt von 1 bis 5 statt von 0 bis 5, eine 1.0 ist also leer.

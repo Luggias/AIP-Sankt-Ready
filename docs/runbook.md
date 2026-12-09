@@ -24,6 +24,47 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
   an `noreply@` geht nicht an Brevo, sondern an Forward Email (nächster Punkt): Antworten auf Einladungen und jede
   Antwort auf eine Mail der App, denn `MAIL_REPLY_TO` ist in Produktion bewusst leer (Abschnitt «Konfiguration der
   Container App»).
+  - **Auftragsverarbeitung (DPA, gelesen am 9.12.2026):** Das DPA ist Anhang 3 der Terms of Service von Brevo
+    (`brevo.com/legal/termsofuse/`, Version vom 1.10.2025) und gilt mit dem Konto, ohne eigene Unterschrift.
+    Vertragspartner ist Brevo SAS in Paris; die Zusatzbedingungen mit Brevo GmbH (Berlin) gelten nur für Firmen
+    mit Sitz in der Schweiz, Deutschland oder Österreich. Wir sind Verantwortliche, Brevo ist Auftragsverarbeiter
+    (3.1). Gehostet wird bei OVH in Frankreich und bei Google Cloud in Belgien; davor steht Cloudflare (USA) als
+    CDN und Firewall, mit Servern in den USA und der EU, über das DPF und Standardvertragsklauseln (Annex 2). Die
+    Schweiz zählt im DPA zum EWR; Übermittlungen ausserhalb stützen sich auf Standardvertragsklauseln oder das DPF
+    (9). Neue Unterauftragnehmer meldet Brevo per Mail oder im Konto, und bei einem Verstoss gegen EU-Recht kann
+    man innert 30 Tagen kündigen (7.3). Nach dem Ende des Vertrags löscht Brevo auf Anfrage innert 3 Monaten
+    (5.3).
+  - **Was Brevo speichert:** Beim Versand über die API, wie bei uns, nur Nutzungsdaten (Annex 1): Empfänger,
+    Betreff, Zeit, eine Vorschau des Inhalts (in den Einstellungen abschaltbar) und, mit Pixel und umgeschriebenen
+    Links, Öffnungen und Klicks mit der IP-Adresse. Für die Fristen sind laut DPA wir zuständig (4.3); eine Frist
+    für die Logs nennt es nicht.
+  - **Tracking (Stand 9.12.2026):** Das UTM-Tracking ist aus (CS 1); es hängt nur Parameter an Links an, für die
+    Statistik der Zielseite. Die Mails kommen als `text/html` an, obwohl die App nur `textContent` schickt
+    (`app/services/email.py`): Brevo macht daraus HTML. Die Links zeigen direkt auf `sanktready.ch`, Klicks zählt
+    Brevo also nicht. **Öffnungen zählt Brevo** mit einem Pixel: In den 30 Tagen bis 9.12.2026 waren es 139
+    zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
+    nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
+  - **Abgeschaltet (CS 1, 9.12.2026)** über die Einwilligung pro Kontakt, die laut Brevo auch für die API gilt:
+    Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
+    unknown» auf **No**. Unsere Empfänger haben keine Einwilligung, also zählt Brevo dann weder Öffnungen noch
+    Klicks (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
+    Prüfen: `aggregatedReport` mit `startDate` ab dem 10.12.2026; bei zugestellten Mails müssen die Öffnungen 0
+    bleiben.
+  - **Logs und Vorschau:** Ohne eigene Regel behält Brevo die Logs und die Vorschau jeder Mail **unbegrenzt**
+    (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
+    Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,
+    Brevo braucht es für Spam-Erkennung und Reputation), und «**Never store previews**». Die Frist wirkt auch auf
+    alte Logs, die Einstellung zur Vorschau nur auf neue Mails; die Vorschauen von vorher verschwinden mit ihren
+    Logs nach spätestens einem Monat. **Eingestellt von CS 1 am 9.12.2026**; die Datenschutzerklärung nennt die
+    Frist und keine Vorschau mehr.
+  - **Abmelden-Link (Risiko):** Brevo hängt jeder Mail einen Header `List-Unsubscribe` mit einem Link zu Brevo an
+    (gesehen an einer Mail der App vom 8.12.2026). Outlook und Gmail zeigen dafür «Abmelden». Abschalten oder durch
+    `List-Help` ersetzen geht laut Brevo nur im Enterprise-Plan. Wer sich so abmeldet, landet auf der Sperrliste für
+    Transaktions-Mails (DPA 6.1: Brevo führt Abmeldungen selbst aus). Danach stellt Brevo dieser Person **keine Mail
+    der App mehr zu**, auch keine Buchung und keine Einladung; im Log steht «Blocked», und die App merkt nichts.
+    Stand 9.12.2026: niemand auf der Liste (`GET /v3/smtp/blockedContacts`, Anzahl 0). Nachsehen: Settings →
+    Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder freigeben nur, wenn die
+    Person es will: dort oder `DELETE /v3/smtp/blockedContacts/{email}`.
 - **Antworten auf Kalender-Einladungen** (#46): Outlook schickt «Angenommen» oder «Abgelehnt» an den
   Organisator `noreply@sanktready.ch`, auch mit `RSVP=FALSE`. Diese Mails nimmt **Forward Email** an (MX,
   Server in den USA) und gibt sie seit #66 per Webhook an die App (`POST /api/calendar/replies`, in Polen).
@@ -407,8 +448,37 @@ für Regionen, die im Konto aktiviert sind. Ohne diese Einstellung lief der Test
 `ZOOM_SDK_SECRET`), dann `infra/set-secrets.sh zoom`. Danach bietet das Setup «Video call in Sankt Ready» an.
 Gesetzt von CS 1 am 28.11.2026; wirksam ab dem Deploy dieses Branches.
 
-**Offen:** Zooms Auftragsverarbeitungsvertrag (DPA) ablegen und prüfen, ob Zoom unter dem EU-US Data Privacy
-Framework zertifiziert ist (wie beim Brevo-DPA); nachsehen, ob Zoom die Minuten pro Person zählt.
+**Auftragsverarbeitung (gelesen am 9.12.2026):** Zooms «Global Data Processing Addendum», Version November 2024
+(`explore.zoom.us/docs/doc/Zoom_GLOBAL_DPA.pdf`, dieselbe Adresse wie im DPF-Eintrag von Zoom). Vertragspartner ist
+Zoom Communications, Inc. in San Jose (USA).
+- Wir sind Verantwortliche, Zoom ist Auftragsverarbeiter (2.1). Selbst verantwortlich ist Zoom nur für eine
+  abschliessende Liste eigener Zwecke: Konto und Abrechnung, rechtliche Pflichten, Schutz vor Missbrauch, und
+  pseudonymisiert oder aggregiert für Betrieb, Planung und Verbesserung (2.4); nicht für Werbung (2.5).
+- Zoom darf die Daten in die USA übermitteln und dort verarbeiten (7.2). Grundlage sind die
+  Standardvertragsklauseln der EU, für die Schweiz angepasst, mit dem EDÖB als Aufsicht (7.3 d, Exhibit A).
+- **Data Privacy Framework:** Auf der offiziellen Liste (`dataprivacyframework.gov/list`, nachgesehen am
+  9.12.2026) ist Zoom Communications, Inc. unter dem EU-U.S. DPF, der UK Extension und dem **Swiss-U.S. DPF**
+  aktiv, für HR- und andere Daten; die nächste Zertifizierung ist am 19.12.2026 fällig, danach nochmals
+  nachsehen. Seit dem 15.9.2024 gelten zertifizierte Firmen in den USA für die Schweiz als angemessen.
+- Die Telemetrie des SDK (Gerät, Browser, IP-Adresse, Ereignisse) zählt im DPA zu den Diagnosedaten (1.6 e,
+  Exhibit A). Eine feste Frist nennt Zoom nicht, nur «so lange wie für die Zwecke nötig».
+- Unterauftragnehmer stehen auf `explore.zoom.us/docs/en-us/subprocessors.html`. Über neue informiert Zoom 30
+  Arbeitstage vorher, aber nur, wer dort eine Adresse einträgt (5.3).
+- **Gilt für unser Konto, ohne Unterschrift:** Das PDF ist die Vorlage, mit leerem Feld für eine Unterschrift. Zooms
+  Seite zur DSGVO (`zoom.com/de/trust/gdpr/`, Stand 8.8.2024) sagt aber, Zoom gebe die Garantie **allen Kunden**,
+  indem es das DPA in die Nutzungsbedingungen aufnimmt, und nennt dabei ausdrücklich Entwickler, die Zooms
+  Dienste nutzen. Die Terms selbst nennen Business-, Enterprise- und Education-Konten (31.3, Stand 7.12.2026)
+  und schliessen Entwickler nicht aus. Eine Übermittlungs-Folgenabschätzung bietet Zoom für das SDK nicht an; mit
+  dem Swiss-U.S. DPF braucht es für die USA keine.
+- **Minuten:** Zoom zählt pro Person. Abgerechnet werden «Session minutes», die Summe der Verbindungsminuten aller
+  Teilnehmenden, angefangene Minuten aufgerundet (`developers.zoom.us/docs/build/dashboard/`). Ein Call von 60
+  Minuten zu zweit kostet also 120 der 10 000 Gratisminuten. Nachsehen im Web-Portal des Build-Kontos unter
+  **Dashboard** (Nutzung, Session Minutes, Teilnehmende); die Daten kommen einmal am Tag um 12:00 GMT.
+- **Privacy Statement von Zoom** (`zoom.com/en/trust/privacy/privacy-statement/`, Stand 7.12.2026): Es gilt
+  auch für das Video SDK, denn das steht nicht unter den Produkten mit eigener Policy. Es bestätigt das DPF
+  (EU-U.S., UK, Swiss-U.S.) und für andere Länder Standardvertragsklauseln. Das DPA und das SDK nennt es nicht.
+  Es beschreibt, was Zoom als eigener Verantwortlicher tut, und ist kein Vertrag über eine Verarbeitung in
+  unserem Auftrag.
 
 **Wie es läuft:**
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
@@ -436,8 +506,9 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    | CNAME | `www` | `ca-sanktready.<…>.polandcentral.azurecontainerapps.io` | `www`, leitet weiter |
    | TXT | `asuid.www` | dieselbe Verifizierungs-ID | Azure prüft `www` |
    | TXT | `@` | `brevo-code:…` | Brevo prüft die Domain |
+   | TXT | `@` | `v=spf1 -all` | SPF: Die Domain selbst verschickt nichts (gesetzt am 9.12.2026, unten) |
    | CNAME | `brevo1._domainkey`, `brevo2._domainkey` | Ziele aus Brevo | DKIM |
-   | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` | DMARC |
+   | TXT | `_dmarc` | `v=DMARC1; p=quarantine; rua=mailto:rua@dmarc.brevo.com` | DMARC (bis 9.12.2026 `p=none`) |
    | MX | `@` | `mx1.forwardemail.net` und `mx2.forwardemail.net`, beide Priorität 0 | nimmt Antworten an `noreply@` an (#46) |
    | TXT | `@` | `forward-email=noreply:https://sanktready.ch/api/calendar/replies?attachments=false` | Forward Email: `noreply@` annehmen und an die App geben (#66, gesetzt am 7.12.2026 nach dem Deploy, unten) |
    | TXT | `@` | `forward-email=` und der verschlüsselte Wert von `hello:<Adresse CS 1>,hello:<Adresse CS 2>` | Forward Email: `hello@` an CS 1 und CS 2 weiterleiten (Kontakt, unten; gesetzt am 9.12.2026) |
@@ -446,11 +517,14 @@ selbst. Bis 28.11.2026 lief die App unter `sanktready.tsuhner.com`; diese Adress
    - **Nur ein** DMARC-Eintrag: Anbieter legen oft selbst einen an; bei zweien werten Empfänger keinen aus.
    - Keine CAA-Einträge, oder `digicert.com` erlauben: Von dort kommen die Gratis-Zertifikate.
    - Kein AAAA auf `@` oder `www`: Die App hat kein IPv6, solche Clients landeten sonst beim Anbieter.
-   - **Kein SPF, DMARC `p=none`** (offen, Review CS 2 zu #48, am 7.12.2026 live nachgesehen): Brevo braucht
-     kein SPF, aber so kann jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnen sie
-     nicht ab. Geplant: auf `@` den TXT `v=spf1 -all` (die Domain selbst verschickt nichts), danach `_dmarc` auf
-     `p=quarantine`. Vorher an einer Mail der App den `Return-Path` prüfen: Steht dort eine Adresse von Brevo,
-     prüfen Empfänger SPF bei Brevo, und `-all` auf unserer Domain ändert für sie nichts.
+   - **SPF `-all` und DMARC `p=quarantine`** (gesetzt von CS 1 am 9.12.2026; offen seit der Review CS 2 zu #48):
+     Vorher konnte jeder Mail mit `From: noreply@sanktready.ch` schicken, und Empfänger lehnten sie nicht ab.
+     Geprüft an einer Mail der App vom 8.12.2026: Der `Return-Path` ist eine Adresse von Brevo
+     (`bounces-…@gx.d.sender-sib.com`). Empfänger prüfen SPF darum bei Brevo (`spf=pass`), und DMARC besteht über
+     DKIM mit `d=sanktready.ch` (`dkim=pass`, `dmarc=pass`). Für unsere Mails ändert `-all` also nichts. Live
+     nachgesehen am selben Tag beim Nameserver der Domain, bei 1.1.1.1 und 8.8.8.8. Wer später **als** `hello@`
+     oder eine andere Adresse der Domain senden will, muss den Dienst in den SPF-Eintrag aufnehmen. Zurück: den
+     SPF-TXT löschen und `_dmarc` wieder auf `p=none`.
    - **MX auf Forward Email** (#46, seit 2.12.2026): Ohne MX lieferte Outlook die Zusage auf eine Einladung
      (trotz `RSVP=FALSE`, bemerkt am 1.12.2026) an den A-Eintrag (die App, kein Port 25) und meldete nach
      einem Tag «unzustellbar». Jetzt nimmt Forward Email beim `RCPT TO` jede Adresse an (250) und entscheidet erst nach dem Inhalt (`DATA`): Mail an

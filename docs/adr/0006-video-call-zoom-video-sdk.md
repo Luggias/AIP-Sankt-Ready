@@ -130,10 +130,11 @@ SDK-Key und SDK-Secret setzt CS 1 als Secret in Azure; sie kommen nie ins Repo.
 **Kosten:**
 - Laut Preisliste 10 000 Minuten pro Monat gratis, danach 0,0035 $ pro Minute. Das Konto zeigt 20 Credits
   Gratisnutzung.
-- Zählt Zoom pro teilnehmende Person, reicht das bei 60 Minuten für etwa 80 Sessions im Monat; für Kurs
-  und Demo genug.
-- Nach den ersten Test-Minuten zeigt das Dashboard noch keine Nutzung. Ob pro Person gezählt wird und wie die
-  Credits mit den Minuten zusammenhängen, sieht CS 1 nach einem längeren Test nach.
+- Zoom zählt pro teilnehmende Person (Nachtrag 9.12.2026, laut Doku des Build-Dashboards: «Session minutes» sind
+  die Summe der Verbindungsminuten aller Teilnehmenden). Bei 60 Minuten zu zweit reicht das für etwa 80 Sessions
+  im Monat; für Kurs und Demo genug.
+- Nach den ersten Test-Minuten zeigte das Dashboard noch keine Nutzung; es aktualisiert sich nur einmal am Tag
+  (12:00 GMT). Wie die Credits mit den Minuten zusammenhängen, sieht CS 1 dort nach einem längeren Test nach.
 - Keine Kreditkarte hinterlegt, also kann Zoom nichts belasten. Was passiert, wenn das Gratiskontingent
   aufgebraucht ist, sieht CS 1 im Konto nach; für diesen Fall bleibt der Teams-Link.
 
@@ -358,9 +359,10 @@ Buchung, wie das Annehmen einer Verschiebung (sonst Deadlock auf Postgres, Threa
 
 ## Stand der offenen Punkte (28.11.2026)
 
-1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Offen: Zooms DPA ablegen und
-   die Zertifizierung unter dem Data Privacy Framework prüfen.
-2. **Zählung der Minuten:** noch offen, siehe Kosten.
+1. **NFR-5:** von CS 1 freigegeben und umgesetzt (Hinweis vor dem ersten Call). Nachtrag 9.12.2026: Zooms DPA
+   (Version November 2024) gelesen, Zoom unter dem Swiss-U.S. DPF aktiv; das DPA gilt laut Zoom für alle Kunden
+   über die Nutzungsbedingungen, ausdrücklich auch für Entwickler (Runbook, Abschnitt «Videocall»).
+2. **Zählung der Minuten:** pro Person (Nachtrag 9.12.2026, siehe Kosten); offen nur noch die Credits.
 3. **Konto:** erledigt. Keine Kreditkarte nötig, CS 1 verwaltet Konto und Budget.
 4. **Browser und Sicherheits-Header:** erledigt, siehe Test vom 28.11.2026. Es geht ohne Isolation und ohne
    Änderung an unseren Headern. Bild und Ton ohne Isolation hat CS 1 mit zwei Fenstern geprüft.
@@ -384,7 +386,8 @@ Den Call behandeln wir als **freiwillige Erweiterung mit Hinweis**, nicht als Te
   die Nutzungsdaten und Logs des SDK aus dem Browser: IP-Adresse, Gerät, Browser, Verbindungsqualität, Name der
   Session und der angezeigte Vorname. Abschalten lässt sich das im SDK nicht.
 - **Grundlage:** Zoom ist Auftragsverarbeiter. Wie beim Brevo-DPA legt CS 1 Zooms Auftragsverarbeitungsvertrag
-  (DPA) ab und prüft, ob Zoom unter dem EU-US Data Privacy Framework zertifiziert ist. Beides kommt ins Runbook.
+  (DPA) ab und prüft, ob Zoom unter dem EU-US Data Privacy Framework zertifiziert ist. Beides kommt ins Runbook
+  (erledigt am 9.12.2026: Grundlage für die USA sind die Standardvertragsklauseln und das Swiss-U.S. DPF).
 - **Freiwillig:** Niemand muss den Call nutzen. Vor dem ersten Beitritt zeigt die App einmal pro Person diesen
   Hinweis; erst mit «Accept and join» geht es weiter:
 
