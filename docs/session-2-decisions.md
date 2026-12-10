@@ -61,8 +61,8 @@ Zur Dauer siehe Punkt 4.
 
 | Format | Dauer |
 |---|---|
-| Case Study | genau 90 min |
-| Technical | 60 oder 90 min |
+| Case Study | 90 oder 120 min (120 seit 10.12.2026, CS 1) |
+| Technical | 60, 90 oder 120 min (120 seit 10.12.2026, CS 1) |
 | Personal Fit | 30, 45, 60 oder 90 min |
 
 Das Profil verliert das Feld `formats` ganz. Es bleibt auch nicht als Vorliebe zum Vorbelegen (Rückfrage an CS 1, 24.11.2026).

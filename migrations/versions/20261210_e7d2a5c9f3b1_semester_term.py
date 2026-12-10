@@ -6,7 +6,7 @@ semester is right as of today (agreed by CS 1 on #18, 29.11.2026). The formula i
 and not imported, so this migration stays as it is when domain/semester.py changes.
 
 Revision ID: e7d2a5c9f3b1
-Revises: b6e1d4a8c2f7
+Revises: c4a9e2f7b1d3
 Create Date: 2026-12-10 18:30:00
 
 """
@@ -20,7 +20,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "e7d2a5c9f3b1"
-down_revision: str | Sequence[str] | None = "b6e1d4a8c2f7"
+down_revision: str | Sequence[str] | None = "c4a9e2f7b1d3"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

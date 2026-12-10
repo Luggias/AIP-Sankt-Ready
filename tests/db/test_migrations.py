@@ -575,7 +575,7 @@ def test_18_existing_profiles_count_their_semester_from_today(monkeypatch):
     before, so their semester stays as it is today and counts on from there. Down again, the
     column is gone and the profile keeps the semester as entered."""
     with own_schema(monkeypatch) as (config, in_schema):
-        command.upgrade(config, "b6e1d4a8c2f7")
+        command.upgrade(config, "c4a9e2f7b1d3")
         with in_schema.begin() as db:
             anna = db.scalar(
                 text(
@@ -599,7 +599,7 @@ def test_18_existing_profiles_count_their_semester_from_today(monkeypatch):
         assert tuple(row) == (3, hsg.term_of(today))
         assert hsg.current(row.semester, row.semester_term, today) == 3
 
-        command.downgrade(config, "b6e1d4a8c2f7")
+        command.downgrade(config, "c4a9e2f7b1d3")
         with in_schema.connect() as db:
             assert db.scalar(text("SELECT semester FROM profiles")) == 3
             columns = db.scalars(
