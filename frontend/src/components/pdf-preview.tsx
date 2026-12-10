@@ -169,14 +169,14 @@ function Page({
   }, [near, scroller])
 
   useEffect(() => {
-    if (!near) return
+    const element = canvas.current
+    if (!near || !element) return
     let task: RenderTask | undefined
     let gone = false
     doc
       .getPage(number)
       .then((page) => {
-        const element = canvas.current
-        if (gone || !element) return
+        if (gone) return
         const plain = page.getViewport({ scale: 1 })
         setRatio(plain.height / plain.width)
         // sharp on high-density screens, at most twice: a 5 MB PDF of many pages stays light
@@ -193,6 +193,9 @@ function Page({
     return () => {
       gone = true
       task?.cancel()
+      // Safari frees a canvas's memory only then, and caps all canvases of a page (as pdf.js's viewer does;
+      // review of PR #89 by CS 1)
+      element.width = element.height = 0
     }
   }, [doc, number, width, near])
 
