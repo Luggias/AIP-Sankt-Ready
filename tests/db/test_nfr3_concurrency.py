@@ -182,6 +182,66 @@ def test_nfr3_20_simultaneous_requests_make_exactly_one_booking(engine, scenario
     assert active_bookings(engine, scenario.slot_id) == 1
 
 
+@pytest.mark.parametrize("scenario", [2], indirect=True)
+def test_giving_up_an_own_slot_while_someone_books_it_happens_only_one_way(
+    engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
+):
+    """#83 (review by CS 1): Ben books the owner's slot and gives up his own open slot at that
+    time (``replace_slot_id``) while Carla books that own slot of his. Both lock Ben and his slot
+    (lock_student, FOR UPDATE), so one waits for the other: his slot ends up booked by Carla or
+    deleted for his booking, never both.
+
+    Each booking waits 0.3 s before its commit, so the two really overlap. Without the two locks
+    this fails; with either one alone it passes (checked on 10.12.2026)."""
+    from app.services import calendar
+
+    ben, carla = scenario.clients
+    with Session(engine) as db:
+        start = db.get(m.Slot, scenario.slot_id).start
+    body = {"start": start.isoformat(), "format": "technical", "duration_minutes": 60}
+    own = ben.post("/api/slots", json=body | {"online": True}).json()["id"]
+    claim = calendar.claim_entries
+
+    def claim_slowly(*args, **kwargs):
+        time.sleep(0.3)
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(calendar, "claim_entries", claim_slowly)
+    barrier = threading.Barrier(2, timeout=30)
+    codes: dict[str, int | str] = {}
+
+    def attempt(who: str, client: TestClient, payload: dict) -> None:
+        try:
+            barrier.wait()
+            codes[who] = client.post("/api/bookings", json=payload).status_code
+        except Exception as error:  # noqa: BLE001  (reported in the result instead)
+            barrier.abort()
+            codes[who] = f"{type(error).__name__}: {error}"
+
+    threads = [
+        threading.Thread(
+            target=attempt,
+            args=("ben", ben, {"slot_id": scenario.slot_id, "replace_slot_id": own}),
+        ),
+        threading.Thread(target=attempt, args=("carla", carla, {"slot_id": own})),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=60)
+
+    with Session(engine) as db:
+        deleted = db.get(m.Slot, own).deleted_at is not None
+    booked = active_bookings(engine, own) == 1
+    assert deleted != booked, (codes, deleted, booked)
+    if booked:  # Carla first: Ben's own slot is no longer open, nothing of his changes
+        assert codes == {"carla": 201, "ben": 409}, codes
+        assert active_bookings(engine, scenario.slot_id) == 0
+    else:  # Ben first: his slot is gone for Carla
+        assert codes == {"ben": 201, "carla": 404}, codes
+        assert active_bookings(engine, scenario.slot_id) == 1
+
+
 @pytest.mark.parametrize("scenario", [1], indirect=True)
 def test_fr10_both_students_cancel_at_the_same_moment_it_happens_once(
     engine, scenario: Scenario, monkeypatch: pytest.MonkeyPatch
