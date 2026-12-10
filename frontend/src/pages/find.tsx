@@ -1,5 +1,5 @@
 import { ArrowDown, CircleAlert } from "lucide-react"
-import { useEffect, useId, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -7,13 +7,23 @@ import { Avatar } from "@/components/avatar"
 import { TagInput } from "@/components/combobox"
 import { Loading } from "@/components/loading"
 import { Choices, Field } from "@/components/form"
+import { PartnerName } from "@/components/person-card"
 import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
 import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
-import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
-import { formatDay, formatShortDate, formatTimeRange } from "@/lib/time"
+import {
+  type Criteria,
+  FORMATS,
+  type FreeSlot,
+  type Match,
+  type PersonCard,
+  TRACKS,
+  useBook,
+  useSearch,
+} from "@/lib/slots"
+import { byDay, formatDay, formatShortDate, formatTimeRange } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
@@ -29,6 +39,17 @@ const TIERS = [
 ]
 const OPTIONAL = ["programmes", "semester", "gpa", "tier", "firm"] as const
 const SHOWN_SLOTS = 3
+const SHOWN_TIMES = 20
+
+// #101: the same results by person or as one list by time
+type View = "person" | "time"
+const VIEWS: { value: View; label: string }[] = [
+  { value: "person", label: "By person" },
+  { value: "time", label: "By time" },
+]
+type Time = { start: string; slot: FreeSlot; person: PersonCard }
+
+const count = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`)
 const LANGUAGE_CODE = /^[a-z]{2}$/
 
 type Changes = Partial<Record<keyof Criteria, string | string[] | undefined>>
@@ -90,8 +111,26 @@ export function FindPage() {
     setParams(next, { replace: true })
   }
 
+  // #101: by person or by time. In the URL, so a reload and the back button keep it; by person stays the
+  // default, as before (decision CS 1, 11.12.2026).
+  const view: View = params.get("view") === "time" ? "time" : "person"
+  function setView(next: View) {
+    const nextParams = new URLSearchParams(params)
+    if (next === "time") nextParams.set("view", "time")
+    else nextParams.delete("view")
+    setParams(nextParams, { replace: true })
+  }
+
   const search = useSearch(criteria)
   const found = search.data?.matches
+  // every free slot of the students found, the earliest first; the server sorts the students by their first
+  const times = useMemo(
+    (): Time[] | undefined =>
+      found
+        ?.flatMap((match) => match.slots.map((slot) => ({ start: slot.start, slot, person: match.person })))
+        .sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.slot.id - b.slot.id),
+    [found],
+  )
 
   return (
     <AppShell
@@ -118,7 +157,7 @@ export function FindPage() {
                 <a href="#search-results">
                   <ArrowDown aria-hidden />
                   {/* it only scrolls to the results below (UI review of CS 2) */}
-                  {found.length === 1 ? "See 1 result" : `See ${found.length} results`}
+                  {view === "time" && times ? `See ${count(times.length, "slot", "slots")}` : `See ${count(found.length, "result", "results")}`}
                 </a>
               </Button>
             )}
@@ -131,17 +170,32 @@ export function FindPage() {
             {search.isError && (
               <div className="grid justify-items-start gap-3">
                 <p className="text-destructive">{errorMessage(search.error)}</p>
-                <Button variant="outline" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setParams(new URLSearchParams(view === "time" ? { view } : {}), { replace: true })}
+                >
                   Reset all filters
                 </Button>
               </div>
             )}
-            {found && (
+            {found && times && (
               <>
+                <Choices
+                  legend="Show"
+                  options={VIEWS}
+                  value={[view]}
+                  multiple={false}
+                  onChange={([next]) => setView(next)}
+                />
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {search.data?.truncated
-                    ? `Showing the first ${found.length} students. Narrow the filters to see others.`
-                    : `${found.length === 1 ? "1 student" : `${found.length} students`} with free slots`}
+                  {view === "time"
+                    ? search.data?.truncated
+                      ? `Showing the slots of the first ${found.length} students. Narrow the filters to see others.`
+                      : `${count(times.length, "free slot", "free slots")} from ${count(found.length, "student", "students")}`
+                    : search.data?.truncated
+                      ? `Showing the first ${found.length} students. Narrow the filters to see others.`
+                      : `${count(found.length, "student", "students")} with free slots`}
                   {search.isPlaceholderData && ", updating…"}
                 </p>
                 {found.length === 0 ? (
@@ -156,6 +210,8 @@ export function FindPage() {
                       </Button>
                     </span>
                   </EmptyState>
+                ) : view === "time" ? (
+                  <TimeList times={times} faded={search.isPlaceholderData} onFailed={setNotice} />
                 ) : (
                   <ul className={`divide-y border-y transition-opacity ${search.isPlaceholderData ? "opacity-60" : ""}`}>
                     {found.map((match) => (
@@ -369,7 +425,62 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
   )
 }
 
-function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: string) => void }) {
+/**
+ * #101, by time: every free slot by day, the earliest first, each with the person whose slot it is (the name
+ * opens their card, as by person). The first 20, then 20 more at a time; the focus goes to the first new one,
+ * as the button goes away with the last ones.
+ */
+function TimeList({ times, faded, onFailed }: { times: Time[]; faded: boolean; onFailed: (message: string) => void }) {
+  const [shown, setShown] = useState(SHOWN_TIMES)
+  const hidden = times.length - Math.min(shown, times.length)
+  const list = useRef<HTMLDivElement>(null)
+  const firstNew = useRef<number | null>(null)
+  useEffect(() => {
+    const row = firstNew.current === null ? undefined : list.current?.querySelectorAll("li")[firstNew.current]
+    firstNew.current = null
+    if (!row) return
+    row.tabIndex = -1
+    row.focus()
+  }, [shown])
+  return (
+    <div ref={list} className={`grid gap-8 transition-opacity ${faded ? "opacity-60" : ""}`}>
+      {byDay(times.slice(0, shown)).map((day) => (
+        <section key={day.day} aria-labelledby={`day-${day.items[0].slot.id}`} className="grid gap-3">
+          <h3 id={`day-${day.items[0].slot.id}`} className="font-medium">
+            {day.day}
+          </h3>
+          <ul className="grid gap-2">
+            {day.items.map(({ slot, person }) => (
+              <SlotRow key={slot.id} slot={slot} person={person} onFailed={onFailed} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {hidden > 0 && (
+        <button
+          type="button"
+          className="justify-self-start text-sm underline underline-offset-4"
+          onClick={() => {
+            firstNew.current = shown
+            setShown(shown + SHOWN_TIMES)
+          }}
+        >
+          Show {count(Math.min(hidden, SHOWN_TIMES), "more time", "more times")}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function SlotRow({
+  slot,
+  person,
+  onFailed,
+}: {
+  slot: FreeSlot
+  person?: PersonCard // by time (#101): whose slot it is, the day stands above
+  onFailed: (message: string) => void
+}) {
   const book = useBook()
   const navigate = useNavigate()
   // "confirm": the usual second click. With my own open slot in the way (wish CS 2, 10.12.2026) two
@@ -411,7 +522,7 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
   return (
     <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <div className="min-w-0">
-        <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>
+        {!person && <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>}
         <SessionTime
           start={slot.start}
           minutes={slot.duration_minutes}
@@ -420,6 +531,14 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
           track={slot.track}
           languages={slot.languages}
         />
+        {person && (
+          <div className="mt-2 flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            <Avatar name={person.name} />
+            <p className="min-w-0 truncate">
+              <PartnerName person={person} />, {person.programme}
+            </p>
+          </div>
+        )}
         {/* Idea of CS 2 (review of PR #14), quiet like the note on "Publish slots" (FR-34). */}
         {slot.calendar_busy && (
           <p className="mt-1 flex items-center gap-1.5 text-sm text-muted-foreground">

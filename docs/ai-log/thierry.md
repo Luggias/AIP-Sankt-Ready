@@ -3662,3 +3662,40 @@ on this website». Seit #87 zählt die Website aber die Aufrufe der Links auf Po
 (Abschnitt 2, «Technical data»). Der Satz nennt das jetzt: «The links on our posters and screens are only counted
 per day, without a cookie (section 2, “Technical data”).» Erst beim Zusammenführen sichtbar, weil #86 und #87
 getrennt gereviewt wurden.
+
+## 2026-12-11: Book a slot nach Person oder nach Zeit (#101, Branch `cs1/find-by-time`)
+
+**Prompt (gekürzt):** Issue #101 von CS 2 auf einem neuen Branch umsetzen: auf «Book a slot» zwischen «By person»
+und «By time» umschalten, nach Zeit alle passenden Slots nach Tag mit der Person als kleiner Karte, die Wahl in der
+URL.
+
+**Was:**
+- `frontend/src/pages/find.tsx`: über den Ergebnissen «Show: By person / By time» (`Choices` als Radio, wie die
+  Filter). Die Wahl steht als `?view=time` in der URL; ohne Angabe gilt «By person». «Reset all filters» behält die
+  Ansicht.
+- Nach Zeit (`TimeList`): alle Slots der gefundenen Personen, nach Beginn sortiert und mit `byDay` nach Tag
+  gruppiert, mit dem Tag als Überschrift. Jede Zeile ist dieselbe `SlotRow` wie nach Person, also gleich mit
+  Buchen, eigenem Slot im Weg (#83) und Kalender-Hinweis. Statt des Tags zeigt sie die Person: Avatar, Name (öffnet
+  die Karte wie überall), Studiengang. Zuerst 20 Slots, dann je 20 mehr. Der Fokus geht danach auf den ersten
+  neuen, weil der Knopf mit den letzten verschwindet.
+- Zählzeile nach Zeit: «27 free slots from 2 students». Ist die Suche gekürzt (`truncated`, 50 Personen), heisst es
+  «Showing the slots of the first 50 students». Der Server sortiert die Personen nach ihrem frühesten Slot. Bis zum
+  frühesten Slot der 50. Person ist die Liste also vollständig, danach können Slots fehlen. Auf dem Handy heisst
+  der Sprung zu den Ergebnissen «See 27 slots».
+- Backend unverändert.
+
+**Entscheide:**
+- Standard «By person», wie heute; wer die Seite kennt, sieht nichts Neues, bis er umschaltet. Offene Frage aus
+  #101, im PR genannt.
+- Der Umschalter steht oben in der Spalte der Ergebnisse, nicht über den Filtern: Er ändert nur die Darstellung,
+  nicht die Suche.
+
+**Was ich geprüft habe:** Im Browser mit 26 Test-Slots von zwei Seed-Personen (danach gelöscht): Umschalten setzt
+und entfernt `?view=time`, Neuladen behält die Wahl, 8 Tage als Überschriften, 20 Zeilen und «Show 7 more times»,
+danach 27. Mit Enter auf «Show 7 more times» steht der Fokus auf der 21. Zeile; vorher fiel er auf die Seite
+zurück, von mir gefunden und behoben. Name öffnet die Karte, «Book» zeigt «Back» und «Confirm booking» (nicht
+gebucht). Handy (375 px): «See 27 slots», Zeilen umbrechen sauber. `tsc` und `oxlint` ohne neue Warnungen. Nicht
+geprüft: eine gekürzte Suche mit mehr als 50 Personen.
+
+**Nebenbei gesehen, nicht geändert:** «Show N more times» nach Person verliert den Fokus genauso, wenn der Knopf
+verschwindet (seit PR #8). Gehört nicht zu #101.
