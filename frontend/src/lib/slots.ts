@@ -184,8 +184,8 @@ export interface Setup extends SetupFields {
 
 /** Session 2: the minutes a slot of each format may take; same as domain/types.py DURATIONS. */
 export const DURATIONS: Record<Format, number[]> = {
-  case_study: [90],
-  technical: [60, 90],
+  case_study: [90, 120],
+  technical: [60, 90, 120],
   personal_fit: [30, 45, 60, 90],
 }
 

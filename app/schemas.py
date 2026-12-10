@@ -283,7 +283,8 @@ class SlotIn(BaseModel):
     def _duration_fits_format(self) -> "SlotIn":
         allowed = DURATIONS[self.format]
         if self.duration_minutes not in allowed:
-            minutes = " or ".join(map(str, allowed))
+            *rest, last = map(str, allowed)  # "60, 90 or 120"
+            minutes = f"{', '.join(rest)} or {last}" if rest else last
             raise ValueError(f"A {FORMAT_NAMES[self.format]} slot takes {minutes} minutes.")
         return self
 
