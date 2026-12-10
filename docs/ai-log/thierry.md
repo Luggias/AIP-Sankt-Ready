@@ -3450,3 +3450,29 @@ nur hier im AI-Log (beide Seiten hängten an), die Nachträge zu #81 zuerst. Die
 Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz «E-mails» in Abschnitt 2 passen
 zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
 mit Verweis auf Abschnitt 2 ergänzt.
+
+## 2026-12-10: Brevo zählt Öffnungen weiter, Datenschutzerklärung nachgeführt (Branch `cs1/brevo-opens`)
+
+**Prompt (gekürzt):** Die offene Prüfung aus #81 erledigen: Brevo-Statistik ab 10.12.2026 lesen. Zählt Brevo noch
+Öffnungen, die Datenschutzerklärung, `plan-cs1.md` und das Runbook (NFR-5, «Tracking») nachführen.
+
+**Was zurückkam:**
+- `aggregatedReport` (nur Zahlen): am 10.12. 1 zugestellte Mail und 1 Öffnung, am 9.12. 4 Öffnungen ohne
+  zugestellte Mail.
+- `frontend/src/pages/legal.tsx`: Abschnitt 2, «E-mails», nennt das Pixel. Wenn das Mailprogramm das Bild lädt,
+  vermerkt Brevo die Öffnung mit Zeit und IP-Adresse im Log; wir sehen nur Summen. Abschnitt 5 sagte «No
+  tracking, no analytics, no advertising.» ohne Einschränkung; jetzt gilt das für die Website, mit Verweis auf
+  die Mails. Datum auf den 10.12.2026.
+- `docs/runbook.md`: Die Einstellung vom 9.12. bleibt beschrieben, aber nicht mehr als «abgeschaltet». Neu ist
+  das Ergebnis der Prüfung. Nur diese zwei Absätze geändert: #84 von CS 2 soll denselben Abschnitt für den
+  eigenen HTML-Teil nachführen, so bleibt ein Konflikt klein.
+- `docs/plan-cs1.md`: Die Prüfung ist abgehakt, mit Ergebnis; der Satz «Pixel aus» beim Brevo-DPA ist korrigiert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Zuerst wollte ich schreiben, die Einstellung stoppe das Zählen nicht. Die Zahlen beweisen das aber nicht:
+  Brevo zählt eine Öffnung am Tag, an dem sie passiert. Das zeigt der 9.12. mit 4 Öffnungen ohne neue Mail. Die
+  Öffnung vom 10.12. kann also zu einer älteren Mail gehören. Belegt ist dagegen das Pixel in einer Einladung
+  (CS 2, #84). Laut API-Doku nimmt Brevo es nur im Enterprise-Plan heraus. Darum nennt die Datenschutzerklärung
+  die Öffnungen, statt darauf zu wetten, dass die Einstellung wirkt.
+- Die Datenschutzerklärung als Ganzes nach «tracking» durchsucht: nur Abschnitt 5 widersprach.
+- Der Brevo-Schlüssel aus `.env` nur für die Summen gebraucht, nie ausgegeben.

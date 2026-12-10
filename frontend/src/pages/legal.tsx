@@ -11,7 +11,7 @@ import { SiteHeader } from "@/components/site-header"
 
 // Forwarded by Forward Email to the inboxes of CS 1 and CS 2 (runbook, «Eigene Domain»).
 const CONTACT_EMAIL = "hello@sanktready.ch"
-const UPDATED = "9 December 2026"
+const UPDATED = "10 December 2026"
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -177,7 +177,10 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject and time) but not its text. If you click
+            log of each e-mail (recipient, subject and time) but not its text. Brevo also puts a tiny
+            image into each e-mail; when your mail program loads it, Brevo notes in the same log that
+            the e-mail was opened, with the time and your IP address. We only look at the totals; if
+            your mail program does not load images, Brevo does not see the opening. If you click
             “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
             about your sessions; it does the same if you mark one as spam, if your mail server refuses
             our e-mails for good (hard bounce) or if we block your address at Brevo. The app reads
@@ -242,7 +245,10 @@ export function PrivacyPage() {
             SDK keeps data of the call in the tab. The app removes both when you log out.
           </li>
         </List>
-        <p>No tracking, no analytics, no advertising.</p>
+        <p>
+          No tracking, no analytics, no advertising on this website. Our e-mails are different: Brevo
+          notes when they are opened (section 2, “E-mails”).
+        </p>
       </Section>
 
       <Section title="6. How long we keep your data">

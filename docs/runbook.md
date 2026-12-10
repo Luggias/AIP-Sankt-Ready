@@ -44,12 +44,16 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     Brevo also nicht. **Öffnungen zählt Brevo** mit einem Pixel: In den 30 Tagen bis 9.12.2026 waren es 139
     zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
     nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
-  - **Abgeschaltet (CS 1, 9.12.2026)** über die Einwilligung pro Kontakt, die laut Brevo auch für die API gilt:
-    Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
-    unknown» auf **No**. Unsere Empfänger haben keine Einwilligung, also zählt Brevo dann weder Öffnungen noch
-    Klicks (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
-    Prüfen: `aggregatedReport` mit `startDate` ab dem 10.12.2026; bei zugestellten Mails müssen die Öffnungen 0
-    bleiben.
+  - **Einwilligung pro Kontakt (CS 1, 9.12.2026):** Settings → Contacts → Per-contact pixel tracking consent auf
+    **Yes**, und «Track contacts whose consent is unknown» auf **No**. Laut Brevo gilt das auch für die API, und
+    Empfänger ohne Einwilligung zählt Brevo dann nicht (`help.brevo.com`, Artikel «About email tracking pixels
+    and the CNIL recommendation in Brevo»).
+  - **Geprüft am 10.12.2026: Darauf verlassen wir uns nicht.** `aggregatedReport` für den 10.12.: 1 zugestellte
+    Mail, 1 Öffnung. Zu welcher Mail sie gehört, sagen die Zahlen nicht: Brevo zählt eine Öffnung am Tag, an dem
+    sie passiert (am 9.12. 4 Öffnungen, aber keine Mail). CS 2 hat das Pixel (`…sendibt3.com/tr/op/…`) aber in
+    einer Einladung gesehen (#84), und laut API-Doku nimmt Brevo es nur im Enterprise-Plan heraus
+    (`removeTrackingPixel`). Die Datenschutzerklärung nennt die Öffnungen darum seit 10.12.2026 (Abschnitt 2,
+    «E-mails»).
   - **Logs und Vorschau:** Ohne eigene Regel behält Brevo die Logs und die Vorschau jeder Mail **unbegrenzt**
     (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
     Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,
