@@ -3450,3 +3450,29 @@ nur hier im AI-Log (beide Seiten hängten an), die Nachträge zu #81 zuerst. Die
 Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz «E-mails» in Abschnitt 2 passen
 zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
 mit Verweis auf Abschnitt 2 ergänzt.
+
+## 2026-12-10: Neuer Slogan und 120 Minuten für Case Studies und Technicals (Branch `cs1/slogan-case-120`)
+
+**Prompt (gekürzt):** Den Slogan in der App zu «Practise together before it matters.» ändern (britische
+Schreibweise wie im Rest der App). Bei Case Studies und Technicals 120 Minuten als zusätzliche Länge anbieten, in
+allen Tracks.
+
+**Was zurückkam:**
+- `frontend/src/pages/landing.tsx`: der neue Slogan im Hero.
+- `domain/types.py`: Case Study `(90, 120)`, Technical `(60, 90, 120)`; `frontend/src/lib/slots.ts` gleich, und der
+  Hinweis im Formular «Publish a slot» nennt die neuen Längen. Die Meldung bei einer falschen Länge lautet jetzt
+  «60, 90 or 120 minutes» statt «60 or 90 or 120». Schema, Kalender-Vorschläge und Formulare lesen die
+  Längen schon aus `DURATIONS`, mehr braucht es nicht.
+- `LONGEST` (Rückschau der Überschneidungsprüfung, `app/api/slots.py`) wird damit 120.
+- Tests: 120 Minuten für Case und Technical angenommen, und ein 120-Minuten-Slot überschneidet sich auch in der
+  letzten halben Stunde.
+
+**Was ich geprüft oder korrigiert habe:**
+- Zuerst gebaut: 120 nur für Consulting, mit Längen pro Format und Track. CS 1 wollte dann 120 für alle Tracks;
+  die Regel pro Track ist wieder draussen, bevor etwas committet war.
+- Es gibt keine Datenbank-Regel für die Länge (nur `> 0`), also keine Migration. Die Migration `b7c2e19d4a31` hat
+  eine eigene Kopie der Längen und bleibt, wie sie ist.
+- Die Rückschau wächst von 90 auf 120 Minuten. Der Test mit dem Slot ab 14:45 neben einem von 13:00 bis 15:00
+  wäre mit 90 durchgerutscht; Gegenprobe mit `LONGEST` fest auf 90: rot.
+- Im Browser mit dem Seed-Konto von Carla: «Publish a slot» bietet bei Case Study 90 und 120, bei Technical 60, 90
+  und 120 an; der Slogan steht auf der Startseite, auch auf dem Handy.

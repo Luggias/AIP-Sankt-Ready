@@ -72,9 +72,11 @@ def test_fr4_publish_and_list_own_slots(anna: TestClient):
     ("fmt", "minutes", "ok"),
     [
         ("case_study", 90, True),
+        ("case_study", 120, True),  # CS 1, 10.12.2026
         ("case_study", 60, False),
         ("technical", 60, True),
         ("technical", 90, True),
+        ("technical", 120, True),  # CS 1, 10.12.2026
         ("technical", 45, False),
         ("personal_fit", 30, True),
         ("personal_fit", 90, True),
@@ -84,6 +86,16 @@ def test_fr4_duration_depends_on_the_format(anna: TestClient, fmt: str, minutes:
     """Session 2: case study exactly 90 min, technical at least 60, personal fit at least 30."""
     response = publish(anna, in_days(3), minutes, fmt=fmt)
     assert response.status_code == (201 if ok else 422), response.text
+
+
+def test_a_120_minute_slot_blocks_its_whole_length(anna: TestClient):
+    """The longest slot (a case study of 120 minutes, CS 1, 10.12.2026) still clashes in its
+    last half hour: the clash check looks back by the longest length (api/slots.py, LONGEST)."""
+    assert publish(anna, in_days(5, 13), 120, fmt="case_study").status_code == 201
+    late = publish(anna, in_days(5, 13) + timedelta(minutes=105), 60)
+    assert late.status_code == 409
+    assert "one of your slots" in late.text
+    assert publish(anna, in_days(5, 15), 60).status_code == 201  # right after it ends
 
 
 def test_fr4_a_slot_needs_exactly_one_format(anna: TestClient):
@@ -112,7 +124,7 @@ def test_fr4_own_list_shows_running_but_not_ended_slots(anna: TestClient, db: Se
         (in_days(-1), 60, "in the future"),
         (in_days(120), 60, "next 90 days"),
         (in_days(3).replace(minute=10), 60, "quarter hour"),
-        (in_days(3), 50, "technical slot takes 60 or 90 minutes"),
+        (in_days(3), 50, "technical slot takes 60, 90 or 120 minutes"),
     ],
     ids=["in-the-past", "too-far", "not-quarter-hour", "odd-duration"],
 )

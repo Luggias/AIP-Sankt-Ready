@@ -167,7 +167,7 @@ def test_fr33_proposals_need_a_connected_calendar(anna, server):
 @pytest.mark.parametrize(
     "body",
     [
-        {"windows": [], "minutes": 45, "format": "case_study"},  # case study is 90 minutes
+        {"windows": [], "minutes": 45, "format": "case_study"},  # case study is 90 or 120 minutes
         {
             "windows": [{"weekday": 7, "earliest": "14:00", "latest": "15:00"}],
             "minutes": 60,

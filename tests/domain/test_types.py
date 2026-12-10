@@ -34,10 +34,11 @@ def test_points_per_reason():
 
 
 def test_durations_per_format():
-    """Session 2: case study exactly 90 min, technical at least 60, personal fit at least 30."""
+    """Session 2: case study 90 min, technical at least 60, personal fit at least 30; case study
+    and technical also 120 since CS 1, 10.12.2026."""
     assert DURATIONS == {
-        Format.CASE: (90,),
-        Format.TECHNICAL: (60, 90),
+        Format.CASE: (90, 120),
+        Format.TECHNICAL: (60, 90, 120),
         Format.FIT: (30, 45, 60, 90),
     }
 
