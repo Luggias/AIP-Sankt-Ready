@@ -18,6 +18,7 @@ Test mail with the configured backend (e.g. Brevo, with the key in your local .e
 """
 
 import base64
+import html
 import logging
 import smtplib
 import ssl
@@ -123,6 +124,15 @@ class SmtpSender:
             smtp.send_message(mime_message(self.sender, mail, self.reply_to))
 
 
+def html_body(text: str) -> str:
+    """The plain text as HTML: escaped, so a name with "<" stays text, and with its line breaks.
+    No links of our own; mail programs make the addresses clickable themselves."""
+    return (
+        '<!DOCTYPE html><html><body><div style="white-space:pre-wrap">'
+        f"{html.escape(text)}</div></body></html>"
+    )
+
+
 @dataclass
 class BrevoSender:
     api_key: str
@@ -135,6 +145,12 @@ class BrevoSender:
             "to": [{"email": mail.to}],
             "subject": mail.subject,
             "textContent": mail.text,
+            # With text alone Brevo makes the mail HTML only, with its open-tracking pixel first,
+            # and Apple Calendar shows that pixel as "[https://…sendibt3.com/tr/op/…]" above the
+            # text in the notes of the entry (10.12.2026). With an HTML part of our own the pixel
+            # goes there and the text part stays as written. Brevo lets only Enterprise accounts
+            # leave the pixel out (removeTrackingPixel).
+            "htmlContent": html_body(mail.text),
         }
         if self.reply_to:
             body["replyTo"] = {"email": self.reply_to}
