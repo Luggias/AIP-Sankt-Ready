@@ -3490,3 +3490,10 @@ Enterprise-Plan. Die Einstellung vom 9.12. wirkt also wie dokumentiert, und die 
   Grundlage ist jetzt die API-Doku, in Runbook und Plan.
 - Den Hilfeartikel zur CNIL-Empfehlung konnte der Agent nicht lesen (`help.brevo.com` lehnt automatische Abrufe
   ab). Er bleibt für die Einstellung selbst als Quelle stehen, wie in #81.
+
+**Nachtrag main gemergt (nach #84):** Merge statt Rebase, damit die Kommentare der Review bleiben. Konflikt nur im
+Runbook, Abschnitt «Tracking»: #84 hatte den alten Absatz «Abgeschaltet» stehen lassen und einen Nachtrag darunter
+gesetzt, dieser Branch hatte denselben Absatz neu geschrieben. Jetzt ein Text in fünf Punkten: UTM und Klicks, das
+Pixel (mit der Vorgeschichte aus #84), die Einstellung vom 9.12., was sie laut API-Doku bewirkt, und das Ergebnis
+der Prüfung. Den Satz «Pro Öffnung speichert Brevo Zeit und IP-Adresse» gibt es nur noch für Öffnungen mit
+Einwilligung; der offene Punkt aus dem Nachtrag von #84 (Datenschutzerklärung) ist mit diesem PR erledigt.

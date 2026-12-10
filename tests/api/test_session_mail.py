@@ -94,6 +94,42 @@ def test_starttls_checks_the_certificate_and_the_host_name(monkeypatch):
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
 
+def test_over_the_brevo_api_the_mail_keeps_its_text_part(monkeypatch):
+    """With text alone Brevo turned the mail into HTML only, its tracking pixel first; Apple
+    Calendar made the notes of the entry from that, with "[https://…sendibt3.com/tr/op/…]" above
+    "Hello" (10.12.2026). With an HTML part of our own the text stays as written. For every mail,
+    not only invitations (review of #84 by CS 1)."""
+    sent = {}
+
+    class Response:
+        is_error = False
+
+        def raise_for_status(self):
+            pass
+
+    def post(url, headers, json, timeout):
+        sent.update(json)
+        return Response()
+
+    monkeypatch.setattr(email.httpx, "post", post)
+    text = "Hello,\n\n<b>Anna</b> & Ben: https://sanktready.ch/sessions/2"
+    email.BrevoSender("key", "noreply@example.org").send(Mail(ANNA_MAIL, "Hi", text))
+    assert sent["textContent"] == text
+    html = sent["htmlContent"]
+    assert "&lt;b&gt;Anna&lt;/b&gt; &amp; Ben" in html  # escaped, not markup
+    assert "Hello,<br><br>&lt;b&gt;" in html  # the line breaks as in the text, once each
+    assert "\n" not in html
+
+
+def test_the_html_part_keeps_the_indentation_without_the_style():
+    """The Gmail app ignores pre-wrap with other accounts, and with it leading spaces (review of
+    #84 by CS 1). Spaces within a line stay as they are."""
+    html = email.html_body("Preparation:\n  > Case <A>\n  >  two  spaces")
+    assert (
+        "Preparation:<br>&nbsp;&nbsp;&gt; Case &lt;A&gt;<br>&nbsp;&nbsp;&gt;  two  spaces" in html
+    )
+
+
 # --- Fourth round ---------------------------------------------------------------------------
 
 
