@@ -3515,3 +3515,57 @@ gekommen sind.
   die lokalen Server: `/s/screen` und `/s/unknown` 302 auf `/`, `/s/screen` zählt (Zeile danach gelöscht);
   `/slots`, `/sessions/1`, `/settings` 200 mit der Seite der App.
 - Migration und #88: Wer später gemergt wird, hängt seine Migration an die andere; das bleibt für den Merge.
+
+## 2026-12-10: Semester zählt von selbst weiter (Branch `cs1/semester-term`)
+
+**Prompt (gekürzt):** Nach den offenen PRs: Was fehlt bis zum Launch? Antwort von CS 1: Die Tier-Einteilung gilt als
+Annahme, und «das [Semester] hochzählen möchte ich noch mit implementieren», nach dem Vorschlag von CS 2 auf #18,
+den CS 1 am 29.11.2026 angenommen hatte (mit drei Punkten: die Funktion aus #15 wiederverwenden, Grenze 1–20 und
+ein Test über den Wechsel 31. Januar → 1. Februar, beim CV-Upload auf der Profilseite neu zählen).
+
+**Was zurückkam:**
+- `domain/semester.py` (neu): `term` (bisher `_hsg_term` in `app/services/cv.py`, unverändert verschoben),
+  `term_of(day)` und `current(semester, since, today)`, eins mehr pro HSG-Semester, begrenzt auf 1–20.
+- `app/models/profile.py`: Die Spalte `semester` heisst im Modell `semester_entered`, dazu `semester_term`.
+  `Profile.semester` ist eine Property: lesen gibt das Semester von heute (Datum in St. Gallen), setzen speichert
+  die Zahl mit dem HSG-Semester von heute. So rechnet es an einer Stelle für alles, was das Profil liest: `/api/me`,
+  die Karte in der Suche (`slots.py`) und der Filter über `repositories.to_domain_profile`. Speichern auf der
+  Profilseite (auch mit einem Semester aus einem neuen CV) zählt ab dann.
+- `app/api/auth.py`: Bei der Bestätigung zählt das Semester ab der Registrierung (`pending.created_at`), nicht ab
+  der Bestätigung; die liegt bis 24 h später und kann in ein neues HSG-Semester fallen.
+- Migration `e7d2a5c9f3b1`: bestehende Profile bekommen das HSG-Semester vom Tag der Migration; die Formel steht
+  in der Migration selbst, damit sie sich mit `domain/semester.py` nicht ändert.
+- Hinweis unter «Current semester»: «Goes up by one each February and August. Change it after a break or when you
+  start a new programme.»
+- Tests: `tests/domain/test_semester.py`, `tests/api/test_semester_term.py`, `test_18_*` in
+  `tests/db/test_migrations.py`; Plan CS 1 (auch der Entscheid zu den Tiers), Plan CS 2, Testplan.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorschlag auf #18 war, an zwei Stellen zu rechnen (`to_domain_profile` und `me_out`). Die Karte in der Suche
+  liest `profile.semester` aber an einer dritten Stelle (`slots.py`). Mit der Property gibt es keine Stelle, die
+  vergessen gehen kann; eine SQL-Abfrage auf die Spalte gibt es nicht (gesucht).
+- Selbst gefunden: Die Registrierung gilt 24 h. Wer am 31. Januar abends registriert und am 1. Februar bestätigt,
+  hätte sonst ein Semester zu wenig, für immer. Darum zählt die Bestätigung ab `created_at`.
+- Gegenproben, alle rot: Bestätigung ohne Zeit der Registrierung, Speichern ohne neues HSG-Semester, gespeicherte
+  Zahl statt der von heute.
+- Migration lokal in einem eigenen Schema hin, zurück und wieder hin; `alembic check` ohne Unterschied.
+- Konflikt mit #87: Beide Migrationen hängen an `b6e1d4a8c2f7`. Wer später gemergt wird, hängt seine an die
+  andere; `test_the_migrations_have_exactly_one_head` schlägt sonst an.
+
+**Nachtrag Review CS 2 zu #88 (approve, zwei kleine Punkte):**
+- Formular über den Wechsel offen: Wer die Profilseite am 31. Januar öffnet und nach Mitternacht nur den Namen
+  ändert, schickte die 3 zurück; die galt dann ab dem Frühling, das Profil blieb für immer ein Semester zurück.
+  CS 2 hätte es so gelassen. Jetzt schickt die Seite das Semester nur, wenn es jemand geändert hat
+  (`filledSemester` in `profile.tsx`: der Wert, mit dem das Formular gefüllt wurde). Ohne Semester behält
+  `PUT /me/profile` das gespeicherte, das weiterzählt (`ProfileUpdate` in `app/schemas.py`). Die Registrierung
+  braucht das Semester weiter. Im Browser geprüft: nur LinkedIn geändert, die Anfrage hat kein `semester`; Semester
+  auf 6, die Anfrage hat es, `/api/me` zeigt 6 (lokales Profil danach zurückgesetzt).
+- Ein CV, im Januar hochgeladen und im Februar gespeichert: Weicht sein Semester vom angezeigten ab, ist das eine
+  Änderung und geht mit. Gleicht es dem angezeigten, bleibt es weg und zählt weiter. Gelassen.
+- Grenze 1–20: `app/schemas.py` nimmt `hsg.FIRST`/`hsg.LAST` aus `domain/semester.py` (Profil und Suchfilter).
+  `frontend/src/lib/profile.ts` prüft dasselbe im Browser, wie die anderen Regeln des Profils.
+- Tests: Profilseite ohne Semester über den 1. Februar, 0 und 21 beim Speichern abgelehnt.
+- Nach dem Merge von #87: `main` hier hineingemergt (KI-Log: Einträge von #85 und #87 vor diesem), die Migration
+  `e7d2a5c9f3b1` hängt jetzt an `c4a9e2f7b1d3` statt an `b6e1d4a8c2f7`, `test_18_*` in `tests/db/test_migrations.py`
+  geht von dort aus. Gegen lokales Postgres: alle 10 Migrationstests grün, `alembic upgrade head` über beide,
+  `alembic check` ohne Unterschied.

@@ -22,6 +22,7 @@ from app.services import linkedin, names
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
+from domain import semester as hsg
 from domain.firms import count_tiers, normalize_firm, normalize_firms
 from domain.ratings_blacklist import SUB_COMMENT_MAX, SUB_FEEDBACK
 from domain.types import DURATIONS, Format, Gpa, Reason, Track
@@ -78,7 +79,7 @@ class _ProfileFields(BaseModel):
 
     name: Text120
     programme: Text120  # one of domain.programmes.LABELS
-    semester: int = Field(ge=1, le=20)
+    semester: int = Field(ge=hsg.FIRST, le=hsg.LAST)
     tracks: list[Track] = Field(min_length=1)
     languages: list[Language] = Field(min_length=1, max_length=10)
     gpa: Gpa | None = None
@@ -162,6 +163,15 @@ class ProfileIn(_ProfileFields):
                 "Paste the link to your LinkedIn profile, e.g. https://www.linkedin.com/in/your-name."
             )
         return link
+
+
+class ProfileUpdate(ProfileIn):
+    """The profile page (PUT /me/profile): like the onboarding, but the semester is left out
+    when the student did not change it. The stored one counts on by itself (domain.semester);
+    a form opened before 1 February or 1 August would send the old number back and keep the
+    profile one semester behind for good (review of #88 by CS 2)."""
+
+    semester: int | None = Field(None, ge=hsg.FIRST, le=hsg.LAST)
 
 
 class ProfileOut(_ProfileFields):
@@ -346,7 +356,7 @@ class SearchIn(BaseModel):
     format: Format  # of the slots (Session 2)
     languages: list[Language] = Field(min_length=1, max_length=10)  # at least one in common
     programmes: list[Text120] = Field(default_factory=list, max_length=10)  # one of them
-    semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
+    semester: int | None = Field(default=None, ge=hsg.FIRST, le=hsg.LAST)  # this semester or higher
     gpa: Gpa | None = None  # this category or better
     tier: int | None = Field(default=None, ge=1, le=3)  # at least one internship in this tier
     firm: Firm | None = None  # one of the target firms
