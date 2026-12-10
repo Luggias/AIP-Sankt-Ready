@@ -73,8 +73,8 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     `contactPixelTrackingConsent` und `removeTrackingPixel` pro Empfänger; gelesen von CS 2 und CS 1 am
     10.12.2026): Ohne Einwilligung **anonymisiert** Brevo Öffnungen und Klicks, sie zählen nur noch in der
     Gesamtstatistik («counted in aggregate statistics only»). Nur mit Einwilligung ordnet Brevo sie einer Person
-    zu; dann speichert Brevo pro Öffnung Zeit und IP-Adresse (DPA, Annex 1). Ob Brevo bei einer anonymisierten
-    Öffnung die IP-Adresse speichert, sagt die Doku nicht. **Das Pixel bleibt** in jeder Mail («the open pixel is
+    zu. Der DPA (Annex 1) nennt allgemein Zeit und IP-Adresse pro Öffnung; ob das auch für anonymisierte Öffnungen
+    gilt, sagt die Doku nicht. **Das Pixel bleibt** in jeder Mail («the open pixel is
     added as usual»): Weglassen geht nur mit `removeTrackingPixel`, und das wirkt nur im Enterprise-Plan (bei
     anderen Konten wird es übergangen); Klicks lässt es unverändert. Einen Header zum Abschalten dokumentiert
     Brevo nicht.

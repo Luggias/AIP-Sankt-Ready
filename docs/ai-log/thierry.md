@@ -3525,3 +3525,15 @@ dekodiert (METHOD, UID, ORGANIZER, ATTENDEE und DESCRIPTION wie gesendet, kein `
 Mail am Mac angenommen und die Notiz angesehen. Die Seite von Microsoft hat der Agent gelesen; sie gilt laut ihrem
 Kopf für Outlook 2007 bis 2024 und das neue Outlook, für Exchange Online sagt sie nichts ausdrücklich. Nicht
 angesehen: die Einladung in Outlook selbst.
+
+**Nachtrag Review CS 2 zu #86 (zwei Punkte, der dritte war schon erledigt):**
+- «without linking it to you» ging weiter als die Doku von Brevo, die nur «anonymise» und «counted in aggregate
+  statistics only» sagt. Abschnitt 2 heisst jetzt, wie CS 2 vorschlug, «counts the opening only in its overall
+  totals, not per person», Abschnitt 5 «in its overall totals only». Den anderen Weg von CS 2, die Öffnungen pro
+  Mail unter `GET /v3/smtp/statistics/events` nachzusehen, habe ich nicht genommen: Die Antwort enthält Adressen
+  und IPs, und der Brevo-Schlüssel ist bei uns nur für zusammengezählte Zahlen da.
+- Runbook (NFR-5, «Was das bewirkt»): Die zwei Sätze zum DPA und zur anonymisierten Öffnung widersprachen sich.
+  Jetzt ein Satz: Der DPA nennt allgemein Zeit und IP-Adresse pro Öffnung; ob das auch für anonymisierte gilt,
+  sagt die Doku nicht.
+- Der offene Punkt aus #84 («die Datenschutzerklärung muss die Öffnungen nennen») war mit dem Merge von `main`
+  schon abgehakt (Plan CS 1, «Brevo-Statistik ab 10.12.2026»).
