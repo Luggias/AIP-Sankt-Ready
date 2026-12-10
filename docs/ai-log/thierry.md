@@ -3569,3 +3569,96 @@ ein Test über den Wechsel 31. Januar → 1. Februar, beim CV-Upload auf der Pro
   `e7d2a5c9f3b1` hängt jetzt an `c4a9e2f7b1d3` statt an `b6e1d4a8c2f7`, `test_18_*` in `tests/db/test_migrations.py`
   geht von dort aus. Gegen lokales Postgres: alle 10 Migrationstests grün, `alembic upgrade head` über beide,
   `alembic check` ohne Unterschied.
+
+## 2026-12-10: Brevo zählt Öffnungen weiter, Datenschutzerklärung nachgeführt (Branch `cs1/brevo-opens`)
+
+**Prompt (gekürzt):** Die offene Prüfung aus #81 erledigen: Brevo-Statistik ab 10.12.2026 lesen. Zählt Brevo noch
+Öffnungen, die Datenschutzerklärung, `plan-cs1.md` und das Runbook (NFR-5, «Tracking») nachführen.
+
+**Was zurückkam:**
+- `aggregatedReport` (nur Zahlen): am 10.12. 1 zugestellte Mail und 1 Öffnung, am 9.12. 4 Öffnungen ohne
+  zugestellte Mail.
+- `frontend/src/pages/legal.tsx`: Abschnitt 2, «E-mails», nennt das Pixel. Wenn das Mailprogramm das Bild lädt,
+  vermerkt Brevo die Öffnung mit Zeit und IP-Adresse im Log; wir sehen nur Summen. Abschnitt 5 sagte «No
+  tracking, no analytics, no advertising.» ohne Einschränkung; jetzt gilt das für die Website, mit Verweis auf
+  die Mails. Datum auf den 10.12.2026.
+- `docs/runbook.md`: Die Einstellung vom 9.12. bleibt beschrieben, aber nicht mehr als «abgeschaltet». Neu ist
+  das Ergebnis der Prüfung. Nur diese zwei Absätze geändert: #84 von CS 2 soll denselben Abschnitt für den
+  eigenen HTML-Teil nachführen, so bleibt ein Konflikt klein.
+- `docs/plan-cs1.md`: Die Prüfung ist abgehakt, mit Ergebnis; der Satz «Pixel aus» beim Brevo-DPA ist korrigiert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Zuerst wollte ich schreiben, die Einstellung stoppe das Zählen nicht. Die Zahlen beweisen das aber nicht:
+  Brevo zählt eine Öffnung am Tag, an dem sie passiert. Das zeigt der 9.12. mit 4 Öffnungen ohne neue Mail. Die
+  Öffnung vom 10.12. kann also zu einer älteren Mail gehören. Belegt ist dagegen das Pixel in einer Einladung
+  (CS 2, #84). Laut API-Doku nimmt Brevo es nur im Enterprise-Plan heraus. Darum nennt die Datenschutzerklärung
+  die Öffnungen, statt darauf zu wetten, dass die Einstellung wirkt.
+- Die Datenschutzerklärung als Ganzes nach «tracking» durchsucht: nur Abschnitt 5 widersprach.
+- Der Brevo-Schlüssel aus `.env` nur für die Summen gebraucht, nie ausgegeben.
+
+**Nachtrag (Re-Review von #84, gleicher Tag):** Die erste Fassung war in zwei Punkten falsch. Lukas hat im Runbook
+von #84 die API-Doku von Brevo zitiert. Ich habe sie nachgelesen (`POST /v3/smtp/email`, Felder
+`contactPixelTrackingConsent` und `removeTrackingPixel`): Ohne Einwilligung anonymisiert Brevo Öffnungen und
+Klicks und zählt sie nur noch in der Gesamtstatistik. Das Pixel bleibt in jeder Mail; weglassen geht nur im
+Enterprise-Plan. Die Einstellung vom 9.12. wirkt also wie dokumentiert, und die eine Öffnung vom 10.12. passt dazu.
+- Die Datenschutzerklärung sagte, Brevo vermerke jede Öffnung mit Zeit und IP-Adresse im Log. Laut Doku stimmt
+  das nur mit Einwilligung. Jetzt steht dort: Beim Laden des Bildes bekommt Brevo die IP-Adresse wie bei jedem
+  Bild aus dem Internet und zählt die Öffnung nur anonym in den Summen. Ob Brevo die IP-Adresse dabei speichert,
+  sagt die Doku nicht; das steht so im Runbook.
+- «Belegt durch die Einladung von CS 2» war zu stark: Wann diese Einladung verschickt wurde, steht nirgends. Die
+  Grundlage ist jetzt die API-Doku, in Runbook und Plan.
+- Den Hilfeartikel zur CNIL-Empfehlung konnte der Agent nicht lesen (`help.brevo.com` lehnt automatische Abrufe
+  ab). Er bleibt für die Einstellung selbst als Quelle stehen, wie in #81.
+
+**Nachtrag main gemergt (nach #84):** Merge statt Rebase, damit die Kommentare der Review bleiben. Konflikt nur im
+Runbook, Abschnitt «Tracking»: #84 hatte den alten Absatz «Abgeschaltet» stehen lassen und einen Nachtrag darunter
+gesetzt, dieser Branch hatte denselben Absatz neu geschrieben. Jetzt ein Text in fünf Punkten: UTM und Klicks, das
+Pixel (mit der Vorgeschichte aus #84), die Einstellung vom 9.12., was sie laut API-Doku bewirkt, und das Ergebnis
+der Prüfung. Den Satz «Pro Öffnung speichert Brevo Zeit und IP-Adresse» gibt es nur noch für Öffnungen mit
+Einwilligung; der offene Punkt aus dem Nachtrag von #84 (Datenschutzerklärung) ist mit diesem PR erledigt.
+
+## 2026-12-10: Pixel in der Notiz einer Einladung, Versuch über das SMTP-Relay (Nachtrag in #86)
+
+**Prompt (gekürzt, Nebensession zu #84):** Eine Buchung nach dem Deploy von #84, in Apple Mail am Mac angenommen:
+Die Notiz im Apple Kalender beginnt weiter mit dem Pixel von Brevo. «Weg 1» bauen und testen: Mails mit
+Kalenderteil über das SMTP-Relay von Brevo als echte Einladung (Text und `text/calendar`, kein HTML-Teil). Zuerst
+in der Doku von Brevo nachsehen, ob das Relay trotzdem ein Pixel einfügt; eine echte Testmail nur mit meinem OK.
+Danach: «Branch verwerfen» und das Testergebnis hier in #86 ins Runbook.
+
+**Was zurückkam:**
+- Ein Branch `cs1/invite-smtp` mit `SplitSender` (Einladungen über das Relay, alles andere über die API), Tests
+  und Doku, lokal gegen Mailpit geprüft. Die Doku von Brevo sagt zum Relay nichts über Pixel oder HTML-Teil; im
+  Forum von Brevo und auf der Liste von RIPE Atlas steht, dass Brevo reinen Text in HTML mit Pixel verwandelt.
+- Zwei Testeinladungen an meine HSG-Adresse über das Relay (mit meinem OK). Die Rohquelle zeigte: Brevo ersetzt
+  `text/plain` durch `text/html` mit Pixel, `text/calendar` bleibt. In Apple Kalender stand das Pixel weiter in
+  der Notiz.
+- Der Grund laut Microsoft (MS-STANOICAL, RFC 6047, Abschnitt 2.4, V0346): Outlook ersetzt beim Import die
+  `DESCRIPTION` durch den ersten `text/html`-Teil, und die HSG-Postfächer sind Exchange Online. Mit Brevo bleibt
+  das Pixel also auf jedem Weg in der Notiz.
+- Ich habe den Branch verworfen (nie gepusht, als Patch aufbewahrt). Hier in #86: ein neuer Punkt im Runbook
+  unter NFR-5 («Pixel in der Notiz einer Einladung») und ein Satz unter «Pixel», dass #84 das nicht behoben hat;
+  in `docs/calendar.md`, Offen Punkt 1, das Ergebnis des Tests.
+
+**Was ich geprüft habe:** Die Rohquelle der zweiten Testmail selbst gelesen; den Kalenderteil hat der Agent
+dekodiert (METHOD, UID, ORGANIZER, ATTENDEE und DESCRIPTION wie gesendet, kein `sendibt`). Die Einladung in Apple
+Mail am Mac angenommen und die Notiz angesehen. Die Seite von Microsoft hat der Agent gelesen; sie gilt laut ihrem
+Kopf für Outlook 2007 bis 2024 und das neue Outlook, für Exchange Online sagt sie nichts ausdrücklich. Nicht
+angesehen: die Einladung in Outlook selbst.
+
+**Nachtrag Review CS 2 zu #86 (zwei Punkte, der dritte war schon erledigt):**
+- «without linking it to you» ging weiter als die Doku von Brevo, die nur «anonymise» und «counted in aggregate
+  statistics only» sagt. Abschnitt 2 heisst jetzt, wie CS 2 vorschlug, «counts the opening only in its overall
+  totals, not per person», Abschnitt 5 «in its overall totals only». Den anderen Weg von CS 2, die Öffnungen pro
+  Mail unter `GET /v3/smtp/statistics/events` nachzusehen, habe ich nicht genommen: Die Antwort enthält Adressen
+  und IPs, und der Brevo-Schlüssel ist bei uns nur für zusammengezählte Zahlen da.
+- Runbook (NFR-5, «Was das bewirkt»): Die zwei Sätze zum DPA und zur anonymisierten Öffnung widersprachen sich.
+  Jetzt ein Satz: Der DPA nennt allgemein Zeit und IP-Adresse pro Öffnung; ob das auch für anonymisierte gilt,
+  sagt die Doku nicht.
+- Der offene Punkt aus #84 («die Datenschutzerklärung muss die Öffnungen nennen») war mit dem Merge von `main`
+  schon abgehakt (Plan CS 1, «Brevo-Statistik ab 10.12.2026»).
+
+**Nachtrag nach dem Merge von #87 und #88 (CS 1):** Abschnitt 5 sagte «No tracking, no analytics, no advertising
+on this website». Seit #87 zählt die Website aber die Aufrufe der Links auf Postern und Infoscreens pro Tag
+(Abschnitt 2, «Technical data»). Der Satz nennt das jetzt: «The links on our posters and screens are only counted
+per day, without a cookie (section 2, “Technical data”).» Erst beim Zusammenführen sichtbar, weil #86 und #87
+getrennt gereviewt wurden.

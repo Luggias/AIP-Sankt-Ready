@@ -316,12 +316,15 @@ Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
 - [ ] **Semester zählt von selbst weiter** (Branch `cs1/semester-term`, CS 1, 10.12.2026): Vorschlag von CS 2 auf #18, von CS 1 am 29.11.2026 angenommen und jetzt von CS 1 gebaut. Das Profil speichert das Semester wie eingegeben und das HSG-Semester dazu (`semester_term`, `domain/semester.py`); die App rechnet beim Lesen eins mehr pro Februar und August, 1 bis 20. Bestehende Profile zählen ab dem Tag der Migration, eine Registrierung ab ihrem Zeitpunkt, nicht ab der Bestätigung. Die Profilseite schickt das Semester nur, wenn es geändert wurde (Review CS 2 zu #88).
 - ~~**Format pro Slot und FR-12-Frist:**~~ (erledigt mit #7, #1 und #11, gemergt 25. und 29.11.2026) in PR #8 gebaut (24.11.2026). BWL 1 passt die Tests in PR #1 an (`Slot.format`, kein `Profile.formats`, `scores`); BWL 2 baut die Regel für kurzfristige Buchungen in `setup_status` ein (`Booking.booked_at`); CS 2 nimmt `formats` aus dem CV-Upload (#7).
 - ~~**Bedrock-Zugang als Secret in Azure** (CS 1), sobald CS 2 ihn hat.~~ Erledigt: Secret `aws-bedrock-token` in der Container App (`AWS_BEARER_TOKEN_BEDROCK`).
-- ~~**Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.~~ Erledigt (9.12.2026, Runbook unter NFR-5). Pixel aus (CS 1, 9.12.2026; Klicks zählte Brevo nie). Logs 1 Monat und «Never store previews» eingestellt (CS 1, 9.12.2026), Datenschutzerklärung angepasst.
+- ~~**Brevo-DPA** für den Runbook-Eintrag zu NFR-5 ablegen.~~ Erledigt (9.12.2026, Runbook unter NFR-5). Einwilligung pro Kontakt eingestellt (CS 1, 9.12.2026): Brevo anonymisiert Öffnungen damit, das Pixel bleibt (Punkt «Brevo-Statistik» unten); Klicks zählte Brevo nie. Logs 1 Monat und «Never store previews» eingestellt (CS 1, 9.12.2026), Datenschutzerklärung angepasst.
 - **Abmelden-Link nach dem Deploy prüfen** (Branch `cs1/mail-block`, CS 1): mit einer eigenen Adresse in einer Mail der App «Abmelden» klicken, nach höchstens 10 Minuten die Meldung in der Übersicht sehen, «Receive e-mails again» drücken, dann muss eine neue Mail ankommen (Runbook, NFR-5, «Abmelden-Link»).
 - **Videocall (ADR-0006):** ~~Zooms DPA ablegen und die Zertifizierung unter dem Data Privacy Framework prüfen~~ (erledigt 9.12.2026: DPA Version November 2024, Swiss-U.S. DPF aktiv bis zur Rezertifizierung am 19.12.2026; das DPA gilt laut Zooms DSGVO-Seite für alle Kunden über die Nutzungsbedingungen, auch für Entwickler); ~~Zählung der Minuten im Zoom-Dashboard nachsehen~~ (pro Person, laut Doku von Zoom; 9.12.2026); nach dem Deploy ein Call länger als 30 Minuten auf `sanktready.ch`.
-- [ ] **Brevo-Statistik ab 10.12.2026** (CS 1, Review CS 2 zu #81): `GET /v3/smtp/statistics/aggregatedReport` mit
+- [x] **Brevo-Statistik ab 10.12.2026** (CS 1, Review CS 2 zu #81): `GET /v3/smtp/statistics/aggregatedReport` mit
   `startDate=2026-12-10` lesen. Die Öffnungen müssen 0 bleiben, solange zugestellt wird; sonst zählt Brevo trotz
-  ausgeschaltetem Pixel (Runbook unter NFR-5, «Tracking»).
+  ausgeschaltetem Pixel (Runbook unter NFR-5, «Tracking»). **Gelesen am 10.12.2026: 1 zugestellte Mail, 1
+  Öffnung.** Das passt zur API-Doku von Brevo: Ohne Einwilligung anonymisiert Brevo Öffnungen, zählt sie aber
+  weiter in der Gesamtstatistik, und das Pixel bleibt in jeder Mail (weglassen nur im Enterprise-Plan). Die
+  Datenschutzerklärung nennt das seit 10.12.2026 (Branch `cs1/brevo-opens`).
 - [ ] **Zoom: Rezertifizierung unter dem DPF am 19.12.2026** (CS 1, Review CS 2 zu #81): danach auf
   `dataprivacyframework.gov` nachsehen, ob Zoom noch aktiv ist. Wenn nicht: Runbook (Videocall), ADR-0006 und
   Datenschutzerklärung anpassen.

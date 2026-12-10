@@ -177,7 +177,10 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject and time) but not its text. If you click
+            log of each e-mail (recipient, subject and time) but not its text. Brevo also puts a tiny
+            image into each e-mail. When your mail program loads it, Brevo receives your IP address, as
+            with any image from the internet, and counts the opening only in its overall totals, not per
+            person. If your mail program does not load images, Brevo does not see the opening. If you click
             “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
             about your sessions; it does the same if you mark one as spam, if your mail server refuses
             our e-mails for good (hard bounce) or if we block your address at Brevo. The app reads
@@ -244,7 +247,12 @@ export function PrivacyPage() {
             SDK keeps data of the call in the tab. The app removes both when you log out.
           </li>
         </List>
-        <p>No tracking, no analytics, no advertising.</p>
+        <p>
+          No tracking, no analytics, no advertising on this website. The links on our posters and screens
+          are only counted per day, without a cookie (section 2, “Technical data”). Our e-mails are
+          different: Brevo counts how many of them are opened, in its overall totals only (section 2,
+          “E-mails”).
+        </p>
       </Section>
 
       <Section title="6. How long we keep your data">

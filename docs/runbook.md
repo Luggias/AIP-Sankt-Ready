@@ -38,29 +38,50 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     Betreff, Zeit, eine Vorschau des Inhalts (in den Einstellungen abschaltbar) und, mit Pixel und umgeschriebenen
     Links, Öffnungen und Klicks mit der IP-Adresse. Für die Fristen sind laut DPA wir zuständig (4.3); eine Frist
     für die Logs nennt es nicht.
-  - **Tracking (Stand 9.12.2026):** Das UTM-Tracking ist aus (CS 1); es hängt nur Parameter an Links an, für die
-    Statistik der Zielseite. Bis #84 kamen die Mails als reines `text/html` an, weil die App nur `textContent`
-    schickte und Brevo daraus HTML machte, das Pixel zuoberst; Apple Kalender zeigte es als Link in der Notiz
-    einer Einladung. Seit #84 schickt die App einen eigenen HTML-Teil mit (`html_body` in
-    `app/services/email.py`), die Mail ist multipart mit unserem Text- und HTML-Teil. **Das Pixel bleibt**, jetzt
-    in unserem HTML-Teil: Brevo setzt es in jede HTML-Mail. Die Links zeigen direkt auf `sanktready.ch`, Klicks zählt
-    Brevo also nicht. **Öffnungen zählt Brevo** mit einem Pixel: In den 30 Tagen bis 9.12.2026 waren es 139
-    zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
-    nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
-  - **Abgeschaltet (CS 1, 9.12.2026)** über die Einwilligung pro Kontakt, die laut Brevo auch für die API gilt:
-    Settings → Contacts → Per-contact pixel tracking consent auf **Yes**, und «Track contacts whose consent is
-    unknown» auf **No**. Unsere Empfänger haben keine Einwilligung, also zählt Brevo dann weder Öffnungen noch
-    Klicks (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
-    Prüfen: `aggregatedReport` mit `startDate` ab dem 10.12.2026; bei zugestellten Mails müssen die Öffnungen 0
-    bleiben.
-  - **Nachtrag 10.12.2026 (Review von #84, CS 1): die Öffnungen bleiben nicht 0.** `aggregatedReport` zeigt für den
-    10.12. eine zugestellte Mail und eine gezählte Öffnung. Laut API-Doku zu `POST /v3/smtp/email`
-    (`developers.brevo.com`, Felder `contactPixelTrackingConsent` und `removeTrackingPixel` pro Empfänger) werden
-    Öffnungen ohne Einwilligung nur **anonymisiert** und weiter in der Gesamtstatistik gezählt. Ganz ohne Pixel
-    geht es nur mit `removeTrackingPixel`, und das wirkt nur mit einem Enterprise-Plan (bei anderen Konten wird
-    es übergangen); Klicks lässt es unverändert. Einen Header zum Abschalten dokumentiert Brevo nicht. Offen
-    (Folgepunkt aus #81, CS 1): die Datenschutzerklärung (`legal.tsx`, «E-mails») muss die Öffnungen nennen, oder
-    wir finden einen anderen Weg.
+  - **Tracking (Stand 10.12.2026):** Das UTM-Tracking ist aus (CS 1); es hängt nur Parameter an Links an, für die
+    Statistik der Zielseite. Die Links zeigen direkt auf `sanktready.ch`, Klicks zählt Brevo also nicht.
+  - **Pixel:** Brevo setzt in jede HTML-Mail ein Pixel. Bis #84 kamen die Mails als reines `text/html` an, weil die
+    App nur `textContent` schickte und Brevo daraus HTML machte, das Pixel zuoberst; Apple Kalender zeigte es als
+    Link in der Notiz einer Einladung, und daran hat #84 nichts geändert (nächster Punkt). Seit #84 schickt die App
+    einen eigenen HTML-Teil mit (`html_body` in `app/services/email.py`): Die Mail ist multipart mit unserem Text-
+    und HTML-Teil, das Pixel steckt in unserem HTML-Teil. In den 30 Tagen bis 9.12.2026 zählte Brevo 139
+    zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks
+    (`GET /v3/smtp/statistics/aggregatedReport`, nur Zahlen).
+  - **Pixel in der Notiz einer Einladung (Test vom 10.12.2026, CS 1):** Eine Buchung vom 10.12.2026 um etwa
+    17:55 UTC, nach dem Deploy von #84, in Apple Mail am Mac mit dem HSG-Konto angenommen: Die Notiz begann weiter
+    mit `[https://…sendibt2.com/tr/op/…]` über «Hello,». Grund: Die Postfächer der HSG sind Exchange Online, und
+    Outlook ersetzt beim Import einer Einladung die `DESCRIPTION` durch den ersten `text/html`-Teil der Mail
+    (Microsoft, MS-STANOICAL, «[RFC6047] Section 2.4 Content-Type Header Field», V0346). Apple Kalender zeigt den
+    Eintrag so, wie Exchange ihn anlegt.
+    - **Versuch über das SMTP-Relay** (Branch `cs1/invite-smtp`, nie gepusht): zwei Einladungen über
+      `smtp-relay.brevo.com:587` als echte Einladung (iMIP), nur mit `text/plain` und `text/calendar`, an die
+      eigene HSG-Adresse. Brevo nahm sie an (250) und ersetzte `text/plain` durch `text/html` mit dem Pixel
+      (zweimal: für Outlook und versteckt für alle anderen); `text/calendar; method=REQUEST` und die
+      `DESCRIPTION` kamen unverändert an (neu als base64). SPF, DKIM und DMARC bestanden. Die Notiz in Apple
+      Kalender begann trotzdem mit dem Pixel. Die Doku von Brevo zum Relay (`developers.brevo.com`) sagt zu Pixel
+      und HTML-Teil nichts.
+    - **Folgerung:** Mit Brevo steht das Pixel bei HSG-Konten auf jedem Weg in der Notiz; weglassen geht nur im
+      Enterprise-Plan. CS 1 hat den Branch am 10.12.2026 verworfen: Das Relay brächte nur, dass Outlook eine
+      Besprechungsanfrage statt der Datei `invite.ics` bekommt. Offen, beides ungetestet und von CS 1 und CS 2 zu
+      entscheiden: eine Einladung ganz ohne Text- und HTML-Teil (braucht für den Text eine zweite Mail, also das
+      doppelte Mail-Budget), oder ein anderer Anbieter ohne Tracking für die Einladungen.
+    - Die zwei Testmails zählen in der Statistik von Brevo für den 10.12. mit.
+  - **Einwilligung pro Kontakt (CS 1, 9.12.2026):** Settings → Contacts → Per-contact pixel tracking consent auf
+    **Yes**, und «Track contacts whose consent is unknown» auf **No**. Laut Brevo gilt das auch für die API
+    (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
+  - **Was das bewirkt** (API-Doku zu `POST /v3/smtp/email` auf `developers.brevo.com`, Felder
+    `contactPixelTrackingConsent` und `removeTrackingPixel` pro Empfänger; gelesen von CS 2 und CS 1 am
+    10.12.2026): Ohne Einwilligung **anonymisiert** Brevo Öffnungen und Klicks, sie zählen nur noch in der
+    Gesamtstatistik («counted in aggregate statistics only»). Nur mit Einwilligung ordnet Brevo sie einer Person
+    zu. Der DPA (Annex 1) nennt allgemein Zeit und IP-Adresse pro Öffnung; ob das auch für anonymisierte Öffnungen
+    gilt, sagt die Doku nicht. **Das Pixel bleibt** in jeder Mail («the open pixel is
+    added as usual»): Weglassen geht nur mit `removeTrackingPixel`, und das wirkt nur im Enterprise-Plan (bei
+    anderen Konten wird es übergangen); Klicks lässt es unverändert. Einen Header zum Abschalten dokumentiert
+    Brevo nicht.
+  - **Geprüft am 10.12.2026:** `aggregatedReport` für den 10.12.: 1 zugestellte Mail, 1 Öffnung, wie bei der
+    anonymen Zählung zu erwarten. Zu welcher Mail die Öffnung gehört, sagen die Zahlen nicht: Brevo zählt sie am
+    Tag, an dem sie passiert (am 9.12. 4 Öffnungen, aber keine Mail). Die Datenschutzerklärung nennt das Pixel
+    und die anonyme Zählung seit 10.12.2026 (Abschnitt 2, «E-mails»; #86).
   - **Logs und Vorschau:** Ohne eigene Regel behält Brevo die Logs und die Vorschau jeder Mail **unbegrenzt**
     (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
     Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,
