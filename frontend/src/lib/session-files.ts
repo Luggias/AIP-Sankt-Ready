@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 
 /** #55: the PDFs of a session, without their content (GET /bookings/{id}/files). */
 export type SessionFile = {
@@ -21,6 +21,13 @@ export type SessionFiles = {
 const filesKey = (bookingId: number) => ["session-files", bookingId]
 
 export const fileUrl = (bookingId: number, fileId: number) => `/api/bookings/${bookingId}/files/${fileId}`
+
+/** The bytes for the preview (components/pdf-preview.tsx); a 404 when the file or the session is gone. */
+export async function loadFile(bookingId: number, fileId: number): Promise<ArrayBuffer> {
+  const response = await fetch(`/api/bookings/${bookingId}/files/${fileId}`, { credentials: "same-origin" })
+  if (!response.ok) throw new ApiError(response.status, null)
+  return response.arrayBuffer()
+}
 
 /** The partner's files come in like the setup: on returning to the tab and every 30 seconds. */
 export const useSessionFiles = (bookingId: number) =>

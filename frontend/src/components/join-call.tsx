@@ -5,12 +5,13 @@
  * page, so it comes first there, large and in the brand colour.
  */
 import { Video } from "lucide-react"
+import type { ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { callHref } from "@/lib/call"
 
 /** The call is open: a panel that cannot be missed, with the partner's name. */
-export function JoinCallPanel({ bookingId, partner }: { bookingId: number; partner: string }) {
+export function JoinCallPanel({ bookingId, partner, children }: { bookingId: number; partner: string; children?: ReactNode }) {
   return (
     <section
       aria-label="Video call"
@@ -26,12 +27,16 @@ export function JoinCallPanel({ bookingId, partner }: { bookingId: number; partn
         </p>
         <p className="text-sm opacity-85">Join now; {partner} joins on the same page.</p>
       </div>
-      <Button asChild size="lg" variant="secondary" className="h-12 px-6 text-base">
-        <a href={callHref(bookingId)}>
-          <Video aria-hidden />
-          Join the call
-        </a>
-      </Button>
+      {/* children: on the session page "End session for both", next to the call it closes; on a phone below "Join" */}
+      <div className="flex flex-wrap-reverse items-center gap-3">
+        {children}
+        <Button asChild size="lg" variant="secondary" className="h-12 px-6 text-base">
+          <a href={callHref(bookingId)}>
+            <Video aria-hidden />
+            Join the call
+          </a>
+        </Button>
+      </div>
     </section>
   )
 }
