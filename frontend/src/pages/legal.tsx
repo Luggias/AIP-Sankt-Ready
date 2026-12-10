@@ -178,9 +178,10 @@ export function PrivacyPage() {
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
             log of each e-mail (recipient, subject and time) but not its text. Brevo also puts a tiny
-            image into each e-mail; when your mail program loads it, Brevo notes in the same log that
-            the e-mail was opened, with the time and your IP address. We only look at the totals; if
-            your mail program does not load images, Brevo does not see the opening. If you click
+            image into each e-mail. When your mail program loads it, Brevo receives your IP address, as
+            with any image from the internet, and counts the opening, but only anonymously in its
+            totals, without linking it to you. If your mail program does not load images, Brevo does
+            not see the opening. If you click
             “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
             about your sessions; it does the same if you mark one as spam, if your mail server refuses
             our e-mails for good (hard bounce) or if we block your address at Brevo. The app reads
@@ -247,7 +248,7 @@ export function PrivacyPage() {
         </List>
         <p>
           No tracking, no analytics, no advertising on this website. Our e-mails are different: Brevo
-          notes when they are opened (section 2, “E-mails”).
+          counts how many of them are opened, without linking that to you (section 2, “E-mails”).
         </p>
       </Section>
 

@@ -45,15 +45,18 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`,
     nur Zahlen). Pro Öffnung speichert Brevo Zeit und IP-Adresse (DPA, Annex 1).
   - **Einwilligung pro Kontakt (CS 1, 9.12.2026):** Settings → Contacts → Per-contact pixel tracking consent auf
-    **Yes**, und «Track contacts whose consent is unknown» auf **No**. Laut Brevo gilt das auch für die API, und
-    Empfänger ohne Einwilligung zählt Brevo dann nicht (`help.brevo.com`, Artikel «About email tracking pixels
-    and the CNIL recommendation in Brevo»).
-  - **Geprüft am 10.12.2026: Darauf verlassen wir uns nicht.** `aggregatedReport` für den 10.12.: 1 zugestellte
-    Mail, 1 Öffnung. Zu welcher Mail sie gehört, sagen die Zahlen nicht: Brevo zählt eine Öffnung am Tag, an dem
-    sie passiert (am 9.12. 4 Öffnungen, aber keine Mail). CS 2 hat das Pixel (`…sendibt3.com/tr/op/…`) aber in
-    einer Einladung gesehen (#84), und laut API-Doku nimmt Brevo es nur im Enterprise-Plan heraus
-    (`removeTrackingPixel`). Die Datenschutzerklärung nennt die Öffnungen darum seit 10.12.2026 (Abschnitt 2,
-    «E-mails»).
+    **Yes**, und «Track contacts whose consent is unknown» auf **No**. Laut Brevo gilt das auch für die API
+    (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
+  - **Was das bewirkt** (API-Doku zu `POST /v3/smtp/email` auf `developers.brevo.com`, Felder
+    `contactPixelTrackingConsent` und `removeTrackingPixel`, gelesen am 10.12.2026): Ohne Einwilligung
+    **anonymisiert** Brevo Öffnungen und Klicks, sie zählen nur noch in der Gesamtstatistik («counted in aggregate
+    statistics only»); nur mit Einwilligung ordnet Brevo sie einer Person zu. **Das Pixel bleibt** in jeder Mail
+    («the open pixel is added as usual»); weglassen geht nur mit `removeTrackingPixel`, und das nur im
+    Enterprise-Plan. Ob Brevo bei einer anonymisierten Öffnung die IP-Adresse speichert, sagt die Doku nicht.
+  - **Geprüft am 10.12.2026:** `aggregatedReport` für den 10.12.: 1 zugestellte Mail, 1 Öffnung, wie bei der
+    anonymen Zählung zu erwarten. Zu welcher Mail die Öffnung gehört, sagen die Zahlen nicht: Brevo zählt sie am
+    Tag, an dem sie passiert (am 9.12. 4 Öffnungen, aber keine Mail). Die Datenschutzerklärung nennt das Pixel
+    und die anonyme Zählung seit 10.12.2026 (Abschnitt 2, «E-mails»).
   - **Logs und Vorschau:** Ohne eigene Regel behält Brevo die Logs und die Vorschau jeder Mail **unbegrenzt**
     (`help.brevo.com`, «Configure a custom retention period for your transactional logs and email previews»).
     Einstellen unter Settings → Transactional emails → Retention rules: alle Absender, **1 Monat** (das Minimum,

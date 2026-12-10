@@ -3476,3 +3476,17 @@ mit Verweis auf Abschnitt 2 ergänzt.
   die Öffnungen, statt darauf zu wetten, dass die Einstellung wirkt.
 - Die Datenschutzerklärung als Ganzes nach «tracking» durchsucht: nur Abschnitt 5 widersprach.
 - Der Brevo-Schlüssel aus `.env` nur für die Summen gebraucht, nie ausgegeben.
+
+**Nachtrag (Re-Review von #84, gleicher Tag):** Die erste Fassung war in zwei Punkten falsch. Lukas hat im Runbook
+von #84 die API-Doku von Brevo zitiert. Ich habe sie nachgelesen (`POST /v3/smtp/email`, Felder
+`contactPixelTrackingConsent` und `removeTrackingPixel`): Ohne Einwilligung anonymisiert Brevo Öffnungen und
+Klicks und zählt sie nur noch in der Gesamtstatistik. Das Pixel bleibt in jeder Mail; weglassen geht nur im
+Enterprise-Plan. Die Einstellung vom 9.12. wirkt also wie dokumentiert, und die eine Öffnung vom 10.12. passt dazu.
+- Die Datenschutzerklärung sagte, Brevo vermerke jede Öffnung mit Zeit und IP-Adresse im Log. Laut Doku stimmt
+  das nur mit Einwilligung. Jetzt steht dort: Beim Laden des Bildes bekommt Brevo die IP-Adresse wie bei jedem
+  Bild aus dem Internet und zählt die Öffnung nur anonym in den Summen. Ob Brevo die IP-Adresse dabei speichert,
+  sagt die Doku nicht; das steht so im Runbook.
+- «Belegt durch die Einladung von CS 2» war zu stark: Wann diese Einladung verschickt wurde, steht nirgends. Die
+  Grundlage ist jetzt die API-Doku, in Runbook und Plan.
+- Den Hilfeartikel zur CNIL-Empfehlung konnte der Agent nicht lesen (`help.brevo.com` lehnt automatische Abrufe
+  ab). Er bleibt für die Einstellung selbst als Quelle stehen, wie in #81.
