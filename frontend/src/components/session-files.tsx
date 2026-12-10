@@ -20,7 +20,13 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
   const upload = useUploadFile(bookingId)
   const remove = useDeleteFile(bookingId)
   const [localError, setLocalError] = useState<string | null>(null)
+  // the file stays while the preview closes (its fade-out); `previewOpen` opens and closes it
   const [preview, setPreview] = useState<{ id: number; name: string } | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  function show(file: { id: number; name: string }) {
+    setPreview(file)
+    setPreviewOpen(true)
+  }
   const data = query.data
   // From the overview's «2 files from Ben» (#files): the page loads first, so the browser cannot jump there itself.
   const { hash } = useLocation()
@@ -78,7 +84,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
                 {/* the name opens the preview; the download is in its header */}
                 <button
                   type="button"
-                  onClick={() => setPreview(f)}
+                  onClick={() => show(f)}
                   className="truncate text-left text-sm font-medium underline-offset-4 hover:underline"
                 >
                   {f.name}
@@ -87,7 +93,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
                   {formatSize(f.size)}, {f.mine ? "from you" : `from ${partner}`}
                 </span>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setPreview(f)} aria-label={`Open ${f.name}`}>
+              <Button variant="outline" size="sm" onClick={() => show(f)} aria-label={`Open ${f.name}`}>
                 <Eye aria-hidden />
                 <span className="max-sm:sr-only">Open</span>
               </Button>
@@ -130,7 +136,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
         <p className="text-sm text-muted-foreground">No files. Files are deleted 7 days after the session.</p>
       )}
       <FormError>{error}</FormError>
-      <PdfPreview bookingId={bookingId} file={preview} onClose={() => setPreview(null)} />
+      <PdfPreview bookingId={bookingId} file={preview} open={previewOpen} onClose={() => setPreviewOpen(false)} />
     </section>
   )
 }

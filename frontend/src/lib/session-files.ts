@@ -24,7 +24,7 @@ export const fileUrl = (bookingId: number, fileId: number) => `/api/bookings/${b
 
 /** The bytes for the preview (components/pdf-preview.tsx); a 404 when the file or the session is gone. */
 export async function loadFile(bookingId: number, fileId: number): Promise<ArrayBuffer> {
-  const response = await fetch(`/api/bookings/${bookingId}/files/${fileId}`, { credentials: "same-origin" })
+  const response = await fetch(fileUrl(bookingId, fileId), { credentials: "same-origin" })
   if (!response.ok) throw new ApiError(response.status, null)
   return response.arrayBuffer()
 }

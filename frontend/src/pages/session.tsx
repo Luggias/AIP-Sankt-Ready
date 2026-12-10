@@ -992,12 +992,6 @@ function Summary({ setup }: { setup: Setup }) {
   )
 }
 
-/**
- * ADR-0006: the video call opens 15 minutes before the start (#76) and closes 30 minutes after the planned
- * end; the server checks the same times. While it is open, the join panel comes first on the page.
- * The call has its own page (call.html), loaded in full, so Zoom's code and its styles stay off all
- * other pages.
- */
 /** Our video call of an online session is open: the banner at the top, with "End session for both" in it. */
 function callOpen(setup: Setup, now: number): boolean {
   return (
@@ -1009,6 +1003,12 @@ function callOpen(setup: Setup, now: number): boolean {
   )
 }
 
+/**
+ * ADR-0006: the video call opens 15 minutes before the start (#76) and closes 30 minutes after the planned
+ * end; the server checks the same times. While it is open, the join panel comes first on the page.
+ * The call has its own page (call.html), loaded in full, so Zoom's code and its styles stay off all
+ * other pages.
+ */
 function OpenCall({ setup }: { setup: Setup }) {
   const now = useNow()
   if (!callOpen(setup, now)) return null
