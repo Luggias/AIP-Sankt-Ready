@@ -3497,3 +3497,31 @@ gesetzt, dieser Branch hatte denselben Absatz neu geschrieben. Jetzt ein Text in
 Pixel (mit der Vorgeschichte aus #84), die Einstellung vom 9.12., was sie laut API-Doku bewirkt, und das Ergebnis
 der Prüfung. Den Satz «Pro Öffnung speichert Brevo Zeit und IP-Adresse» gibt es nur noch für Öffnungen mit
 Einwilligung; der offene Punkt aus dem Nachtrag von #84 (Datenschutzerklärung) ist mit diesem PR erledigt.
+
+## 2026-12-10: Pixel in der Notiz einer Einladung, Versuch über das SMTP-Relay (Nachtrag in #86)
+
+**Prompt (gekürzt, Nebensession zu #84):** Eine Buchung nach dem Deploy von #84, in Apple Mail am Mac angenommen:
+Die Notiz im Apple Kalender beginnt weiter mit dem Pixel von Brevo. «Weg 1» bauen und testen: Mails mit
+Kalenderteil über das SMTP-Relay von Brevo als echte Einladung (Text und `text/calendar`, kein HTML-Teil). Zuerst
+in der Doku von Brevo nachsehen, ob das Relay trotzdem ein Pixel einfügt; eine echte Testmail nur mit meinem OK.
+Danach: «Branch verwerfen» und das Testergebnis hier in #86 ins Runbook.
+
+**Was zurückkam:**
+- Ein Branch `cs1/invite-smtp` mit `SplitSender` (Einladungen über das Relay, alles andere über die API), Tests
+  und Doku, lokal gegen Mailpit geprüft. Die Doku von Brevo sagt zum Relay nichts über Pixel oder HTML-Teil; im
+  Forum von Brevo und auf der Liste von RIPE Atlas steht, dass Brevo reinen Text in HTML mit Pixel verwandelt.
+- Zwei Testeinladungen an meine HSG-Adresse über das Relay (mit meinem OK). Die Rohquelle zeigte: Brevo ersetzt
+  `text/plain` durch `text/html` mit Pixel, `text/calendar` bleibt. In Apple Kalender stand das Pixel weiter in
+  der Notiz.
+- Der Grund laut Microsoft (MS-STANOICAL, RFC 6047, Abschnitt 2.4, V0346): Outlook ersetzt beim Import die
+  `DESCRIPTION` durch den ersten `text/html`-Teil, und die HSG-Postfächer sind Exchange Online. Mit Brevo bleibt
+  das Pixel also auf jedem Weg in der Notiz.
+- Ich habe den Branch verworfen (nie gepusht, als Patch aufbewahrt). Hier in #86: ein neuer Punkt im Runbook
+  unter NFR-5 («Pixel in der Notiz einer Einladung») und ein Satz unter «Pixel», dass #84 das nicht behoben hat;
+  in `docs/calendar.md`, Offen Punkt 1, das Ergebnis des Tests.
+
+**Was ich geprüft habe:** Die Rohquelle der zweiten Testmail selbst gelesen; den Kalenderteil hat der Agent
+dekodiert (METHOD, UID, ORGANIZER, ATTENDEE und DESCRIPTION wie gesendet, kein `sendibt`). Die Einladung in Apple
+Mail am Mac angenommen und die Notiz angesehen. Die Seite von Microsoft hat der Agent gelesen; sie gilt laut ihrem
+Kopf für Outlook 2007 bis 2024 und das neue Outlook, für Exchange Online sagt sie nichts ausdrücklich. Nicht
+angesehen: die Einladung in Outlook selbst.

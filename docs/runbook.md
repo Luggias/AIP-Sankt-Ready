@@ -42,10 +42,30 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
     Statistik der Zielseite. Die Links zeigen direkt auf `sanktready.ch`, Klicks zählt Brevo also nicht.
   - **Pixel:** Brevo setzt in jede HTML-Mail ein Pixel. Bis #84 kamen die Mails als reines `text/html` an, weil die
     App nur `textContent` schickte und Brevo daraus HTML machte, das Pixel zuoberst; Apple Kalender zeigte es als
-    Link in der Notiz einer Einladung. Seit #84 schickt die App einen eigenen HTML-Teil mit (`html_body` in
-    `app/services/email.py`): Die Mail ist multipart mit unserem Text- und HTML-Teil, das Pixel steckt in unserem
-    HTML-Teil. In den 30 Tagen bis 9.12.2026 zählte Brevo 139 zugestellte Mails, 175 Öffnungen, davon 127
-    eindeutige, und 0 Klicks (`GET /v3/smtp/statistics/aggregatedReport`, nur Zahlen).
+    Link in der Notiz einer Einladung, und daran hat #84 nichts geändert (nächster Punkt). Seit #84 schickt die App
+    einen eigenen HTML-Teil mit (`html_body` in `app/services/email.py`): Die Mail ist multipart mit unserem Text-
+    und HTML-Teil, das Pixel steckt in unserem HTML-Teil. In den 30 Tagen bis 9.12.2026 zählte Brevo 139
+    zugestellte Mails, 175 Öffnungen, davon 127 eindeutige, und 0 Klicks
+    (`GET /v3/smtp/statistics/aggregatedReport`, nur Zahlen).
+  - **Pixel in der Notiz einer Einladung (Test vom 10.12.2026, CS 1):** Eine Buchung vom 10.12.2026 um etwa
+    17:55 UTC, nach dem Deploy von #84, in Apple Mail am Mac mit dem HSG-Konto angenommen: Die Notiz begann weiter
+    mit `[https://…sendibt2.com/tr/op/…]` über «Hello,». Grund: Die Postfächer der HSG sind Exchange Online, und
+    Outlook ersetzt beim Import einer Einladung die `DESCRIPTION` durch den ersten `text/html`-Teil der Mail
+    (Microsoft, MS-STANOICAL, «[RFC6047] Section 2.4 Content-Type Header Field», V0346). Apple Kalender zeigt den
+    Eintrag so, wie Exchange ihn anlegt.
+    - **Versuch über das SMTP-Relay** (Branch `cs1/invite-smtp`, nie gepusht): zwei Einladungen über
+      `smtp-relay.brevo.com:587` als echte Einladung (iMIP), nur mit `text/plain` und `text/calendar`, an die
+      eigene HSG-Adresse. Brevo nahm sie an (250) und ersetzte `text/plain` durch `text/html` mit dem Pixel
+      (zweimal: für Outlook und versteckt für alle anderen); `text/calendar; method=REQUEST` und die
+      `DESCRIPTION` kamen unverändert an (neu als base64). SPF, DKIM und DMARC bestanden. Die Notiz in Apple
+      Kalender begann trotzdem mit dem Pixel. Die Doku von Brevo zum Relay (`developers.brevo.com`) sagt zu Pixel
+      und HTML-Teil nichts.
+    - **Folgerung:** Mit Brevo steht das Pixel bei HSG-Konten auf jedem Weg in der Notiz; weglassen geht nur im
+      Enterprise-Plan. CS 1 hat den Branch am 10.12.2026 verworfen: Das Relay brächte nur, dass Outlook eine
+      Besprechungsanfrage statt der Datei `invite.ics` bekommt. Offen, beides ungetestet und von CS 1 und CS 2 zu
+      entscheiden: eine Einladung ganz ohne Text- und HTML-Teil (braucht für den Text eine zweite Mail, also das
+      doppelte Mail-Budget), oder ein anderer Anbieter ohne Tracking für die Einladungen.
+    - Die zwei Testmails zählen in der Statistik von Brevo für den 10.12. mit.
   - **Einwilligung pro Kontakt (CS 1, 9.12.2026):** Settings → Contacts → Per-contact pixel tracking consent auf
     **Yes**, und «Track contacts whose consent is unknown» auf **No**. Laut Brevo gilt das auch für die API
     (`help.brevo.com`, Artikel «About email tracking pixels and the CNIL recommendation in Brevo»).
