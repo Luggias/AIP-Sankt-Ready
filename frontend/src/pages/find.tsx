@@ -1,5 +1,5 @@
 import { ArrowDown, CircleAlert } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -375,11 +375,21 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
   // "confirm": the usual second click. With my own open slot in the way (wish CS 2, 10.12.2026) two
   // more: "replace" says what happens, "delete" asks once more, since it deletes my slot.
   const [step, setStep] = useState<"idle" | "confirm" | "replace" | "delete">("idle")
-  // The last button takes the place of "Replace my slot": a double click must not answer both.
-  const [armedAt, setArmedAt] = useState(0)
+  // The last button takes the place of "Replace my slot": a double click must not answer both, so it
+  // is disabled for a moment, visibly (review of #83 by CS 1).
+  const [arming, setArming] = useState(false)
+  useEffect(() => {
+    if (!arming) return
+    const timer = setTimeout(() => setArming(false), 600)
+    return () => clearTimeout(timer)
+  }, [arming])
+  const explained = useId() // the buttons point to what they would do (screen readers; review of #83)
   const clash = slot.own_clash
   const replaceId = clash?.replace_slot_id ?? undefined
   const clashTime = clash && formatTimeRange(clash.start, (Date.parse(clash.end) - Date.parse(clash.start)) / 60_000)
+  // My slot reaches beyond this one: all of it is deleted, not only the overlap (review of #83 by CS 1)
+  const slotEnd = Date.parse(slot.start) + slot.duration_minutes * 60_000
+  const longer = clash !== null && (Date.parse(clash.start) < Date.parse(slot.start) || Date.parse(clash.end) > slotEnd)
 
   const submit = () =>
     book.mutate(
@@ -445,16 +455,20 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
             </span>
           </p>
         )}
-        {step === "replace" && (
-          <p className="mt-2 text-sm">
-            To book this time, your open slot {clashTime} is deleted. Nobody has booked it yet.
-          </p>
-        )}
-        {step === "delete" && (
-          <p className="mt-2 text-sm font-medium">
-            Delete your slot {clashTime} on {formatDay(clash!.start)} and book this one?
-          </p>
-        )}
+        {/* read out when it appears: the focus stays on the button, whose label changes */}
+        <div id={explained} aria-live="polite">
+          {step === "replace" && (
+            <p className="mt-2 text-sm">
+              To book this time, your open slot {clashTime} is deleted. Nobody has booked it yet.
+              {longer && " All of it goes, also the part outside this time; you can publish that again under Your slots."}
+            </p>
+          )}
+          {step === "delete" && (
+            <p className="mt-2 text-sm font-medium">
+              Delete your slot {clashTime} on {formatDay(clash!.start)} and book this one?
+            </p>
+          )}
+        </div>
       </div>
       {step === "idle" ? (
         <Button
@@ -472,8 +486,9 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
           </Button>
           {step === "replace" ? (
             <Button
+              aria-describedby={explained}
               onClick={() => {
-                setArmedAt(Date.now())
+                setArming(true)
                 setStep("delete")
               }}
             >
@@ -482,11 +497,9 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
           ) : (
             <Button
               variant={step === "delete" ? "destructive" : "default"}
-              disabled={book.isPending}
-              onClick={() => {
-                if (step === "delete" && Date.now() - armedAt < 600) return
-                submit()
-              }}
+              disabled={book.isPending || (step === "delete" && arming)}
+              aria-describedby={step === "delete" ? explained : undefined}
+              onClick={submit}
             >
               {book.isPending ? "Booking…" : step === "delete" ? "Delete my slot and book" : "Confirm booking"}
             </Button>
