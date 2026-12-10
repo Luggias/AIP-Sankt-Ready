@@ -214,13 +214,13 @@ function LinkedInField({
   onChange: (value: string) => void
 }) {
   const [focused, setFocused] = useState(false)
+  // the grey rest only where Tab adds it: with the cursor at the end and nothing selected
+  const [atEnd, setAtEnd] = useState(true)
   const completion = linkedinCompletion(value)
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
-    const input = event.currentTarget
-    const atEnd = input.selectionStart === value.length && input.selectionEnd === value.length
-    if (!completion || !atEnd || event.nativeEvent.isComposing) return
+    if (!completion || !caretAtEnd(event.currentTarget) || event.nativeEvent.isComposing) return
     event.preventDefault()
     onChange(completion.before + value + completion.after)
   }
@@ -232,16 +232,22 @@ function LinkedInField({
       inputMode="url"
       autoComplete="url"
       autoCapitalize="none"
+      autoCorrect="off"
       spellCheck={false}
       placeholder="https://www.linkedin.com/in/your-name"
       hint={ON_THE_CARD}
       value={value}
       error={error}
-      ghost={focused ? completion?.after || undefined : undefined}
+      ghost={focused && atEnd ? completion?.after || undefined : undefined}
+      onSelect={(e) => setAtEnd(caretAtEnd(e.currentTarget))}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       onKeyDown={onKeyDown}
       onChange={(e) => onChange(e.target.value)}
     />
   )
+}
+
+function caretAtEnd(input: HTMLInputElement): boolean {
+  return input.selectionStart === input.value.length && input.selectionEnd === input.value.length
 }

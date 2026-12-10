@@ -16,8 +16,9 @@ const FORMS = [
   "linkedin.com/in/",
 ]
 
-// A LinkedIn name as the server accepts it: 3 to 100 letters, digits, "-" and "_".
-const NAME = /^[A-Za-z0-9_-]{3,100}$/
+// A LinkedIn name as the server accepts it: 3 to 100 letters, digits, "-" and "_"; letters beyond
+// ASCII ("jürg-müller") too, the server stores them percent-encoded.
+const NAME = /^[\p{L}\p{N}_-]{3,100}$/u
 
 /**
  * What Tab adds to ``typed``: the rest of a link that ``typed`` begins ("lin" → "kedin.com/in/"),

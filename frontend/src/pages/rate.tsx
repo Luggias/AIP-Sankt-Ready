@@ -449,11 +449,7 @@ function Criterion({
   // Escape in an empty comment closes it as if it was never opened, and the focus goes back to
   // "Add a comment"; with text, Escape only leaves the field (escape-leaves-field.ts), nothing is
   // lost (decision of Lukas, 10.12.2026).
-  const [closedByKey, setClosedByKey] = useState(false)
-  const addRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (closedByKey) addRef.current?.focus()
-  }, [closedByKey])
+  const refocus = useRef(false)
   const anchors = [
     [1, criterion.low],
     [3, criterion.mid],
@@ -502,24 +498,28 @@ function Criterion({
           maxLength={max}
           autoFocus={open && !value.comment}
           value={value.comment ?? ""}
-          onChange={(e) => onChange({ ...value, comment: e.target.value })}
+          onChange={(e) => {
+            // open from the first key on: deleting all of a saved comment keeps the field (and the focus)
+            setOpen(true)
+            onChange({ ...value, comment: e.target.value })
+          }}
           onKeyDown={(e) => {
             if (e.key !== "Escape" || e.nativeEvent.isComposing || value.comment?.trim()) return
             e.preventDefault()
             setOpen(false)
-            setClosedByKey(true)
+            refocus.current = true
             if (value.comment) onChange({ ...value, comment: null })
           }}
           className="w-full rounded-xl border border-input bg-background px-3 py-2 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
         />
       ) : (
         <button
-          ref={addRef}
-          type="button"
-          onClick={() => {
-            setOpen(true)
-            setClosedByKey(false)
+          ref={(button) => {
+            if (button && refocus.current) button.focus()
+            refocus.current = false
           }}
+          type="button"
+          onClick={() => setOpen(true)}
           className="justify-self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
           Add a comment
