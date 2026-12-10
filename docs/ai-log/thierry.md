@@ -3481,3 +3481,11 @@ gekommen sind.
 - Gegen den lokalen API-Server: `GET /s/screen` 302 auf `/` mit `no-store`, `HEAD` 302 ohne Zählung, in der
   Tabelle danach 1; die Testzeile wieder gelöscht. Den neuen QR-Code mit dem QR-Leser von macOS (`CIDetector`)
   aus dem SVG und aus dem fertigen Bild gelesen, in beiden Grössen: `https://sanktready.ch/s/screen`.
+
+**Nachtrag Review CS 2 zu #87 (approve, zwei kleine Punkte):**
+- Lokal über Vite zeigte `localhost:5173/s/screen` die «Not found»-Seite, weil der Proxy nur `/api` weiterleitete.
+  CS 2 schlug `'/s'` vor. Vite vergleicht diese Schlüssel aber als Anfang des Pfads, dann gingen auch `/slots`,
+  `/sessions/…` und `/settings` ans Backend. Darum `'^/s/'` (ein Schlüssel mit `^` gilt als RegExp). Geprüft gegen
+  die lokalen Server: `/s/screen` und `/s/unknown` 302 auf `/`, `/s/screen` zählt (Zeile danach gelöscht);
+  `/slots`, `/sessions/1`, `/settings` 200 mit der Seite der App.
+- Migration und #88: Wer später gemergt wird, hängt seine Migration an die andere; das bleibt für den Merge.
