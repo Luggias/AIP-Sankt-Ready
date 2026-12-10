@@ -248,8 +248,10 @@ export function PrivacyPage() {
           </li>
         </List>
         <p>
-          No tracking, no analytics, no advertising on this website. Our e-mails are different: Brevo
-          counts how many of them are opened, in its overall totals only (section 2, “E-mails”).
+          No tracking, no analytics, no advertising on this website. The links on our posters and screens
+          are only counted per day, without a cookie (section 2, “Technical data”). Our e-mails are
+          different: Brevo counts how many of them are opened, in its overall totals only (section 2,
+          “E-mails”).
         </p>
       </Section>
 

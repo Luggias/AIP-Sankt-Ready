@@ -3656,3 +3656,9 @@ angesehen: die Einladung in Outlook selbst.
   sagt die Doku nicht.
 - Der offene Punkt aus #84 («die Datenschutzerklärung muss die Öffnungen nennen») war mit dem Merge von `main`
   schon abgehakt (Plan CS 1, «Brevo-Statistik ab 10.12.2026»).
+
+**Nachtrag nach dem Merge von #87 und #88 (CS 1):** Abschnitt 5 sagte «No tracking, no analytics, no advertising
+on this website». Seit #87 zählt die Website aber die Aufrufe der Links auf Postern und Infoscreens pro Tag
+(Abschnitt 2, «Technical data»). Der Satz nennt das jetzt: «The links on our posters and screens are only counted
+per day, without a cookie (section 2, “Technical data”).» Erst beim Zusammenführen sichtbar, weil #86 und #87
+getrennt gereviewt wurden.
