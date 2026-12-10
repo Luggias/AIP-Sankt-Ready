@@ -8,7 +8,9 @@ by one. Who changes programme (e.g. Bachelor to Master) sets programme and semes
 
 from datetime import date
 
-FIRST, LAST = 1, 20  # the semesters a profile accepts (app/schemas.py)
+# The semesters a profile accepts; app/schemas.py takes them from here, frontend/src/lib/profile.ts
+# checks the same.
+FIRST, LAST = 1, 20
 
 
 def term(year: int, month: int) -> int:

@@ -92,3 +92,33 @@ def test_18_the_semester_counts_from_the_registration_not_the_confirmation(
     clock(datetime(2027, 2, 1, 7, tzinfo=UTC))
     assert confirm(client, outbox.last_token()).status_code == 201
     assert semester(client) == 4
+
+
+def test_18_a_page_opened_before_1_february_keeps_counting(
+    client: TestClient, outbox: Outbox, db: Session, clock
+):
+    """Review of #88 by CS 2: the page was opened on 31 January and shows 3; after midnight the
+    student only changes the name. The page leaves the semester out, so the profile does not
+    stay one semester behind for good."""
+    clock(LAST_EVENING_OF_AUTUMN)
+    student_id = sign_up(client, outbox, semester=3)["id"]
+    clock(FIRST_NIGHT_OF_SPRING)
+    without_semester = {k: v for k, v in PROFILE.items() if k != "semester"}
+    response = client.put("/api/me/profile", json=without_semester | {"name": "Anna Neuname"})
+    assert response.status_code == 200, response.text
+    assert response.json()["profile"]["semester"] == 4
+    assert response.json()["profile"]["name"] == "Anna Neuname"
+    saved = db.get(m.Profile, student_id)
+    assert (saved.semester_entered, saved.semester_term) == (3, hsg.term(2027, 1))
+    clock(datetime(2027, 8, 1, 12, tzinfo=UTC))
+    assert semester(client) == 5
+
+
+@pytest.mark.parametrize("value", [hsg.FIRST - 1, hsg.LAST + 1])
+def test_18_the_page_takes_a_semester_from_1_to_20_only(
+    client: TestClient, outbox: Outbox, value: int
+):
+    sign_up(client, outbox, semester=3)
+    response = client.put("/api/me/profile", json=PROFILE | {"semester": value})
+    assert response.status_code == 422
+    assert semester(client) == 3

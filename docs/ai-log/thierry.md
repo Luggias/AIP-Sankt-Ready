@@ -3486,3 +3486,17 @@ ein Test über den Wechsel 31. Januar → 1. Februar, beim CV-Upload auf der Pro
 - Migration lokal in einem eigenen Schema hin, zurück und wieder hin; `alembic check` ohne Unterschied.
 - Konflikt mit #87: Beide Migrationen hängen an `b6e1d4a8c2f7`. Wer später gemergt wird, hängt seine an die
   andere; `test_the_migrations_have_exactly_one_head` schlägt sonst an.
+
+**Nachtrag Review CS 2 zu #88 (approve, zwei kleine Punkte):**
+- Formular über den Wechsel offen: Wer die Profilseite am 31. Januar öffnet und nach Mitternacht nur den Namen
+  ändert, schickte die 3 zurück; die galt dann ab dem Frühling, das Profil blieb für immer ein Semester zurück.
+  CS 2 hätte es so gelassen. Jetzt schickt die Seite das Semester nur, wenn es jemand geändert hat
+  (`filledSemester` in `profile.tsx`: der Wert, mit dem das Formular gefüllt wurde). Ohne Semester behält
+  `PUT /me/profile` das gespeicherte, das weiterzählt (`ProfileUpdate` in `app/schemas.py`). Die Registrierung
+  braucht das Semester weiter. Im Browser geprüft: nur LinkedIn geändert, die Anfrage hat kein `semester`; Semester
+  auf 6, die Anfrage hat es, `/api/me` zeigt 6 (lokales Profil danach zurückgesetzt).
+- Ein CV, im Januar hochgeladen und im Februar gespeichert: Weicht sein Semester vom angezeigten ab, ist das eine
+  Änderung und geht mit. Gleicht es dem angezeigten, bleibt es weg und zählt weiter. Gelassen.
+- Grenze 1–20: `app/schemas.py` nimmt `hsg.FIRST`/`hsg.LAST` aus `domain/semester.py` (Profil und Suchfilter).
+  `frontend/src/lib/profile.ts` prüft dasselbe im Browser, wie die anderen Regeln des Profils.
+- Tests: Profilseite ohne Semester über den 1. Februar, 0 und 21 beim Speichern abgelehnt.
