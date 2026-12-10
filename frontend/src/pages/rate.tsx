@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react"
-import { type FormEvent, useEffect, useId, useState } from "react"
+import { type FormEvent, useEffect, useId, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
 
 import { AppShell, SessionTime } from "@/components/app-shell"
@@ -446,6 +446,14 @@ function Criterion({
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
+  // Escape in an empty comment closes it as if it was never opened, and the focus goes back to
+  // "Add a comment"; with text, Escape only leaves the field (escape-leaves-field.ts), nothing is
+  // lost (decision of Lukas, 10.12.2026).
+  const [closedByKey, setClosedByKey] = useState(false)
+  const addRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (closedByKey) addRef.current?.focus()
+  }, [closedByKey])
   const anchors = [
     [1, criterion.low],
     [3, criterion.mid],
@@ -495,12 +503,23 @@ function Criterion({
           autoFocus={open && !value.comment}
           value={value.comment ?? ""}
           onChange={(e) => onChange({ ...value, comment: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape" || e.nativeEvent.isComposing || value.comment?.trim()) return
+            e.preventDefault()
+            setOpen(false)
+            setClosedByKey(true)
+            if (value.comment) onChange({ ...value, comment: null })
+          }}
           className="w-full rounded-xl border border-input bg-background px-3 py-2 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
         />
       ) : (
         <button
+          ref={addRef}
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true)
+            setClosedByKey(false)
+          }}
           className="justify-self-start text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
         >
           Add a comment
