@@ -359,7 +359,8 @@ def test_over_the_brevo_api_the_mail_keeps_its_text_part(monkeypatch):
     assert sent["textContent"] == text
     html = sent["htmlContent"]
     assert "&lt;b&gt;Anna&lt;/b&gt; &amp; Ben" in html  # escaped, not markup
-    assert "white-space:pre-wrap" in html  # the line breaks as in the text
+    assert "Hello,<br><br>&lt;b&gt;" in html  # the line breaks as in the text, once each
+    assert "\n" not in html
 
 
 def test_with_the_video_call_the_entry_links_the_call_page(booked, outbox: Outbox, monkeypatch):
