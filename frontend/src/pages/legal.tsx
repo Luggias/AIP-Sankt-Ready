@@ -198,7 +198,9 @@ export function PrivacyPage() {
             uploads from abuse, the server counts requests per IP address, per e-mail address and IP
             address, per student and per pair of students; these counts are kept in memory only. Totals
             per hour for all students together, without personal data, are kept in the database. Server
-            logs record requests and errors and may contain your IP address.
+            logs record requests and errors and may contain your IP address. When you open a link from
+            our posters or screens (sanktready.ch/s/…), the server adds one to the count of that day and
+            sends you on to this website; the count is only a number, and no cookie is set.
           </li>
         </List>
       </Section>

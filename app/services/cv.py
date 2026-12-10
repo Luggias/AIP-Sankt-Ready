@@ -29,6 +29,7 @@ from app.services import linkedin
 from domain import programmes
 from domain.firms import normalize_firms
 from domain.languages import CODES as LANGUAGES
+from domain.semester import term
 from domain.types import Gpa, Track
 from domain.zones import ZURICH  # "today" for the semester is the date in St. Gallen
 
@@ -291,17 +292,6 @@ def _unique(values: list[str]) -> list[str]:
 _MONTH = re.compile(r"^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$")
 
 
-def _hsg_term(year: int, month: int) -> int:
-    """A number for the HSG semester a month belongs to, +1 per semester. HSG semesters
-    (unisg.ch, semester dates): the autumn semester has lectures from mid-September and exams
-    until February, the spring semester lectures from late February and exams until July. So
-    February to July is spring, August to January autumn (August: the coming autumn semester;
-    January: still the autumn semester of the year before)."""
-    if month == 1:
-        return 2 * (year - 1) + 1  # autumn of the year before
-    return 2 * year + (1 if month >= 8 else 0)
-
-
 def semester_from_start(start: str | None, today: date) -> int | None:
     """The current semester from the month the programme started (Bachelor: with the Assessment
     year), counted by HSG semesters. Leave and exchange are not known here; the student
@@ -313,9 +303,10 @@ def semester_from_start(start: str | None, today: date) -> int | None:
     if not 1 <= month <= 12 or (year, month) > (today.year, today.month):
         return None  # a start after today (e.g. January next year) is not a semester yet
     # No programme starts during the autumn exams: a start in January means the spring semester,
-    # like February (review of PR #15 by CS 1). For "today", January stays autumn (_hsg_term).
+    # like February (review of PR #15 by CS 1). For "today", January stays autumn
+    # (domain.semester.term).
     start_month = 2 if month == 1 else month
-    semester = _hsg_term(today.year, today.month) - _hsg_term(year, start_month) + 1
+    semester = term(today.year, today.month) - term(year, start_month) + 1
     return semester if 1 <= semester <= 20 else None
 
 

@@ -53,6 +53,7 @@ export function AboutFields({ profile, update, err }: FieldsProps) {
       />
       <Field
         label="Current semester"
+        hint="Goes up by one each February and August. Change it after a break or when you start a new programme."
         type="number"
         inputMode="numeric"
         min={1}

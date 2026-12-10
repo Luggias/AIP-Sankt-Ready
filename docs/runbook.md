@@ -334,6 +334,16 @@ az containerapp logs show -g rg-sanktready -n ca-sanktready --follow --tail 50
 az containerapp job execution list -g rg-sanktready -n job-sanktready-tick -o table
 ```
 
+**Zähl-Link des QR-Codes (`/s/screen`, `app/api/links.py`, 10.12.2026):** Der QR-Code auf den Infoscreens der HSG
+zeigt auf `https://sanktready.ch/s/screen`. Die App zählt pro Tag (Datum in St. Gallen) einen Aufruf in
+`link_visits` und leitet mit 302 auf `/` weiter. Für die Zählung gespeichert ist nur die Zahl, ohne Cookie,
+Adresse oder Uhrzeit (Datenschutzerklärung, «Technical data»); die Anfrage selbst steht wie jede im Server-Log. Es sind Aufrufe, nicht Personen: Wer zweimal scannt, zählt zweimal.
+`HEAD` und unbekannte Namen zählen nicht; ein neuer Zähl-Link ist ein neuer Eintrag in `SOURCES`. Lesen, nur
+lesend:
+```bash
+az containerapp exec -g rg-sanktready -n ca-sanktready --command "python -c \"from sqlalchemy import text; from app.db import engine; [print(*r) for r in engine.connect().execute(text('select source, day, n from link_visits order by day'))]\""
+```
+
 **Zurück auf die vorherige Version (Rollback):**
 ```bash
 az containerapp revision list -g rg-sanktready -n ca-sanktready -o table

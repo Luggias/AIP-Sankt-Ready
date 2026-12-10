@@ -22,6 +22,7 @@ from app.services import linkedin, names
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
+from domain import semester as hsg
 from domain.firms import count_tiers, normalize_firm, normalize_firms
 from domain.ratings_blacklist import SUB_COMMENT_MAX, SUB_FEEDBACK
 from domain.types import DURATIONS, Format, Gpa, Reason, Track
@@ -78,7 +79,7 @@ class _ProfileFields(BaseModel):
 
     name: Text120
     programme: Text120  # one of domain.programmes.LABELS
-    semester: int = Field(ge=1, le=20)
+    semester: int = Field(ge=hsg.FIRST, le=hsg.LAST)
     tracks: list[Track] = Field(min_length=1)
     languages: list[Language] = Field(min_length=1, max_length=10)
     gpa: Gpa | None = None
@@ -162,6 +163,15 @@ class ProfileIn(_ProfileFields):
                 "Paste the link to your LinkedIn profile, e.g. https://www.linkedin.com/in/your-name."
             )
         return link
+
+
+class ProfileUpdate(ProfileIn):
+    """The profile page (PUT /me/profile): like the onboarding, but the semester is left out
+    when the student did not change it. The stored one counts on by itself (domain.semester);
+    a form opened before 1 February or 1 August would send the old number back and keep the
+    profile one semester behind for good (review of #88 by CS 2)."""
+
+    semester: int | None = Field(None, ge=hsg.FIRST, le=hsg.LAST)
 
 
 class ProfileOut(_ProfileFields):
@@ -283,7 +293,8 @@ class SlotIn(BaseModel):
     def _duration_fits_format(self) -> "SlotIn":
         allowed = DURATIONS[self.format]
         if self.duration_minutes not in allowed:
-            minutes = " or ".join(map(str, allowed))
+            *rest, last = map(str, allowed)  # "60, 90 or 120"
+            minutes = f"{', '.join(rest)} or {last}" if rest else last
             raise ValueError(f"A {FORMAT_NAMES[self.format]} slot takes {minutes} minutes.")
         return self
 
@@ -345,7 +356,7 @@ class SearchIn(BaseModel):
     format: Format  # of the slots (Session 2)
     languages: list[Language] = Field(min_length=1, max_length=10)  # at least one in common
     programmes: list[Text120] = Field(default_factory=list, max_length=10)  # one of them
-    semester: int | None = Field(default=None, ge=1, le=20)  # this semester or higher
+    semester: int | None = Field(default=None, ge=hsg.FIRST, le=hsg.LAST)  # this semester or higher
     gpa: Gpa | None = None  # this category or better
     tier: int | None = Field(default=None, ge=1, le=3)  # at least one internship in this tier
     firm: Firm | None = None  # one of the target firms
@@ -363,6 +374,17 @@ class SearchIn(BaseModel):
         return normalize_firm(value) if value is not None else None  # "mck" -> "McKinsey"
 
 
+class OwnClashOut(BaseModel):
+    """The first of the searcher's times that a free slot overlaps (api/slots.py, ``clashes``)."""
+
+    start: datetime
+    end: datetime
+    # The searcher's own open slot, and the only clash: booking can give it up in the same step
+    # (BookingIn.replace_slot_id). None for a session or when more than one time is in the way.
+    replace_slot_id: int | None = None
+    booking_id: int | None = None  # a session: its page (/sessions/<id>)
+
+
 class FreeSlotOut(BaseModel):
     id: int
     start: datetime
@@ -374,6 +396,9 @@ class FreeSlotOut(BaseModel):
     # Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher's connected
     # calendar is busy then. Only known for the next four weeks (FR-32).
     calendar_busy: bool = False
+    # Wish CS 2 (10.12.2026): the searcher's own slot or session at this time, which the booking
+    # would refuse; shown before clicking "Book" instead of only after it.
+    own_clash: OwnClashOut | None = None
 
 
 class MatchOut(BaseModel):
@@ -391,6 +416,9 @@ class SearchOut(BaseModel):
 
 class BookingIn(BaseModel):
     slot_id: int
+    # The searcher's own open slot at this time, deleted together with the booking (wish CS 2,
+    # 10.12.2026; FreeSlotOut.own_clash). Without it, an overlap is refused as before.
+    replace_slot_id: int | None = None
 
 
 class BookingOut(BaseModel):

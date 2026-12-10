@@ -3451,6 +3451,125 @@ Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz
 zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
 mit Verweis auf Abschnitt 2 ergänzt.
 
+## 2026-12-10: Neuer Slogan und 120 Minuten für Case Studies und Technicals (Branch `cs1/slogan-case-120`)
+
+**Prompt (gekürzt):** Den Slogan in der App zu «Practise together before it matters.» ändern (britische
+Schreibweise wie im Rest der App). Bei Case Studies und Technicals 120 Minuten als zusätzliche Länge anbieten, in
+allen Tracks.
+
+**Was zurückkam:**
+- `frontend/src/pages/landing.tsx`: der neue Slogan im Hero.
+- `domain/types.py`: Case Study `(90, 120)`, Technical `(60, 90, 120)`; `frontend/src/lib/slots.ts` gleich, und der
+  Hinweis im Formular «Publish a slot» nennt die neuen Längen. Die Meldung bei einer falschen Länge lautet jetzt
+  «60, 90 or 120 minutes» statt «60 or 90 or 120». Schema, Kalender-Vorschläge und Formulare lesen die
+  Längen schon aus `DURATIONS`, mehr braucht es nicht.
+- `LONGEST` (Rückschau der Überschneidungsprüfung, `app/api/slots.py`) wird damit 120.
+- Tests: 120 Minuten für Case und Technical angenommen, und ein 120-Minuten-Slot überschneidet sich auch in der
+  letzten halben Stunde.
+
+**Was ich geprüft oder korrigiert habe:**
+- Zuerst gebaut: 120 nur für Consulting, mit Längen pro Format und Track. CS 1 wollte dann 120 für alle Tracks;
+  die Regel pro Track ist wieder draussen, bevor etwas committet war.
+- Es gibt keine Datenbank-Regel für die Länge (nur `> 0`), also keine Migration. Die Migration `b7c2e19d4a31` hat
+  eine eigene Kopie der Längen und bleibt, wie sie ist.
+- Die Rückschau wächst von 90 auf 120 Minuten. Der Test mit dem Slot ab 14:45 neben einem von 13:00 bis 15:00
+  wäre mit 90 durchgerutscht; Gegenprobe mit `LONGEST` fest auf 90: rot.
+- Im Browser mit dem Seed-Konto von Carla: «Publish a slot» bietet bei Case Study 90 und 120, bei Technical 60, 90
+  und 120 an; der Slogan steht auf der Startseite, auch auf dem Handy.
+
+## 2026-12-10: Zähl-Link für den QR-Code auf den Infoscreens (Branch `cs1/qr-count`)
+
+**Prompt (gekürzt):** Den QR-Code für die Infoscreens der Uni so ändern, dass wir sehen, wie viele Leute darüber
+gekommen sind.
+
+**Was zurückkam:**
+- `app/api/links.py` (neu): `GET /s/{source}` zählt einen Aufruf pro Tag (Datum in St. Gallen) und leitet mit 302
+  und `Cache-Control: no-store` auf `/` weiter. Öffentlich (`@public`, Liste in `test_access_control.py`). Gezählt
+  wird nur `GET` und nur, was in `SOURCES` steht (vorerst `screen`). Scheitert das Zählen, kommt man trotzdem auf
+  die Seite.
+- Tabelle `link_visits` (Quelle, Tag, Zahl), Migration `c4a9e2f7b1d3`. Das Upsert wählt die Variante von Postgres
+  oder SQLite nach der Verbindung, weil die Tests auf SQLite laufen.
+- Datenschutzerklärung («Technical data»): Links von Plakaten und Screens werden pro Tag gezählt, nur die Zahl,
+  kein Cookie. Runbook («Betrieb») mit dem Befehl zum Lesen, Threat Model (A19), Plan CS 1.
+- Ein neuer QR-Code für `https://sanktready.ch/s/screen`, mit Core Image von macOS erzeugt (keine Bibliothek aus dem
+  Netz), und das Infoscreen-Bild damit neu gerendert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Kein Cookie und keine IP-Adresse, auch nicht zum Entdoppeln: Die Zahl zählt Aufrufe, nicht Personen. Das steht
+  so im Runbook. Ein Cookie hätte Abschnitt 5 der Datenschutzerklärung widersprochen (nur das Login-Cookie).
+- 302 statt 301: Ein Browser merkt sich eine 301, ein zweiter Scan vom selben Handy käme dann nie beim Server an.
+- Gegenproben, beide rot: Datum in UTC statt St. Gallen, `HEAD` mitgezählt.
+- Migration lokal gegen Postgres hin, zurück und wieder hin, `alembic check` ohne Unterschied. Das Upsert von
+  Postgres einmal direkt gegen die lokale Datenbank (zweimal gezählt: 2), danach die Zeile wieder gelöscht.
+- Den Text in der Datenschutzerklärung bewusst in Abschnitt 2 und nicht beim «No tracking» in Abschnitt 5: Diese
+  Zeile ändert #86, so gibt es keinen Konflikt. Die erste Fassung sagte «only the number is kept»; die Anfrage
+  steht aber wie jede im Server-Log (gleicher Absatz), darum jetzt «the count is only a number».
+- Gegen den lokalen API-Server: `GET /s/screen` 302 auf `/` mit `no-store`, `HEAD` 302 ohne Zählung, in der
+  Tabelle danach 1; die Testzeile wieder gelöscht. Den neuen QR-Code mit dem QR-Leser von macOS (`CIDetector`)
+  aus dem SVG und aus dem fertigen Bild gelesen, in beiden Grössen: `https://sanktready.ch/s/screen`.
+
+**Nachtrag Review CS 2 zu #87 (approve, zwei kleine Punkte):**
+- Lokal über Vite zeigte `localhost:5173/s/screen` die «Not found»-Seite, weil der Proxy nur `/api` weiterleitete.
+  CS 2 schlug `'/s'` vor. Vite vergleicht diese Schlüssel aber als Anfang des Pfads, dann gingen auch `/slots`,
+  `/sessions/…` und `/settings` ans Backend. Darum `'^/s/'` (ein Schlüssel mit `^` gilt als RegExp). Geprüft gegen
+  die lokalen Server: `/s/screen` und `/s/unknown` 302 auf `/`, `/s/screen` zählt (Zeile danach gelöscht);
+  `/slots`, `/sessions/1`, `/settings` 200 mit der Seite der App.
+- Migration und #88: Wer später gemergt wird, hängt seine Migration an die andere; das bleibt für den Merge.
+
+## 2026-12-10: Semester zählt von selbst weiter (Branch `cs1/semester-term`)
+
+**Prompt (gekürzt):** Nach den offenen PRs: Was fehlt bis zum Launch? Antwort von CS 1: Die Tier-Einteilung gilt als
+Annahme, und «das [Semester] hochzählen möchte ich noch mit implementieren», nach dem Vorschlag von CS 2 auf #18,
+den CS 1 am 29.11.2026 angenommen hatte (mit drei Punkten: die Funktion aus #15 wiederverwenden, Grenze 1–20 und
+ein Test über den Wechsel 31. Januar → 1. Februar, beim CV-Upload auf der Profilseite neu zählen).
+
+**Was zurückkam:**
+- `domain/semester.py` (neu): `term` (bisher `_hsg_term` in `app/services/cv.py`, unverändert verschoben),
+  `term_of(day)` und `current(semester, since, today)`, eins mehr pro HSG-Semester, begrenzt auf 1–20.
+- `app/models/profile.py`: Die Spalte `semester` heisst im Modell `semester_entered`, dazu `semester_term`.
+  `Profile.semester` ist eine Property: lesen gibt das Semester von heute (Datum in St. Gallen), setzen speichert
+  die Zahl mit dem HSG-Semester von heute. So rechnet es an einer Stelle für alles, was das Profil liest: `/api/me`,
+  die Karte in der Suche (`slots.py`) und der Filter über `repositories.to_domain_profile`. Speichern auf der
+  Profilseite (auch mit einem Semester aus einem neuen CV) zählt ab dann.
+- `app/api/auth.py`: Bei der Bestätigung zählt das Semester ab der Registrierung (`pending.created_at`), nicht ab
+  der Bestätigung; die liegt bis 24 h später und kann in ein neues HSG-Semester fallen.
+- Migration `e7d2a5c9f3b1`: bestehende Profile bekommen das HSG-Semester vom Tag der Migration; die Formel steht
+  in der Migration selbst, damit sie sich mit `domain/semester.py` nicht ändert.
+- Hinweis unter «Current semester»: «Goes up by one each February and August. Change it after a break or when you
+  start a new programme.»
+- Tests: `tests/domain/test_semester.py`, `tests/api/test_semester_term.py`, `test_18_*` in
+  `tests/db/test_migrations.py`; Plan CS 1 (auch der Entscheid zu den Tiers), Plan CS 2, Testplan.
+
+**Was ich geprüft oder korrigiert habe:**
+- Vorschlag auf #18 war, an zwei Stellen zu rechnen (`to_domain_profile` und `me_out`). Die Karte in der Suche
+  liest `profile.semester` aber an einer dritten Stelle (`slots.py`). Mit der Property gibt es keine Stelle, die
+  vergessen gehen kann; eine SQL-Abfrage auf die Spalte gibt es nicht (gesucht).
+- Selbst gefunden: Die Registrierung gilt 24 h. Wer am 31. Januar abends registriert und am 1. Februar bestätigt,
+  hätte sonst ein Semester zu wenig, für immer. Darum zählt die Bestätigung ab `created_at`.
+- Gegenproben, alle rot: Bestätigung ohne Zeit der Registrierung, Speichern ohne neues HSG-Semester, gespeicherte
+  Zahl statt der von heute.
+- Migration lokal in einem eigenen Schema hin, zurück und wieder hin; `alembic check` ohne Unterschied.
+- Konflikt mit #87: Beide Migrationen hängen an `b6e1d4a8c2f7`. Wer später gemergt wird, hängt seine an die
+  andere; `test_the_migrations_have_exactly_one_head` schlägt sonst an.
+
+**Nachtrag Review CS 2 zu #88 (approve, zwei kleine Punkte):**
+- Formular über den Wechsel offen: Wer die Profilseite am 31. Januar öffnet und nach Mitternacht nur den Namen
+  ändert, schickte die 3 zurück; die galt dann ab dem Frühling, das Profil blieb für immer ein Semester zurück.
+  CS 2 hätte es so gelassen. Jetzt schickt die Seite das Semester nur, wenn es jemand geändert hat
+  (`filledSemester` in `profile.tsx`: der Wert, mit dem das Formular gefüllt wurde). Ohne Semester behält
+  `PUT /me/profile` das gespeicherte, das weiterzählt (`ProfileUpdate` in `app/schemas.py`). Die Registrierung
+  braucht das Semester weiter. Im Browser geprüft: nur LinkedIn geändert, die Anfrage hat kein `semester`; Semester
+  auf 6, die Anfrage hat es, `/api/me` zeigt 6 (lokales Profil danach zurückgesetzt).
+- Ein CV, im Januar hochgeladen und im Februar gespeichert: Weicht sein Semester vom angezeigten ab, ist das eine
+  Änderung und geht mit. Gleicht es dem angezeigten, bleibt es weg und zählt weiter. Gelassen.
+- Grenze 1–20: `app/schemas.py` nimmt `hsg.FIRST`/`hsg.LAST` aus `domain/semester.py` (Profil und Suchfilter).
+  `frontend/src/lib/profile.ts` prüft dasselbe im Browser, wie die anderen Regeln des Profils.
+- Tests: Profilseite ohne Semester über den 1. Februar, 0 und 21 beim Speichern abgelehnt.
+- Nach dem Merge von #87: `main` hier hineingemergt (KI-Log: Einträge von #85 und #87 vor diesem), die Migration
+  `e7d2a5c9f3b1` hängt jetzt an `c4a9e2f7b1d3` statt an `b6e1d4a8c2f7`, `test_18_*` in `tests/db/test_migrations.py`
+  geht von dort aus. Gegen lokales Postgres: alle 10 Migrationstests grün, `alembic upgrade head` über beide,
+  `alembic check` ohne Unterschied.
+
 ## 2026-12-10: Brevo zählt Öffnungen weiter, Datenschutzerklärung nachgeführt (Branch `cs1/brevo-opens`)
 
 **Prompt (gekürzt):** Die offene Prüfung aus #81 erledigen: Brevo-Statistik ab 10.12.2026 lesen. Zählt Brevo noch

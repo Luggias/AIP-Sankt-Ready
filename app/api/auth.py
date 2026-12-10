@@ -45,6 +45,8 @@ from app.services.security import (
     new_token,
     verify_password,
 )
+from domain import semester as hsg
+from domain.zones import ZURICH
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"], route_class=ReleasingRoute)
@@ -256,6 +258,9 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     db.flush()
     data = ProfileOut.model_validate(pending.profile).model_dump(mode="json")
     profile = Profile(student_id=user.id, **data)
+    # The semester was entered at registration, up to 24 h ago: it counts from then, also when a
+    # new HSG semester began in between (#18).
+    profile.semester_term = hsg.term_of(pending.created_at.astimezone(ZURICH).date())
     db.add(profile)
     db.delete(pending)
     accounts.restore(db, user)  # #52: deleting the account did not take the points along
