@@ -120,6 +120,7 @@ Modell; die Tests ersetzen es durch einen Fake, damit sie nichts kosten und imme
 | A16 | **Datenbank füllen** (#55): 6 MB im Body, vierte Datei einer Person in einer Session (die andere Person behält ihre 3 Plätze), mehr als 50 MB einer Person über zwei Sessions, 21 Uploads an einem Tag, Summe über der Grenze | 413, 409, 409, 429, 507 mit Meldung | behoben, Rest akzeptiert (s. oben) |
 | A17 | **Punkte durch Löschen loswerden** (#52, 8.12.2026, `tests/api/test_delete_account.py`): Ben hat 4 Punkte und ist gesperrt, löscht das Konto und registriert sich mit derselben Adresse neu; Anna löscht nach einer Session, Ben meldet danach einen No-Show; Anna registriert sich dazwischen neu und löscht gleich wieder; Ben löscht zweimal | Ben ist wieder gesperrt, auch nach zweimal Löschen (vorher 500); Annas 2 Punkte stehen beim Hash bzw. beim neuen Konto, auch über das Konto dazwischen | behoben |
 | A18 | **Fremdes Konto löschen** (#52): falsches Passwort, sechs Versuche | 400, ab dem sechsten 429, nichts gelöscht | behoben |
+| A19 | **Zähl-Link missbrauchen** (`/s/{source}`, 10.12.2026, `tests/api/test_links.py`): fremde Namen statt `screen`, `HEAD` statt `GET`, viele Aufrufe | 302 auf `/` ohne Zählung für fremde Namen und `HEAD`; pro Quelle und Tag höchstens eine Zeile, die Tabelle wächst nicht mit den Aufrufen | behoben, Rest akzeptiert (s. unten) |
 
 ## 5. Lieferkette und Schlüssel
 
@@ -136,6 +137,9 @@ Modell; die Tests ersetzen es durch einen Fake, damit sie nichts kosten und imme
 
 ## 6. Bewusst akzeptiert
 
+- **A19**, Zähl-Link hochtreiben: Wer `/s/screen` oft aufruft, macht die Zahl grösser. Sie ist nur ein Richtwert
+  für die Werbung, an ihr hängt nichts in der App. Eine Sperre pro IP bräuchte die IP-Adresse, und die speichern
+  wir dafür bewusst nicht.
 - **A4b**, Injection mit erlaubten Werten: siehe oben.
 - **A11**, gegenseitige No-Show-Meldung: einmal pro Person und 120 Tage frei (Option D, PR #12); dazu
   No-Show gegen eine normale Bewertung und die Rache-Bewertung (beide PR #12).

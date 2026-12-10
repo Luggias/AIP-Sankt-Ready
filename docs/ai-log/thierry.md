@@ -3450,3 +3450,34 @@ nur hier im AI-Log (beide Seiten hängten an), die Nachträge zu #81 zuerst. Die
 Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz «E-mails» in Abschnitt 2 passen
 zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
 mit Verweis auf Abschnitt 2 ergänzt.
+
+## 2026-12-10: Zähl-Link für den QR-Code auf den Infoscreens (Branch `cs1/qr-count`)
+
+**Prompt (gekürzt):** Den QR-Code für die Infoscreens der Uni so ändern, dass wir sehen, wie viele Leute darüber
+gekommen sind.
+
+**Was zurückkam:**
+- `app/api/links.py` (neu): `GET /s/{source}` zählt einen Aufruf pro Tag (Datum in St. Gallen) und leitet mit 302
+  und `Cache-Control: no-store` auf `/` weiter. Öffentlich (`@public`, Liste in `test_access_control.py`). Gezählt
+  wird nur `GET` und nur, was in `SOURCES` steht (vorerst `screen`). Scheitert das Zählen, kommt man trotzdem auf
+  die Seite.
+- Tabelle `link_visits` (Quelle, Tag, Zahl), Migration `c4a9e2f7b1d3`. Das Upsert wählt die Variante von Postgres
+  oder SQLite nach der Verbindung, weil die Tests auf SQLite laufen.
+- Datenschutzerklärung («Technical data»): Links von Plakaten und Screens werden pro Tag gezählt, nur die Zahl,
+  kein Cookie. Runbook («Betrieb») mit dem Befehl zum Lesen, Threat Model (A19), Plan CS 1.
+- Ein neuer QR-Code für `https://sanktready.ch/s/screen`, mit Core Image von macOS erzeugt (keine Bibliothek aus dem
+  Netz), und das Infoscreen-Bild damit neu gerendert.
+
+**Was ich geprüft oder korrigiert habe:**
+- Kein Cookie und keine IP-Adresse, auch nicht zum Entdoppeln: Die Zahl zählt Aufrufe, nicht Personen. Das steht
+  so im Runbook. Ein Cookie hätte Abschnitt 5 der Datenschutzerklärung widersprochen (nur das Login-Cookie).
+- 302 statt 301: Ein Browser merkt sich eine 301, ein zweiter Scan vom selben Handy käme dann nie beim Server an.
+- Gegenproben, beide rot: Datum in UTC statt St. Gallen, `HEAD` mitgezählt.
+- Migration lokal gegen Postgres hin, zurück und wieder hin, `alembic check` ohne Unterschied. Das Upsert von
+  Postgres einmal direkt gegen die lokale Datenbank (zweimal gezählt: 2), danach die Zeile wieder gelöscht.
+- Den Text in der Datenschutzerklärung bewusst in Abschnitt 2 und nicht beim «No tracking» in Abschnitt 5: Diese
+  Zeile ändert #86, so gibt es keinen Konflikt. Die erste Fassung sagte «only the number is kept»; die Anfrage
+  steht aber wie jede im Server-Log (gleicher Absatz), darum jetzt «the count is only a number».
+- Gegen den lokalen API-Server: `GET /s/screen` 302 auf `/` mit `no-store`, `HEAD` 302 ohne Zählung, in der
+  Tabelle danach 1; die Testzeile wieder gelöscht. Den neuen QR-Code mit dem QR-Leser von macOS (`CIDetector`)
+  aus dem SVG und aus dem fertigen Bild gelesen, in beiden Grössen: `https://sanktready.ch/s/screen`.

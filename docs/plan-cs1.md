@@ -324,6 +324,9 @@ Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
 - [ ] **Zoom: Rezertifizierung unter dem DPF am 19.12.2026** (CS 1, Review CS 2 zu #81): danach auf
   `dataprivacyframework.gov` nachsehen, ob Zoom noch aktiv ist. Wenn nicht: Runbook (Videocall), ADR-0006 und
   Datenschutzerklärung anpassen.
+- [ ] **QR-Code mit Zähl-Link** (Branch `cs1/qr-count`, CS 1, 10.12.2026): Der QR-Code für die Infoscreens zeigt
+  auf `/s/screen`, die App zählt die Aufrufe pro Tag (Runbook, «Betrieb»). Nach dem Deploy den QR-Code einmal
+  scannen, dann muss die Zahl für den Tag 1 sein; erst danach das Bild an die Uni schicken.
 - ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:
   1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
   2. #11 (BWL 2, `booking_rules`), **gemergt 29.11.2026**: von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach sollte sie die Ersatzlogik in `app/services/rules.py` ersetzen: `rules.setup_status` ruft seit dem Merge `booking_rules.setup_status` auf, die Ersatzlogik darunter läuft nicht mehr. Die Fristen kamen erst in #45 aus dem Modul statt aus einer Kopie (B4 im Protokoll). Eigen bleibt nur `REMIND_AT_LEAST` aus den Reviews von #14, im Tick (`jobs.py`) und auf der Seite des Setups (`api/setup.py`); Review von #45 durch CS 2.
