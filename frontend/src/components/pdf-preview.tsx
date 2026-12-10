@@ -123,7 +123,7 @@ function NewTab({ blob }: { blob: Blob }) {
   )
 }
 
-/** Every page as wide as the panel (at most 900 px); a page is drawn only when it comes near the view. */
+/** Every page as wide as the panel (at most 900 px); a page is drawn only near the view and given up far from it. */
 function Pages({ doc, scroller }: { doc: PDFDocumentProxy; scroller: RefObject<HTMLDivElement | null> }) {
   const box = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
@@ -158,15 +158,27 @@ function Page({
 
   useEffect(() => {
     const element = canvas.current
-    if (!element || near) return
-    // the pages scroll inside the panel, not the window: one screen ahead of it
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), {
-      root: scroller.current,
+    if (!element) return
+    // The pages scroll inside the panel, not the window. A page is drawn from one screen ahead and given up
+    // three screens away, so its canvas goes back to 0 × 0: scrolling through a long PDF on an iPad (about 16 MB
+    // a page) stays under Safari's cap for all canvases (re-review of PR #89 by CS 1). In between, a page keeps
+    // what it is, so scrolling back and forth a little draws nothing again.
+    const root = scroller.current
+    const ahead = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), {
+      root,
       rootMargin: "100% 0px",
     })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [near, scroller])
+    const away = new IntersectionObserver(([entry]) => !entry.isIntersecting && setNear(false), {
+      root,
+      rootMargin: "300% 0px",
+    })
+    ahead.observe(element)
+    away.observe(element)
+    return () => {
+      ahead.disconnect()
+      away.disconnect()
+    }
+  }, [scroller])
 
   useEffect(() => {
     const element = canvas.current
