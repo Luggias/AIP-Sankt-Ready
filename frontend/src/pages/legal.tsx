@@ -177,7 +177,15 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject and time) but not its text. Replies to
+            log of each e-mail (recipient, subject and time) but not its text. If you click
+            “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
+            about your sessions; it does the same if you mark one as spam, if your mail server refuses
+            our e-mails for good (hard bounce) or if we block your address at Brevo. The app reads
+            Brevo's list of blocked addresses every 10 minutes and stores only since when yours is
+            on it, whatever the reason, to tell you on your overview; “Receive e-mails again” there
+            takes your address off the list, and the app deletes the time. If you delete your
+            account, the app deletes the time too, but your address stays on Brevo's list until we
+            take it off; write to {CONTACT_EMAIL} for that. Replies to
             noreply@sanktready.ch, such as “Accepted” or “Declined” from your calendar, go through
             Forward Email (USA) to the app, which keeps only whether you declined an invitation.
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
@@ -256,7 +264,8 @@ export function PrivacyPage() {
             the ratings you gave stay for your partners, shown as “Deleted account”. A keyed hash of your
             address stays while your points count, and until 7 days after your last session, when a
             no-show can still be reported, also without points; so points cannot be removed by signing
-            up again. Backups of the database are kept for 7 days.
+            up again. If Brevo blocks your address, it stays on Brevo's list until we take it off
+            (section 2). Backups of the database are kept for 7 days.
           </li>
         </List>
       </Section>

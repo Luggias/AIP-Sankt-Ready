@@ -14,6 +14,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.services import rate_limit
 from app.services.email import Mail, get_email_sender
+from app.services.mail_blocks import get_blocklist
 
 
 class Outbox:
@@ -61,6 +62,8 @@ def _override(target, engine, outbox: Outbox) -> None:
 
     target.dependency_overrides[get_db] = override_db
     target.dependency_overrides[get_email_sender] = lambda: outbox
+    # Never Brevo's real list, even with MAIL_BACKEND=brevo in a developer's .env
+    target.dependency_overrides[get_blocklist] = lambda: None
 
 
 @pytest.fixture

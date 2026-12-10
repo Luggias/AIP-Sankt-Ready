@@ -7,6 +7,7 @@ import { PartnerName } from "@/components/person-card"
 import { Avatar } from "@/components/avatar"
 import { JoinCallPanel } from "@/components/join-call"
 import { Loading } from "@/components/loading"
+import { MailBlockedNotice } from "@/components/mail-blocked"
 import { RatingDetails } from "@/components/received-ratings"
 import { SessionSteps } from "@/components/session-steps"
 import { type ChipTone, StatusChip } from "@/components/status-chip"
@@ -46,6 +47,7 @@ export function OverviewPage() {
       {overview.data && <OpenCalls sessions={overview.data.upcoming.concat(overview.data.past)} />}
       {cancelled !== null && <CancelledNotice points={cancelled} teams={teams} />}
       {overview.data?.suspended_until && <SuspendedNotice until={overview.data.suspended_until} />}
+      <MailBlockedNotice />
       {toRate.length > 0 && <RateNotice sessions={toRate} />}
       <WorkOnNotice />
       <CalendarNotice />

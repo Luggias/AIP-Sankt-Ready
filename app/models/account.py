@@ -25,6 +25,9 @@ class User(Base):
     # ADR-0006, NFR-5: when the student accepted the notice on what Zoom receives. Asked once,
     # before the first video call.
     call_notice_at: Mapped[datetime | None] = tz_datetime(nullable=True)
+    # Since when Brevo drops every mail to the address, e.g. after «Unsubscribe» in one of them
+    # (app/services/mail_blocks.py); set and cleared by the tick, cleared when the student lifts it.
+    mail_blocked_at: Mapped[datetime | None] = tz_datetime(nullable=True)
     deleted_at: Mapped[datetime | None] = tz_datetime(nullable=True)  # #52
 
 

@@ -3380,3 +3380,73 @@ ab 10.12. und der Zoom-Rezertifizierung am 19.12. stehen jetzt als `[ ]` im Plan
 Datenschutzerklärung nennt in Abschnitt 4 Cloudflare (USA) vor Brevo, mit DPF und Standardvertragsklauseln, wie im
 DPA (Annex 2). Der Agent passte auch Abschnitt 3 an, der sonst «only exceptions» ohne Cloudflare behauptet hätte.
 (3) Die Balken laufen jetzt von 1 bis 5 statt von 0 bis 5, eine 1.0 ist also leer.
+
+## 2026-12-09: Abmelden-Link von Brevo in der App (Branch `cs1/mail-block`)
+
+**Prompt (gekürzt, aus der Session zu #81):** Wer in einer Mail der App auf «Abmelden» klickt, bekommt still keine
+Mails mehr. Die App soll das merken, es der Person in der App sagen und sie die Mails selbst wieder einschalten
+lassen. Dazu die zwei Endpunkte von Brevo, «so wenig wie möglich speichern», nur mit `MAIL_BACKEND=brevo`, Tests
+mit gemocktem httpx.
+
+**Was zurückkam:** Der Agent hat die API-Referenz von Brevo gelesen (Felder `email`, `reason.code` und
+`blockedAt`, höchstens 100 pro Seite; `DELETE` gibt 204, bei einer Adresse, die nicht gesperrt ist, 404; die
+Adresse URL-kodiert). Er hat sich für einen Job im Tick entschieden statt einer Abfrage beim Laden der Seite:
+Brevo filtert nicht nach einer Adresse, jede Abfrage hätte also die ganze Liste gelesen, und so hängen die Seiten
+nicht an Brevo. Gespeichert wird nur `users.mail_blocked_at` (neue Migration), keine Adressen ohne Konto und keine
+Gründe. Die Übersicht zeigt «Our e-mails no longer reach you» mit «Receive e-mails again»; das gibt über
+`DELETE /api/me/mail-block` nur die eigene Adresse frei und fragt Brevo nur, solange der Tick sie gesperrt fand.
+Antwortet Brevo mit einem Fehler, bleibt alles, wie es war (eine leere Liste hätte alle Meldungen gelöscht).
+Runbook, Plan, Threat Model und Datenschutzerklärung nachgeführt. Drei Entscheide des Agents für CS 1 zum Prüfen:
+Jeder Grund der Sperre zählt, auch Spam-Meldung und Hard Bounce; die Liste kommt ohne `startDate` und `endDate`
+(die Referenz nennt keinen Standard-Zeitraum); und der Branch baut auf `cs1/dpa` (#81) auf, weil dort der Eintrag
+im Runbook steht.
+
+**Was ich geprüft habe (vom Agent):** 18 neue Tests mit `httpx.MockTransport` (Seiten und Parameter, Kodierung
+der Adresse, 404, Fehler von Brevo, Tick, Route, Löschen des Kontos), die ganze Suite, die Postgres-Tests auf einer
+eigenen lokalen Datenbank, `alembic check` und die Migration hin und zurück. Im Browser mit dem Seed-Konto von
+Anna, die Sperre von Hand in der lokalen Datenbank gesetzt: Meldung in Desktop- und Handybreite, Klick, Toast,
+Meldung weg, Feld in der Datenbank leer; dazu der neue Satz in der Datenschutzerklärung. Nicht geprüft: Brevo
+selbst, lokal ist kein Schlüssel gesetzt. Das steht im Plan als offen (nach dem Deploy mit einer eigenen Adresse).
+
+## 2026-12-09: Review von CS 2 zu #82, alle Punkte im PR (Branch `cs1/mail-block`)
+
+**Prompt (gekürzt, aus der Session zu #81):** Review von CS 2 (Luggias) zu #82 auf `0e355ff`, alle sechs Punkte im
+PR beheben: Fehler bei genau 5000 Adressen, Verschieben der Seiten bei einer Freigabe während des Lesens, kein
+Limit auf `DELETE /api/me/mail-block`, keine Frist für das Lesen der ganzen Liste, Datenschutzerklärung nennt nur
+«Unsubscribe» und nicht, dass die Adresse nach dem Löschen des Kontos bei Brevo bleibt, Datum ohne Jahr. Die
+Wettlaufsituation zwischen Tick und Route nimmt CS 2 an.
+
+**Was zurückkam:**
+- `app/services/mail_blocks.py`, `blocked()`: Nach einer vollen 50. Seite fragt der Tick einmal mehr und bricht
+  nur ab, wenn dort noch eine Adresse steht, oder gleich nach der ersten Seite, wenn `count` von Brevo über 5000
+  liegt. Ändert sich `count` zwischen den Seiten, bricht er ab, statt Meldungen zu löschen. Für alle Seiten
+  zusammen 20 Sekunden (`DEADLINE`), jede Anfrage bekommt höchstens die Zeit, die noch bleibt.
+- `app/services/rate_limit.py`, `app/api/profile.py`: `mail_unblocks_by_user`, 5 Versuche in 15 Minuten pro Konto
+  wie `delete_account_by_user`, mit `try_hit` geprüft und gezählt, nur für Versuche, die zu Brevo gehen; danach
+  429.
+- `frontend/src/pages/legal.tsx`: alle Gründe (Spam-Meldung, Hard Bounce, Sperre bei Brevo) und dass die Adresse
+  nach dem Löschen des Kontos auf der Liste von Brevo bleibt, bis wir sie entfernen. `frontend/src/lib/time.ts`:
+  `formatDate` mit Jahr für die Meldung.
+- Fünf neue Tests, Runbook und Threat Model nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der Vorschlag von CS 2, beim Lesen nach `count` aufzuhören, hängt daran, dass `count` die ganze Liste zählt. Die
+  Referenz von Brevo sagt nur «Count of blocked or unsubscribed contact» (vom Agent nachgelesen). Zählte es nur
+  die Seite, hörte der Tick nach 100 auf und löschte die Meldung aller danach. Darum bleibt das Ende die erste
+  nicht volle Seite, und `count` dient nur zum Vergleich und für die Grenze von 5000. Im Runbook steht, woran man
+  nach dem Deploy merkt, dass `count` doch pro Seite zählt.
+- Rest, im Threat Model akzeptiert: Eine Freigabe und eine neue Sperre zwischen denselben zwei Seiten lassen
+  `count` gleich; dann fehlt einem Konto die Meldung bis zum nächsten Tick. Erst ab mehr als 100 gesperrten
+  Adressen möglich.
+- Gegenproben, alle rot: sieben Mutanten (eine Seite weniger, kein Vergleich von `count`, keine Grenze über
+  `count`, keine Grenze über die Seite danach, keine Frist, volle 10 Sekunden pro Anfrage, kein Limit in der
+  Route).
+- Im Browser mit dem Seed-Konto von Anna in einer eigenen Datenbank, Sperre von Hand auf den 3.11.2025 gesetzt:
+  «Since 3 November 2025», Klick, Toast, Meldung weg; der neue Text in der Datenschutzerklärung. Ein Satz dort
+  klang holprig («so it does if …») und ist umformuliert. Nicht geprüft: Brevo selbst, wie in der ersten Runde.
+
+**Nachtrag main gemergt (nach #80 und #81):** Merge statt Rebase, damit die Kommentare der Review bleiben. Konflikt
+nur hier im AI-Log (beide Seiten hängten an), die Nachträge zu #81 zuerst. Die Datenschutzerklärung danach als
+Ganzes gelesen: Abschnitt 3 und 4 (Cloudflare vor Brevo, aus #81) und der Absatz «E-mails» in Abschnitt 2 passen
+zusammen. Abschnitt 6 sagte beim Löschen des Kontos, was bleibt, aber nicht die Sperrliste von Brevo; ein Satz
+mit Verweis auf Abschnitt 2 ergänzt.
