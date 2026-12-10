@@ -283,7 +283,8 @@ class SlotIn(BaseModel):
     def _duration_fits_format(self) -> "SlotIn":
         allowed = DURATIONS[self.format]
         if self.duration_minutes not in allowed:
-            minutes = " or ".join(map(str, allowed))
+            *rest, last = map(str, allowed)  # "60, 90 or 120"
+            minutes = f"{', '.join(rest)} or {last}" if rest else last
             raise ValueError(f"A {FORMAT_NAMES[self.format]} slot takes {minutes} minutes.")
         return self
 
@@ -363,6 +364,17 @@ class SearchIn(BaseModel):
         return normalize_firm(value) if value is not None else None  # "mck" -> "McKinsey"
 
 
+class OwnClashOut(BaseModel):
+    """The first of the searcher's times that a free slot overlaps (api/slots.py, ``clashes``)."""
+
+    start: datetime
+    end: datetime
+    # The searcher's own open slot, and the only clash: booking can give it up in the same step
+    # (BookingIn.replace_slot_id). None for a session or when more than one time is in the way.
+    replace_slot_id: int | None = None
+    booking_id: int | None = None  # a session: its page (/sessions/<id>)
+
+
 class FreeSlotOut(BaseModel):
     id: int
     start: datetime
@@ -374,6 +386,9 @@ class FreeSlotOut(BaseModel):
     # Idea of CS 2 (review of PR #14), like FR-34 for one's own slots: the searcher's connected
     # calendar is busy then. Only known for the next four weeks (FR-32).
     calendar_busy: bool = False
+    # Wish CS 2 (10.12.2026): the searcher's own slot or session at this time, which the booking
+    # would refuse; shown before clicking "Book" instead of only after it.
+    own_clash: OwnClashOut | None = None
 
 
 class MatchOut(BaseModel):
@@ -391,6 +406,9 @@ class SearchOut(BaseModel):
 
 class BookingIn(BaseModel):
     slot_id: int
+    # The searcher's own open slot at this time, deleted together with the booking (wish CS 2,
+    # 10.12.2026; FreeSlotOut.own_clash). Without it, an overlap is refused as before.
+    replace_slot_id: int | None = None
 
 
 class BookingOut(BaseModel):

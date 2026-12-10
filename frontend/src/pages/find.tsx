@@ -1,5 +1,5 @@
 import { ArrowDown, CircleAlert } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useState } from "react"
 import { Link, useNavigate, useSearchParams } from "react-router"
 
 import { AppShell, EmptyState, PersonSummary, SessionTime } from "@/components/app-shell"
@@ -13,7 +13,7 @@ import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/au
 import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
-import { formatDay, formatShortDate } from "@/lib/time"
+import { formatDay, formatShortDate, formatTimeRange } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
@@ -372,7 +372,41 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: string) => void }) {
   const book = useBook()
   const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
+  // "confirm": the usual second click. With my own open slot in the way (wish CS 2, 10.12.2026) two
+  // more: "replace" says what happens, "delete" asks once more, since it deletes my slot.
+  const [step, setStep] = useState<"idle" | "confirm" | "replace" | "delete">("idle")
+  // The last button takes the place of "Replace my slot": a double click must not answer both, so it
+  // is disabled for a moment, visibly (review of #83 by CS 1).
+  const [arming, setArming] = useState(false)
+  useEffect(() => {
+    if (!arming) return
+    const timer = setTimeout(() => setArming(false), 600)
+    return () => clearTimeout(timer)
+  }, [arming])
+  const paused = step === "delete" && arming
+  const explained = useId() // the buttons point to what they would do (screen readers; review of #83)
+  const clash = slot.own_clash
+  const replaceId = clash?.replace_slot_id ?? undefined
+  const clashTime = clash && formatTimeRange(clash.start, (Date.parse(clash.end) - Date.parse(clash.start)) / 60_000)
+  // My slot reaches beyond this one: all of it is deleted, not only the overlap (review of #83 by CS 1)
+  const slotEnd = Date.parse(slot.start) + slot.duration_minutes * 60_000
+  const longer = clash !== null && (Date.parse(clash.start) < Date.parse(slot.start) || Date.parse(clash.end) > slotEnd)
+
+  const submit = () =>
+    book.mutate(
+      { slotId: slot.id, replaceSlotId: step === "delete" ? replaceId : undefined },
+      {
+        onSuccess: (session) => {
+          toast(`Booked with ${session.partner.name.split(" ")[0]}, ${formatShortDate(session.start)}`)
+          navigate("/overview")
+        },
+        onError: (error) => {
+          onFailed(errorMessage(error))
+          setStep("idle")
+          window.scrollTo({ top: 0, behavior: "smooth" })
+        },
+      },
+    )
 
   return (
     <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -393,35 +427,91 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
             Note: your calendar shows you busy then.
           </p>
         )}
-      </div>
-      {confirming ? (
-        <div className="flex gap-2 sm:justify-end">
-          <Button variant="ghost" onClick={() => setConfirming(false)} disabled={book.isPending}>
-            Back
-          </Button>
-          <Button
-            disabled={book.isPending}
-            onClick={() =>
-              book.mutate(slot.id, {
-                onSuccess: (session) => {
-                  toast(`Booked with ${session.partner.name.split(" ")[0]}, ${formatShortDate(session.start)}`)
-                  navigate("/overview")
-                },
-                onError: (error) => {
-                  onFailed(errorMessage(error))
-                  setConfirming(false)
-                  window.scrollTo({ top: 0, behavior: "smooth" })
-                },
-              })
-            }
-          >
-            {book.isPending ? "Booking…" : "Confirm booking"}
-          </Button>
+        {clash && (
+          <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+            <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              {clash.booking_id !== null ? (
+                <>
+                  You have a session then, {clashTime}.{" "}
+                  <Link to={`/sessions/${clash.booking_id}`} className="text-foreground underline underline-offset-4">
+                    Open it
+                  </Link>
+                </>
+              ) : replaceId !== undefined ? (
+                <>
+                  You have an open slot then, {clashTime}.{" "}
+                  <Link to="/slots" className="text-foreground underline underline-offset-4">
+                    Your slots
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Your own slots take this time.{" "}
+                  <Link to="/slots" className="text-foreground underline underline-offset-4">
+                    Your slots
+                  </Link>
+                </>
+              )}
+            </span>
+          </p>
+        )}
+        {/* read out when it appears: the focus stays on the button, whose label changes */}
+        <div id={explained} aria-live="polite">
+          {step === "replace" && (
+            <p className="mt-2 text-sm">
+              To book this time, your open slot {clashTime} is deleted. Nobody has booked it yet.
+              {longer && " All of it is deleted, including the part outside this time; you can publish that again under Your slots."}
+            </p>
+          )}
+          {step === "delete" && (
+            <p className="mt-2 text-sm font-medium">
+              Delete your slot {clashTime} on {formatDay(clash!.start)} and book this one?
+            </p>
+          )}
         </div>
-      ) : (
-        <Button variant="outline" className="sm:justify-self-end" onClick={() => setConfirming(true)}>
+      </div>
+      {step === "idle" ? (
+        <Button
+          variant="outline"
+          className="sm:justify-self-end"
+          disabled={clash !== null && replaceId === undefined}
+          onClick={() => setStep(replaceId !== undefined ? "replace" : "confirm")}
+        >
           Book
         </Button>
+      ) : (
+        <div className="flex gap-2 sm:justify-end">
+          <Button variant="ghost" onClick={() => setStep("idle")} disabled={book.isPending}>
+            Back
+          </Button>
+          {step === "replace" ? (
+            <Button
+              aria-describedby={explained}
+              onClick={() => {
+                setArming(true)
+                setStep("delete")
+              }}
+            >
+              Replace my slot
+            </Button>
+          ) : (
+            <Button
+              variant={step === "delete" ? "destructive" : "default"}
+              // aria-disabled, not disabled: a focused button that becomes disabled loses the focus to
+              // the page, and Enter on "Replace my slot" lands here (re-review of #83 by CS 1)
+              aria-disabled={paused}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              disabled={book.isPending}
+              aria-describedby={step === "delete" ? explained : undefined}
+              onClick={() => {
+                if (!paused) submit()
+              }}
+            >
+              {book.isPending ? "Booking…" : step === "delete" ? "Delete my slot and book" : "Confirm booking"}
+            </Button>
+          )}
+        </div>
       )}
     </li>
   )

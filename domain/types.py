@@ -30,10 +30,11 @@ class Format(Enum):  # of a slot, not of a person (Session 2, 24.11.2026)
     FIT = "personal_fit"
 
 
-# FR-4: the durations a slot of each format may have, in minutes (Session 2, 24.11.2026).
+# FR-4: the durations a slot of each format may have, in minutes (Session 2, 24.11.2026; case
+# study and technical also 120, for a long round on both sides, CS 1, 10.12.2026).
 DURATIONS = {
-    Format.CASE: (90,),
-    Format.TECHNICAL: (60, 90),
+    Format.CASE: (90, 120),
+    Format.TECHNICAL: (60, 90, 120),
     Format.FIT: (30, 45, 60, 90),
 }
 
