@@ -18,6 +18,7 @@ from app.api import (
     firms,
     health,
     internal,
+    links,
     profile,
     ratings,
     search,
@@ -72,6 +73,7 @@ ROUTERS = [
     ("/api", calendar.router),
     ("/api", call.router),
     ("/internal", internal.router),
+    ("", links.router),  # /s/{source}: short links for posters, before the frontend
 ]
 
 

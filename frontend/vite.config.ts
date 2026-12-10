@@ -20,6 +20,11 @@ export default defineConfig({
   server: {
     // FastAPI runs on :8000 (uvicorn app.main:app --reload); same-origin cookies via proxy.
     // SANKT_API: another port, when :8000 is taken (e.g. a second checkout running at the same time)
-    proxy: { '/api': process.env.SANKT_API ?? 'http://localhost:8000' },
+    // '^/s/': the short links for posters (app/api/links.py), also locally (review of #87 by CS 2). A RegExp, as
+    // a plain '/s' is a prefix and would send /slots and /sessions to the API too.
+    proxy: {
+      '/api': process.env.SANKT_API ?? 'http://localhost:8000',
+      '^/s/': process.env.SANKT_API ?? 'http://localhost:8000',
+    },
   },
 })
