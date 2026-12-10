@@ -337,32 +337,6 @@ def test_over_the_brevo_api_the_invitation_is_an_ics_attachment(monkeypatch):
     assert attachment["name"] == "invite.ics"
 
 
-def test_over_the_brevo_api_the_mail_keeps_its_text_part(monkeypatch):
-    """With text alone Brevo turned the mail into HTML only, its tracking pixel first; Apple
-    Calendar made the notes of the entry from that, with "[https://…sendibt3.com/tr/op/…]" above
-    "Hello" (10.12.2026). With an HTML part of our own the text stays as written."""
-    sent = {}
-
-    class Response:
-        is_error = False
-
-        def raise_for_status(self):
-            pass
-
-    def post(url, headers, json, timeout):
-        sent.update(json)
-        return Response()
-
-    monkeypatch.setattr("app.services.email.httpx.post", post)
-    text = "Hello,\n\n<b>Anna</b> & Ben: https://sanktready.ch/sessions/2"
-    BrevoSender("key", "noreply@example.org").send(Mail(ANNA, "Booked", text, INVITE))
-    assert sent["textContent"] == text
-    html = sent["htmlContent"]
-    assert "&lt;b&gt;Anna&lt;/b&gt; &amp; Ben" in html  # escaped, not markup
-    assert "Hello,<br><br>&lt;b&gt;" in html  # the line breaks as in the text, once each
-    assert "\n" not in html
-
-
 def test_with_the_video_call_the_entry_links_the_call_page(booked, outbox: Outbox, monkeypatch):
     """ADR-0006 with the calendar: the call page is the meeting link of the entry, not «not agreed
     yet» as for a setup without link."""

@@ -125,11 +125,17 @@ class SmtpSender:
 
 
 def html_body(text: str) -> str:
-    """The plain text as HTML: escaped, so a name with "<" stays text, and with its line breaks.
-    The breaks as <br>, as the Gmail app ignores the style with other accounts (code review);
-    pre-wrap keeps the indentation of quoted text. Each break replaced, not followed by one, or
-    pre-wrap would show it twice. No links of our own; mail programs make addresses clickable."""
-    body = html.escape(text).replace("\n", "<br>")
+    """The plain text as HTML: escaped, so a name with "<" stays text, with its line breaks and
+    the indentation of quoted text. Breaks as <br> and leading spaces as &nbsp;, as the Gmail app
+    ignores white-space with other accounts (code review, review of #84 by CS 1); pre-wrap only
+    keeps runs of spaces within a line where the style counts. Each break replaced, not followed
+    by one, or pre-wrap would show it twice. No links of our own; mail programs make addresses
+    clickable themselves."""
+    lines = []
+    for line in html.escape(text).split("\n"):
+        rest = line.lstrip(" ")
+        lines.append("&nbsp;" * (len(line) - len(rest)) + rest)
+    body = "<br>".join(lines)
     return (
         f'<!DOCTYPE html><html><body><div style="white-space:pre-wrap">{body}</div></body></html>'
     )
