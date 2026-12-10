@@ -1,10 +1,11 @@
-import { useMemo } from "react"
+import { type KeyboardEvent, useMemo, useState } from "react"
 
 import { SearchSelect, TagInput } from "@/components/combobox"
 import { Choices, Field } from "@/components/form"
 import type { Gpa, ProfileDraft } from "@/lib/auth"
 import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
+import { linkedinCompletion } from "@/lib/linkedin"
 import { GPAS } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
@@ -186,18 +187,74 @@ export function BackgroundFields({ profile, update, err, locked = false }: Field
           )}
         </div>
       ) : (
-      <Field
-        label="LinkedIn (optional)"
-        type="url"
-        inputMode="url"
-        autoComplete="url"
-        placeholder="https://www.linkedin.com/in/your-name"
-        hint={ON_THE_CARD}
+      <LinkedInField
         value={profile.linkedin_url ?? ""}
         error={err("linkedin_url")}
-        onChange={(e) => update({ linkedin_url: e.target.value || null })}
+        onChange={(value) => update({ linkedin_url: value || null })}
       />
       )}
     </>
   )
+}
+
+/**
+ * The LinkedIn link; Tab completes it like a shell (decision of Lukas, 10.12.2026): "lin" becomes
+ * "linkedin.com/in/", a bare name "lukas-kapferer" gets "https://www.linkedin.com/in/" in front. The
+ * rest of a beginning shows in grey while the field has the focus. Only with the cursor at the end
+ * and nothing selected; when there is nothing to complete (also an empty field), Tab moves on as
+ * usual, so tabbing through the form never stops here. type="text", not "url": a url input has no
+ * cursor position (selectionStart is null), and the form checks nothing itself (noValidate).
+ */
+function LinkedInField({
+  value,
+  error,
+  onChange,
+}: {
+  value: string
+  error?: string
+  onChange: (value: string) => void
+}) {
+  const [focused, setFocused] = useState(false)
+  // the grey rest only where Tab adds it: with the cursor at the end and nothing selected
+  const [atEnd, setAtEnd] = useState(true)
+  const completion = linkedinCompletion(value)
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== "Tab" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+    if (!completion || !caretAtEnd(event.currentTarget) || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    onChange(completion.before + value + completion.after)
+  }
+
+  return (
+    <Field
+      label="LinkedIn (optional)"
+      type="text"
+      inputMode="url"
+      autoComplete="url"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      placeholder="https://www.linkedin.com/in/your-name"
+      hint={
+        <>
+          {ON_THE_CARD}
+          {/* the grey rest is hidden from screen readers, so say there what Tab does (review of PR #90 by CS 1) */}
+          <span className="sr-only"> Tab completes the start of a LinkedIn link, or puts it in front of a name.</span>
+        </>
+      }
+      value={value}
+      error={error}
+      ghost={focused && atEnd ? completion?.after || undefined : undefined}
+      onSelect={(e) => setAtEnd(caretAtEnd(e.currentTarget))}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onKeyDown={onKeyDown}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  )
+}
+
+function caretAtEnd(input: HTMLInputElement): boolean {
+  return input.selectionStart === input.value.length && input.selectionEnd === input.value.length
 }

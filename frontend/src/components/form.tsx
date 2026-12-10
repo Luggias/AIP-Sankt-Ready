@@ -5,25 +5,41 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 
-/** A labelled input with an optional hint and error, wired up for screen readers. */
+/**
+ * A labelled input with an optional hint and error, wired up for screen readers. ``ghost``: grey text
+ * shown right after what is typed, what Tab would add (the LinkedIn link); screen readers skip it.
+ */
 export function Field({
   label,
   hint,
   error,
+  ghost,
   className,
   ...props
-}: ComponentProps<typeof Input> & { label: string; hint?: ReactNode; error?: string }) {
+}: ComponentProps<typeof Input> & { label: string; hint?: ReactNode; error?: string; ghost?: string }) {
   const id = useId()
   const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ")
   return (
     <div className={cn("grid gap-2", className)}>
       <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
-        {...props}
-      />
+      <div className="relative">
+        <Input
+          id={id}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
+          {...props}
+        />
+        {ghost && (
+          // the same box, border and padding as the input, so the grey rest lines up with the text
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 flex items-center overflow-hidden rounded-xl border border-transparent px-4 text-base whitespace-pre md:text-sm"
+          >
+            <span className="invisible">{props.value}</span>
+            <span className="text-muted-foreground">{ghost}</span>
+          </span>
+        )}
+      </div>
       {hint && (
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
           {hint}
