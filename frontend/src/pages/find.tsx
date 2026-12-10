@@ -383,6 +383,7 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
     const timer = setTimeout(() => setArming(false), 600)
     return () => clearTimeout(timer)
   }, [arming])
+  const paused = step === "delete" && arming
   const explained = useId() // the buttons point to what they would do (screen readers; review of #83)
   const clash = slot.own_clash
   const replaceId = clash?.replace_slot_id ?? undefined
@@ -460,7 +461,7 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
           {step === "replace" && (
             <p className="mt-2 text-sm">
               To book this time, your open slot {clashTime} is deleted. Nobody has booked it yet.
-              {longer && " All of it goes, also the part outside this time; you can publish that again under Your slots."}
+              {longer && " All of it is deleted, including the part outside this time; you can publish that again under Your slots."}
             </p>
           )}
           {step === "delete" && (
@@ -497,9 +498,15 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
           ) : (
             <Button
               variant={step === "delete" ? "destructive" : "default"}
-              disabled={book.isPending || (step === "delete" && arming)}
+              // aria-disabled, not disabled: a focused button that becomes disabled loses the focus to
+              // the page, and Enter on "Replace my slot" lands here (re-review of #83 by CS 1)
+              aria-disabled={paused}
+              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+              disabled={book.isPending}
               aria-describedby={step === "delete" ? explained : undefined}
-              onClick={submit}
+              onClick={() => {
+                if (!paused) submit()
+              }}
             >
               {book.isPending ? "Booking…" : step === "delete" ? "Delete my slot and book" : "Confirm booking"}
             </Button>
