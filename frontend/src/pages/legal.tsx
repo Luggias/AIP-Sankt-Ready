@@ -11,7 +11,7 @@ import { SiteHeader } from "@/components/site-header"
 
 // Forwarded by Forward Email to the inboxes of CS 1 and CS 2 (runbook, «Eigene Domain»).
 const CONTACT_EMAIL = "hello@sanktready.ch"
-const UPDATED = "9 December 2026"
+const UPDATED = "10 December 2026"
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -177,7 +177,10 @@ export function PrivacyPage() {
           <li>
             <strong className="font-medium">E-mails:</strong> we send e-mails and calendar invitations
             through Brevo (EU); only your address, the subject and the text go to Brevo, which keeps a
-            log of each e-mail (recipient, subject and time) but not its text. If you click
+            log of each e-mail (recipient, subject and time) but not its text. Brevo also puts a tiny
+            image into each e-mail. When your mail program loads it, Brevo receives your IP address, as
+            with any image from the internet, and counts the opening only in its overall totals, not per
+            person. If your mail program does not load images, Brevo does not see the opening. If you click
             “Unsubscribe” in one of our e-mails, Brevo stops delivering any of them, including those
             about your sessions; it does the same if you mark one as spam, if your mail server refuses
             our e-mails for good (hard bounce) or if we block your address at Brevo. The app reads
@@ -195,7 +198,9 @@ export function PrivacyPage() {
             uploads from abuse, the server counts requests per IP address, per e-mail address and IP
             address, per student and per pair of students; these counts are kept in memory only. Totals
             per hour for all students together, without personal data, are kept in the database. Server
-            logs record requests and errors and may contain your IP address.
+            logs record requests and errors and may contain your IP address. When you open a link from
+            our posters or screens (sanktready.ch/s/…), the server adds one to the count of that day and
+            sends you on to this website; the count is only a number, and no cookie is set.
           </li>
         </List>
       </Section>
@@ -242,7 +247,12 @@ export function PrivacyPage() {
             SDK keeps data of the call in the tab. The app removes both when you log out.
           </li>
         </List>
-        <p>No tracking, no analytics, no advertising.</p>
+        <p>
+          No tracking, no analytics, no advertising on this website. The links on our posters and screens
+          are only counted per day, without a cookie (section 2, “Technical data”). Our e-mails are
+          different: Brevo counts how many of them are opened, in its overall totals only (section 2,
+          “E-mails”).
+        </p>
       </Section>
 
       <Section title="6. How long we keep your data">

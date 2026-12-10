@@ -167,8 +167,8 @@ export function TimeInput({
       // a fragment ("14") or a time chosen with the arrow keys takes the highlighted one.
       const complete = !moved && text !== null && /[:.hH]|^\s*\d{3,4}\s*$/.test(text)
       commit(complete || !open ? undefined : suggestions[active])
-    } else if (event.key === "Escape") {
-      setText(null)
+    } else if (event.key === "Escape" && text !== null) {
+      setText(null) // the first Escape drops what was typed; the next one leaves the field
     } else {
       return
     }

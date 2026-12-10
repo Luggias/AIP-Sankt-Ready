@@ -9,6 +9,7 @@ import "@/lib/reload-from-cache"
 import { RequireAuth } from "@/components/require-auth"
 import { Toaster } from "@/components/toast"
 import { forgetUserOnSessionEnd } from "@/lib/auth"
+import { escapeLeavesTextFields } from "@/lib/escape-leaves-field"
 import { BlacklistPage } from "@/pages/blacklist"
 import { CalendarPage } from "@/pages/calendar"
 import { FindPage } from "@/pages/find"
@@ -50,6 +51,8 @@ const router = createBrowserRouter([
   { path: "/profile", element: <RequireAuth><ProfilePage /></RequireAuth> },
   { path: "*", element: <NotFoundPage /> },
 ])
+
+escapeLeavesTextFields()
 
 const queryClient: QueryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },

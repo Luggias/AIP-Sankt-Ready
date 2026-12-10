@@ -80,9 +80,14 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     setEditing(on)
   }
 
+  // The semester goes up by itself each February and August. A page opened before that still shows the old
+  // number; sent back unchanged, it would keep the profile one semester behind for good. So the semester
+  // the form was filled with is only sent if the student changed it (review of #88 by CS 2).
+  const filledSemester = useRef(saved.semester)
   const update = (patch: Partial<ProfileDraft>) => setProfile((p) => ({ ...p, ...patch }))
   const stopEditing = () => {
     setProfile(saved)
+    filledSemester.current = saved.semester
     setSuggestion(null)
     setShowErrors(false)
     save.reset()
@@ -112,9 +117,13 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
     }
     setShowErrors(false)
     // The server tidies some values (spaces in the name, firm names): show what it stored.
-    save.mutate(profile, {
+    const { semester, ...rest } = profile
+    save.mutate(semester === filledSemester.current ? rest : profile, {
       onSuccess: (me) => {
-        if (me.profile) setProfile(draftOf(me.profile))
+        if (me.profile) {
+          setProfile(draftOf(me.profile))
+          filledSemester.current = me.profile.semester
+        }
         setEditingAndFocus(false)
         toast("Profile saved")
       },

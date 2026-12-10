@@ -19,18 +19,18 @@ before that comparison, so many slots of other tracks could push fitting ones ou
 at 30 open slots each (1500) it does not come to that (review CS 2 of #59).
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
-from app.api.slots import card
+from app.api.slots import Clash, card, clashes
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot
 from app.repositories import owners_not_bookable, to_domain_profile, to_domain_slot
-from app.schemas import FreeSlotOut, MatchOut, SearchIn, SearchOut
+from app.schemas import FreeSlotOut, MatchOut, OwnClashOut, SearchIn, SearchOut
 from app.services import busy, rate_limit, rules
 from domain.matching import Criteria
 
@@ -38,6 +38,22 @@ router = APIRouter(tags=["search"], route_class=ReleasingRoute)
 
 MAX_RESULTS = 50  # students per search; the earliest free slot decides who comes first
 MAX_CANDIDATE_SLOTS = 3000
+
+
+def own_clash(taken: list[Clash], start: datetime, end: datetime) -> OwnClashOut | None:
+    """The first of the searcher's times that [start, end) overlaps, as the booking would see it.
+    Only a single open own slot can be given up in the booking (``replace_slot_id``)."""
+    hits = [c for c in taken if c.start < end and start < c.end]
+    if not hits:
+        return None
+    # A session first: "Your slots" would not show it, its own page does (code review).
+    first = next((c for c in hits if c.booking_id is not None), hits[0])
+    return OwnClashOut(
+        start=first.start,
+        end=first.end,
+        replace_slot_id=first.slot_id if len(hits) == 1 and first.open else None,
+        booking_id=first.booking_id,
+    )
 
 
 @router.get("/search")
@@ -94,6 +110,14 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
     )
     # The searcher's own busy times (FR-32, without the entries of their own sessions, FR-38).
     mine = busy.busy_of(db, user.id, now, now + busy.HORIZON)
+    # The searcher's own slots and booked sessions, once for all slots (wish CS 2, 10.12.2026):
+    # the booking refuses an overlap, so the result says so before the click.
+    shown = [s for m in matches[:MAX_RESULTS] for s in m.free_slots]
+    taken = (
+        clashes(db, user.id, min(s.start for s in shown), max(s.start + s.duration for s in shown))
+        if shown
+        else []
+    )
     return SearchOut(
         matches=[
             MatchOut(
@@ -110,6 +134,7 @@ def search(query: Annotated[SearchIn, Query()], user: CurrentUser, db: DbSession
                         track=slots[s.slot_id].track,
                         languages=slots[s.slot_id].languages,
                         calendar_busy=busy.overlaps(s.start, s.start + s.duration, mine),
+                        own_clash=own_clash(taken, s.start, s.start + s.duration),
                     )
                     for s in m.free_slots
                 ],

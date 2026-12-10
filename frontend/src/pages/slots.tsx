@@ -103,7 +103,7 @@ function PublishForm() {
       <SlotTopicFields topic={topic} missing={missing} />
       <Choices
         legend="Format"
-        hint="What you practise in this session. Case study takes 90 minutes, technical 60 or 90."
+        hint="What you practise in this session. Case study takes 90 or 120 minutes, technical 60, 90 or 120."
         multiple={false}
         options={FORMATS}
         value={[format]}

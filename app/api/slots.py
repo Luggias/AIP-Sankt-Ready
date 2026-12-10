@@ -13,6 +13,7 @@ sees the first result. Booking and deleting lock the slot row, so a slot cannot 
 while someone books it.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
@@ -145,29 +146,77 @@ def lock_student(db, student_id: int) -> None:
     db.execute(select(User.id).where(User.id == student_id).with_for_update(key_share=True))
 
 
-def clash(
+@dataclass(frozen=True)
+class Clash:
+    """A time of the student's that [start, end) overlaps: one of their own slots, or a session
+    they booked with someone else."""
+
+    slot_id: int
+    start: datetime
+    end: datetime
+    own: bool  # the student's own slot; False: a slot of someone else that they booked
+    booking_id: int | None  # an active booking makes it a session; None: an open own slot
+
+    @property
+    def open(self) -> bool:
+        """An own slot nobody booked: the student may give it up for another time."""
+        return self.own and self.booking_id is None
+
+
+def clashes(
     db, student_id: int, start: datetime, end: datetime, except_slot: int | None = None
-) -> str | None:
-    """Why [start, end) does not fit the student's calendar, or None (review of PR #5): their
-    own slots, booked or not, and the sessions they booked with others. ``except_slot``: the slot
-    of a session that moves (#54), which does not clash with itself."""
+) -> list[Clash]:
+    """Everything of the student's that overlaps [start, end), earliest first (review of PR #5):
+    their own slots, booked or not, and the sessions they booked with others. ``except_slot``:
+    the slot of a session that moves (#54), which does not clash with itself, or an own slot
+    given up for the booking (book, ``replace_slot_id``)."""
     near = and_(Slot.start < end, Slot.start > start - LONGEST, Slot.deleted_at.is_(None))
     if except_slot is not None:
         near = and_(near, Slot.id != except_slot)
-    for own in db.scalars(select(Slot).where(Slot.owner_id == student_id, near)):
-        if _end(own) > start:
-            return "This overlaps with one of your slots."
-    for booked in db.scalars(
-        select(Slot)
+    own = db.execute(
+        select(Slot, Booking.id)
+        .outerjoin(Booking, _active_booking(Slot.id))
+        .where(Slot.owner_id == student_id, near)
+    ).all()
+    booked = db.execute(
+        select(Slot, Booking.id)
         .join(Booking, Booking.slot_id == Slot.id)
-        .where(
-            Booking.booker_id == student_id,
-            Booking.status == BookingStatus.ACTIVE,
-            near,
-        )
-    ):
-        if _end(booked) > start:
-            return "You have booked another session at this time."
+        .where(Booking.booker_id == student_id, Booking.status == BookingStatus.ACTIVE, near)
+    ).all()
+    found = [
+        Clash(slot.id, slot.start, _end(slot), is_own, booking_id)
+        for rows, is_own in ((own, True), (booked, False))
+        for slot, booking_id in rows
+        if _end(slot) > start
+    ]
+    return sorted(found, key=lambda c: (c.start, c.slot_id))
+
+
+def open_own_slot(db, student_id: int, slot_id: int, start: datetime, end: datetime) -> Slot | None:
+    """The student's own slot ``slot_id``, locked, if nobody booked it and it overlaps [start,
+    end): the one they give up when booking another student's slot at that time (book,
+    ``replace_slot_id``). None if it is gone, booked or elsewhere in time."""
+    slot = db.scalar(
+        select(Slot)
+        .where(Slot.id == slot_id, Slot.owner_id == student_id, Slot.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if slot is None or not (slot.start < end and start < _end(slot)):
+        return None
+    if db.scalar(select(Booking.id).where(_active_booking(slot.id))) is not None:
+        return None
+    return slot
+
+
+def clash(
+    db, student_id: int, start: datetime, end: datetime, except_slot: int | None = None
+) -> str | None:
+    """Why [start, end) does not fit the student's calendar, or None (``clashes``)."""
+    found = clashes(db, student_id, start, end, except_slot)
+    if any(c.own for c in found):
+        return "This overlaps with one of your slots."
+    if found:
+        return "You have booked another session at this time."
     return None
 
 

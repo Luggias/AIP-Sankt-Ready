@@ -119,7 +119,8 @@ PR #18 gemergt 29.11.2026; Hand-Cursor auf allen Buttons in PR #17.
 - [x] #51 (Weekly 2.12.2026, Branch `cs2/profile-extras`): LinkedIn-Link (jede Länder-Subdomain, gespeichert als
   `www`, auch als Vorschlag aus dem CV), Text zu «Other» (Regel eines Namens plus Ziffern, `&`, `/`), Karte mit
   Profil in «Book a slot» (GPA sieht jede Person, Entscheid Lukas), eigene Checkbox statt der nativen
-- [ ] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, wartet auf CS 1
+- [x] Semester läuft automatisch mit (`semester_term`): Vorschlag auf #18, von CS 1 angenommen (29.11.2026) und
+  gebaut (Branch `cs1/semester-term`, 10.12.2026)
 - [x] #52 (Weekly 2.12.2026, Branch `cs2/delete-account`): Konto löschen mit Passwort; kommende Sessions wie FR-10
   storniert; Profil, Kalender, Logins, PDFs zu Sessions (#55), erhaltene Bewertungen weg (No-Show-Meldungen bleiben ohne Text); Verlauf und
   Scores der anderen bleiben als «Deleted account»; Punkte bleiben über einen HMAC der Adresse und kommen bei neuer

@@ -175,7 +175,15 @@ export function SearchSelect({
           setQuery(e.target.value)
           keys.setActive(0)
         }}
-        onKeyDown={(e) => keys.onKeyDown(e)}
+        onKeyDown={(e) => {
+          if (keys.onKeyDown(e)) return
+          // Escape drops what was typed, also without a list, so the blur of a second Escape
+          // (escape-leaves-field.ts) does not take it (code review of the branch)
+          if (e.key === "Escape" && query !== null) {
+            e.preventDefault()
+            setQuery(null)
+          }
+        }}
         onBlur={() => {
           // Typed an exact name or abbreviation without picking: take it. Otherwise keep the old value.
           const match = query && (exact(options, query) ?? (results.length === 1 ? results[0] : undefined))
@@ -299,6 +307,10 @@ export function TagInput({
             if (e.key === "Enter" && query.trim()) {
               e.preventDefault()
               commit(query)
+            } else if (e.key === "Escape" && query) {
+              // drops what was typed, so the blur of a second Escape does not add it as a tag
+              e.preventDefault()
+              setQuery("")
             } else if (e.key === "Backspace" && !query && value.length) {
               onChange(value.slice(0, -1))
             }

@@ -1,13 +1,15 @@
 """Student profile. FR-3, FR-3a, FR-3b."""
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import CheckConstraint, ForeignKey, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, utcnow
 from app.models._columns import Json, str_enum, updated_at
+from domain import semester as hsg
 from domain.types import Gpa
+from domain.zones import ZURICH
 
 
 class Profile(Base):
@@ -25,7 +27,10 @@ class Profile(Base):
     )
     name: Mapped[str] = mapped_column(String(120))
     programme: Mapped[str] = mapped_column(String(120))  # bachelor or master programme
-    semester: Mapped[int] = mapped_column(SmallInteger)
+    # The semester as the student entered it, and the HSG semester it was right in
+    # (domain.semester); read and set it as ``semester`` below, which counts on by itself (#18).
+    semester_entered: Mapped[int] = mapped_column("semester", SmallInteger)
+    semester_term: Mapped[int] = mapped_column(SmallInteger)
     # Lists of enum values from domain/types.py, e.g. ["consulting", "law"].
     tracks: Mapped[list[str]] = mapped_column(Json, default=list)
     languages: Mapped[list[str]] = mapped_column(Json, default=list)
@@ -43,3 +48,22 @@ class Profile(Base):
     other_track: Mapped[str | None] = mapped_column(String(40), nullable=True)
     linkedin_url: Mapped[str | None] = mapped_column(String(400), nullable=True)
     updated_at: Mapped[datetime] = updated_at()
+
+    @property
+    def semester(self) -> int:
+        """The semester today: one more each February and August since it was entered (proposal
+        of CS 2 on #18). Everything that reads the profile gets this value: the API, the search
+        card and the search through repositories.to_domain_profile."""
+        return hsg.current(self.semester_entered, self.semester_term, _today())
+
+    @semester.setter
+    def semester(self, value: int) -> None:
+        """A semester entered today is right as of today's HSG semester; so a profile saved
+        again (also with a semester from a new CV) counts on from now."""
+        self.semester_entered = value
+        self.semester_term = hsg.term_of(_today())
+
+
+def _today() -> date:
+    """Today in St. Gallen, where the HSG semester changes."""
+    return utcnow().astimezone(ZURICH).date()

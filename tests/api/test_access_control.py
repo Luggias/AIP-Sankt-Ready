@@ -29,6 +29,8 @@ EXPECTED_PUBLIC = {
     ("POST", "/internal/tick"),
     ("GET", "/api/feed/{token}.ics"),  # own calendar feed: the secret in the link is the access
     ("POST", "/api/calendar/replies"),  # #66: Forward Email's webhook; DKIM is the access
+    ("GET", "/s/{source}"),  # short link of a poster: counts and redirects (app/api/links.py)
+    ("HEAD", "/s/{source}"),
     ("GET", "/{path:path}"),
     ("HEAD", "/{path:path}"),
 }

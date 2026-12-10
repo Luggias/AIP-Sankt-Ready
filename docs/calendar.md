@@ -651,7 +651,12 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
 
 1. **Brevo-SMTP-Relay für Outlook:** Ein SMTP-Schlüssel in Brevo (Konto CS 1), als Secrets `SMTP_USER`,
    `SMTP_PASSWORD` in Azure, dazu `MAIL_BACKEND=smtp`, `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`,
-   `SMTP_STARTTLS=true`. Bis dahin kommen Einladungen in Outlook nur als Anhang an.
+   `SMTP_STARTTLS=true`. Bis dahin kommen Einladungen in Outlook nur als Anhang an. **Getestet am 10.12.2026**
+   (Branch `cs1/invite-smtp`, verworfen): Über das Relay kam die Einladung mit `text/calendar; method=REQUEST` als
+   Teil der Mail an, wie Outlook sie für eine Besprechungsanfrage braucht (in Outlook nicht angesehen). Brevo
+   ersetzt aber den Textteil durch HTML mit Pixel, und Exchange nimmt die Notiz des Eintrags aus diesem HTML-Teil.
+   Gegen das Pixel in der Notiz hilft das Relay also nicht (Runbook unter NFR-5, «Pixel in der Notiz einer
+   Einladung»); vorerst nicht weiterverfolgt.
 2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail. Für
    #66 dazu: «Abgelehnt» in Outlook (HSG) nach dem Wechsel des TXT-Eintrags (Runbook). Die Tests bilden die
    Antworten von Outlook, Gmail und Apple nach. Eine echte haben wir gesehen (7.12.2026): «Abgelehnt» am iPhone

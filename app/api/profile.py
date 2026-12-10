@@ -2,7 +2,8 @@
 
 The same rules as in the registration (``ProfileIn``): full name, programme from the list,
 semester 1-20, at least one track and language. Tier counts are never accepted; the server
-derives them from the internship firms (FR-3b), as when the account was created.
+derives them from the internship firms (FR-3b), as when the account was created. The page
+sends the semester only when the student changed it (``ProfileUpdate``).
 """
 
 import logging
@@ -18,7 +19,7 @@ from app.api.slots import lock_student
 from app.auth import SESSION_COOKIE, CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import Booking, BookingStatus, Profile, Slot, User
-from app.schemas import DeleteAccountIn, MeOut, ProfileIn, ProfileOut
+from app.schemas import DeleteAccountIn, MeOut, ProfileOut, ProfileUpdate
 from app.services import accounts, rate_limit
 from app.services.mail_blocks import BrevoBlocklist, get_blocklist
 from app.services.security import verify_password
@@ -28,10 +29,19 @@ router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
 
 
 @router.put("/me/profile")
-def update_profile(body: ProfileIn, user: CurrentUser, db: DbSession) -> MeOut:
-    """Replace the whole profile with what the student confirmed on the profile page."""
-    data = ProfileOut.model_validate(body.model_dump(mode="json")).model_dump(mode="json")
+def update_profile(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> MeOut:
+    """Replace the whole profile with what the student confirmed on the profile page; the
+    semester only if they changed it, otherwise it keeps counting (ProfileUpdate)."""
     profile = db.get(Profile, user.id)
+    fields = body.model_dump(mode="json")
+    keep_semester = body.semester is None
+    if keep_semester:
+        if profile is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter your semester.")
+        fields["semester"] = profile.semester
+    data = ProfileOut.model_validate(fields).model_dump(mode="json")
+    if keep_semester:
+        del data["semester"]
     if profile is None:  # every confirmed account has one; kept safe for old test data
         profile = Profile(student_id=user.id, **data)
         db.add(profile)

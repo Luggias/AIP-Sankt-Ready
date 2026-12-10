@@ -100,7 +100,9 @@ export function validateBackground(p: ProfileDraft): ProfileErrors {
 export function useSaveProfile() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (profile: ProfileDraft) => api<Me>("/me/profile", { method: "PUT", body: JSON.stringify(profile) }),
+    // Without semester: the student left it as it was, and the server keeps counting it (review of #88 by CS 2)
+    mutationFn: (profile: ProfileDraft | Omit<ProfileDraft, "semester">) =>
+      api<Me>("/me/profile", { method: "PUT", body: JSON.stringify(profile) }),
     onSuccess: (me) => client.setQueryData(ME, me),
   })
 }
