@@ -22,7 +22,9 @@ from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
+from domain import semester as hsg
 from domain.types import Track
+from domain.zones import ZURICH
 
 ROOT = Path(__file__).resolve().parents[2]
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
@@ -565,6 +567,48 @@ def test_57_bookings_from_before_never_moved_and_a_move_keeps_when(monkeypatch):
             ).all()
             assert db.scalar(text("SELECT count(*) FROM bookings")) == 1
         assert "moved_at" not in columns
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_18_existing_profiles_count_their_semester_from_today(monkeypatch):
+    """#18: semester_term is the HSG semester of the day of the migration for the profiles from
+    before, so their semester stays as it is today and counts on from there. Down again, the
+    column is gone and the profile keeps the semester as entered."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "b6e1d4a8c2f7")
+        with in_schema.begin() as db:
+            anna = db.scalar(
+                text(
+                    "INSERT INTO users (email, password_hash) "
+                    "VALUES ('anna@student.unisg.ch', 'x') RETURNING id"
+                )
+            )
+            db.execute(
+                text(
+                    "INSERT INTO profiles (student_id, name, programme, semester, tracks, "
+                    "languages, internships_tier1, internships_tier2, internships_tier3, "
+                    "internship_firms, target_firms) VALUES (:id, 'X', 'BWL', 3, '[]', '[]', "
+                    "0, 0, 0, '[]', '[]')"
+                ),
+                {"id": anna},
+            )
+        command.upgrade(config, "e7d2a5c9f3b1")
+        today = datetime.now(UTC).astimezone(ZURICH).date()
+        with in_schema.connect() as db:
+            row = db.execute(text("SELECT semester, semester_term FROM profiles")).one()
+        assert tuple(row) == (3, hsg.term_of(today))
+        assert hsg.current(row.semester, row.semester_term, today) == 3
+
+        command.downgrade(config, "b6e1d4a8c2f7")
+        with in_schema.connect() as db:
+            assert db.scalar(text("SELECT semester FROM profiles")) == 3
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'profiles'"
+                )
+            ).all()
+        assert "semester_term" not in columns
 
 
 @contextmanager
