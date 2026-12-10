@@ -235,7 +235,13 @@ function LinkedInField({
       autoCorrect="off"
       spellCheck={false}
       placeholder="https://www.linkedin.com/in/your-name"
-      hint={ON_THE_CARD}
+      hint={
+        <>
+          {ON_THE_CARD}
+          {/* the grey rest is hidden from screen readers, so say there what Tab does (review of PR #90 by CS 1) */}
+          <span className="sr-only"> Tab completes the start of a LinkedIn link, or puts it in front of a name.</span>
+        </>
+      }
       value={value}
       error={error}
       ghost={focused && atEnd ? completion?.after || undefined : undefined}
