@@ -287,3 +287,109 @@ def test_fr29_slots_of_suspended_students_are_hidden_and_not_bookable(
     monkeypatch.setattr(rules, "suspended_students", lambda db, now: {anna_id})
     assert open_ids(ben) == []
     assert ben.post("/api/bookings", json={"slot_id": slot["id"]}).status_code == 409
+
+
+# --- Own slot in the way: shown in the search, given up in the booking (wish CS 2, 10.12.2026) -
+
+
+def found(client: TestClient, slot_id: int) -> dict:
+    """The free slot as the student's search shows it."""
+    result = client.get("/api/search?track=consulting&format=technical&languages=de").json()
+    return next(s for match in result["matches"] for s in match["slots"] if s["id"] == slot_id)
+
+
+def test_the_search_shows_an_own_open_slot_in_the_way(anna: TestClient, ben: TestClient):
+    own = publish(ben, in_days(5, 13), 90).json()
+    other = publish(anna, in_days(5, 13) + timedelta(minutes=30)).json()
+    free = publish(anna, in_days(6, 13)).json()
+    clash = found(ben, other["id"])["own_clash"]
+    assert clash["replace_slot_id"] == own["id"]
+    assert clash["booking_id"] is None
+    assert clash["start"].startswith(in_days(5, 13).isoformat()[:16])
+    assert found(ben, free["id"])["own_clash"] is None
+
+
+def test_a_slot_that_only_touches_an_own_slot_is_not_in_the_way(anna: TestClient, ben: TestClient):
+    publish(ben, in_days(5, 13)).json()  # 13:00 to 14:00
+    after = publish(anna, in_days(5, 14)).json()
+    assert found(ben, after["id"])["own_clash"] is None
+    assert ben.post("/api/bookings", json={"slot_id": after["id"]}).status_code == 201
+
+
+def test_booking_gives_up_the_own_open_slot_in_the_same_step(anna: TestClient, ben: TestClient):
+    own = publish(ben, in_days(5, 13)).json()
+    other = publish(anna, in_days(5, 13)).json()
+    response = ben.post(
+        "/api/bookings", json={"slot_id": other["id"], "replace_slot_id": own["id"]}
+    )
+    assert response.status_code == 201
+    mine = [s["id"] for s in ben.get("/api/slots/mine").json()]
+    assert own["id"] not in mine
+
+
+def test_a_session_in_the_way_links_it_and_cannot_be_given_up(
+    anna: TestClient, ben: TestClient, outbox: Outbox
+):
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.test@student.unisg.ch", name="Carla Test")
+    own = publish(ben, in_days(5, 13)).json()
+    booking = anna.post("/api/bookings", json={"slot_id": own["id"]}).json()  # Anna books Ben
+    other = publish(carla, in_days(5, 13) + timedelta(minutes=15)).json()
+    clash = found(ben, other["id"])["own_clash"]
+    assert clash["booking_id"] == booking["id"]
+    assert clash["replace_slot_id"] is None
+    response = ben.post(
+        "/api/bookings", json={"slot_id": other["id"], "replace_slot_id": own["id"]}
+    )
+    assert response.status_code == 409
+    assert "has changed" in response.json()["detail"]
+    assert own["id"] in [s["id"] for s in ben.get("/api/slots/mine").json()]
+
+
+def test_only_the_own_slot_in_the_way_can_be_given_up(anna: TestClient, ben: TestClient):
+    elsewhere = publish(ben, in_days(7, 13)).json()
+    annas = publish(anna, in_days(6, 13)).json()
+    other = publish(anna, in_days(5, 13)).json()
+    for wrong in (elsewhere["id"], annas["id"], 999_999):
+        response = ben.post(
+            "/api/bookings", json={"slot_id": other["id"], "replace_slot_id": wrong}
+        )
+        assert response.status_code == 409
+        assert "has changed" in response.json()["detail"]
+    mine = [s["id"] for s in ben.get("/api/slots/mine").json()]
+    assert elsewhere["id"] in mine
+    assert annas["id"] in [s["id"] for s in anna.get("/api/slots/mine").json()]
+
+
+def test_two_own_slots_in_the_way_are_not_given_up(anna: TestClient, ben: TestClient):
+    first = publish(ben, in_days(5, 13), 30, fmt="personal_fit").json()
+    second = publish(ben, in_days(5, 13) + timedelta(minutes=30), 30, fmt="personal_fit").json()
+    other = publish(anna, in_days(5, 13)).json()  # 13:00 to 14:00 covers both
+    assert found(ben, other["id"])["own_clash"]["replace_slot_id"] is None
+    response = ben.post(
+        "/api/bookings", json={"slot_id": other["id"], "replace_slot_id": first["id"]}
+    )
+    assert response.status_code == 409
+    assert "one of your slots" in response.json()["detail"]
+    mine = [s["id"] for s in ben.get("/api/slots/mine").json()]
+    assert {first["id"], second["id"]} <= set(mine)
+
+
+def test_a_session_booked_with_someone_else_is_shown_before_an_open_slot(
+    anna: TestClient, ben: TestClient, outbox: Outbox
+):
+    carla = TestClient(app)
+    sign_up(carla, outbox, "carla.test@student.unisg.ch", name="Carla Test")
+    carlas = publish(carla, in_days(5, 13)).json()
+    booking = ben.post("/api/bookings", json={"slot_id": carlas["id"]}).json()  # Ben books Carla
+    own = publish(ben, in_days(5, 14)).json()  # and has an open slot right after
+    other = publish(anna, in_days(5, 13) + timedelta(minutes=30)).json()  # 13:30 to 14:30
+    clash = found(ben, other["id"])["own_clash"]
+    assert clash["booking_id"] == booking["id"]
+    assert clash["replace_slot_id"] is None
+    response = ben.post(
+        "/api/bookings", json={"slot_id": other["id"], "replace_slot_id": own["id"]}
+    )
+    assert response.status_code == 409
+    assert "another session at this time" in response.json()["detail"]
+    assert own["id"] in [s["id"] for s in ben.get("/api/slots/mine").json()]

@@ -64,6 +64,15 @@ export interface FreeSlot {
   duration_minutes: number
   online: boolean
   calendar_busy: boolean // my connected calendar is busy then (next four weeks only)
+  own_clash: OwnClash | null // my own slot or session then: booking it is refused (wish CS 2)
+}
+
+/** The first of my times a free slot overlaps (FreeSlotOut.own_clash). */
+export interface OwnClash {
+  start: string
+  end: string
+  replace_slot_id: number | null // my only clash, an open slot: booking can delete it in the same step
+  booking_id: number | null // a session: its page
 }
 
 /** FR-6: a student who fits the search, with their free slots, earliest first. */
@@ -278,7 +287,12 @@ export function useDeleteSlot() {
 export function useBook() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: (slotId: number) => api<Session>("/bookings", { method: "POST", body: JSON.stringify({ slot_id: slotId }) }),
+    // replaceSlotId: my own open slot at this time, deleted together with the booking (wish CS 2)
+    mutationFn: ({ slotId, replaceSlotId }: { slotId: number; replaceSlotId?: number }) =>
+      api<Session>("/bookings", {
+        method: "POST",
+        body: JSON.stringify({ slot_id: slotId, replace_slot_id: replaceSlotId ?? null }),
+      }),
     onSettled: refresh, // also after "already booked": the list must drop that slot
   })
 }

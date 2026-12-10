@@ -23,7 +23,7 @@ from app.api.setup import (
     proposal_expires,
     proposal_out,
 )
-from app.api.slots import card, clash, lock_student, partner_out
+from app.api.slots import card, clash, lock_student, open_own_slot, partner_out
 from app.auth import CurrentUser
 from app.db import DbSession, ReleasingRoute, release, utcnow
 from app.models import (
@@ -68,6 +68,7 @@ Mailer = Annotated[EmailSender, Depends(get_email_sender)]
 
 ALREADY_BOOKED = "Someone else booked this slot a moment ago. Choose another one."
 NOT_AVAILABLE = "This slot is no longer available."
+REPLACE_GONE = "Your own slot at this time has changed. Nothing was booked; search again."
 FULL = (
     f"You can have at most {MAX_UPCOMING_BOOKINGS} upcoming bookings. Cancel one or wait until "
     "one has taken place."
@@ -109,7 +110,15 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         raise HTTPException(status.HTTP_409_CONFLICT, "This slot has already started or passed.")
     if slot.owner_id in suspended:  # FR-29: a suspended student's slots cannot be booked
         raise HTTPException(status.HTTP_409_CONFLICT, NOT_AVAILABLE)
-    problem = clash(db, user.id, slot.start, slot.start + timedelta(minutes=slot.duration_minutes))
+    end = slot.start + timedelta(minutes=slot.duration_minutes)
+    # Give up an own open slot at this time for this booking (the search offers it, with a second
+    # confirmation; wish CS 2, 10.12.2026). It is deleted only together with the booking below.
+    replaced = None
+    if body.replace_slot_id is not None:
+        replaced = open_own_slot(db, user.id, body.replace_slot_id, slot.start, end)
+        if replaced is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, REPLACE_GONE)
+    problem = clash(db, user.id, slot.start, end, except_slot=body.replace_slot_id)
     if problem:  # review of PR #5: nobody has two sessions at the same time
         raise HTTPException(status.HTTP_409_CONFLICT, problem)
     # #32: the bookings of the booker, the sessions of the two and the booked slots of the owner
@@ -119,6 +128,8 @@ def book(body: BookingIn, user: CurrentUser, db: DbSession, mailer: Mailer) -> B
         message = {"bookings": FULL, "pair": PAIR_FULL}.get(limit, NOT_AVAILABLE)
         raise HTTPException(status.HTTP_409_CONFLICT, message)
 
+    if replaced is not None:  # same commit: if the booking loses the race, the slot stays
+        replaced.deleted_at = now
     booking = Booking(slot_id=slot.id, booker_id=user.id)
     db.add(booking)
     invited = calendar.claim_entries(db, booking, (user.id, slot.owner_id))

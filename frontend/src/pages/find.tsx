@@ -13,7 +13,7 @@ import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/au
 import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import { type Criteria, FORMATS, type FreeSlot, type Match, TRACKS, useBook, useSearch } from "@/lib/slots"
-import { formatDay, formatShortDate } from "@/lib/time"
+import { formatDay, formatShortDate, formatTimeRange } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
@@ -372,7 +372,30 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: string) => void }) {
   const book = useBook()
   const navigate = useNavigate()
-  const [confirming, setConfirming] = useState(false)
+  // "confirm": the usual second click. With my own open slot in the way (wish CS 2, 10.12.2026) two
+  // more: "replace" says what happens, "delete" asks once more, since it deletes my slot.
+  const [step, setStep] = useState<"idle" | "confirm" | "replace" | "delete">("idle")
+  // The last button takes the place of "Replace my slot": a double click must not answer both.
+  const [armedAt, setArmedAt] = useState(0)
+  const clash = slot.own_clash
+  const replaceId = clash?.replace_slot_id ?? undefined
+  const clashTime = clash && formatTimeRange(clash.start, (Date.parse(clash.end) - Date.parse(clash.start)) / 60_000)
+
+  const submit = () =>
+    book.mutate(
+      { slotId: slot.id, replaceSlotId: step === "delete" ? replaceId : undefined },
+      {
+        onSuccess: (session) => {
+          toast(`Booked with ${session.partner.name.split(" ")[0]}, ${formatShortDate(session.start)}`)
+          navigate("/overview")
+        },
+        onError: (error) => {
+          onFailed(errorMessage(error))
+          setStep("idle")
+          window.scrollTo({ top: 0, behavior: "smooth" })
+        },
+      },
+    )
 
   return (
     <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -393,35 +416,82 @@ function SlotRow({ slot, onFailed }: { slot: FreeSlot; onFailed: (message: strin
             Note: your calendar shows you busy then.
           </p>
         )}
+        {clash && (
+          <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+            <CircleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              {clash.booking_id !== null ? (
+                <>
+                  You have a session then, {clashTime}.{" "}
+                  <Link to={`/sessions/${clash.booking_id}`} className="text-foreground underline underline-offset-4">
+                    Open it
+                  </Link>
+                </>
+              ) : replaceId !== undefined ? (
+                <>
+                  You have an open slot then, {clashTime}.{" "}
+                  <Link to="/slots" className="text-foreground underline underline-offset-4">
+                    Your slots
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Your own slots take this time.{" "}
+                  <Link to="/slots" className="text-foreground underline underline-offset-4">
+                    Your slots
+                  </Link>
+                </>
+              )}
+            </span>
+          </p>
+        )}
+        {step === "replace" && (
+          <p className="mt-2 text-sm">
+            To book this time, your open slot {clashTime} is deleted. Nobody has booked it yet.
+          </p>
+        )}
+        {step === "delete" && (
+          <p className="mt-2 text-sm font-medium">
+            Delete your slot {clashTime} on {formatDay(clash!.start)} and book this one?
+          </p>
+        )}
       </div>
-      {confirming ? (
-        <div className="flex gap-2 sm:justify-end">
-          <Button variant="ghost" onClick={() => setConfirming(false)} disabled={book.isPending}>
-            Back
-          </Button>
-          <Button
-            disabled={book.isPending}
-            onClick={() =>
-              book.mutate(slot.id, {
-                onSuccess: (session) => {
-                  toast(`Booked with ${session.partner.name.split(" ")[0]}, ${formatShortDate(session.start)}`)
-                  navigate("/overview")
-                },
-                onError: (error) => {
-                  onFailed(errorMessage(error))
-                  setConfirming(false)
-                  window.scrollTo({ top: 0, behavior: "smooth" })
-                },
-              })
-            }
-          >
-            {book.isPending ? "Booking…" : "Confirm booking"}
-          </Button>
-        </div>
-      ) : (
-        <Button variant="outline" className="sm:justify-self-end" onClick={() => setConfirming(true)}>
+      {step === "idle" ? (
+        <Button
+          variant="outline"
+          className="sm:justify-self-end"
+          disabled={clash !== null && replaceId === undefined}
+          onClick={() => setStep(replaceId !== undefined ? "replace" : "confirm")}
+        >
           Book
         </Button>
+      ) : (
+        <div className="flex gap-2 sm:justify-end">
+          <Button variant="ghost" onClick={() => setStep("idle")} disabled={book.isPending}>
+            Back
+          </Button>
+          {step === "replace" ? (
+            <Button
+              onClick={() => {
+                setArmedAt(Date.now())
+                setStep("delete")
+              }}
+            >
+              Replace my slot
+            </Button>
+          ) : (
+            <Button
+              variant={step === "delete" ? "destructive" : "default"}
+              disabled={book.isPending}
+              onClick={() => {
+                if (step === "delete" && Date.now() - armedAt < 600) return
+                submit()
+              }}
+            >
+              {book.isPending ? "Booking…" : step === "delete" ? "Delete my slot and book" : "Confirm booking"}
+            </Button>
+          )}
+        </div>
       )}
     </li>
   )
