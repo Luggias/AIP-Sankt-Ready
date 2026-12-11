@@ -3735,3 +3735,14 @@ Zeilen sind mit `data-slot-row` markiert (nicht jedes `li`, die Personen-Tags si
 Nochmals im Browser geprüft, wieder mit Test-Slots, die danach gelöscht wurden: Ring ganz sichtbar, Fokus nach «Show
 more» in beiden Ansichten, `tabindex` nach Tab wieder weg, Sprache dazu nimmt die Liste auf 20 zurück, Track «Law»
 zeigt «0 students with free slots».
+
+**Review von CS 2 zu #103 (Approve, zwei Punkte, beide hier umgesetzt):**
+- **Gekürzte Suche nach Zeit:** Der Text sagte nur indirekt, dass Slots fehlen können. Jetzt nennt er die Grenze:
+  «All free slots before Mon 14 Dec, 14:00. Some later ones may be missing; narrow the filters to see them all.»
+  Die Grenze ist der früheste Slot der zuletzt gezeigten Person: Der Server reiht die Personen nach ihrem frühesten
+  Slot und schickt die Slots jeder Person nach Beginn sortiert (`domain/matching.py`). Davor fehlt nichts, auch
+  wenn der Server schon bei 3000 Slots abschneidet. Nach Person bleibt der Text wie bisher. Geprüft im Browser mit
+  Test-Slots (danach gelöscht) und einer im Browser auf `truncated: true` gesetzten Antwort; das Backend blieb
+  unverändert.
+- **«Closes #101»:** Die offene Frage aus #101 (Standardansicht, Test mit 3 bis 5 Studierenden) steht jetzt als
+  eigener Punkt im Plan CS 1. Der PR sagt «Part of #101», damit das Issue offen bleibt.

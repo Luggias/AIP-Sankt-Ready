@@ -23,7 +23,7 @@ import {
   useBook,
   useSearch,
 } from "@/lib/slots"
-import { byDay, formatDay, formatShortDate, formatTimeRange } from "@/lib/time"
+import { byDay, formatDay, formatMoment, formatShortDate, formatTimeRange } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
 const GPAS: { value: Gpa | ""; label: string }[] = [
@@ -131,6 +131,10 @@ export function FindPage() {
         .sort((a, b) => Date.parse(a.start) - Date.parse(b.start) || a.slot.id - b.slot.id),
     [found],
   )
+  // A cut search still has every slot before the first one of the last student shown: the server ranks the
+  // students by their earliest slot and sends each one's slots earliest first (domain/matching.py). Later,
+  // slots of students further down may be missing (review of #103 by CS 2).
+  const completeBefore = search.data?.truncated ? found?.at(-1)?.slots[0]?.start : undefined
 
   return (
     <AppShell
@@ -189,11 +193,11 @@ export function FindPage() {
                   onChange={([next]) => setView(next)}
                 />
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {search.data?.truncated
-                    ? view === "time"
-                      ? `Showing the slots of the first ${found.length} students. Narrow the filters to see others.`
-                      : `Showing the first ${found.length} students. Narrow the filters to see others.`
-                    : view === "time" && found.length > 0
+                  {view === "time" && completeBefore
+                    ? `All free slots before ${formatMoment(completeBefore)}. Some later ones may be missing; narrow the filters to see them all.`
+                    : search.data?.truncated
+                      ? `Showing the first ${found.length} students. Narrow the filters to see others.`
+                      : view === "time" && found.length > 0
                       ? `${count(times.length, "free slot", "free slots")} from ${count(found.length, "student", "students")}`
                       : `${count(found.length, "student", "students")} with free slots`}
                   {search.isPlaceholderData && ", updating…"}

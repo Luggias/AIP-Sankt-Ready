@@ -333,8 +333,10 @@ Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
   scannen, dann muss die Zahl für den Tag 1 sein; erst danach das Bild an die Uni schicken.
 - [ ] **Book a slot nach Person oder nach Zeit** (#101, Branch `cs1/find-by-time`, CS 1, 11.12.2026): Vorschlag
   von CS 2. Oben in den Ergebnissen «By person» / «By time»; nach Zeit alle passenden Slots nach Tag, mit der Person
-  dazu. Die Wahl steht in der URL (`?view=time`), Standard bleibt «By person» wie bisher. Die Frage aus #101, vorher
-  mit 3 bis 5 Studierenden zu testen, ist offen; die Ansicht lässt sich danach leicht anpassen.
+  dazu. Die Wahl steht in der URL (`?view=time`), Standard bleibt «By person» wie bisher.
+- [ ] **Offen aus #101: Standardansicht und Test mit 3 bis 5 Studierenden** (Review CS 2 zu #103, 11.12.2026): Ob
+  «By person» oder «By time» Standard sein soll, und ob wir das vorher mit 3 bis 5 Studierenden testen. #103 baut nur
+  den Umschalter und schliesst #101 darum nicht. Den Standard zu ändern ist eine Zeile in `find.tsx` (`view`).
 - ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:
   1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
   2. #11 (BWL 2, `booking_rules`), **gemergt 29.11.2026**: von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach sollte sie die Ersatzlogik in `app/services/rules.py` ersetzen: `rules.setup_status` ruft seit dem Merge `booking_rules.setup_status` auf, die Ersatzlogik darunter läuft nicht mehr. Die Fristen kamen erst in #45 aus dem Modul statt aus einer Kopie (B4 im Protokoll). Eigen bleibt nur `REMIND_AT_LEAST` aus den Reviews von #14, im Tick (`jobs.py`) und auf der Seite des Setups (`api/setup.py`); Review von #45 durch CS 2.
