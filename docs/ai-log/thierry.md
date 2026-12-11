@@ -3683,6 +3683,70 @@ zurück bei Seite 1 waren 1 und 2 neu gezeichnet. Keine Fehler in der Konsole. E
 gezeichnete Canvas hat 300 × 150, nicht 0; darum sah es kurz aus, als wären alle 60 gezeichnet. `tsc` und
 `oxlint` ohne neue Warnungen.
 
+## 2026-12-11: Book a slot nach Person oder nach Zeit (#101, Branch `cs1/find-by-time`)
+
+**Prompt (gekürzt):** Issue #101 von CS 2 auf einem neuen Branch umsetzen: auf «Book a slot» zwischen «By person»
+und «By time» umschalten, nach Zeit alle passenden Slots nach Tag mit der Person als kleiner Karte, die Wahl in der
+URL.
+
+**Was:**
+- `frontend/src/pages/find.tsx`: über den Ergebnissen «Show: By person / By time» (`Choices` als Radio, wie die
+  Filter). Die Wahl steht als `?view=time` in der URL; ohne Angabe gilt «By person». «Reset all filters» behält die
+  Ansicht.
+- Nach Zeit (`TimeList`): alle Slots der gefundenen Personen, nach Beginn sortiert und mit `byDay` nach Tag
+  gruppiert, mit dem Tag als Überschrift. Jede Zeile ist dieselbe `SlotRow` wie nach Person, also gleich mit
+  Buchen, eigenem Slot im Weg (#83) und Kalender-Hinweis. Statt des Tags zeigt sie die Person: Avatar, Name (öffnet
+  die Karte wie überall), Studiengang. Zuerst 20 Slots, dann je 20 mehr. Der Fokus geht danach auf den ersten
+  neuen, weil der Knopf mit den letzten verschwindet.
+- Zählzeile nach Zeit: «27 free slots from 2 students». Ist die Suche gekürzt (`truncated`, 50 Personen), heisst es
+  «Showing the slots of the first 50 students». Der Server sortiert die Personen nach ihrem frühesten Slot. Bis zum
+  frühesten Slot der 50. Person ist die Liste also vollständig, danach können Slots fehlen. Auf dem Handy heisst
+  der Sprung zu den Ergebnissen «See 27 slots».
+- Backend unverändert.
+
+**Entscheide:**
+- Standard «By person», wie heute; wer die Seite kennt, sieht nichts Neues, bis er umschaltet. Offene Frage aus
+  #101, im PR genannt.
+- Der Umschalter steht oben in der Spalte der Ergebnisse, nicht über den Filtern: Er ändert nur die Darstellung,
+  nicht die Suche.
+
+**Was ich geprüft habe:** Im Browser mit 26 Test-Slots von zwei Seed-Personen (danach gelöscht): Umschalten setzt
+und entfernt `?view=time`, Neuladen behält die Wahl, 8 Tage als Überschriften, 20 Zeilen und «Show 7 more times»,
+danach 27. Mit Enter auf «Show 7 more times» steht der Fokus auf der 21. Zeile; vorher fiel er auf die Seite
+zurück, von mir gefunden und behoben. Name öffnet die Karte, «Book» zeigt «Back» und «Confirm booking» (nicht
+gebucht). Handy (375 px): «See 27 slots», Zeilen umbrechen sauber. `tsc` und `oxlint` ohne neue Warnungen. Nicht
+geprüft: eine gekürzte Suche mit mehr als 50 Personen.
+
+**Nachtrag, gleicher PR (Wunsch CS 1):** «Show N more times» nach Person verlor den Fokus genauso, wenn der Knopf
+verschwand (seit PR #8). Beide Listen nutzen jetzt `useFocusFirstNew`: Der Fokus geht auf die erste neue Zeile, die
+Zeilen sind mit `data-slot-row` markiert (nicht jedes `li`, die Personen-Tags sind auch eines).
+
+**Code-Review vor dem PR (6 Punkte, alle hier behoben):**
+- Der Fokusring am Namen war abgeschnitten, weil die Zeile mit `truncate` (overflow hidden) gekürzt wurde. Sie
+  bricht jetzt um.
+- `useFocusFirstNew` läuft nach jedem Render. Ein Klick, nach dem keine Zeile dazukommt (gleichzeitiges Neuladen),
+  verfällt damit sofort, statt später den Fokus ohne Zutun zu verschieben.
+- Die Zeile ist nur fokussierbar, bis der Fokus sie verlässt: `tabindex` geht beim `blur` wieder weg.
+- Eine neue Suche zeigt nach Zeit wieder die ersten 20 (`key` aus den Kriterien), nicht so viele wie zuvor
+  aufgeklappt.
+- Ohne Treffer heisst es auch nach Zeit «0 students with free slots» statt «0 free slots from 0 students».
+- Pro Tag eine Überschrift, aber keine eigene Region (Landmark) mehr pro Tag.
+
+Nochmals im Browser geprüft, wieder mit Test-Slots, die danach gelöscht wurden: Ring ganz sichtbar, Fokus nach «Show
+more» in beiden Ansichten, `tabindex` nach Tab wieder weg, Sprache dazu nimmt die Liste auf 20 zurück, Track «Law»
+zeigt «0 students with free slots».
+
+**Review von CS 2 zu #103 (Approve, zwei Punkte, beide hier umgesetzt):**
+- **Gekürzte Suche nach Zeit:** Der Text sagte nur indirekt, dass Slots fehlen können. Jetzt nennt er die Grenze:
+  «All free slots before Mon 14 Dec, 14:00. Some later ones may be missing; narrow the filters to see them all.»
+  Die Grenze ist der früheste Slot der zuletzt gezeigten Person: Der Server reiht die Personen nach ihrem frühesten
+  Slot und schickt die Slots jeder Person nach Beginn sortiert (`domain/matching.py`). Davor fehlt nichts, auch
+  wenn der Server schon bei 3000 Slots abschneidet. Nach Person bleibt der Text wie bisher. Geprüft im Browser mit
+  Test-Slots (danach gelöscht) und einer im Browser auf `truncated: true` gesetzten Antwort; das Backend blieb
+  unverändert.
+- **«Closes #101»:** Die offene Frage aus #101 (Standardansicht, Test mit 3 bis 5 Studierenden) steht jetzt als
+  eigener Punkt im Plan CS 1. Der PR sagt «Part of #101», damit das Issue offen bleibt.
+
 ## 2026-12-11: Prüfungen vor dem Launch: Zähl-Link und Abmelden-Link (Branch `cs1/launch-checks`)
 
 **Prompt (gekürzt):** Sind wir neben #103 bereit für den Launch? Danach: QR gescannt, Zahl prüfen; für den
