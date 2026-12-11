@@ -3682,3 +3682,24 @@ Seiten weit ausserhalb der Ansicht noch in diesem PR freigegeben werden sollen. 
 zurück bei Seite 1 waren 1 und 2 neu gezeichnet. Keine Fehler in der Konsole. Erst falsch gezählt: Eine nie
 gezeichnete Canvas hat 300 × 150, nicht 0; darum sah es kurz aus, als wären alle 60 gezeichnet. `tsc` und
 `oxlint` ohne neue Warnungen.
+
+## 2026-12-11: Prüfungen vor dem Launch: Zähl-Link und Abmelden-Link (Branch `cs1/launch-checks`)
+
+**Prompt (gekürzt):** Sind wir neben #103 bereit für den Launch? Danach: QR gescannt, Zahl prüfen; für den
+Abmelden-Link eine echte Mail an die Uni-Adresse schicken und sagen, was zu tun ist; zum Schluss im Runbook eintragen.
+
+**Was:**
+- Stand vor dem Launch: kein offener PR ausser #103, alle offenen Issues (#91–#102) Erweiterungen, `/api/health` und
+  `/api/health/db` auf Production 200, Deploy von #89 nach grüner CI.
+- **Zähl-Link:** mit dem Befehl aus dem Runbook nur lesend in Production gelesen: `screen 2026-12-11 1` nach dem
+  Scan von CS 1. `az containerapp exec` brach ohne Terminal mit `termios.error` ab; mit `script -q /dev/null`
+  davor ging es. Im Runbook nachgetragen.
+- **Abmelden-Link:** Zuerst nur lesend geprüft, dass es ein Konto mit der HSG-Adresse gibt und es nicht gesperrt
+  ist (nur Anzahlen). Dann über `POST /api/auth/password-reset` eine Mail der App an diese Adresse ausgelöst. CS 1
+  hat sich abgemeldet, die Meldung in der Übersicht gesehen und mit «Receive e-mails again» freigegeben. Danach
+  `mail_blocked_at` leer, die Sperrliste von Brevo mit 0 Einträgen (nur `count` gelesen), und eine zweite Mail kam
+  an.
+- Runbook und Plan: beide Punkte als geprüft eingetragen.
+
+**Offen vor dem Launch:** Call über 30 Minuten (Case Study und Technical dauern bis 120 Minuten). Nach dem Launch:
+Bedrock-Schlüssel läuft am 31.12. ab (CS 2), Zoom-Rezertifizierung unter dem DPF ab 19.12. prüfen.
