@@ -3697,5 +3697,6 @@ zurück, von mir gefunden und behoben. Name öffnet die Karte, «Book» zeigt «
 gebucht). Handy (375 px): «See 27 slots», Zeilen umbrechen sauber. `tsc` und `oxlint` ohne neue Warnungen. Nicht
 geprüft: eine gekürzte Suche mit mehr als 50 Personen.
 
-**Nebenbei gesehen, nicht geändert:** «Show N more times» nach Person verliert den Fokus genauso, wenn der Knopf
-verschwindet (seit PR #8). Gehört nicht zu #101.
+**Nachtrag, gleicher PR (Wunsch CS 1):** «Show N more times» nach Person verlor den Fokus genauso, wenn der Knopf
+verschwand (seit PR #8). Beide Listen nutzen jetzt `useFocusFirstNew`: Der Fokus geht auf die erste neue Zeile, die
+Zeilen sind mit `data-slot-row` markiert (nicht jedes `li`, die Personen-Tags sind auch eines).

@@ -393,10 +393,29 @@ function SemesterField({ value, onChange }: { value?: number; onChange: (value: 
   )
 }
 
+/**
+ * After "Show more" the focus goes to the first row that came in: the button goes away with the last ones,
+ * and the focus would fall back to the top of the page (keyboard; by person since PR #8, found with #101).
+ */
+function useFocusFirstNew<T extends HTMLElement>(shown: number) {
+  const list = useRef<T>(null)
+  const firstNew = useRef<number | null>(null)
+  useEffect(() => {
+    const index = firstNew.current
+    firstNew.current = null
+    const row = index === null ? undefined : list.current?.querySelectorAll<HTMLElement>("[data-slot-row]")[index]
+    if (!row) return
+    row.tabIndex = -1
+    row.focus()
+  }, [shown])
+  return { list, showFrom: (index: number) => (firstNew.current = index) }
+}
+
 function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: string) => void }) {
   const [all, setAll] = useState(false)
   const shown = all ? match.slots : match.slots.slice(0, SHOWN_SLOTS)
   const hidden = match.slots.length - shown.length
+  const { list, showFrom } = useFocusFirstNew<HTMLUListElement>(shown.length)
 
   return (
     <li className="grid gap-4 py-6">
@@ -407,7 +426,7 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
           <PersonSummary person={match.person} />
         </div>
       </div>
-      <ul className="grid gap-2" aria-label={`Free slots of ${match.person.name}`}>
+      <ul ref={list} className="grid gap-2" aria-label={`Free slots of ${match.person.name}`}>
         {shown.map((slot) => (
           <SlotRow key={slot.id} slot={slot} onFailed={onFailed} />
         ))}
@@ -416,7 +435,10 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
         <button
           type="button"
           className="justify-self-start text-sm underline underline-offset-4"
-          onClick={() => setAll(true)}
+          onClick={() => {
+            showFrom(shown.length)
+            setAll(true)
+          }}
         >
           {hidden === 1 ? "Show 1 more time" : `Show ${hidden} more times`}
         </button>
@@ -427,21 +449,12 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 
 /**
  * #101, by time: every free slot by day, the earliest first, each with the person whose slot it is (the name
- * opens their card, as by person). The first 20, then 20 more at a time; the focus goes to the first new one,
- * as the button goes away with the last ones.
+ * opens their card, as by person). The first 20, then 20 more at a time.
  */
 function TimeList({ times, faded, onFailed }: { times: Time[]; faded: boolean; onFailed: (message: string) => void }) {
   const [shown, setShown] = useState(SHOWN_TIMES)
   const hidden = times.length - Math.min(shown, times.length)
-  const list = useRef<HTMLDivElement>(null)
-  const firstNew = useRef<number | null>(null)
-  useEffect(() => {
-    const row = firstNew.current === null ? undefined : list.current?.querySelectorAll("li")[firstNew.current]
-    firstNew.current = null
-    if (!row) return
-    row.tabIndex = -1
-    row.focus()
-  }, [shown])
+  const { list, showFrom } = useFocusFirstNew<HTMLDivElement>(shown)
   return (
     <div ref={list} className={`grid gap-8 transition-opacity ${faded ? "opacity-60" : ""}`}>
       {byDay(times.slice(0, shown)).map((day) => (
@@ -461,7 +474,7 @@ function TimeList({ times, faded, onFailed }: { times: Time[]; faded: boolean; o
           type="button"
           className="justify-self-start text-sm underline underline-offset-4"
           onClick={() => {
-            firstNew.current = shown
+            showFrom(shown)
             setShown(shown + SHOWN_TIMES)
           }}
         >
@@ -520,7 +533,7 @@ function SlotRow({
     )
 
   return (
-    <li className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
+    <li data-slot-row className="grid gap-3 rounded-2xl border px-4 py-3 sm:grid-cols-[1fr_auto] sm:items-center">
       <div className="min-w-0">
         {!person && <p className="text-sm text-muted-foreground">{formatDay(slot.start)}</p>}
         <SessionTime
