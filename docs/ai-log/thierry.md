@@ -3662,3 +3662,23 @@ on this website». Seit #87 zählt die Website aber die Aufrufe der Links auf Po
 (Abschnitt 2, «Technical data»). Der Satz nennt das jetzt: «The links on our posters and screens are only counted
 per day, without a cookie (section 2, “Technical data”).» Erst beim Zusammenführen sichtbar, weil #86 und #87
 getrennt gereviewt wurden.
+
+## 2026-12-11: PDF-Vorschau gibt Seiten weit ausserhalb wieder frei (in #89 von CS 2, Branch `cs2/pdf-preview`)
+
+**Prompt (gekürzt):** Re-Review zu #89. CS 2 hatte die Canvas beim Aufräumen auf 0 × 0 gesetzt und gefragt, ob
+Seiten weit ausserhalb der Ansicht noch in diesem PR freigegeben werden sollen. Entscheid CS 1: ja, gleich hier.
+
+**Was:**
+- `frontend/src/components/pdf-preview.tsx`, `Page`: zwei IntersectionObserver statt einem. Einer setzt `near` ab
+  einem Bildschirm vor der Ansicht, wie bisher; der andere setzt es ab drei Bildschirmen Abstand wieder auf
+  `false`. Dann räumt der Effekt der Seite auf und setzt ihre Canvas auf 0 × 0 (aus `cd4c81f` von CS 2).
+  Dazwischen bleibt eine Seite, wie sie ist, also zeichnet kurzes Hin- und Herscrollen nichts neu.
+- Grund: Auf dem iPad ist der Dialog bis 896 px breit, bei doppelter Dichte rund 16 MB pro Seite. Safari begrenzt
+  den Speicher aller Canvases einer Seite; zwei, drei Dutzend Seiten in einer Vorschau könnten dort schon reichen.
+  Gerechnet, nicht auf einem iPad nachgestellt.
+
+**Was ich geprüft habe:** Lokal mit einem PDF von 60 Seiten in einer Testbuchung (danach gelöscht). Bei Seite 10,
+20, 30 und 45 waren jeweils drei Seiten gezeichnet (die eigene und die Nachbarn), die überscrollten auf 0 × 0;
+zurück bei Seite 1 waren 1 und 2 neu gezeichnet. Keine Fehler in der Konsole. Erst falsch gezählt: Eine nie
+gezeichnete Canvas hat 300 × 150, nicht 0; darum sah es kurz aus, als wären alle 60 gezeichnet. `tsc` und
+`oxlint` ohne neue Warnungen.
