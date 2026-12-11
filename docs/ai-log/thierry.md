@@ -3700,3 +3700,18 @@ geprüft: eine gekürzte Suche mit mehr als 50 Personen.
 **Nachtrag, gleicher PR (Wunsch CS 1):** «Show N more times» nach Person verlor den Fokus genauso, wenn der Knopf
 verschwand (seit PR #8). Beide Listen nutzen jetzt `useFocusFirstNew`: Der Fokus geht auf die erste neue Zeile, die
 Zeilen sind mit `data-slot-row` markiert (nicht jedes `li`, die Personen-Tags sind auch eines).
+
+**Code-Review vor dem PR (6 Punkte, alle hier behoben):**
+- Der Fokusring am Namen war abgeschnitten, weil die Zeile mit `truncate` (overflow hidden) gekürzt wurde. Sie
+  bricht jetzt um.
+- `useFocusFirstNew` läuft nach jedem Render. Ein Klick, nach dem keine Zeile dazukommt (gleichzeitiges Neuladen),
+  verfällt damit sofort, statt später den Fokus ohne Zutun zu verschieben.
+- Die Zeile ist nur fokussierbar, bis der Fokus sie verlässt: `tabindex` geht beim `blur` wieder weg.
+- Eine neue Suche zeigt nach Zeit wieder die ersten 20 (`key` aus den Kriterien), nicht so viele wie zuvor
+  aufgeklappt.
+- Ohne Treffer heisst es auch nach Zeit «0 students with free slots» statt «0 free slots from 0 students».
+- Pro Tag eine Überschrift, aber keine eigene Region (Landmark) mehr pro Tag.
+
+Nochmals im Browser geprüft, wieder mit Test-Slots, die danach gelöscht wurden: Ring ganz sichtbar, Fokus nach «Show
+more» in beiden Ansichten, `tabindex` nach Tab wieder weg, Sprache dazu nimmt die Liste auf 20 zurück, Track «Law»
+zeigt «0 students with free slots».

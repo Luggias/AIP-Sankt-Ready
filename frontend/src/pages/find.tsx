@@ -189,12 +189,12 @@ export function FindPage() {
                   onChange={([next]) => setView(next)}
                 />
                 <p aria-live="polite" className="text-sm text-muted-foreground">
-                  {view === "time"
-                    ? search.data?.truncated
+                  {search.data?.truncated
+                    ? view === "time"
                       ? `Showing the slots of the first ${found.length} students. Narrow the filters to see others.`
-                      : `${count(times.length, "free slot", "free slots")} from ${count(found.length, "student", "students")}`
-                    : search.data?.truncated
-                      ? `Showing the first ${found.length} students. Narrow the filters to see others.`
+                      : `Showing the first ${found.length} students. Narrow the filters to see others.`
+                    : view === "time" && found.length > 0
+                      ? `${count(times.length, "free slot", "free slots")} from ${count(found.length, "student", "students")}`
                       : `${count(found.length, "student", "students")} with free slots`}
                   {search.isPlaceholderData && ", updating…"}
                 </p>
@@ -211,7 +211,13 @@ export function FindPage() {
                     </span>
                   </EmptyState>
                 ) : view === "time" ? (
-                  <TimeList times={times} faded={search.isPlaceholderData} onFailed={setNotice} />
+                  // a new search starts again with the first 20 (review of #101)
+                  <TimeList
+                    key={JSON.stringify(criteria)}
+                    times={times}
+                    faded={search.isPlaceholderData}
+                    onFailed={setNotice}
+                  />
                 ) : (
                   <ul className={`divide-y border-y transition-opacity ${search.isPlaceholderData ? "opacity-60" : ""}`}>
                     {found.map((match) => (
@@ -396,18 +402,22 @@ function SemesterField({ value, onChange }: { value?: number; onChange: (value: 
 /**
  * After "Show more" the focus goes to the first row that came in: the button goes away with the last ones,
  * and the focus would fall back to the top of the page (keyboard; by person since PR #8, found with #101).
+ * The effect runs after every render, so the click is used up by the next one even if no row came in; the
+ * row is focusable only until the focus leaves it (review of #101).
  */
-function useFocusFirstNew<T extends HTMLElement>(shown: number) {
+function useFocusFirstNew<T extends HTMLElement>() {
   const list = useRef<T>(null)
   const firstNew = useRef<number | null>(null)
   useEffect(() => {
     const index = firstNew.current
+    if (index === null) return
     firstNew.current = null
-    const row = index === null ? undefined : list.current?.querySelectorAll<HTMLElement>("[data-slot-row]")[index]
+    const row = list.current?.querySelectorAll<HTMLElement>("[data-slot-row]")[index]
     if (!row) return
     row.tabIndex = -1
+    row.addEventListener("blur", () => row.removeAttribute("tabindex"), { once: true })
     row.focus()
-  }, [shown])
+  })
   return { list, showFrom: (index: number) => (firstNew.current = index) }
 }
 
@@ -415,7 +425,7 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
   const [all, setAll] = useState(false)
   const shown = all ? match.slots : match.slots.slice(0, SHOWN_SLOTS)
   const hidden = match.slots.length - shown.length
-  const { list, showFrom } = useFocusFirstNew<HTMLUListElement>(shown.length)
+  const { list, showFrom } = useFocusFirstNew<HTMLUListElement>()
 
   return (
     <li className="grid gap-4 py-6">
@@ -454,20 +464,19 @@ function MatchItem({ match, onFailed }: { match: Match; onFailed: (message: stri
 function TimeList({ times, faded, onFailed }: { times: Time[]; faded: boolean; onFailed: (message: string) => void }) {
   const [shown, setShown] = useState(SHOWN_TIMES)
   const hidden = times.length - Math.min(shown, times.length)
-  const { list, showFrom } = useFocusFirstNew<HTMLDivElement>(shown)
+  const { list, showFrom } = useFocusFirstNew<HTMLDivElement>()
   return (
     <div ref={list} className={`grid gap-8 transition-opacity ${faded ? "opacity-60" : ""}`}>
       {byDay(times.slice(0, shown)).map((day) => (
-        <section key={day.day} aria-labelledby={`day-${day.items[0].slot.id}`} className="grid gap-3">
-          <h3 id={`day-${day.items[0].slot.id}`} className="font-medium">
-            {day.day}
-          </h3>
+        // a heading per day, not a landmark per day (review of #101)
+        <div key={day.day} className="grid gap-3">
+          <h3 className="font-medium">{day.day}</h3>
           <ul className="grid gap-2">
             {day.items.map(({ slot, person }) => (
               <SlotRow key={slot.id} slot={slot} person={person} onFailed={onFailed} />
             ))}
           </ul>
-        </section>
+        </div>
       ))}
       {hidden > 0 && (
         <button
@@ -547,7 +556,8 @@ function SlotRow({
         {person && (
           <div className="mt-2 flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
             <Avatar name={person.name} />
-            <p className="min-w-0 truncate">
+            {/* wraps instead of truncating: overflow would cut off the name's focus ring (review of #101) */}
+            <p className="min-w-0">
               <PartnerName person={person} />, {person.programme}
             </p>
           </div>
