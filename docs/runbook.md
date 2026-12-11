@@ -119,9 +119,12 @@ Stand: 7.12.2026 · Verantwortlich: CS 1 (Thierry) · Entscheide: ADR-0001 (Stac
       could not be reached»), und die Meldung bleibt.
     - **Von Hand:** Settings → Transactional emails → Blocked or Unsubscribed contacts, oder dieselbe API. Wieder
       freigeben nur, wenn die Person es will; die Meldung in der App verschwindet mit dem nächsten Tick.
-    - **Nach dem Deploy prüfen (offen):** mit einer eigenen Adresse in einer Mail der App «Abmelden» klicken; nach
-      höchstens 10 Minuten steht die Meldung in der Übersicht. «Receive e-mails again» drücken, danach ist die
-      Adresse nicht mehr auf der Liste und eine neue Mail kommt an. Die App lässt `startDate` und `endDate` weg,
+    - **Nach dem Deploy geprüft (CS 1, 11.12.2026):** In einer Mail der App («Forgot password») an die eigene
+      HSG-Adresse «Abmelden» geklickt; danach stand die Meldung in der Übersicht. Nach «Receive e-mails again» war
+      `users.mail_blocked_at` des Kontos leer, die Sperrliste von Brevo hatte 0 Einträge, und eine neue Mail kam an.
+      Wiederholen mit denselben Schritten; die Meldung kommt nach höchstens 10 Minuten. Outlook zeigt «Abmelden»
+      nicht bei jeder Mail und nie im Junk-Ordner; dann den `https`-Link aus dem Header `List-Unsubscribe`
+      (Nachrichtendetails) im Browser öffnen, er wirkt gleich. Die App lässt `startDate` und `endDate` weg,
       und die Referenz von Brevo nennt dafür keinen Standard-Zeitraum: Zeigt die API später weniger Adressen als die
       Liste im Konto, braucht es beide (ab 2026-11-22, dem Tag des Kontos). Die Referenz sagt auch nicht, ob `count`
       die ganze Liste zählt oder nur die Seite: Bei mehr als 100 Adressen und `count` pro Seite bricht jeder Tick
@@ -343,6 +346,9 @@ lesend:
 ```bash
 az containerapp exec -g rg-sanktready -n ca-sanktready --command "python -c \"from sqlalchemy import text; from app.db import engine; [print(*r) for r in engine.connect().execute(text('select source, day, n from link_visits order by day'))]\""
 ```
+`az containerapp exec` braucht ein Terminal. Ohne eines (aus einem Skript oder einem Agenten) bricht es mit
+`termios.error` ab; dann `script -q /dev/null az containerapp exec … < /dev/null` davorsetzen. Geprüft nach dem
+Deploy (CS 1, 11.12.2026): nach einem Scan stand `screen 2026-12-11 1`.
 
 **Zurück auf die vorherige Version (Rollback):**
 ```bash
@@ -555,7 +561,10 @@ Zoom Communications, Inc. in San Jose (USA).
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
   ein Token bei `POST /api/bookings/<id>/call-token` (`app/api/call.py`). Nur die zwei Teilnehmenden einer
   aktiven Buchung, nicht gesperrt (FR-28), Besitzerin des Slots als Host.
-- Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen.
+- Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen. Ein laufender Call hält
+  über den Ablauf hinaus: geprüft am 11.12.2026 auf `sanktready.ch`, 36 Minuten mit zwei Personen, das Token seit
+  6 Minuten abgelaufen (ADR-0006). Wer nach dem Ablauf die Seite neu lädt, holt ein neues Token, solange das
+  Fenster des Calls offen ist.
 - Die Call-Seite ist eine eigene HTML-Seite: Das UI Toolkit von Zoom bringt sein eigenes React 18 und
   globale Styles mit. Seine Programmdateien lädt es vom CDN von Zoom (`source.zoom.us`).
 

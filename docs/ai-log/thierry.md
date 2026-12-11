@@ -3746,3 +3746,33 @@ zeigt «0 students with free slots».
   unverändert.
 - **«Closes #101»:** Die offene Frage aus #101 (Standardansicht, Test mit 3 bis 5 Studierenden) steht jetzt als
   eigener Punkt im Plan CS 1. Der PR sagt «Part of #101», damit das Issue offen bleibt.
+
+## 2026-12-11: Prüfungen vor dem Launch: Zähl-Link, Abmelden-Link, Call über 30 Minuten (Branch `cs1/launch-checks`)
+
+**Prompt (gekürzt):** Sind wir neben #103 bereit für den Launch? Danach: QR gescannt, Zahl prüfen; für den
+Abmelden-Link eine echte Mail an die Uni-Adresse schicken und sagen, was zu tun ist; im Runbook eintragen. Zuletzt:
+«Mach den call-test hier».
+
+**Was:**
+- Stand vor dem Launch: kein offener PR ausser #103, alle offenen Issues (#91–#102) Erweiterungen, `/api/health` und
+  `/api/health/db` auf Production 200, Deploy von #89 nach grüner CI.
+- **Zähl-Link:** mit dem Befehl aus dem Runbook nur lesend in Production gelesen: `screen 2026-12-11 1` nach dem
+  Scan von CS 1. `az containerapp exec` brach ohne Terminal mit `termios.error` ab; mit `script -q /dev/null`
+  davor ging es. Im Runbook nachgetragen.
+- **Abmelden-Link:** Zuerst nur lesend geprüft, dass es ein Konto mit der HSG-Adresse gibt und es nicht gesperrt
+  ist (nur Anzahlen). Dann über `POST /api/auth/password-reset` eine Mail der App an diese Adresse ausgelöst. CS 1
+  hat sich abgemeldet, die Meldung in der Übersicht gesehen und mit «Receive e-mails again» freigegeben. Danach
+  `mail_blocked_at` leer, die Sperrliste von Brevo mit 0 Einträgen (nur `count` gelesen), und eine zweite Mail kam
+  an.
+- Runbook und Plan: beide Punkte als geprüft eingetragen.
+
+- **Call über 30 Minuten** (Case Study und Technical dauern bis 120 Minuten): Session 24 auf `sanktready.ch` mit zwei
+  Personen (Thierry und Karla), eine Seite davon im Browser-Pane von Claude Code. Claude hat die Call-Seite dort
+  um 08:30, 08:45, 08:57 und 09:02 gelesen (Teilnehmende, Art und Zeit des Ladens, Konsole). Das erste Token kam um
+  08:18; um 08:26 lud die Seite neu, nachdem das Netz kurz weg war (`ERR_INTERNET_DISCONNECTED`), und holte ein
+  neues. Von da an lief sie ohne Neuladen. Das Token lief um 08:56:05 ab, um 09:02:13 waren beide noch drin, ohne
+  neue Meldung in der Konsole. Im Pane gab es keine Kamera und kein Mikrofon: geprüft ist die Verbindung, nicht Bild
+  und Ton. ADR-0006, Runbook und Plan nachgeführt.
+
+**Nach dem Launch:** Bedrock-Schlüssel läuft am 31.12. ab (CS 2), Zoom-Rezertifizierung unter dem DPF ab 19.12.
+prüfen.

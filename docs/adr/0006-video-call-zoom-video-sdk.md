@@ -368,9 +368,11 @@ Buchung, wie das Annehmen einer Verschiebung (sonst Deadlock auf Postgres, Threa
    Änderung an unseren Headern. Bild und Ton ohne Isolation hat CS 1 mit zwei Fenstern geprüft.
 5. **Report:** von CS 1 freigegeben; der Text unten kommt in den Report.
 6. **Von Hand geprüft (CS 1, 28.11.2026):** zwei Personen im selben Call, Wiederverbinden nach Verlassen und
-   nach einem Netzunterbruch. **Noch offen:** ein Call länger als 30 Minuten (das Token läuft dann ab; Zoom
-   prüft es laut Doku nur beim Beitritt) und ein Test auf der echten Domain nach dem Deploy. Die Zoom-Keys sind
-   in Azure gesetzt.
+   nach einem Netzunterbruch. Die Zoom-Keys sind in Azure gesetzt. **Call über 30 Minuten auf `sanktready.ch`
+   geprüft (CS 1, 11.12.2026):** zwei Personen in Session 24, die Seite ohne Neuladen von 08:26 bis 09:02; das
+   Token lief um 08:56 ab, beide blieben verbunden, ohne neue Meldung in der Konsole. Zoom prüft das Token also
+   wie dokumentiert nur beim Beitritt. Eine Seite war das Browser-Pane von Claude Code ohne Kamera und Mikrofon:
+   geprüft ist die Verbindung, nicht Bild und Ton über die ganze Zeit.
 
 ### Punkt 1: NFR-5
 
