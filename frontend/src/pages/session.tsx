@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarX2 } from "lucide-react"
+import { ArrowLeft, CalendarX2, CircleStop, PhoneOff } from "lucide-react"
 import { type FormEvent, useEffect, useId, useState } from "react"
 import { Link, useParams } from "react-router"
 
@@ -892,12 +892,14 @@ function ChangeSession({ setup }: { setup: Setup }) {
  * #54: either of the two ends the session for both, from its start until its planned end. The call
  * then closes for both, and the page goes on to the rating. A pop-up asks first.
  */
-function EndSession({ setup }: { setup: Setup }) {
+function EndSession({ setup, onDark = false }: { setup: Setup; onDark?: boolean }) {
   const now = useNow()
   const end = useEndSession(setup.booking_id)
   const [open, setOpen] = useState(false)
   const start = Date.parse(setup.start)
   if (setup.ended_at || now < start || now >= start + setup.duration_minutes * 60_000) return null
+  // online with our call, while it is open: in the banner at the top, next to the call (decision Lukas, 10.12.2026)
+  if (!onDark && callOpen(setup, now)) return null
   // A12: ended before then, neither can report a no-show; in the video call the one who stayed
   // still can, if only they joined it (ratings.ENDED_EARLY, re-review of #62 by CS 2)
   const early = now < start + NO_SHOW_DELAY_MS
@@ -912,7 +914,17 @@ function EndSession({ setup }: { setup: Setup }) {
   return (
     <AlertDialog open={open} onOpenChange={change}>
       <AlertDialogTrigger asChild>
-        <Button variant="outline" size="sm" className="mt-3 justify-self-start">
+        {/* red, as it ends something for good; tinted, not filled, so "Join the call" stays the main button */}
+        <Button
+          variant="destructive"
+          size={onDark ? "lg" : "sm"}
+          className={
+            onDark
+              ? "h-12 bg-red-400/20 px-5 text-red-100 hover:bg-red-400/30 focus-visible:ring-red-200/50"
+              : "mt-3 justify-self-start"
+          }
+        >
+          {setup.video_call ? <PhoneOff aria-hidden /> : <CircleStop aria-hidden />}
           End session for both
         </Button>
       </AlertDialogTrigger>
@@ -933,7 +945,7 @@ function EndSession({ setup }: { setup: Setup }) {
               Keep going
             </Button>
           </AlertDialogCancel>
-          <Button disabled={end.isPending} onClick={() => end.mutate()}>
+          <Button variant="destructive" disabled={end.isPending} onClick={() => end.mutate()}>
             {end.isPending ? "Ending…" : "Yes, end it"}
           </Button>
         </div>
@@ -980,6 +992,17 @@ function Summary({ setup }: { setup: Setup }) {
   )
 }
 
+/** Our video call of an online session is open: the banner at the top, with "End session for both" in it. */
+function callOpen(setup: Setup, now: number): boolean {
+  return (
+    setup.online &&
+    setup.video_call &&
+    !setup.ended_at &&
+    setup.call_available &&
+    callPhase(setup.call_opens_at, setup.call_closes_at, now) === "open"
+  )
+}
+
 /**
  * ADR-0006: the video call opens 15 minutes before the start (#76) and closes 30 minutes after the planned
  * end; the server checks the same times. While it is open, the join panel comes first on the page.
@@ -988,8 +1011,12 @@ function Summary({ setup }: { setup: Setup }) {
  */
 function OpenCall({ setup }: { setup: Setup }) {
   const now = useNow()
-  if (!setup.call_available || callPhase(setup.call_opens_at, setup.call_closes_at, now) !== "open") return null
-  return <JoinCallPanel bookingId={setup.booking_id} partner={firstName(setup.partner.name)} />
+  if (!callOpen(setup, now)) return null
+  return (
+    <JoinCallPanel bookingId={setup.booking_id} partner={firstName(setup.partner.name)}>
+      <EndSession setup={setup} onDark />
+    </JoinCallPanel>
+  )
 }
 
 /** Before and after the call: when it opens, or that it ended (the panel above while it is open). */

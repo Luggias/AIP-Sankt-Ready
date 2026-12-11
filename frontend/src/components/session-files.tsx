@@ -1,12 +1,13 @@
-import { FileText, Trash2 } from "lucide-react"
+import { Eye, FileText, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useLocation } from "react-router"
 
 import { FileDrop } from "@/components/file-drop"
 import { FormError } from "@/components/form"
+import { PdfPreview } from "@/components/pdf-preview"
 import { Button } from "@/components/ui/button"
 import { errorMessage } from "@/lib/auth"
-import { fileUrl, formatSize, useDeleteFile, useSessionFiles, useUploadFile } from "@/lib/session-files"
+import { formatSize, useDeleteFile, useSessionFiles, useUploadFile } from "@/lib/session-files"
 
 /**
  * #55 (weekly of 2.12.2026): PDFs for the preparation, e.g. a case or a CV. A section of its own, not
@@ -19,6 +20,13 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
   const upload = useUploadFile(bookingId)
   const remove = useDeleteFile(bookingId)
   const [localError, setLocalError] = useState<string | null>(null)
+  // the file stays while the preview closes (its fade-out); `previewOpen` opens and closes it
+  const [preview, setPreview] = useState<{ id: number; name: string } | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  function show(file: { id: number; name: string }) {
+    setPreview(file)
+    setPreviewOpen(true)
+  }
   const data = query.data
   // From the overview's «2 files from Ben» (#files): the page loads first, so the browser cannot jump there itself.
   const { hash } = useLocation()
@@ -73,17 +81,22 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
             <li key={f.id} className="flex items-center gap-3 px-4 py-3">
               <FileText aria-hidden className="size-5 shrink-0 text-muted-foreground" />
               <div className="grid min-w-0 flex-1">
-                <a
-                  href={fileUrl(bookingId, f.id)}
-                  download={f.name}
-                  className="truncate text-sm font-medium underline-offset-4 hover:underline"
+                {/* the name opens the preview; the download is in its header */}
+                <button
+                  type="button"
+                  onClick={() => show(f)}
+                  className="truncate text-left text-sm font-medium underline-offset-4 hover:underline"
                 >
                   {f.name}
-                </a>
+                </button>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {formatSize(f.size)}, {f.mine ? "from you" : `from ${partner}`}
                 </span>
               </div>
+              <Button variant="outline" size="sm" onClick={() => show(f)} aria-label={`Open ${f.name}`}>
+                <Eye aria-hidden />
+                <span className="max-sm:sr-only">Open</span>
+              </Button>
               {f.mine && (
                 <Button
                   variant="destructive"
@@ -96,7 +109,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
                   aria-label={`Delete ${f.name}`}
                 >
                   <Trash2 aria-hidden />
-                  Delete
+                  <span className="max-sm:sr-only">Delete</span>
                 </Button>
               )}
             </li>
@@ -123,6 +136,7 @@ export function SessionFiles({ bookingId, partner }: { bookingId: number; partne
         <p className="text-sm text-muted-foreground">No files. Files are deleted 7 days after the session.</p>
       )}
       <FormError>{error}</FormError>
+      <PdfPreview bookingId={bookingId} file={preview} open={previewOpen} onClose={() => setPreviewOpen(false)} />
     </section>
   )
 }

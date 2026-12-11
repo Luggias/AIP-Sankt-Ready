@@ -67,6 +67,8 @@ def test_55_both_students_see_and_download_the_files(pair, db: Session):
     assert download.headers["x-content-type-options"] == "nosniff"
     assert download.headers["content-security-policy"] == "sandbox"
     assert "no-store" in download.headers["cache-control"]
+    # the preview in the page reads these bytes with fetch (pdf.js), it never frames the route
+    assert download.headers["x-frame-options"] == "DENY"
     row = db.scalar(select(m.SessionFile))
     assert row.sha256 == hashlib.sha256(PDF).hexdigest()
 
@@ -220,14 +222,16 @@ def test_55_a_cancellation_deletes_the_files_at_once(pair, db: Session):
 def test_55_the_tick_deletes_files_7_days_after_the_session(pair, db: Session):
     anna, ben, *_ = pair
     booking = session(db, anna, ben, timedelta(minutes=30))
-    upload(ben, booking)
+    file_id = upload(ben, booking).json()["files"][0]["id"]
     slot = db.get(m.Slot, db.get(m.Booking, booking).slot_id)
     end = slot.start + timedelta(minutes=slot.duration_minutes)
 
     assert rules.delete_old(db, end + rules.KEEP - timedelta(minutes=1)) == {"session_files": 0}
-    assert anna.get(f"/api/bookings/{booking}/files").json()["files"] != []
+    assert anna.get(f"/api/bookings/{booking}/files/{file_id}").status_code == 200
     assert rules.delete_old(db, end + rules.KEEP) == {"session_files": 1}
     assert stored(db) == 0
+    # the preview and the download of a page left open answer 404, not the old bytes
+    assert anna.get(f"/api/bookings/{booking}/files/{file_id}").status_code == 404
 
 
 def test_55_the_tick_also_takes_files_a_cancellation_left(pair, db: Session):
