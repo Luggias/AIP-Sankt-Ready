@@ -561,7 +561,10 @@ Zoom Communications, Inc. in San Jose (USA).
 - Ab 15 Minuten vor Beginn (#76) bis 30 Minuten nach dem geplanten Ende holt die Seite `/call.html?session=<id>`
   ein Token bei `POST /api/bookings/<id>/call-token` (`app/api/call.py`). Nur die zwei Teilnehmenden einer
   aktiven Buchung, nicht gesperrt (FR-28), Besitzerin des Slots als Host.
-- Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen.
+- Das Token gilt 30 Minuten (das Minimum bei Zoom) und lässt sich nicht zurückziehen. Ein laufender Call hält
+  über den Ablauf hinaus: geprüft am 11.12.2026 auf `sanktready.ch`, 36 Minuten mit zwei Personen, das Token seit
+  6 Minuten abgelaufen (ADR-0006). Wer nach dem Ablauf die Seite neu lädt, holt ein neues Token, solange das
+  Fenster des Calls offen ist.
 - Die Call-Seite ist eine eigene HTML-Seite: Das UI Toolkit von Zoom bringt sein eigenes React 18 und
   globale Styles mit. Seine Programmdateien lädt es vom CDN von Zoom (`source.zoom.us`).
 
