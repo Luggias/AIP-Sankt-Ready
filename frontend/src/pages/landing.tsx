@@ -60,8 +60,9 @@ export function LandingPage() {
         <section className="relative mx-2 overflow-hidden rounded-[2rem] bg-[#cfc8e6] sm:mx-4">
           {/* On phones the panorama covers only the lower half, so the Säntis sits below the text. */}
           <Alpstein className="absolute inset-x-0 bottom-0 h-[52%] w-full [mask-image:linear-gradient(to_bottom,transparent,black_20%)] sm:h-full sm:[mask-image:none]" />
-          {/* pb: room for the logos at the bottom, so a tall text never runs under them */}
-          <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem)] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] pb-32 text-center text-[#1d1a20] sm:pb-28">
+          {/* pb: room for the logos at the bottom, so a tall text never runs under them; logged in on a phone
+              the hero ends above the links at the bottom, so they do not cover the logos */}
+          <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem-var(--tab-bar-space,0rem))] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] pb-32 text-center text-[#1d1a20] sm:pb-28">
             <h1 className="text-display font-normal text-balance">Practise together before it matters.</h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-pretty text-[#1d1a20]/75">
               Sankt Ready pairs HSG students for mock interviews. Take turns on case, technical or

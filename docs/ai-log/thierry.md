@@ -3776,3 +3776,28 @@ Abmelden-Link eine echte Mail an die Uni-Adresse schicken und sagen, was zu tun 
 
 **Nach dem Launch:** Bedrock-Schlüssel läuft am 31.12. ab (CS 2), Zoom-Rezertifizierung unter dem DPF ab 19.12.
 prüfen.
+
+## 2026-12-14: Navigation auf dem Handy unten, auf Glas (Branch `cs1/mobile-tab-bar`)
+
+**Prompt (gekürzt):** Auf dem Handy statt der Seiten-Links unter dem Logo ein schwebendes Navigationselement unten
+mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Trusted by».
+
+**Was zurückkam:**
+- `frontend/src/components/site-header.tsx`: Unter 640 px liegen die drei Links in einer schwebenden Leiste unten
+  (`TabBar`), mit Icons (`House`, `CalendarSearch`, `CalendarPlus`) und denselben Wörtern wie auf dem Laptop. Glas
+  wie «Trusted by» (`bg-white/50`, Rand `white/60`, `backdrop-blur-md`), dazu ein weicher Schatten: Der weisse Rand
+  allein ist auf einer weissen Seite nicht zu sehen. Die aktuelle Seite in den Farben des Account-Buttons. Der Header
+  ist auf dem Handy wieder eine Zeile mit Logo und Account-Button; ab 640 px bleibt alles wie bisher.
+- `frontend/src/index.css`: Solange die Leiste da ist, setzt `body:has([data-tab-bar])` die Variable
+  `--tab-bar-space` und gibt der Seite unten so viel Platz, damit der Footer frei bleibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Ohne Anpassung wären drei Dinge unter die Leiste geraten: der Toast (24 px über dem Rand), die klebende
+  Speicher-Leiste im Profil und, eingeloggt, die Logos von «Trusted by», weil der Hero den Bildschirm füllt. Jetzt
+  steht der Toast über der Leiste, die Speicher-Leiste reicht unter sie (nichts scheint durch), und der Hero endet
+  über ihr. Alle drei lesen dafür `--tab-bar-space`; ohne Leiste ist die Variable leer und nichts ändert sich.
+- Reihenfolge wie oben auf dem Laptop (Overview, Book a slot, Publish slots).
+- Im Browser-Pane mit dem Seed-Konto von Carla auf 375 × 812: Übersicht, Book a slot (aktiver Punkt markiert,
+  Inhalt verschwommen hinter dem Glas), Footer ganz unten frei, Startseite mit «Trusted by» über der Leiste (Logos
+  enden bei 692 px, Leiste beginnt bei 738 px), Profil im Bearbeiten-Modus, Toast 92 px über dem Rand. Auf dem
+  Laptop: Links oben, keine Leiste, kein zusätzlicher Abstand, Toast bei 24 px wie vorher.
