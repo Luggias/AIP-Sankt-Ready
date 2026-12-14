@@ -12,7 +12,8 @@ Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 | Frontend | Vite, React, TypeScript, Tailwind v4, shadcn/ui | `frontend/` |
 | Tests | pytest | `tests/` |
 | Deployment | Docker-Image, Azure Container Apps, GitHub Actions | `Dockerfile`, `infra/`, `.github/workflows/` |
-| Doku | Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs | `docs/` |
+| Doku | Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs, Debt Ledger | `docs/` |
+| Arbeit mit dem Agent | Hausregeln, wichtige Prompts | `AGENTS.md`, `PROMPTS.md` |
 
 ## Schnellstart
 
@@ -27,20 +28,27 @@ uv run pytest
 
 ### Variante 2: lokal
 
-Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node 24, Docker.
+Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node 24, Docker. Python ab 3.12 holt uv bei Bedarf
+selbst; Produktion läuft auf 3.13.
 
 ```bash
 cp .env.example .env
-docker compose up -d          # Postgres auf Port 5433, Mailpit auf http://localhost:8025
-uv sync                       # Python-Abhängigkeiten
+docker compose up -d --wait   # Postgres auf Port 5433, Mailpit auf http://localhost:8025; wartet, bis beide bereit sind
+uv sync --locked              # Python-Abhängigkeiten, genau wie in uv.lock
 uv run alembic upgrade head   # Datenbanktabellen anlegen
 uv run uvicorn app.main:app --reload            # API auf http://localhost:8000/api/docs
-npm --prefix frontend install
+npm --prefix frontend ci                        # genau die Versionen aus package-lock.json, wie die CI
 npm --prefix frontend run dev                   # Frontend auf http://localhost:5173
 ```
 
 - `.env` ist Pflicht: Ohne `SECRET_KEY` und `TICK_SECRET` startet die App nicht (absichtlich, damit
   auf Azure kein Secret unbemerkt fehlt). Die Werte aus `.env.example` reichen lokal.
+- Erstes Konto: unter http://localhost:5173 mit einer beliebigen Adresse auf `@student.unisg.ch`
+  registrieren. Der Bestätigungslink kommt in Mailpit an, lokal geht keine Mail nach draussen.
+- Die Warnung von npm zu den Install-Skripten von `fsevents` kann man ignorieren: Build und Dev-Server
+  laufen ohne sie.
+- Aufräumen: `docker compose down` stoppt Postgres und Mailpit, die Daten bleiben. `docker compose down -v`
+  löscht auch die Datenbank.
 - Der Videocall in der App (ADR-0006) ist lokal aus. Zum Testen `ZOOM_SDK_KEY` und `ZOOM_SDK_SECRET`
   eines Zoom-Video-SDK-Kontos in die `.env` eintragen (Runbook, Abschnitt «Videocall»). Achtung: Dasselbe
   Konto wie live, also im Zoom-Konto nur Deutschland und Niederlande aktiviert lassen.
@@ -96,6 +104,18 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
   zählen nur die eigenen Frontend-Dateien, nicht die von `main`: Wer nur im Backend arbeitet, braucht für
   einen Merge von `main` kein `npm ci`.
   Testplan und Coverage-Regeln: `docs/test-plan.md`.
+
+## Tests gegen Postgres
+
+`uv run pytest` überspringt ohne `TEST_DATABASE_URL` die 49 Tests, die Postgres brauchen: NFR-3
+(Doppelbuchung), Migrationen und Schema. Die CI lässt sie immer laufen. Lokal laufen sie in einer eigenen,
+migrierten Datenbank (auf einer leeren schlagen sie fehl, und die Entwicklungsdaten bleiben so unberührt):
+
+```bash
+docker compose exec db createdb -U sanktready sanktready_test
+DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready_test uv run alembic upgrade head
+TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready_test uv run pytest
+```
 
 ## Nützliche Befehle
 
