@@ -62,7 +62,7 @@ importiert). **Rot = weicht von der strengen Schichtung ab.**
 
 **Interne Komponenten**
 
-| Komponente | Inhalt | Darf laut Plan nutzen |
+| Komponente | Inhalt | Gedacht als Abhängigkeit nach unten |
 |---|---|---|
 | SPA | `frontend/` (React, Vite); vom Container als statische Dateien ausgeliefert, läuft im Browser | nur `/api/*` |
 | `app/api` | 17 Router-Module in `app/api/`, dazu `app/schemas.py` (Pydantic), `app/auth.py`, `app/main.py` | `app/services` |
@@ -101,9 +101,10 @@ in Funktionen. `app/api` hat 17 Module mit Code und ein leeres `__init__.py`.
 | `domain/` → irgendetwas ausserhalb | **0** | durch einen Test erzwungen, siehe unten |
 
 **Die Regel und wo wir abweichen**
-- Die Schichtung aus dem Plan (`docs/plan-cs1.md`, Abschnitt 2) ist API → Services → Repositories →
-  Models, und `domain/` kennt nur sich selbst. Streng eingehalten ist davon nur der unterste Teil:
-  `domain/` importiert ausschliesslich die Standardbibliothek und `domain/types.py`.
+- Die Ordnerstruktur im Plan (`docs/plan-cs1.md`, Abschnitt 2) legt die Schichten API → Services →
+  Repositories → Models nahe; als Regel aufgeschrieben ist nur die für `domain/` (Kopf von
+  `domain/types.py`: «Import only this module and the standard library»). Streng eingehalten ist
+  genau diese: `domain/` importiert ausschliesslich die Standardbibliothek und sich selbst.
   `tests/domain/test_types.py::test_domain_imports_only_stdlib` geht mit `ast` jedes Modul in
   `domain/` durch und schlägt fehl, sobald eines etwas ausserhalb einer Positivliste importiert (z. B.
   SQLAlchemy oder FastAPI). Der Test läuft im Pre-commit-Hook und in der CI.
@@ -524,9 +525,9 @@ einer Review; «Vorschlag» heisst: noch nicht von der Gruppe entschieden.
 | A7 | (kein Eintrag) | `points` hat keinen Unique-Constraint auf (Person, Grund, Buchung), den `ratings_blacklist.py` empfiehlt | **Vorschlag: Code** ergänzen, nach der Abgabe | Heute verhindern andere Regeln Duplikate: Eine Buchung wird nur einmal abgesagt (gesperrte Zeile, Status), ein No-Show-Punkt entsteht nur mit einem Rating (unique pro Rater und Buchung). Ein Constraint wäre die zweite Sicherung |
 | A8 | Kalender-Tabellen «erst nach Session 2» | `calendar_settings`, `calendar_sources` (bis 3, #50), `busy_times`, `availability_windows` | **Design** ergänzen (beschlossen) | FR-31 bis FR-34, FR-36 bis FR-38; nur der Feed, kein Login bei Microsoft oder Google (`docs/calendar.md`) |
 | A9 | (nicht im Entwurf) | `kept_points` (#52), `suspension_notices` (FR-27), `pending_notices` und `rate_counts` (Review PR #35), `call_joins` (A12), `session_files` (#55), `link_visits` | **Design** ergänzen (beschlossen) | je ein Issue oder eine Review; `rate_counts`, weil Zähler im Speicher bei Scale-to-zero verloren gehen |
-| A10 | Abschnitt 2: `app/repositories/` als Paket, `api/` ruft Services | ein Modul `app/repositories.py`; 13 von 17 Router-Modulen nutzen `app/models` direkt, 5 `app/repositories` (Abschnitt 2.1) | **Design** beschreiben, wie es ist (Vorschlag) | Umbauen vor der Abgabe wäre riskant und bringt keine Funktion; die Abweichung ist hier dokumentiert |
-| A11 | Abschnitt 2: Services rufen nicht nach oben | `app/services/jobs.py` importiert `has_teams_meeting` aus `app/api/setup.py` | **Vorschlag: Code** (klein, Abschnitt 7) | Eine reine Funktion am falschen Ort; Verschieben ändert kein Verhalten |
-| A12 | «`domain/types.py` gilt so, wie im Aufteilungsentwurf beschlossen» | seither geändert: `Profile` ohne Formate, `Slot.format`, `Slot.track`, `Slot.languages`, `Booking.moved_at`, `Rating.performance` als float, `DURATIONS` | **Design** (beschlossen) | jede Änderung nur mit der Gruppe (Kopf von `types.py`): Session 2, #49, #57, #58; 120 Minuten für Case und Technical seit 10.12.2026 |
+| A10 | Abschnitt 2: `app/repositories/` als Paket; Schichten API → Services → Repositories (nur über die Struktur) | ein Modul `app/repositories.py`; 13 von 17 Router-Modulen nutzen `app/models` direkt, 5 `app/repositories` (Abschnitt 2.1) | **Design** beschreiben, wie es ist (Vorschlag) | Umbauen vor der Abgabe wäre riskant und bringt keine Funktion; die Abweichung ist hier dokumentiert |
+| A11 | Abschnitt 2: Services liegen unter der API (nur über die Struktur) | `app/services/jobs.py` importiert `has_teams_meeting` aus `app/api/setup.py` | **Vorschlag: Code** (klein, Abschnitt 7) | Eine reine Funktion am falschen Ort; Verschieben ändert kein Verhalten |
+| A12 | «`domain/types.py` gilt so, wie im Aufteilungsentwurf beschlossen» | seither geändert: `Profile` ohne Formate, `Slot.format`, `Slot.track`, `Slot.languages`, `Booking.booked_at`, `Booking.moved_at`, `Rating.performance` als float, `DURATIONS` | **Design** (beschlossen) | jede Änderung nur mit der Gruppe (Kopf von `types.py`): Session 2 und PR #8 (`booked_at` für die FR-12-Frist), #49, #57, #58; 120 Minuten für Case und Technical seit 10.12.2026 |
 
 ---
 
@@ -572,6 +573,12 @@ Erinnerung 24 h vorher (FR-9) und das Ende einer Sperre mitten in der Zeitfolge 
 
 `docs/cv-upload-sequence.md`: CV-Upload von der Auswahl bis zur Registrierung, mit allen Fehlerwegen
 (FR-19 bis FR-22, NFR-5).
+
+Es ist seit dem 1.12.2026 nicht nachgeführt und weicht in zwei Punkten vom Code ab (Design ändert sich,
+nicht der Code; Datei von CS 2): Das Tagesbudget `cv_total` (200) zählt seit der Review von PR #35 in
+Postgres (`rate_counts`, `shared="cv"` in `app/services/rate_limit.py`) und überlebt einen Neustart; nur
+die Limits pro IP leben im Speicher. Ausserdem liest das Modell seit #51 auch den LinkedIn-Link aus dem CV
+(`linkedin_url` in `app/services/cv.py`).
 
 ---
 
