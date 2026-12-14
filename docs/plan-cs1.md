@@ -341,7 +341,8 @@ Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
 - [x] **Navigation auf dem Handy unten** (Branch `cs1/mobile-tab-bar`, CS 1, 14.12.2026): Unter 640 px stehen
   Overview, Book a slot und Publish slots nicht mehr unter dem Logo, sondern in einer schwebenden Leiste unten, mit
   Icons und auf Glas wie «Trusted by». Toast, Speicher-Leiste im Profil und der Hero der Startseite bleiben darüber.
-  Auf dem Laptop bleibt alles wie bisher.
+  Auf dem Laptop bleibt alles wie bisher. Solange ein Feld mit Tastatur den Fokus hat, ist die Leiste weg (Review CS 2
+  zu #105: Chrome auf Android schob sie sonst über die Tastatur).
 - ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:
   1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
   2. #11 (BWL 2, `booking_rules`), **gemergt 29.11.2026**: von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach sollte sie die Ersatzlogik in `app/services/rules.py` ersetzen: `rules.setup_status` ruft seit dem Merge `booking_rules.setup_status` auf, die Ersatzlogik darunter läuft nicht mehr. Die Fristen kamen erst in #45 aus dem Modul statt aus einer Kopie (B4 im Protokoll). Eigen bleibt nur `REMIND_AT_LEAST` aus den Reviews von #14, im Tick (`jobs.py`) und auf der Seite des Setups (`api/setup.py`); Review von #45 durch CS 2.

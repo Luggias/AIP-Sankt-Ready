@@ -3801,3 +3801,14 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   Inhalt verschwommen hinter dem Glas), Footer ganz unten frei, Startseite mit «Trusted by» über der Leiste (Logos
   enden bei 692 px, Leiste beginnt bei 738 px), Profil im Bearbeiten-Modus, Toast 92 px über dem Rand. Auf dem
   Laptop: Links oben, keine Leiste, kein zusätzlicher Abstand, Toast bei 24 px wie vorher.
+
+**Review von CS 2 zu #105 (Approve, ein Punkt, hier umgesetzt):**
+- **Tastatur auf Android:** Chrome auf Android verkleinert beim Tippen den Viewport, die Leiste rutschte mit über die
+  Tastatur, im Profil zusammen mit der Speicher-Leiste. Jetzt verschwindet die Leiste, solange ein Feld mit Tastatur
+  den Fokus hat, und `--tab-bar-space` ist dann 0 (`index.css`). Der Vorschlag von CS 2 nahm `input`, `textarea` und
+  `select`; übernommen sind nur die Felder, die eine Tastatur öffnen: `<select>` (Slot-Vorschläge, Call-Vorschau)
+  öffnet eine Auswahl, und der Datei-Upload im Profil den Dateidialog, beide lassen die Leiste stehen. Andere
+  Checkboxen oder `contenteditable` gibt es in der App nicht.
+- Geprüft im Browser-Pane auf 375 × 812 im Profil: Fokus im Namen blendet die Leiste aus, die Speicher-Leiste hat
+  wieder ihre normale Höhe; nach Escape ist die Leiste zurück; Fokus auf dem Datei-Upload lässt sie stehen. Auf dem
+  Laptop ändert sich nichts. Eine echte Android-Tastatur gibt es im Pane nicht, das bleibt ungeprüft.
