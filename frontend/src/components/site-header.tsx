@@ -1,4 +1,13 @@
-import { CalendarDays, LogOut, ShieldAlert, Star, UserRound } from "lucide-react"
+import {
+  CalendarDays,
+  CalendarPlus,
+  CalendarSearch,
+  House,
+  LogOut,
+  ShieldAlert,
+  Star,
+  UserRound,
+} from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -16,17 +25,18 @@ import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
 import { cn } from "@/lib/utils"
 
 // The calendar is in the account menu since #50 (weekly of 2.12.2026): set up once, rarely opened.
+// The icons show only on phones, in the bar at the bottom.
 const NAV = [
-  { to: "/overview", label: "Overview" },
-  { to: "/find", label: "Book a slot" },
-  { to: "/slots", label: "Publish slots" },
+  { to: "/overview", label: "Overview", icon: House },
+  { to: "/find", label: "Book a slot", icon: CalendarSearch },
+  { to: "/slots", label: "Publish slots", icon: CalendarPlus },
 ]
 
 export function SiteHeader() {
   const me = useMe()
 
   return (
-    <header className="mx-auto flex min-h-16 w-full max-w-[1200px] flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:flex-nowrap sm:px-6 sm:py-0">
+    <header className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between gap-x-4 px-4 sm:px-6">
       {/* the logo always leads to the start page; the overview has its own link in the nav (feedback CS 1, 9.12.2026) */}
       <Link
         to="/"
@@ -37,19 +47,14 @@ export function SiteHeader() {
       </Link>
       {me.data ? (
         <>
-          {/* Phones: the links get their own row under the logo and the account button, so nothing overflows. */}
-          <nav
-            aria-label="Main"
-            className="order-last -mx-2 flex w-[calc(100%+1rem)] items-center sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-1"
-          >
+          <nav aria-label="Main" className="ml-auto hidden items-center gap-1 sm:flex">
             {NAV.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
                   cn(
-                    // Phones: less padding, so the links fit on 360 px also with "Publish slots" (#49).
-                    "rounded-full px-2 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:px-3",
+                    "rounded-full px-3 py-2 text-sm whitespace-nowrap transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
                     // the current page as a quiet pill, the same shape as hover (design review of CS 2)
                     isActive ? "bg-muted font-medium text-foreground" : "text-muted-foreground",
                   )
@@ -59,6 +64,7 @@ export function SiteHeader() {
               </NavLink>
             ))}
           </nav>
+          <TabBar />
           {/* After the links in the DOM, so the keyboard order matches what you see on a laptop. */}
           <AccountMenu me={me.data} />
         </>
@@ -73,6 +79,41 @@ export function SiteHeader() {
         </nav>
       )}
     </header>
+  )
+}
+
+/**
+ * Phones: the main links float at the bottom, in reach of the thumb, on the same glass as "Trusted by" on
+ * the start page (feedback CS 1, 14.12.2026). `data-tab-bar` makes room for it on the page (index.css).
+ */
+function TabBar() {
+  return (
+    <nav
+      aria-label="Main"
+      data-tab-bar
+      // the shadow lifts the glass off a white page, where its white border alone would not show
+      className="fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-sm rounded-full border border-white/60 bg-white/50 p-1.5 shadow-[0_12px_32px_-12px_rgb(29_26_32/0.35)] backdrop-blur-md sm:hidden"
+    >
+      <ul className="flex gap-1">
+        {NAV.map(({ to, label, icon: Icon }) => (
+          <li key={to} className="flex-1">
+            <NavLink
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  "flex flex-col items-center gap-0.5 rounded-full px-2 py-1.5 text-[0.6875rem] leading-tight whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  // the current page in the colours of the account button
+                  isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground/70 active:bg-white/60",
+                )
+              }
+            >
+              <Icon aria-hidden className="size-5" />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
   )
 }
 

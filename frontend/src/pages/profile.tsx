@@ -168,7 +168,8 @@ function ProfileForm({ saved }: { saved: ProfileDraft }) {
           </Section>
         </fieldset>
 
-        <div className="sticky bottom-0 -mx-4 grid gap-3 border-t bg-background/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0">
+        {/* Phones: reaches down under the links at the bottom, so they float on it and nothing shows through. */}
+        <div className="sticky bottom-0 -mx-4 grid gap-3 border-t bg-background/95 px-4 pt-4 pb-[calc(1rem+var(--tab-bar-space,0rem))] backdrop-blur sm:mx-0 sm:px-0">
           <FormError>
             {showErrors && Object.keys(errors).length > 0
               ? "Some details are missing. Check the fields marked above."
