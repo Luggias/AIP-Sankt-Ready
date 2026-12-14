@@ -1,0 +1,101 @@
+@startuml use-cases
+' Use-Case-Diagramm Sankt Ready (L03). Quelle der Use Cases: die FRs, wie sie im Code und in
+' docs/test-plan.md belegt sind. Erklärung und Prüfung: docs/architecture.md, Abschnitt 1.
+' SVG: java -jar plantuml.jar -tsvg docs/diagrams/use-cases.puml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam packageStyle rectangle
+skinparam actorStyle default
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+}
+skinparam rectangle {
+  BorderColor #333333
+}
+
+actor "Studierende/r\n(HSG)" as Student
+actor "Suchende/r" as Seeker
+actor "Anbietende/r" as Provider
+Seeker -up-|> Student
+Provider -up-|> Student
+
+actor "Zeit\n(Tick-Job, alle 10 min)" as Time
+
+rectangle "Sankt Ready" {
+  usecase "Registrieren mit HSG-Adresse\n(FR-1, FR-2, FR-18, FR-23)" as UC_Register
+  usecase "Profil anlegen und bearbeiten\n(FR-3, FR-3a, FR-3b)" as UC_Profile
+  usecase "CV hochladen,\nVorschläge bestätigen\n(FR-19 bis FR-22)" as UC_Cv
+  usecase "Einloggen,\nPasswort zurücksetzen (FR-24)" as UC_Login
+  usecase "Übersicht der Sessions\nansehen (FR-17)" as UC_Overview
+
+  usecase "Partner suchen und filtern\n(FR-5, FR-6, FR-15)" as UC_Search
+  usecase "Slot buchen (FR-7)" as UC_Book
+  usecase "Slots veröffentlichen\nund löschen (FR-4, FR-25)" as UC_Publish
+  usecase "Verfügbarkeit festlegen,\nSlot-Vorschläge erhalten\n(FR-33, FR-34)" as UC_Avail
+
+  usecase "Setup vereinbaren\nund zustimmen (FR-11, FR-12)" as UC_Setup
+  usecase "Session absagen (FR-10)" as UC_Cancel
+  usecase "Am Videocall teilnehmen\n(Erweiterung FR-11, ADR-0006)" as UC_Call
+  usecase "Session bewerten\n(FR-13, FR-14)" as UC_Rate
+  usecase "No-Show melden (FR-26)" as UC_NoShow
+  usecase "Erhaltenes Feedback\nansehen (FR-16)" as UC_Feedback
+  usecase "Punkte und Sperre\nansehen (FR-27)" as UC_Blacklist
+
+  usecase "Kalender verbinden\n(FR-31, FR-32)" as UC_ConnectCal
+  usecase "Sessions im eigenen\nKalender erhalten\n(FR-36 bis FR-38)" as UC_OwnCal
+
+  usecase "An Session erinnern (FR-9)" as UC_Remind
+  usecase "Setup-Frist durchsetzen:\nerinnern 48 h, absagen 24 h\n(FR-12)" as UC_Deadline
+  usecase "Sessions Gesperrter absagen\n(FR-29), Sperrende melden (FR-27)" as UC_Suspension
+  usecase "Belegte Zeiten\nsynchronisieren (FR-32)" as UC_Sync
+  usecase "Abgelaufene Registrierungen\nlöschen (FR-23)" as UC_Expire
+}
+
+actor "Amazon Bedrock EU\n<<System>>" as Bedrock
+actor "Brevo\n<<System>>" as Brevo
+actor "Zoom Video SDK\n<<System>>" as Zoom
+actor "Kalender der Studierenden\n(Outlook, Google, Apple)\n<<System>>" as Calendar
+actor "Forward Email\n<<System>>" as Forward
+
+Student -- UC_Register
+Student -- UC_Login
+Student -- UC_Profile
+Student -- UC_Overview
+Student -- UC_Setup
+Student -- UC_Cancel
+Student -- UC_Call
+Student -- UC_Rate
+Student -- UC_Feedback
+Student -- UC_Blacklist
+Student -- UC_ConnectCal
+Student -- UC_OwnCal
+
+Seeker -- UC_Search
+Seeker -- UC_Book
+Provider -- UC_Publish
+Provider -- UC_Avail
+
+UC_Register ..> UC_Profile : <<include>>
+UC_Cv ..> UC_Profile : <<extend>>
+UC_NoShow ..> UC_Rate : <<extend>>
+
+Time -- UC_Remind
+Time -- UC_Deadline
+Time -- UC_Suspension
+Time -- UC_Sync
+Time -- UC_Expire
+
+UC_Cv -- Bedrock
+UC_Book -- Brevo
+UC_Remind -- Brevo
+UC_Deadline -- Brevo
+UC_Suspension -- Brevo
+UC_Register -- Brevo
+UC_Call -- Zoom
+UC_Sync -- Calendar
+UC_OwnCal -- Calendar
+Forward -- UC_OwnCal
+@enduml
