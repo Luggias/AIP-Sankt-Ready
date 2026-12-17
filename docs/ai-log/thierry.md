@@ -3858,3 +3858,25 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   als Rest akzeptiert. Die Dateien von Lauf 1 hatte ich vorher beiseitegelegt, damit Lauf 2 sie nicht überschreibt.
 - Review CS 2 zu #109: Unter Lauf 2 steht jetzt, dass der Login allein bei p95 24 s lag. Die 50 Logins sind 1 % der
   Requests und fallen aus dem Gesamt-p95; ohne den Satz wirkt die Zahl geschönt. Derselbe Satz geht in den Report.
+
+## 2026-12-17: Review von #110, Abgabe-Doku in PRs (#111 bis #114)
+
+**Prompt (gekürzt):** «review pr 110, danach wie gehts weiter?», dann «Ja, posten» und «Ja, vorbereiten».
+
+**Was zurückkam:**
+- Review von #110 (Footer, CS 2) mit `/code-review`, als Kommentar gepostet: Konflikt mit der Leiste auf dem Handy
+  aus #105 (darum keine CI) und ein heller Streifen unter dem Footer, weil das Padding für die Leiste am `body` liegt;
+  drei Kleinigkeiten.
+- Vier PRs aus der liegengebliebenen Arbeit vom 14.12.: #111 (AGENTS.md, PROMPTS.md, README, Debt Ledger,
+  Checkliste), #112 (Architektur und UML-Diagramme), #113 (Diagramm im Threat Model, war nur in meinem Checkout),
+  #114 (Testplan-Zeile FR-18 bis FR-25, Bedrock-Schlüssel bis 9.2.2027). Der Debt Ledger hat jetzt dieselben
+  Nummern D-1 bis D-9 wie der Report.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jede Zeile des Debt Ledgers am Code von `main` nachgesehen. Dabei zwei eigene Fehler im Faktencheck gefunden: Das
+  Runbook sagt nirgends, was nach dem Kurs mit der App geschieht, und an `has_teams_meeting` hängen auch zwei Routen,
+  nicht nur der Job. Beides im Faktencheck korrigiert.
+- Die Aussagen im Diagramm des Threat Models im Code nachgesehen und auf GitHub gerendert.
+- Alle offenen Doku-PRs zusammen gemergt (ohne Commit, nur der Baum): keine Konflikte.
+- Offen: Der Container läuft seit 14.12. mit 0.5 vCPU / 1 GiB und `minReplicas 1`, das Runbook sagt 0.25 / 0.5 und
+  `minReplicas 0`. Den Grund für die Umstellung habe ich nirgends gefunden.
