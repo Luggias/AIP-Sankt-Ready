@@ -76,7 +76,7 @@ flowchart LR
   Buchung im Zeitfenster (ADR-0006).
 
 **Einstiegspunkte von CS 2:** `POST /api/cv/suggestions` (öffentlich, vor dem Konto, FR-19),
-`PUT /api/me/profile` (PR #18), `POST`/`GET`/`DELETE /api/bookings/{id}/files` (#55), die Mails (Paket H: FR-9 Erinnerung erledigt; FR-8-Texte, NFR-8 und die Kalender-Mail folgen).
+`PUT /api/me/profile` (PR #18), `POST`/`GET`/`DELETE /api/bookings/{id}/files` (#55), die Mails (Paket H: FR-8 Bestätigung, FR-9 Erinnerung und die Mail, wenn ein Kalender nicht lesbar ist; NFR-8 am 17.12.2026 auf Azure bestanden, `docs/reviews/nfr7-nfr8-systemtest.md`).
 
 ## 3. Bedrohungen und Abwehr
 
