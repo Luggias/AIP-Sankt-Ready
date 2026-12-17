@@ -55,7 +55,7 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 
 ## Reviews
 
-9. Lass vor jedem Push `/code-review` laufen. Vor dem PR laufen `/code-review` und `/security-review`, jedes
+9. Lass vor jedem PR und vor jeder erneuten Review-Anfrage `/code-review` und `/security-review` laufen, jedes
    in einer frischen Instanz. Kein Fork, der übernimmt die Sicht der Autorin oder des Autors.
    (lukas 23./24.11., 30.11.; aurel 28.11.; `docs/reviews/README.md`)
 10. Leg die Befunde nummeriert vor und setz erst nach dem Entscheid des Menschen um. Sag dazu, was er von Hand

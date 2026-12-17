@@ -77,6 +77,7 @@ Zoom-Schlüssel), der CV-Upload (braucht einen Bedrock-Token). Danach alles abge
 3. Clean-Clone-Tausch mit einer Person aus der Klasse, nur mit dem README; das Ergebnis hier eintragen.
 4. Sequenzdiagramm des CV-Uploads nachführen (CS 2, D-15).
 5. Entscheiden: Trailer `Co-Authored-By`, `CLAUDE.md` mit `@AGENTS.md`, `.python-version` mit `3.13` (D-11).
+   CS 1 und CS 2 besprechen das separat (Review CS 2 zu #111).
 6. Die Grösse des Modells in ADR-0005 nennen.
 7. Wenn gewünscht: ein Tag für den abgegebenen Stand (z. B. `v1.0`). Bisher gibt es keine Tags und keinen
    CHANGELOG.
