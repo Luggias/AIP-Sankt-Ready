@@ -3826,3 +3826,30 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   an den Icons und der markierten Seite; der weisse Rand geht auf Weiss unter. So gewollt.
 - Im Browser-Pane mit dem Seed-Konto auf 375 × 812: `box-shadow` der Leiste ist `none`, auf der Übersicht und der
   Startseite kein Schatten mehr. Auf dem Laptop gibt es die Leiste nicht, dort ändert sich nichts.
+
+## 2026-12-17: NFR-7 und NFR-8 auf Azure, Grenze für argon2 (Branch `cs1/argon2-limit`)
+
+**Prompt (gekürzt):** NFR-7 und NFR-8 auf Azure laufen lassen; nach dem Absturz im Lasttest: «Ja, einbauen».
+
+**Was zurückkam:**
+- Läufe gegen `sanktready.ch` über ein kleines Ablaufskript; Adresse und Passwort der Testkonten habe ich selbst im
+  Terminal eingetippt. NFR-8 bestanden (höchstens 2.1 s), NFR-7 nicht: 50 Logins auf einmal liessen den Container
+  mit Exit-Code 137 beenden. Ursache: argon2 braucht 64 MiB pro Prüfung, ohne Grenze für gleichzeitige.
+- `app/services/security.py`: höchstens zwei Prüfungen gleichzeitig. `app/api/auth.py`: das Login gibt seine
+  Verbindung ab, bevor es wartet. Tests in `tests/test_security.py` und `tests/api/test_auth.py`.
+- `tests/manual/nfr8_mail_latency.py`: wartet bei 429 von Brevo, nimmt eine freie Zeit für den Testslot und storniert
+  selbst, wenn es nach dem Buchen abbricht. Protokoll, Threat Model (A20), Runbook und Testplan nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Das erste Mail-Skript brach an Brevos Grenze ab und liess eine echte Buchung zurück; vor dem zweiten Lauf storniert.
+  Die Runde direkt nach dem Aufräumen mass die Storno-Mails statt der Buchungsmails (negative Zeiten), sie zählt nicht.
+- Ursache belegt: Systemlog von Azure (137, keine fehlgeschlagene Probe), lokal 16 gleichzeitige Prüfungen 1044 MiB,
+  32 gleichzeitig 2070 MiB; mit der Grenze bei 16 und bei 32 gleichzeitig je 151 MiB.
+- Mutanten: ohne Grenze scheitern die Tests zur Grenze, ohne `release` im Login der Test zur Verbindung. Ganze Suite
+  auf frisch migriertem Postgres: 1586 Tests grün, Abdeckung 96.10 %.
+- Review CS 2 zu #108: Bestätigung des Links und neues Passwort warteten mit Zeilensperre auf argon2; jetzt erst
+  ohne Sperre prüfen, dann sperren und nachsehen. Beim neuen Passwort nicht «zuerst hashen» wie vorgeschlagen, denn die
+  Route hat kein Rate Limit und hätte so für erfundene Links gehasht; ein Test prüft beides. Im Mail-Skript beginnt das
+  `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
+  nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503. Den Stillstand bei einer Welle
+  hat CS 2 in A20 als Rest akzeptiert; ich hatte ihn ebenfalls offen lassen wollen.

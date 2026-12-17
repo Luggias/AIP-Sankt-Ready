@@ -4,11 +4,12 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
-from app.db import utcnow
+from app.api import auth
+from app.db import get_db, utcnow
 from app.services import jobs
 from tests.api.conftest import PASSWORD, PROFILE, Outbox, confirm, register, sign_up
 
@@ -185,6 +186,85 @@ def test_login_is_rate_limited_after_5_wrong_passwords(client: TestClient, outbo
         assert client.post("/api/auth/login", json=wrong).status_code == 401
     right = wrong | {"password": PASSWORD}
     assert client.post("/api/auth/login", json=right).status_code == 429
+
+
+@pytest.fixture
+def held_during_argon2(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Per argon2 call in a route: whether one of the request's sessions had a transaction open,
+    that is held a connection (and on Postgres maybe a row lock) while argon2 waited for its turn
+    (security.MAX_PARALLEL_HASHES). 50 logins at once, each with its connection, would leave the
+    15 of the pool to no other request (NFR-7 on Azure); the links held a row lock too (review of
+    #108 by CS 2)."""
+    sessions: list[Session] = []
+    held: list[bool] = []
+    inner = client.app.dependency_overrides[get_db]
+
+    def recording_db():
+        for session in inner():
+            sessions.append(session)
+            yield session
+
+    def watching(real):
+        def call(*args: str):
+            held.append(any(session.in_transaction() for session in sessions))
+            return real(*args)
+
+        return call
+
+    client.app.dependency_overrides[get_db] = recording_db
+    monkeypatch.setattr(auth, "verify_password", watching(auth.verify_password))
+    monkeypatch.setattr(auth, "hash_password", watching(auth.hash_password))
+    return held
+
+
+@pytest.mark.parametrize(
+    ("email", "status"), [("anna.muster@student.unisg.ch", 200), ("nobody@student.unisg.ch", 401)]
+)
+def test_a20_login_holds_no_connection_while_it_waits_for_argon2(
+    client: TestClient, outbox: Outbox, held_during_argon2: list[bool], email: str, status: int
+):
+    sign_up(client, outbox)
+    client.post("/api/auth/logout")
+    held_during_argon2.clear()
+    response = client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+    assert response.status_code == status
+    assert held_during_argon2 == [False]
+
+
+@pytest.mark.parametrize(
+    ("password", "status"), [(PASSWORD, 201), ("wrong password", 400)], ids=["right", "wrong"]
+)
+def test_a20_confirming_holds_no_lock_while_it_waits_for_argon2(
+    client: TestClient,
+    outbox: Outbox,
+    db: Session,
+    held_during_argon2: list[bool],
+    password: str,
+    status: int,
+):
+    register(client)
+    held_during_argon2.clear()
+    assert confirm(client, outbox.last_token(), password).status_code == status
+    assert held_during_argon2 == [False]
+    users = db.scalar(select(func.count()).select_from(m.User))
+    assert users == (1 if status == 201 else 0)
+
+
+def test_a20_a_new_password_is_hashed_without_lock_and_only_for_a_valid_link(
+    client: TestClient, outbox: Outbox, held_during_argon2: list[bool]
+):
+    sign_up(client, outbox)
+    client.post("/api/auth/password-reset", json={"email": "anna.muster@student.unisg.ch"})
+    token = outbox.last_token()
+    held_during_argon2.clear()
+    made_up = {"token": "made-up-but-long-enough", "password": "another long password"}
+    assert client.post("/api/auth/password-reset/confirm", json=made_up).status_code == 400
+    assert held_during_argon2 == []  # this route has no rate limit: no argon2 for made-up links
+    body = made_up | {"token": token}
+    assert client.post("/api/auth/password-reset/confirm", json=body).status_code == 204
+    assert held_during_argon2 == [False]
+    login = {"email": "anna.muster@student.unisg.ch", "password": "another long password"}
+    assert client.post("/api/auth/login", json=login).status_code == 200
 
 
 def test_fr24_password_reset(client: TestClient, outbox: Outbox):
