@@ -4,7 +4,7 @@ import { Logo } from "@/components/logo"
 import { RIDGE } from "@/components/ridge-progress"
 import { Button } from "@/components/ui/button"
 import { useMe } from "@/lib/auth"
-import { NAV } from "@/lib/nav"
+import { NAV, nextStep } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 const LINK =
@@ -18,13 +18,8 @@ const LINK =
 export function SiteFooter() {
   const me = useMe()
   const { pathname } = useLocation()
-  // a student goes on where they are and nobody ends at the login; with a profile the button
-  // books (the start page sends to the overview instead, which the header already links)
-  const [to, cta] = me.data?.profile
-    ? ["/find", "Book a mock interview"]
-    : me.data
-      ? ["/onboarding", "Finish your profile"]
-      : ["/onboarding", "Create profile"]
+  // the same button as on the start page (decision Lukas, 17.12.2026)
+  const [to, cta] = nextStep(me.data)
   // null is logged out, undefined is "not known yet" (loading, or the first request failed); a failed
   // refetch in the background keeps the old answer, so the button stays
   const known = me.data !== undefined
@@ -52,9 +47,10 @@ export function SiteFooter() {
               </Button>
             )}
           </div>
-          {/* the app links only for logged-in students; for everybody else they would end at the login */}
+          {/* the app links only for logged-in students (for everybody else they would end at the login),
+              and not on phones, where the bar at the bottom shows the same three (decision Lukas, 17.12.2026) */}
           {me.data && (
-            <nav aria-labelledby="footer-practise">
+            <nav aria-labelledby="footer-practise" className="max-sm:hidden">
               <p id="footer-practise" className="font-medium">
                 Practise
               </p>
