@@ -3856,3 +3856,5 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
 - Lauf 2 von NFR-7 nach dem Deploy von #108 (`9560944`): bestanden, 4 833 Requests, p95 420 ms, keine Fehler, kein
   Neustart, Speicher höchstens 254 MiB. Die Logins stauten sich in der ersten halben Minute (bis 29.5 s), wie in A20
   als Rest akzeptiert. Die Dateien von Lauf 1 hatte ich vorher beiseitegelegt, damit Lauf 2 sie nicht überschreibt.
+- Review CS 2 zu #109: Unter Lauf 2 steht jetzt, dass der Login allein bei p95 24 s lag. Die 50 Logins sind 1 % der
+  Requests und fallen aus dem Gesamt-p95; ohne den Satz wirkt die Zahl geschönt. Derselbe Satz geht in den Report.

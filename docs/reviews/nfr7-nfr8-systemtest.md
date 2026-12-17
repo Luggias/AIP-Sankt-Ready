@@ -29,6 +29,10 @@ funktioniert; massgebend ist der Lauf auf Azure.
 | 1 | 17.12.2026, 19:56 | 0.5 vCPU / 1 GiB, `minReplicas 1` | 1 719 | 75 ms | 1 100 ms | 51 (2.97 %), alle 503 | Container um 19:56:11 mit Exit-Code 137 beendet (Speicher), siehe unten | **nicht bestanden** |
 | 2 | 17.12.2026, 21:04 | 0.5 vCPU / 1 GiB, `minReplicas 1`, mit #108 | 4 833 | 80 ms | 420 ms | 0 | 0.47 vCPU / 254 MiB (Minutenwerte), kein Neustart | **bestanden** |
 
+Lauf 2 ist über alle Requests bestanden. Der Login allein lag bei p95 24 s (das letzte 29.5 s), weil sich alle
+50 Personen in den ersten 10 Sekunden einloggen und höchstens zwei Passwörter gleichzeitig geprüft werden
+(A20, als Rest akzeptiert). Die 50 Logins sind 1 % der Requests und fallen darum aus dem 95. Perzentil.
+
 **p95 pro Endpunkt (Lauf 1):**
 
 | Endpunkt | Requests | Fehler | p50 | p95 |
