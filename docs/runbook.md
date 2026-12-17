@@ -304,7 +304,7 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 | `APP_BASE_URL` | Klartext | `https://sanktready.ch`; Links in Mails, Origin-Check, Ziel der `www`-Weiterleitung |
 | `MAIL_FROM` | Klartext | `noreply@sanktready.ch`; die Domain muss in Brevo bestätigt sein |
 | `TRUSTED_PROXY_HOPS` | Klartext | `1` (Azure-Ingress), für die echte Client-IP in den Rate-Limits |
-| `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (gilt bis 9.2.2027, verlängert für die Bewertung); ohne ihn sagt der CV-Upload «unavailable» |
+| `AWS_BEARER_TOKEN_BEDROCK` | Secret `aws-bearer-token-bedrock` | Bedrock-API-Schlüssel von CS 2 (gilt bis 9.2.2127, läuft also praktisch nicht ab; nach der Bewertung von Hand löschen, Schritt 5); ohne ihn sagt der CV-Upload «unavailable» |
 | `BEDROCK_REGION` | Klartext | `eu-north-1`; die App startet nur mit einer `eu-`-Region (NFR-5) |
 | `CV_MODEL` | Klartext | `eu.anthropic.claude-sonnet-4-6`; die App startet nur mit einem `eu.`-Profil (NFR-5) |
 | `ZOOM_SDK_KEY` | Secret `zoom-sdk-key` | Video SDK von CS 1, mit `infra/set-secrets.sh zoom`; ohne ihn bietet das Setup den Videocall nicht an |
@@ -463,7 +463,7 @@ this account» scheitert:
    mit «reduced quotas»: Die neuesten Modelle (Sonnet 5.5, Sonnet 5, Haiku 5.5) sind auf dieser Stufe
    gesperrt; Sonnet 4.6 und Haiku 4.5 laufen. Die Freigabe von Sonnet 5.5 ist im Support-Fall angefragt;
    kommt sie, genügt `CV_MODEL=eu.anthropic.claude-sonnet-5-5`.
-5. **API-Schlüssel:** Bedrock → API-Schlüssel → langfristig, Ablauf nach der Bewertung (zuletzt verlängert bis 9.2.2027). Lokal in `.env`,
+5. **API-Schlüssel:** Bedrock → API-Schlüssel → langfristig, Ablauf 9.2.2127; nach der Bewertung im IAM löschen, CS 2. Lokal in `.env`,
    auf Azure als Secret mit `infra/set-secrets.sh bedrock` (CS 1; nur dieser Schritt).
 6. **Zählen erlauben.** Die Policy des Schlüssels (`AmazonBedrockLimitedAccess`) enthält `bedrock:CountTokens`
    nicht; ohne diese Erlaubnis sagt jeder Upload «unavailable». Dem Benutzer des Schlüssels
