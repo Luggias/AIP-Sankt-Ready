@@ -3853,3 +3853,6 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
   nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503. Den Stillstand bei einer Welle
   hat CS 2 in A20 als Rest akzeptiert; ich hatte ihn ebenfalls offen lassen wollen.
+- Lauf 2 von NFR-7 nach dem Deploy von #108 (`9560944`): bestanden, 4 833 Requests, p95 420 ms, keine Fehler, kein
+  Neustart, Speicher höchstens 254 MiB. Die Logins stauten sich in der ersten halben Minute (bis 29.5 s), wie in A20
+  als Rest akzeptiert. Die Dateien von Lauf 1 hatte ich vorher beiseitegelegt, damit Lauf 2 sie nicht überschreibt.

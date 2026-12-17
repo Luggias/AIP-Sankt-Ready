@@ -4,8 +4,8 @@
 - **Ablauf:** `docs/runbook.md`, Abschnitt «Lasttest und Mail-Zeiten»
 - **Skripte:** `tests/manual/nfr7_load.py` (Locust), `tests/manual/nfr8_mail_latency.py`
 - **Für den Report:** Tabelle 5 (Testfälle) und Abschnitt 5
-- **Gelaufen:** 17.12.2026 gegen `https://sanktready.ch`, Image `d913b3c` (main nach #107), vom Rechner von
-  CS 1 aus. Zeiten in UTC. Sechs Testkonten `+lt1` bis `+lt6` (Plus-Adressen von CS 1), nach Lauf 2 gelöscht.
+- **Gelaufen:** 17.12.2026 gegen `https://sanktready.ch`, vom Rechner von CS 1 aus. NFR-8 und Lauf 1 von NFR-7
+  mit Image `d913b3c` (main nach #107), Lauf 2 mit `9560944` (main nach #108). Zeiten in UTC. Sechs Testkonten `+lt1` bis `+lt6` (Plus-Adressen von CS 1), nach Lauf 2 gelöscht.
 
 ## NFR-7: Lasttest
 
@@ -27,7 +27,7 @@ funktioniert; massgebend ist der Lauf auf Azure.
 | Lauf | Datum | Container | Requests | p50 | p95 | Fehler | CPU / Speicher (max.) | Ergebnis |
 |---|---|---|---|---|---|---|---|---|
 | 1 | 17.12.2026, 19:56 | 0.5 vCPU / 1 GiB, `minReplicas 1` | 1 719 | 75 ms | 1 100 ms | 51 (2.97 %), alle 503 | Container um 19:56:11 mit Exit-Code 137 beendet (Speicher), siehe unten | **nicht bestanden** |
-| 2 | | 0.5 vCPU / 1 GiB, mit Fix | | | | | | |
+| 2 | 17.12.2026, 21:04 | 0.5 vCPU / 1 GiB, `minReplicas 1`, mit #108 | 4 833 | 80 ms | 420 ms | 0 | 0.47 vCPU / 254 MiB (Minutenwerte), kein Neustart | **bestanden** |
 
 **p95 pro Endpunkt (Lauf 1):**
 
@@ -58,8 +58,30 @@ funktioniert; massgebend ist der Lauf auf Azure.
   bremsen das nicht. Gehört ins Threat Model.
 - **Ohne die Logins ist die App schnell:** Nach dem Neustart lag jeder Endpunkt bei p95 höchstens 170 ms
   (18 Personen). Die Spitzen bis 26 Sekunden sind Requests, die auf den Neustart warteten.
-- **Folge:** Höchstens zwei argon2-Prüfungen gleichzeitig (`security.MAX_PARALLEL_HASHES`), und das Login gibt
-  seine Verbindung ab, bevor es wartet (Branch `cs1/argon2-limit`, Threat Model A20). Danach Lauf 2.
+- **Folge:** Höchstens zwei argon2-Prüfungen gleichzeitig (`security.MAX_PARALLEL_HASHES`), und Login,
+  Bestätigung und neues Passwort geben Verbindung und Sperre ab, bevor sie warten (#108, Threat Model A20).
+
+**p95 pro Endpunkt (Lauf 2):**
+
+| Endpunkt | Requests | Fehler | p50 | p95 |
+|---|---|---|---|---|
+| `POST /api/auth/login` | 50 | 0 | 13 000 ms | 24 000 ms |
+| `GET /api/overview` | 1 251 | 0 | 95 ms | 470 ms |
+| `GET /api/search` | 1 274 | 0 | 81 ms | 280 ms |
+| `GET /api/slots/mine` | 628 | 0 | 64 ms | 380 ms |
+| `GET /api/me` | 674 | 0 | 55 ms | 180 ms |
+| `POST /api/slots`, `DELETE /api/slots/[id]` | 323, 323 | 0, 0 | 75 ms, 58 ms | 230 ms, 180 ms |
+| `GET /` (Frontend) | 310 | 0 | 49 ms | 160 ms |
+
+**Beobachtungen zu Lauf 2:**
+- **Kein Absturz:** `RestartCount` 0, im Systemlog kein `ContainerTerminated`. Speicher höchstens 254 MiB statt
+  über 1 GiB, CPU in der Minute der Logins 0.47 von 0.5 vCPU.
+- **Die Logins stauen sich:** 50 in 10 Sekunden, zwei gleichzeitig durch argon2. Ein Login dauerte im Median
+  13 Sekunden, das letzte 29.5 Sekunden. In dieser ersten halben Minute warteten auch die anderen Routen
+  (einzelne bis 6 Sekunden), weil die wartenden Logins Threads halten; danach war jede Route bei p95 höchstens
+  470 ms. Als Rest akzeptiert (A20, Entscheid CS 2): Eine Wartezeit mit 503 hätte hier bei 3 Sekunden etwa die
+  Hälfte, bei 10 Sekunden etwa 10 der 50 Logins abgewiesen.
+- Die Schlusszeile von Locust zählt 4 839 Requests (p95 420 ms, 0 % Fehler); die Tabellen stammen aus der CSV.
 
 ## NFR-8: Mail-Zeiten
 
