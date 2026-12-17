@@ -4,7 +4,7 @@ Stand: 17.12.2026, `main` nach #108 (`9560944`). **Entwurf:** von Claude Code (O
 Clean-Clone-Test vom 14.12.2026, der Prüfung der Branch-Regel, den KI-Logs, den Reviews und dem Systemtest vom
 17.12.2026. CS 1 und CS 2 prüfen ihn.
 
-D-1 bis D-9 stehen mit denselben Nummern im Report (Tabelle «Debt ledger»); D-10 bis D-16 stehen nur hier.
+D-1 bis D-9 stehen mit denselben Nummern im Report (Tabelle «Debt ledger»); D-10 bis D-16 stehen nur hier (D-15 inzwischen abgetragen).
 
 Eine Zeile pro Schuld: was fehlt, was sie kostet, solange sie offen ist («Zins»), und wie wir sie abtragen.
 Die Arten:
@@ -33,11 +33,12 @@ Die Arten:
 | D-12 | Technik | **Die Branch-Regel auf `main` verlangt keinen grünen Check.** Das Ruleset «main» ist aktiv: PR mit 1 Approval, kein Force-Push, kein Löschen. Die Liste der Pflicht-Checks ist aber leer (`gh api repos/Luggias/AIP-Sankt-Ready/rules/branches/main`, 14.12., gleich am 17.12.). | Ein PR mit roter CI lässt sich mergen. Das Deploy startet dann zwar nicht (es wartet auf eine grüne CI), aber `main` ist rot, bis jemand es merkt. | Im Ruleset `backend`, `frontend` und `secrets` als Pflicht-Checks eintragen. Das darf nur ein Admin des Repos (Lukas). | CS 2 | offen |
 | D-13 | Technik | **Die Postgres-Tests laufen nur in der CI.** Ohne `TEST_DATABASE_URL` überspringen sich 49 Tests still, darunter NFR-3 (Doppelbuchung), alle Migrationen und das Schema. Das betrifft den Pre-commit-Hook und jeden, der nur `uv run pytest` aufruft. Das README sagte bis 14.12. nicht, wie man sie lokal laufen lässt; auf einer leeren Datenbank scheitern sie (18 failed, 31 errors), sie brauchen das migrierte Schema. | Eine Sperre oder Migration, die nur auf Postgres bricht, fällt erst in der CI auf. Wegen D-12 hält auch die CI keinen Merge auf. | README ergänzt (eigene Testdatenbank, migrieren, dann `TEST_DATABASE_URL`). Am 14.12. so geprüft: 1580 Tests grün, keiner übersprungen. Am 17.12. auf `main` nach #108: 1589 Tests grün. D-12 schliesst die Lücke ganz. | CS 1 | teilweise |
 | D-14 | Technik | **Das Frontend hat keine Unit-Tests.** Die CI prüft Lint, Typen und den Build. Dazu gibt es einen statischen Python-Test für Checkboxen (`tests/test_frontend_checkboxes.py`). Das Verhalten der Seiten hat nur der Mensch im Browser geprüft (thierry 8.12., #69). | Ein Fehler in einer Seite, der den Build nicht bricht, fällt nur bei einem Test von Hand auf. | Bewusst so gelassen bis zur Abgabe. Danach zuerst die Seiten mit Geld- oder Sperrfolgen testen: Buchen, Stornieren, Bewerten. | CS 1, CS 2 | akzeptiert |
-| D-15 | Doku | **Das Sequenzdiagramm des CV-Uploads ist veraltet.** `docs/cv-upload-sequence.md` ist seit 1.12. unverändert und sagt, die Zähler lebten im Speicher. Das Tagesbudget `cv_total` zählt seither in Postgres (`f6aee0e`). Im Diagramm fehlt die Datenbank als Teilnehmer, und der LinkedIn-Link aus #51 fehlt ebenfalls (`git log 6c82365..0f53383 -- app/api/cv.py app/services/cv.py app/services/rate_limit.py`). | Wer nach dem Diagramm erklärt, beschreibt die Kostenbremse falsch. | Diagramm und Text nachführen. | CS 2 | offen |
 | D-16 | Fachlich | **Die Tier-Einteilung der Firmen ist eine Annahme.** `domain/firms.py` ist im Code als Annahme markiert; BWL 1 hat sie nicht bestätigt (Entscheid CS 1, 10.12.). | Ein falsches Tier verfälscht den Filter «Tier» der Suche (FR-5) für alle mit dieser Firma. | Korrigiert BWL 1 die Liste, ändert sich nur `domain/firms.py`. | BWL 1 | akzeptiert |
 
 ## Abgetragen
 
+- **D-15, Sequenzdiagramm des CV-Uploads veraltet:** mit #115 nachgeführt (CS 2, 18.12.2026). Postgres ist
+  Teilnehmer, das Tagesbudget zählt in `rate_counts` als `cv`, und der LinkedIn-Link kommt in seiner einen Form.
 - **NFR-7 und NFR-8 nie auf Azure gemessen** (D-4 im ersten Entwurf des Reports): am 17.12.2026 gemessen, beide
   bestanden (`docs/reviews/nfr7-nfr8-systemtest.md`). Der Lasttest bestand erst nach #108; was davon bleibt,
   ist das neue D-4.

@@ -16,7 +16,7 @@ Legende: ✅ vorhanden · ⚠️ teilweise · ❌ fehlt
 | **Tests bei jedem Push:** Workflow-File | ✅ | `.github/workflows/ci.yml` läuft bei jedem PR und jedem Push auf `main`. Job `backend`: ruff, `alembic upgrade head` und `alembic check`, pytest gegen Postgres mit Branch-Coverage ab 85 %. Job `frontend`: `npm ci`, Lint, Build. Job `secrets`: gitleaks. Dazu lokal der Pre-commit-Hook mit ruff und allen Tests. | Ein Push auf einen Branch ohne PR startet keine CI, nur den lokalen Hook. Für unseren Ablauf mit PRs reicht das. |
 | **Tests bei jedem Push:** Branch-Regel auf `main` | ⚠️ | Das Ruleset «main» ist aktiv seit 17.11.2026: PR mit 1 Approval, kein Force-Push, kein Löschen, nur Merge-Commits (`gh api repos/Luggias/AIP-Sankt-Ready/rules/branches/main`, 14.12.). | Die Liste der Pflicht-Checks ist leer; ein PR mit roter CI lässt sich mergen (Debt Ledger D-12, am 17.12. unverändert). `backend`, `frontend` und `secrets` eintragen kann nur ein Admin des Repos (Lukas). |
 | **Clean-Clone-Tausch** | ⚠️ | Am 14.12. vom Agent nachgestellt: frischer Klon von GitHub, leere Caches, nur das README (Protokoll unten). Nach den Ergänzungen im README läuft alles. | Der echte Tausch fehlt: Eine Person aus der Klasse klont das Repo auf ihrem Rechner und installiert es nur mit dem README. Vorschlag: mit einer anderen Gruppe tauschen und das Ergebnis hier eintragen. |
-| **Debt Ledger** | ✅ | Entwurf in `docs/debt-ledger.md` mit 16 Zeilen; D-1 bis D-9 mit denselben Nummern wie im Report, D-9 und D-10 sind Comprehension Debt. | Durchsicht durch CS 1 und CS 2. |
+| **Debt Ledger** | ✅ | Entwurf in `docs/debt-ledger.md` mit 15 offenen Zeilen (D-15 mit #115 abgetragen); D-1 bis D-9 mit denselben Nummern wie im Report, D-9 und D-10 sind Comprehension Debt. | Durchsicht durch CS 1 und CS 2. |
 
 ## Lecture 08, Folie 52: «Your Agentic Engineering Record» (mit KI erzeugen, dann selbst prüfen)
 
@@ -25,7 +25,7 @@ Legende: ✅ vorhanden · ⚠️ teilweise · ❌ fehlt
 | **`AGENTS.md`** | ⚠️ | Entwurf mit 40 Regeln, jede mit Herkunft (Log und Datum, Review oder Präsentation): 39, die wir dem Agent wiederholen mussten, und eine aus unserem Aufbau (Regel 40, nach drei Versuchen fragen). Dazu 5 Regeln, die einmal kamen, aber wichtig sind, und 2 offene Entscheide. | Selbst prüfen. Entscheiden, ob Commits den Trailer `Co-Authored-By: Claude` tragen. Entscheiden, ob eine `CLAUDE.md` mit `@AGENTS.md` die Regeln für Claude Code lädt; von selbst liest Claude Code nur `CLAUDE.md`. |
 | **`PROMPTS.md`** | ⚠️ | Entwurf: 8 Muster, die sich bewährt haben; 18 Prompts mit Ergebnis und Korrektur; wo der Agent danebenlag; der Prompt des CV-Uploads im Produkt. Verweist auf die rund 200 Einträge in `docs/ai-log/`. | Selbst prüfen; jede Person kontrolliert ihre eigenen Zeilen. |
 | **Tests aus den Anforderungen bei jedem Push** | ✅ | `docs/test-plan.md`, Abschnitt «Abdeckung nach FR/NFR» (36 Zeilen). 40 von 63 Testdateien nennen FR- oder NFR-Nummern. 1589 Tests (17.12., nach #108) laufen bei jedem PR und Push auf `main`. NFR-7 und NFR-8 sind am 17.12. auf Azure gemessen und bestanden (`docs/reviews/nfr7-nfr8-systemtest.md`). | Ohne Pflicht-Checks (D-12) hält eine rote CI keinen Merge auf. |
-| **Klassen- und Sequenzdiagramm regeneriert und mit dem Design verglichen** | ⚠️ | Übernimmt die Session «qa-risiken»: `docs/architecture.md` mit Komponenten-, Klassen-, Activity- und Use-Case-Diagramm und der Liste der Abweichungen zum Entwurf in `docs/plan-cs1.md` (kommt per PR). Das bestehende Sequenzdiagramm `docs/cv-upload-sequence.md` ist von Hand gezeichnet. | `docs/architecture.md` kommt mit eigenem PR (Branch `cs1/architecture-uml`). Beim Durchsehen aufgefallen: `docs/cv-upload-sequence.md` ist seit 1.12. veraltet. Das Tagesbudget zählt in Postgres, nicht im Speicher, und der LinkedIn-Link fehlt (D-15). Hier ändert sich das Design, CS 2 führt es nach. |
+| **Klassen- und Sequenzdiagramm regeneriert und mit dem Design verglichen** | ⚠️ | Übernimmt die Session «qa-risiken»: `docs/architecture.md` mit Komponenten-, Klassen-, Activity- und Use-Case-Diagramm und der Liste der Abweichungen zum Entwurf in `docs/plan-cs1.md` (kommt per PR). Das bestehende Sequenzdiagramm `docs/cv-upload-sequence.md` ist von Hand gezeichnet. | `docs/architecture.md` kommt mit eigenem PR (Branch `cs1/architecture-uml`). Beim Durchsehen aufgefallen: `docs/cv-upload-sequence.md` war seit 1.12. veraltet (D-15); CS 2 hat es mit #115 nachgeführt (18.12.2026). |
 
 ## Clean-Clone-Test vom 14.12.2026
 
@@ -75,7 +75,7 @@ Zoom-Schlüssel), der CV-Upload (braucht einen Bedrock-Token). Danach alles abge
 1. `AGENTS.md`, `PROMPTS.md` und `docs/debt-ledger.md` lesen und freigeben (CS 1 und CS 2). Die Folie verlangt «selbst prüfen».
 2. Pflicht-Checks `backend`, `frontend` und `secrets` im Ruleset «main» eintragen (Lukas als Admin, D-12).
 3. Clean-Clone-Tausch mit einer Person aus der Klasse, nur mit dem README; das Ergebnis hier eintragen.
-4. Sequenzdiagramm des CV-Uploads nachführen (CS 2, D-15).
+4. ~~Sequenzdiagramm des CV-Uploads nachführen (CS 2, D-15).~~ Erledigt mit #115 (18.12.2026).
 5. Entscheiden: Trailer `Co-Authored-By`, `CLAUDE.md` mit `@AGENTS.md`, `.python-version` mit `3.13` (D-11).
    CS 1 und CS 2 besprechen das separat (Review CS 2 zu #111).
 6. Die Grösse des Modells in ADR-0005 nennen.
