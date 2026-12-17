@@ -183,7 +183,7 @@ flowchart LR
   dns --> ingress
   subgraph azure["Azure, polandcentral, rg-sanktready"]
     subgraph cae["Container Apps Environment cae-sanktready-plc"]
-      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–1 Replica, 0.25 vCPU / 0.5 GiB"]
+      ingress[Ingress<br/>TLS, verwaltetes Zertifikat] --> app["Container App ca-sanktready<br/>FastAPI + gebautes Frontend<br/>0–1 Replica, 0.25 vCPU / 0.5 GiB<br/>bis zur Bewertung 1 Replica, 0.5 vCPU / 1 GiB"]
       job["Container Apps Job job-sanktready-tick<br/>alle 10 min"] -- "POST /internal/tick<br/>X-Tick-Secret" --> ingress
     end
     app -- "TLS, sslmode=require" --> pg[("PostgreSQL Flexible Server<br/>psql-sanktready, B1ms, 32 GiB")]
@@ -218,6 +218,8 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
   Speicher fix 32 GiB, **Autogrow aus**, kein High Availability, kein Geo-Backup, Backups 7 Tage. Die PDFs zu
   Sessions (#55) liegen in derselben Datenbank: zusammen höchstens 2 GB, nach 7 Tagen gelöscht.
 - **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
+  **Bis zur Bewertung** läuft sie aber immer, mit 0.5 vCPU / 1 GiB (Entscheid CS 1, 17.12.2026); das geht über das
+  Gratis-Kontingent hinaus.
 - **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
 - **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).
 - **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
@@ -249,6 +251,10 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
   wechseln, wenn er bekannt geworden ist.
 
 **Container App: 0.25 vCPU, 0.5 GiB, 0–1 Replica**
+- **Stand 17.12.2026:** Seit 14.12.2026 (Revision 85) läuft die App mit 0.5 vCPU / 1 GiB und `minReplicas 1`; so
+  liefen auch die Messungen von NFR-7 und NFR-8. Das bleibt bis zur Bewertung (Entscheid CS 1, 17.12.2026), damit
+  die App ohne Kaltstart antwortet. Die Werte und Gründe unten gelten für den normalen Betrieb; zurück geht es mit
+  `az containerapp update -g rg-sanktready -n ca-sanktready --cpu 0.25 --memory 0.5Gi --min-replicas 0`.
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
   uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
   Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
