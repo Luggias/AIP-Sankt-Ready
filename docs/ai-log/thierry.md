@@ -3929,3 +3929,24 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
   Modell, das den Code schrieb. Im Report steht darum «as a rule».
 - Die lokalen Worktrees und Branches der gemergten PRs aufgeräumt; meinen alten Entwurf des Threat Models vorher
   als Patch gesichert.
+
+**Nachgetragen: Fable 5.2 und Qwen4** (stand auf den Folien 6 und 7 der Präsentation, aber in keinem KI-Log):
+- Von Beginn an plante und verteilte bei CS 1 und CS 2 Claude Fable 5.2 (Effort hoch) als Orchestrator jede
+  Arbeit. Den Code schrieben Unter-Sessions mit Opus 5.5 (Effort mittel) in eigenen Worktrees; darum nennen alle
+  Commits Opus 5.5. Reviewt hat in der Regel Fable 5.2, nicht das Modell, das den Code schrieb. Ausnahme ist diese
+  Session (Faktencheck, NFR-7 und NFR-8 auf Azure, Reviews von #110 und #115, PRs #109 und #111 bis #114): Sie
+  lief direkt mit Opus 5.5, ohne Fable darüber.
+- Qwen4 hat über Playwright gegen sanktready.ch eine feindliche Studentin gespielt und so Bugs und offene Lücken
+  gefunden. Welche Funde von Qwen4 kamen, ist nicht festgehalten, und das Skript ging verloren.
+- Das Skript neu erstellt (Branch `cs1/hostile-user`): `tests/manual/hostile_user.py`. Jeder Schritt zeigt dem
+  Modell die Seite als Text mit nummerierten Bedienelementen; es antwortet mit einer Aktion als JSON. Jede Antwort
+  ab 500 und jeder Fehler in der Konsole ist ein Fund für sich. Das Passwort sieht das Modell nie, es kann nur
+  Pfade der App öffnen, und ohne `--production` läuft das Skript nur gegen diesen Rechner. Mit `--production`
+  muss das Modell lokal laufen, weil die Seiten Namen und Profile echter Studierender zeigen (NFR-5).
+- Geprüft lokal gegen eine Wegwerf-Datenbank, mit einem Ersatz-Modell, das feste Antworten gibt (nicht Qwen4):
+  Login über das Formular, Profil bearbeiten und HTML tippen, ein Pfad nach aussen abgelehnt, ein neuer Tab nach
+  aussen geschlossen, 404 als Ablehnung an das Modell, 502 bei gestoppter API als Fund, eine ungültige Antwort und
+  `<think>` vor dem JSON. Das Passwort steht in keinem Prompt und in keiner Datei des Laufs. Die Schranken für
+  die Produktion greifen, bevor ein Browser startet. Der erste Lauf zeigte zwei Lücken im Skript, beide behoben:
+  Felder in einem gesperrten `<fieldset>` galten nicht als gesperrt, und ein Link in einen neuen Tab blieb
+  unbemerkt. Nicht geprüft: ein Lauf mit Qwen4 selbst.
