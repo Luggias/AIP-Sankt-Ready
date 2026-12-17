@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router"
+import { Link, NavLink, useLocation } from "react-router"
 
 import { Logo } from "@/components/logo"
 import { RIDGE } from "@/components/ridge-progress"
@@ -25,6 +25,10 @@ export function SiteFooter() {
     : me.data
       ? ["/onboarding", "Finish your profile"]
       : ["/onboarding", "Create profile"]
+  // null is logged out, undefined is "not known yet" (loading, or the first request failed); a failed
+  // refetch in the background keeps the old answer, so the button stays
+  const known = me.data !== undefined
+  const here = pathname.replace(/\/+$/, "") || "/"
 
   return (
     <footer data-site-footer className="mt-auto px-2 pt-12 sm:px-4 sm:pt-16">
@@ -34,13 +38,14 @@ export function SiteFooter() {
             <p className="max-w-xs text-2xl leading-tight tracking-[-0.03em] text-balance">
               Practise together before it matters.
             </p>
-            {/* hidden while /me loads or failed, so a student never sees "Create profile"; gone on its own page */}
-            {to !== pathname && (
+            {/* holds its place but stays hidden until /me answers, so a student never sees "Create
+                profile" and nothing jumps; gone on its own page */}
+            {(!known || to !== here) && (
               <Button
                 asChild
                 className={cn(
                   "mt-6 bg-white text-[var(--plum)] hover:bg-white/85 focus-visible:ring-white/70",
-                  (me.isPending || me.isError) && "invisible",
+                  !known && "invisible",
                 )}
               >
                 <Link to={to}>{cta}</Link>
@@ -56,9 +61,9 @@ export function SiteFooter() {
               <ul className="mt-3 space-y-2">
                 {NAV.map((item) => (
                   <li key={item.to}>
-                    <Link to={item.to} className={LINK}>
+                    <NavLink to={item.to} className={({ isActive }) => cn(LINK, isActive && "text-white")}>
                       {item.label}
-                    </Link>
+                    </NavLink>
                   </li>
                 ))}
               </ul>
