@@ -293,6 +293,9 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
         )
 
     user = db.scalar(select(User).where(User.email == email))
+    # The check may wait for a turn (security.MAX_PARALLEL_HASHES): with 50 logins at once, each
+    # holding its connection, the 15 of the pool were gone for every other request too.
+    release(db)
     # Always run one argon2 check, so the response time is the same for unknown addresses.
     valid = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
     if user is None or not valid:

@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 import app.models as m
+from app.api import auth
 from app.db import utcnow
 from app.services import jobs
 from tests.api.conftest import PASSWORD, PROFILE, Outbox, confirm, register, sign_up
@@ -185,6 +186,34 @@ def test_login_is_rate_limited_after_5_wrong_passwords(client: TestClient, outbo
         assert client.post("/api/auth/login", json=wrong).status_code == 401
     right = wrong | {"password": PASSWORD}
     assert client.post("/api/auth/login", json=right).status_code == 429
+
+
+@pytest.mark.parametrize(
+    ("email", "status"), [("anna.muster@student.unisg.ch", 200), ("nobody@student.unisg.ch", 401)]
+)
+def test_a20_login_holds_no_connection_while_it_waits_for_argon2(
+    client: TestClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch, email: str, status: int
+):
+    """The check may wait for its turn (security.MAX_PARALLEL_HASHES); 50 logins at once, each
+    with its connection, would leave the 15 of the pool to no other request (NFR-7 on Azure)."""
+    sign_up(client, outbox)
+    client.post("/api/auth/logout")
+    released, held = [], []
+
+    def release(db: Session) -> None:
+        released.append(db)
+        real_release(db)
+
+    def verify_password(password_hash: str, password: str) -> bool:
+        held.append([db.in_transaction() for db in released])
+        return real_verify(password_hash, password)
+
+    real_release, real_verify = auth.release, auth.verify_password
+    monkeypatch.setattr(auth, "release", release)
+    monkeypatch.setattr(auth, "verify_password", verify_password)
+    response = client.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+    assert response.status_code == status
+    assert held == [[False]]
 
 
 def test_fr24_password_reset(client: TestClient, outbox: Outbox):
