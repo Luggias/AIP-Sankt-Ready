@@ -177,8 +177,9 @@
 
 /*
  * Phones: the main links float at the bottom (TabBar in site-header.tsx). While the bar is there, the
- * variable holds the height it covers: the page gets that much room after its footer, and what else sits
- * at the bottom (the toast, the save bar of the profile, the logos of the hero) stays above it.
+ * variable holds the height it covers: the plum footer makes that much room in its foot, pages without it
+ * (the call) get it as padding of the body, and what else sits at the bottom (the toast, the save bar of
+ * the profile, the logos of the hero) stays above it.
  */
 @media (width < 40rem) {
   body:has([data-tab-bar]) {

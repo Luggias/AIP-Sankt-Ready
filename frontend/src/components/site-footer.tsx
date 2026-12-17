@@ -20,10 +20,9 @@ export function SiteFooter() {
   const { pathname } = useLocation()
   // the same button as on the start page (decision Lukas, 17.12.2026)
   const [to, cta] = nextStep(me.data)
-  // null is logged out, undefined is "not known yet" (loading, or the first request failed); a failed
-  // refetch in the background keeps the old answer, so the button stays
-  const known = me.data !== undefined
-  const here = pathname.replace(/\/+$/, "") || "/"
+  // like the hero: hidden only while /me loads; if it fails, the visitor's button shows, as in the
+  // header. On its own page (router paths ignore case and a trailing "/") it keeps its place, hidden.
+  const hidden = me.isPending || to === (pathname.replace(/\/+$/, "") || "/").toLowerCase()
 
   return (
     <footer data-site-footer className="mt-auto px-2 pt-12 sm:px-4 sm:pt-16">
@@ -33,19 +32,16 @@ export function SiteFooter() {
             <p className="max-w-xs text-2xl leading-tight tracking-[-0.03em] text-balance">
               Practise together before it matters.
             </p>
-            {/* holds its place but stays hidden until /me answers, so a student never sees "Create
-                profile" and nothing jumps; gone on its own page */}
-            {(!known || to !== here) && (
-              <Button
-                asChild
-                className={cn(
-                  "mt-6 bg-white text-[var(--plum)] hover:bg-white/85 focus-visible:ring-white/70",
-                  !known && "invisible",
-                )}
-              >
-                <Link to={to}>{cta}</Link>
-              </Button>
-            )}
+            {/* invisible, not removed, so the footer keeps its height while /me answers */}
+            <Button
+              asChild
+              className={cn(
+                "mt-6 bg-white text-[var(--plum)] hover:bg-white/85 focus-visible:ring-white/70",
+                hidden && "invisible",
+              )}
+            >
+              <Link to={to}>{cta}</Link>
+            </Button>
           </div>
           {/* the app links only for logged-in students (for everybody else they would end at the login),
               and not on phones, where the bar at the bottom shows the same three (decision Lukas, 17.12.2026) */}
