@@ -91,8 +91,7 @@ function TabBar() {
     <nav
       aria-label="Main"
       data-tab-bar
-      // the shadow lifts the glass off a white page, where its white border alone would not show
-      className="fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-sm rounded-full border border-white/60 bg-white/50 p-1.5 shadow-[0_12px_32px_-12px_rgb(29_26_32/0.35)] backdrop-blur-md sm:hidden"
+      className="fixed inset-x-4 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-sm rounded-full border border-white/60 bg-white/50 p-1.5 backdrop-blur-md sm:hidden"
     >
       <ul className="flex gap-1">
         {NAV.map(({ to, label, icon: Icon }) => (

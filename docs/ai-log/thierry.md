@@ -3812,3 +3812,17 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
 - Geprüft im Browser-Pane auf 375 × 812 im Profil: Fokus im Namen blendet die Leiste aus, die Speicher-Leiste hat
   wieder ihre normale Höhe; nach Escape ist die Leiste zurück; Fokus auf dem Datei-Upload lässt sie stehen. Auf dem
   Laptop ändert sich nichts. Eine echte Android-Tastatur gibt es im Pane nicht, das bleibt ungeprüft.
+
+## 2026-12-17: Leiste unten auf dem Handy ohne Schatten (Branch `cs1/tab-bar-no-shadow`)
+
+**Prompt (gekürzt):** Den Schatten unten bei der Mobile-Nav rausnehmen.
+
+**Was zurückkam:**
+- `frontend/src/components/site-header.tsx`: Die `TabBar` hat keinen `shadow-[…]` mehr, der Kommentar dazu ist weg.
+  Glas, Rand und die markierte aktuelle Seite bleiben.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der Schatten war in #105 dafür da, die Leiste von weissen Seiten abzuheben. Ohne ihn sieht man sie dort vor allem
+  an den Icons und der markierten Seite; der weisse Rand geht auf Weiss unter. So gewollt.
+- Im Browser-Pane mit dem Seed-Konto auf 375 × 812: `box-shadow` der Leiste ist `none`, auf der Übersicht und der
+  Startseite kein Schatten mehr. Auf dem Laptop gibt es die Leiste nicht, dort ändert sich nichts.
