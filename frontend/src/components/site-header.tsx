@@ -85,8 +85,9 @@ function TabBar() {
               className={({ isActive }) =>
                 cn(
                   "flex flex-col items-center gap-0.5 rounded-full px-2 py-1.5 text-[0.6875rem] leading-tight whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-                  // the current page in the colours of the account button
-                  isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground/70 active:bg-white/60",
+                  // the current page in the colours of the account button; the others in full ink, so they
+                  // stay readable (about 4.7:1) where the bar floats over the plum footer (review CS 1 on #110)
+                  isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground active:bg-white/60",
                 )
               }
             >

@@ -34,11 +34,14 @@ export function SiteFooter() {
             <p className="max-w-xs text-2xl leading-tight tracking-[-0.03em] text-balance">
               Practise together before it matters.
             </p>
-            {/* hidden while /me loads, so a student never sees "Create profile" first; gone on its own page */}
+            {/* hidden while /me loads or failed, so a student never sees "Create profile"; gone on its own page */}
             {to !== pathname && (
               <Button
                 asChild
-                className={cn("mt-6 bg-white text-[var(--plum)] hover:bg-white/85", me.isPending && "invisible")}
+                className={cn(
+                  "mt-6 bg-white text-[var(--plum)] hover:bg-white/85 focus-visible:ring-white/70",
+                  (me.isPending || me.isError) && "invisible",
+                )}
               >
                 <Link to={to}>{cta}</Link>
               </Button>
