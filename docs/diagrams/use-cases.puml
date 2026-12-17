@@ -25,7 +25,7 @@ Provider -up-|> Student
 actor "Zeit\n(Tick-Job, alle 10 min)" as Time
 
 rectangle "Sankt Ready" {
-  usecase "Registrieren mit HSG-Adresse\n(FR-1, FR-2, FR-18, FR-23)" as UC_Register
+  usecase "Registrieren mit HSG-Adresse,\ndanach zu den ersten Slots\n(FR-1, FR-2, FR-18, FR-23, FR-25)" as UC_Register
   usecase "Profil anlegen und bearbeiten\n(FR-3, FR-3a, FR-3b)" as UC_Profile
   usecase "CV hochladen,\nVorschläge bestätigen\n(FR-19 bis FR-22)" as UC_Cv
   usecase "Einloggen,\nPasswort zurücksetzen (FR-24)" as UC_Login
@@ -33,7 +33,7 @@ rectangle "Sankt Ready" {
 
   usecase "Partner suchen und filtern\n(FR-5, FR-6, FR-15)" as UC_Search
   usecase "Slot buchen (FR-7)" as UC_Book
-  usecase "Slots veröffentlichen\nund löschen (FR-4, FR-25)" as UC_Publish
+  usecase "Slots veröffentlichen\nund löschen (FR-4)" as UC_Publish
   usecase "Verfügbarkeit festlegen,\nSlot-Vorschläge erhalten\n(FR-33, FR-34)" as UC_Avail
 
   usecase "Setup vereinbaren\nund zustimmen (FR-11, FR-12)" as UC_Setup
@@ -48,7 +48,7 @@ rectangle "Sankt Ready" {
   usecase "Sessions im eigenen\nKalender erhalten\n(FR-36 bis FR-38)" as UC_OwnCal
 
   usecase "An Session erinnern (FR-9)" as UC_Remind
-  usecase "Setup-Frist durchsetzen:\nerinnern 48 h, absagen 24 h\n(FR-12)" as UC_Deadline
+  usecase "Setup-Frist durchsetzen:\nerinnern 48 bis 36 h,\nabsagen 24 h (FR-12)" as UC_Deadline
   usecase "Sessions Gesperrter absagen\n(FR-29), Sperrende melden (FR-27)" as UC_Suspension
   usecase "Belegte Zeiten\nsynchronisieren (FR-32)" as UC_Sync
   usecase "Abgelaufene Registrierungen\nlöschen (FR-23)" as UC_Expire

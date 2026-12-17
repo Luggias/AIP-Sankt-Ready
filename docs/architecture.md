@@ -7,6 +7,8 @@ Am 17.12.2026 gegen `main` bei `9560944` (#108) geprüft: Seither änderten sich
 `migrations/` nur `app/api/auth.py` und `app/services/security.py` (höchstens zwei Passwortprüfungen
 gleichzeitig, Threat Model A20). Keine Tabelle, kein Domänentyp und keine Abhängigkeit zwischen den
 Schichten ist neu; `security.py` importiert zusätzlich nur `threading`. Die Diagramme gelten weiter.
+Nach der Review von CS 2 zu #112 korrigiert: die Setup-Frist (Abschnitt 4), die Imports nach `domain/`
+(Abschnitt 2.1, neu gezählt auf `9560944`) und einige Kleinigkeiten.
 
 Alle Diagramme sind aus dem Code abgeleitet, nicht aus dem Plan. Jedes Element ist gegen den Code
 geprüft (Datei in Klammern) und, wo es eine gibt, gegen die FR. Die FRs selbst stehen im Bericht auf
@@ -36,7 +38,7 @@ SVGs liegen neben den Quellen und werden hier eingebunden.
 **Akteure**
 - **Studierende/r (HSG):** jede Person mit Konto. Zwei Rollen erben davon (Generalisierung):
   **Suchende/r** sucht und bucht (FR-5 bis FR-7), **Anbietende/r** veröffentlicht Slots und legt
-  Verfügbarkeiten fest (FR-4, FR-25, FR-33, FR-34). Dieselbe Person ist meist beides.
+  Verfügbarkeiten fest (FR-4, FR-33, FR-34). Dieselbe Person ist meist beides.
 - **Zeit (Tick-Job):** Ein Azure Container Apps Job ruft alle 10 Minuten `POST /internal/tick`
   (`infra/azure-setup.sh`, `app/api/internal.py`). Was er auslöst, hat keinen menschlichen Akteur.
 - **Externe Systeme:** Amazon Bedrock EU (CV lesen), Brevo (alle Mails), Zoom Video SDK (Call im
@@ -47,7 +49,8 @@ SVGs liegen neben den Quellen und werden hier eingebunden.
 - Nur Use Cases, die eine Person oder der Tick-Job auslöst. Reine Regeln sind keine Use Cases und
   stehen im Activity-Diagramm: FR-14 (wer wann bewerten darf), FR-15 (Scores ab 3 Bewertungen), FR-28
   (Sperre ab mehr als 3 Punkten), FR-30 (Punkte verfallen).
-- FR-8 (Bestätigung) gehört zu «Slot buchen», FR-21 und FR-22 zu «CV hochladen», FR-38 (eigene
+- FR-8 (Bestätigung) gehört zu «Slot buchen», FR-25 (nach dem Konto direkt zu «Publish your first
+  slots», `frontend/src/pages/confirm.tsx`) zu «Registrieren», FR-21 und FR-22 zu «CV hochladen», FR-38 (eigene
   Sessions nicht als belegt) zu «Sessions im eigenen Kalender». FR-35 gibt es nicht mehr
   (`docs/calendar.md`).
 - «Am Videocall teilnehmen» ist keine eigene FR, sondern eine Erweiterung von FR-11 (ADR-0006).
@@ -74,7 +77,7 @@ importiert). **Rot = weicht von der strengen Schichtung ab.**
 | `app/services` | 18 Module, u. a. `rules.py` (Fassade zu `domain/`), `jobs.py` (Tick), `email.py`, `cv.py`, `busy.py` | `app/repositories`, `domain/` |
 | `app/repositories` | ein Modul `app/repositories.py` (der Plan sah ein Paket vor): Zeilen ↔ frozen dataclasses | `app/models`, `domain/types.py` |
 | `app/models` | SQLAlchemy-Tabellen in `app/models/`, `app/db.py` (Engine, Session) | Postgres |
-| `domain/` | reine Python-Module der BWL-Personen: `matching.py` (BWL 1), `booking_rules.py` (BWL 2), `ratings_blacklist.py` (BWL 3), dazu `firms.py`, `programmes.py`, `semester.py`, `zones.py`, `languages.py` | nur `domain/types.py` und die Standardbibliothek |
+| `domain/` | reine Python-Module der BWL-Personen: `matching.py` (BWL 1), `booking_rules.py` (BWL 2), `ratings_blacklist.py` (BWL 3), dazu `firms.py`, `programmes.py`, `semester.py`, `zones.py`, `languages.py` | `domain/types.py`, andere Module in `domain/` (z. B. `matching.py` → `firms.py`) und die Standardbibliothek |
 | `domain/types.py` | der Vertrag zwischen App und BWL-Modulen: `Profile`, `Slot`, `Booking`, `Rating`, `Point`, die Enums, `DURATIONS`, `POINTS` | – |
 | Postgres | Postgres 16 auf Azure Database for PostgreSQL (B1ms), Schema per Alembic (`migrations/`) | – |
 
@@ -88,21 +91,27 @@ Kalender-Feeds (`app/services/busy.py` liest sie per HTTPS).
 ### 2.1 Die echten Abhängigkeiten
 
 Gezählt am 14.12.2026 mit einem AST-Durchlauf über alle Imports in `app/` und `domain/`, auch Imports
-in Funktionen. `app/api` hat 17 Module mit Code und ein leeres `__init__.py`.
+in Funktionen; am 17.12.2026 auf `9560944` nachgezählt (Review CS 2 zu #112). `app/api` hat 17 Module
+mit Code und ein leeres `__init__.py`; «von 17» zählt nur diese, `app/schemas.py`, `app/auth.py` und
+`app/main.py` (in derselben Komponente) sind gesondert genannt.
 
 | Von → nach | Module | Bewertung |
 |---|---|---|
 | `app/api` → `app/services` | 14 von 17 | wie geplant |
-| `app/api` → `app/models` | **13 von 17**: auth, blacklist, bookings, calendar, call, links, profile, ratings, search, session_changes, session_files, setup, slots | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
+| `app/api` → `app/models` | **13 von 17** importieren die Tabellen (`app.models`): auth, blacklist, bookings, calendar, call, links, profile, ratings, search, session_changes, session_files, setup, slots. `app/db.py` (Session) aus derselben Komponente importieren alle 17 | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
 | `app/api` → `app/repositories` | **5 von 17**: blacklist, bookings, ratings, search, session_changes | Abkürzung an `app/services` vorbei |
-| `app/api` → Funktionen in `domain/` | **4**: `ratings.py` (`validate_rating`, `point_from_rating`, `performance_of`, `scores`), `blacklist.py` (`mutual_no_shows`, `status`), `firms.py` (`tier_of`), `auth.py` (`semester.term_of`) | Abkürzung an `rules.py` vorbei |
-| `app/api` → `domain/types.py` | 6 | Vertrag, für alle Schichten gedacht |
+| `app/api` → `domain/` (ohne `types.py`) | **8**: 7 von 17 und `app/schemas.py`. Funktionen rufen auf: `ratings.py` (`validate_rating`, `point_from_rating`, `performance_of`, `scores`), `blacklist.py` (`mutual_no_shows`, `status`), `firms.py` (`tier_of`), `auth.py` (`semester.term_of`), `app/schemas.py` (`firms.normalize_firm`, `normalize_firms`, `count_tiers`). Nur Konstanten, Listen und Typen holen `bookings.py` (`NO_SHOW_DELAY`), `links.py` (`zones.ZURICH`) und `search.py` (`matching.Criteria`); dazu `blacklist.py` (`LATE_CANCELLATION`, `RATING_WINDOW`), `firms.py` (`KNOWN_FIRMS`, `PROGRAMMES`), `auth.py` (`zones.ZURICH`) und `app/schemas.py` (Sprachen, Programme, Semester, Grenzen der Bewertung) | Abkürzung an `rules.py` vorbei |
+| `app/api` → `domain/types.py` | 6 von 17, dazu `app/schemas.py` | Vertrag, für alle Schichten gedacht |
 | `app/services` → `app/api` | **1**: `jobs.py` importiert `has_teams_meeting` aus `app/api/setup.py` | **nach oben** |
 | `app/services` → `app/schemas.py` | **2**: `calendar.py` (`looks_like_link`), `replies.py` (`HSG_DOMAIN`) | nach oben, nur eine Hilfsfunktion und eine Konstante |
 | `app/services` → `app/repositories` | 2: `rules.py`, `jobs.py` | wie geplant |
 | `app/services` → `app/models` | 9 | Services ohne eigenes Repository |
+| `app/services` → `domain/` (ohne `types.py`) | **7**: `rules.py` (die Regeln von BWL 1 bis 3), `cv.py` (normalisiert Firmen, Programme, Semester); nur Konstanten holen `accounts.py`, `session_files.py` (`RATING_WINDOW`), `email.py` (`zones.ZURICH`), `jobs.py` (`SetupStatus`), `practice_tips.py` (`SUB_FEEDBACK`) | wie geplant |
+| `app/services` → `domain/types.py` | 5 | Vertrag |
 | `app/repositories` → `app/models`, `domain/types.py` | 1 | wie geplant |
-| `app/models` → `domain/types.py` | 4 (die Enums als Spaltentypen), `profile.py` auch `domain/semester.py` | wie geplant |
+| `app/repositories` → `domain/` (ohne `types.py`) | 1: `ratings_blacklist.RATING_WINDOW` | nur eine Konstante |
+| `app/models` → `domain/types.py` | 4 (die Enums als Spaltentypen), `profile.py` auch `domain/semester.py` und `domain/zones.py` | wie geplant |
+| `domain/` → `domain/` | `matching.py` → `firms.py` (`firm_key`) | erlaubt, der Test lässt `domain.*` zu |
 | `domain/` → irgendetwas ausserhalb | **0** | durch einen Test erzwungen, siehe unten |
 
 **Die Regel und wo wir abweichen**
@@ -116,9 +125,11 @@ in Funktionen. `app/api` hat 17 Module mit Code und ein leeres `__init__.py`.
 - Darüber ist die Schichtung locker (relaxed layering): Die meisten Routen lesen und schreiben ihre
   Tabellen selbst, in einer Transaktion mit Zeilensperren (`lock_student` in `app/api/slots.py`,
   `with_for_update` für Buchungen; NFR-3). Die Regeln der BWL-Module rufen sie über
-  `app/services/rules.py` auf, vier Router-Module aber auch direkt.
-- Der eine Import nach oben (`jobs.py` → `app/api/setup.py`) ist ein Versehen: `has_teams_meeting`
-  ist eine reine Funktion über `BookingSetup` und gehört in einen Service. Siehe Abschnitt 7.
+  `app/services/rules.py` auf, vier Router-Module und `app/schemas.py` aber auch direkt.
+- Der eine Import nach oben in ein Router-Modul (`jobs.py` → `app/api/setup.py`) ist ein Versehen:
+  `has_teams_meeting` ist eine reine Funktion über `BookingSetup` und gehört in einen Service. Nach
+  oben gehen auch die zwei Imports aus `app/schemas.py` (`calendar.py`, `replies.py`); sie holen nur
+  eine Hilfsfunktion und eine Konstante. Siehe Abschnitt 7.
 
 ---
 
@@ -415,7 +426,7 @@ classDiagram
     SessionProposal "0..1" --> "1" Booking : CASCADE
     CallJoin "0..2" --> "1" Booking : CASCADE
     SessionFile "0..*" --> "1" Booking : CASCADE
-    PendingNotice "0..*" --> "1" Booking : CASCADE
+    PendingNotice "0..2" --> "1" Booking : CASCADE
     Rating "0..2" --> "1" Booking : RESTRICT, unique je Rater
     Rating "0..*" --> "1" User : rater_id, rated_id RESTRICT
     Point "0..*" --> "1" Booking : RESTRICT
@@ -426,7 +437,8 @@ classDiagram
 
 `SetupAgreement`, `CallJoin`, `PendingNotice` und `SetupProposal`, `SessionProposal` haben zusätzlich
 einen Fremdschlüssel auf `users` (die Person, die zustimmt, beitritt, benachrichtigt wird oder
-vorschlägt), ebenso `SessionFile` (`uploader_id`) und `Booking` (`cancelled_by`, `ended_by`, SET NULL).
+vorschlägt), ebenso `SessionFile` (`uploader_id`), `Booking` (`cancelled_by`, `ended_by`, SET NULL) und
+`KeptPoints` (`successor_id`, das neueste Konto derselben Adresse, SET NULL).
 Sie fehlen im Bild, damit es lesbar bleibt.
 
 **Konto, Kalender, Betrieb**
@@ -553,9 +565,10 @@ mehr passiert).
    (NFR-3, `tests/db/test_nfr3_concurrency.py`).
 2. **Setup:** Jede Änderung löscht die Zustimmungen (FR-12, `app/api/setup.py`). Parallel prüft der
    Tick `booking_rules.setup_status`: ab 48 h vorher einmal erinnern, ab 24 h vorher absagen, aber nur,
-   wenn die Erinnerung ausging (`app/services/jobs.py`, `setup_deadlines`). Diese Absage beendet die
-   ganze Aktivität, auch den Zweig der Studierenden. Wer weniger als 24 h vorher bucht oder verschiebt,
-   hat keine Frist.
+   wenn die Erinnerung ausging (`app/services/jobs.py`, `setup_deadlines`). Die Erinnerung geht nur raus,
+   solange bis zur Frist noch `REMIND_AT_LEAST` (12 h, `app/services/rules.py`) bleiben, also zwischen
+   48 h und 36 h vor Beginn. Diese Absage beendet die ganze Aktivität, auch den Zweig der Studierenden.
+   Wer weniger als 36 h vorher bucht oder verschiebt, hat keine Frist.
 3. **Absage:** `booking_rules.cancellation_points`: unter 24 h vor Beginn 1 Punkt, sonst 0; 0, wenn
    beide zustimmten (#54). Nach Beginn lehnt die API ab (409).
 4. **No-Show:** frühestens 15 min nach Beginn (`NO_SHOW_DELAY`), nur wenn beide dem Setup zugestimmt
@@ -565,8 +578,10 @@ mehr passiert).
 5. **Punkte und Sperre:** `ratings_blacklist.status` zählt in Zeitfolge. Mehr als 3 Punkte sperren für
    120 Tage (FR-28); 120 Tage ohne neuen Punkt lassen alle verfallen (FR-30); der erste gegenseitige
    No-Show in 120 Tagen zählt nicht (Option D). Die Sperre wirkt sofort beim Buchen und
-   Veröffentlichen; die bestehenden Sessions sagt der nächste Tick ab (FR-29,
-   `suspension_cancellations`), die Mail zum Ende der Sperre schickt `suspension_lifted` (FR-27).
+   Veröffentlichen (`app/api/bookings.py`, `app/api/slots.py`); die bestehenden Sessions sagt der
+   nächste Tick ab (FR-29, `suspension_cancellations`) und zieht dabei die gebuchten Slots der Person
+   zurück. Ihre freien Slots bleiben, aber die Suche zeigt sie nicht (`app/api/search.py`), und Buchen
+   lehnt sie ab (409). Die Mail zum Ende der Sperre schickt `suspension_lifted` (FR-27).
 
 **Vereinfachungen:** Absagen geht jederzeit vor Beginn; das Diagramm zeigt die Entscheidung nach der
 Setup-Phase, damit es lesbar bleibt. B kann ebenso absagen und melden wie A. Verschieben (#54), die
@@ -596,8 +611,23 @@ PlantUML braucht Java und Graphviz (`dot`), beides lokal; das JAR liegt nicht im
 java -jar plantuml.jar -tsvg docs/diagrams/*.puml
 ```
 
-Die Mermaid-Diagramme rendert GitHub selbst. Für die SVGs der Slides wurden sie lokal im Browser mit
-Mermaid 11 gerendert.
+Am 17.12.2026 mit PlantUML 1.2024.3 aus der VS-Code-Erweiterung erzeugt.
+
+Die Mermaid-Diagramme rendert GitHub selbst. Die SVGs für die Slides erzeugt die Mermaid-CLI
+(`@mermaid-js/mermaid-cli` 11, sie startet Chrome) aus dieser Datei. Sie nummeriert die drei
+Klassendiagramme in ihrer Reihenfolge:
+
+```bash
+mkdir -p /tmp/arch
+npx -p @mermaid-js/mermaid-cli@11 mmdc -b white -i docs/architecture.md -o /tmp/arch/architecture.md
+cp /tmp/arch/architecture-1.svg docs/diagrams/class-domain.svg
+cp /tmp/arch/architecture-2.svg docs/diagrams/class-tables-booking.svg
+cp /tmp/arch/architecture-3.svg docs/diagrams/class-tables-account.svg
+```
+
+Mit einem installierten Chrome statt des mitgelieferten: vorher `PUPPETEER_SKIP_DOWNLOAD=1` setzen und
+`mmdc` mit `-p puppeteer.json` aufrufen, darin `{"executablePath": "<Pfad zu Chrome>"}`. So am
+17.12.2026 erzeugt (mmdc 11.17.1); die erste Fassung vom 14.12. war im Browser gerendert.
 
 ---
 

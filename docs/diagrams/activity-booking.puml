@@ -50,7 +50,7 @@ fork again
   repeat
     :alle 10 Minuten; <<timeEvent>>
     :booking_rules.setup_status();
-    if (Status?) then (REMIND: ab 48 h vorher)
+    if (Status?) then (REMIND: ab 48 h vorher,\nsolange bis zur Frist noch\nREMIND_AT_LEAST (12 h) bleiben)
       :einmal an beide erinnern;
     elseif (CANCEL: ab 24 h vorher,\nErinnerung ging raus) then (ja)
       :Buchung absagen, ohne Punkte
@@ -61,9 +61,12 @@ fork again
   repeat while (Session noch nicht begonnen,\nSetup nicht von beiden bestätigt?) is (ja) not (nein)
 end fork
 note right
-  Gebucht oder verschoben weniger als 24 h
-  vor Beginn: keine Frist, setup_status gibt
-  nie REMIND oder CANCEL (Session 2, #57).
+  Gebucht oder verschoben weniger als 36 h
+  vor Beginn: keine Frist. Unter 24 h gibt
+  setup_status nie REMIND oder CANCEL
+  (Session 2, #57); zwischen 36 h und 24 h
+  geht keine Erinnerung mehr raus
+  (REMIND_AT_LEAST), ohne sie keine Absage.
 end note
 
 |A|
@@ -124,8 +127,10 @@ else (ja)
   :nächster Tick, spätestens 10 min; <<timeEvent>>
   :alle künftigen Sessions der Person absagen,
   ohne Punkte (SUSPENSION, FR-29);
-  :beide informieren,
-  eigene Slots zurückziehen;
+  :beide informieren, die gebuchten
+  Slots der Person zurückziehen.
+  Freie Slots bleiben, aber die Suche
+  zeigt sie nicht und Buchen lehnt ab;
   :Ende der Sperre; <<timeEvent>>
   :Mail «Sperre beendet» (FR-27);
   stop

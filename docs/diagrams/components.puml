@@ -37,7 +37,7 @@ node "Azure Container Apps (Poland Central)" <<gekauft>> {
     component "app/services\n(18 Module, u. a. rules.py\nals Fassade zu domain/)" as Services
     component "app/repositories\n(repositories.py:\nORM ↔ domain-Typen)" as Repos
     component "app/models\n(SQLAlchemy-Tabellen, db.py)" as Models
-    component "domain/\n(BWL 1–3: matching, booking_rules,\nratings_blacklist; nur Standardbibliothek)" as Domain
+    component "domain/\n(BWL 1–3: matching, booking_rules,\nratings_blacklist; nur domain/\nund Standardbibliothek)" as Domain
     interface "domain/types.py\n(Vertrag: frozen dataclasses, Enums)" as Types
   }
 }
@@ -62,18 +62,20 @@ Forward .down.> IReplies
 Cal .down.> IFeed : abonniert
 
 Api .down.> Services : 14 von 17
-Api .down.> Models #red : 13 von 17\n(Abkürzung)
+Api .down.> Models #red : 13 von 17 (app.models;\ndb.py alle 17; Abkürzung)
 Api .down.> Repos #red : 5 von 17\n(Abkürzung)
-Api .down.> Domain #red : Funktionen direkt:\nratings.py, blacklist.py,\nfirms.py, auth.py
-Api .down.> Types : 6 Module
-Services .up.> Api #red : jobs.py → api/setup.py\n(nach oben)
+Api .down.> Domain #red : 7 von 17 und schemas.py:\nFunktionen und Konstanten\ndirekt
+Api .down.> Types : 6 von 17\nund schemas.py
+Services .up.> Api #red : jobs.py → api/setup.py;\ncalendar.py, replies.py\n→ schemas.py (nach oben)
 Services .down.> Repos : rules.py, jobs.py
 Services .down.> Models : 9 Module
-Services .down.> Domain : rules.py u. a.
+Services .down.> Domain : 7 Module,\nu. a. rules.py
 Services .down.> Types
 Repos .down.> Models
 Repos .down.> Types
+Repos .down.> Domain : RATING_WINDOW
 Models .down.> Types : Enums
+Models .down.> Domain : profile.py:\nsemester, zones
 Models .down.> Pg : SQL (psycopg)
 
 Services .right.> Bedrock : HTTPS
