@@ -1,6 +1,6 @@
 # Threat Model und Angriffsprotokoll
 
-- **Stand:** 2026-12-08 · **Verantwortlich:** CS 2 (Lukas) · Report Abschnitt 6
+- **Stand:** 2026-12-17 · **Verantwortlich:** CS 2 (Lukas) · Report Abschnitt 6
 - **Schwerpunkte laut Aufteilung:** Prompt Injection über das CV, Datei-Upload. Dazu die Befunde aus den
   Reviews der anderen Pakete, soweit sie die ganze App betreffen.
 - **Regel:** Jeder Angriff wurde wirklich ausprobiert (lokal, gegen die eigene App) und steht als Test im
@@ -27,30 +27,56 @@ flowchart LR
   subgraph browser["Browser (nicht vertrauenswürdig)"]
     s([Studierende])
   end
-  subgraph azure["Azure Container App (vertrauenswürdig)"]
+  subgraph fremd["Fremde Absender ohne Login (nicht vertrauenswürdig)"]
+    fe["Forward Email, USA<br/>Antworten an noreply@ (#46)"]
+    apps["Kalender-Apps<br/>abonnieren den Feed"]
+  end
+  subgraph azure["Azure, Poland Central (vertrauenswürdig)"]
     api[FastAPI<br/>Login, Origin-Prüfung, Rate-Limits]
     clean["clean()<br/>prüft jede Antwort des Modells"]
-    db[(Postgres)]
+    dkim["replies.py<br/>DKIM von unisg.ch (#66, #67)"]
+    reader["Kalender-Leser<br/>eigener Prozess ohne Secrets,<br/>Frist und Speichergrenze"]
+    db[("Postgres<br/>auch PDFs zu Sessions (#55)")]
+    job["Tick-Job<br/>alle 10 min"]
   end
   bedrock["Amazon Bedrock, EU-Profil<br/>Claude (nicht vertrauenswürdig: liest fremden Text)"]
-  brevo[Brevo<br/>Mail]
-  cal["fremde Kalender-Links<br/>(PR #14)"]
-  s -- "HTTPS: CV-PDF, Formulare" --> api
+  brevo[Brevo<br/>Mail, EU]
+  cal["fremde Kalender-Links<br/>(bis zu 3 pro Person, #50)"]
+  zoom["Zoom Video SDK<br/>Medien DE/NL (ADR-0006)"]
+  s -- "HTTPS: CV-PDF, Formulare,<br/>PDFs zu Sessions" --> api
+  api -- "PDF der anderen Person:<br/>Download, CSP sandbox" --> s
+  api -- "Token für den Call:<br/>nur die zwei Personen, im Zeitfenster" --> s
+  s -- "Bild und Ton" --- zoom
   api -- "PDF + Prompt" --> bedrock
   bedrock -- "JSON-Vorschläge" --> clean --> api
   api --> db
   api --> brevo
-  api -- "Abruf alle 10 min" --> cal
+  job -- "POST /internal/tick<br/>mit Secret" --> api
+  api --> reader
+  reader -- "Abruf alle 10 min,<br/>nur öffentliche Adressen" --> cal
+  fe -- "Webhook<br/>POST /api/calendar/replies" --> dkim --> api
+  apps -- "GET /api/feed/token.ics" --> api
 ```
 
 - **Grenze 1, Browser → API:** Alles vom Browser ist Eingabe eines möglichen Angreifers: Dateien, Header
-  (`Content-Length`, `X-Forwarded-For`, `Origin`), JSON. Geprüft wird auf dem Server.
+  (`Content-Length`, `X-Forwarded-For`, `Origin`), JSON. Geprüft wird auf dem Server. Ein PDF zu einer
+  Session geht von einer Person zur anderen; der Server öffnet es nie und liefert es nur als Download mit
+  `Content-Security-Policy: sandbox` aus (#55).
 - **Grenze 2, CV → Modell → App:** Das CV schreibt, wer es hochlädt. Was das Modell daraus macht, ist darum
   ebenso nicht vertrauenswürdig. Die Verteidigung ist `clean()` im Code, **nicht** der System-Prompt.
-- **Grenze 3, App → Dritte:** Bedrock, Brevo und die Kalender-Server sehen nur, was sie brauchen.
+- **Grenze 3, App → Dritte:** Bedrock, Brevo und die Kalender-Server sehen nur, was sie brauchen. Was ein
+  Kalender-Server zurückschickt, ist nicht vertrauenswürdig: Gelesen wird in einem eigenen Prozess ohne
+  Secrets, mit Frist und Speichergrenze, und nur von öffentlichen Adressen (SSRF, Review PR #14).
+- **Grenze 4, Dritte → App ohne Login:** Drei Routen sind öffentlich und kommen nicht aus dem Browser. Der
+  Webhook von Forward Email zählt nur, wenn sich die Antwort mit einer gültigen DKIM-Signatur von `unisg.ch`
+  selbst ausweist (#66, #67). Den Feed holen Kalender-Apps mit einem Token, das nur als Hash gespeichert ist
+  und nicht ins Log kommt. Den Tick löst nur aus, wer das Secret kennt.
+- **Grenze 5, Browser → Zoom:** Bild und Ton gehen direkt zwischen den Browsern und Zoom (Server in
+  Deutschland und den Niederlanden). Die App gibt nur das Token aus, und nur den zwei Personen einer aktiven
+  Buchung im Zeitfenster (ADR-0006).
 
 **Einstiegspunkte von CS 2:** `POST /api/cv/suggestions` (öffentlich, vor dem Konto, FR-19),
-`PUT /api/me/profile` (PR #18), `POST`/`GET`/`DELETE /api/bookings/{id}/files` (#55), die Mails (Paket H: FR-9 Erinnerung erledigt; FR-8-Texte, NFR-8 und die Kalender-Mail folgen).
+`PUT /api/me/profile` (PR #18), `POST`/`GET`/`DELETE /api/bookings/{id}/files` (#55), die Mails (Paket H: FR-8 Bestätigung, FR-9 Erinnerung und die Mail, wenn ein Kalender nicht lesbar ist; NFR-8 am 17.12.2026 auf Azure bestanden, `docs/reviews/nfr7-nfr8-systemtest.md`).
 
 ## 3. Bedrohungen und Abwehr
 

@@ -13,6 +13,7 @@
 :root {
   --ink: #1d1a20;
   --plum: #2b1236;
+  --plum-deep: #1d0c25; /* the foot of the mountain in the footer */
   --dusk: #8f7bb8;
   --moss: #5b7553;
   --fog: #f3f2ee;
@@ -176,13 +177,18 @@
 
 /*
  * Phones: the main links float at the bottom (TabBar in site-header.tsx). While the bar is there, the
- * variable holds the height it covers: the page gets that much room after its footer, and what else sits
- * at the bottom (the toast, the save bar of the profile, the logos of the hero) stays above it.
+ * variable holds the height it covers: the plum footer makes that much room in its foot, pages without it
+ * (the call) get it as padding of the body, and what else sits at the bottom (the toast, the save bar of
+ * the profile, the logos of the hero) stays above it.
  */
 @media (width < 40rem) {
   body:has([data-tab-bar]) {
     --tab-bar-space: calc(5.25rem + env(safe-area-inset-bottom));
     padding-bottom: var(--tab-bar-space);
+  }
+  /* with the plum footer, its foot takes the room itself, so the page ends in plum and not in white */
+  body:has([data-tab-bar]):has([data-site-footer]) {
+    padding-bottom: 0;
   }
   /*
    * While typing, the bar goes away: Chrome on Android shrinks the viewport for the keyboard, and the bar

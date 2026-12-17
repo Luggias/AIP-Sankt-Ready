@@ -3853,3 +3853,42 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
   nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503. Den Stillstand bei einer Welle
   hat CS 2 in A20 als Rest akzeptiert; ich hatte ihn ebenfalls offen lassen wollen.
+- Lauf 2 von NFR-7 nach dem Deploy von #108 (`9560944`): bestanden, 4 833 Requests, p95 420 ms, keine Fehler, kein
+  Neustart, Speicher höchstens 254 MiB. Die Logins stauten sich in der ersten halben Minute (bis 29.5 s), wie in A20
+  als Rest akzeptiert. Die Dateien von Lauf 1 hatte ich vorher beiseitegelegt, damit Lauf 2 sie nicht überschreibt.
+- Review CS 2 zu #109: Unter Lauf 2 steht jetzt, dass der Login allein bei p95 24 s lag. Die 50 Logins sind 1 % der
+  Requests und fallen aus dem Gesamt-p95; ohne den Satz wirkt die Zahl geschönt. Derselbe Satz geht in den Report.
+
+## 2026-12-17: Review von #110, Abgabe-Doku in PRs (#111 bis #114)
+
+**Prompt (gekürzt):** «review pr 110, danach wie gehts weiter?», dann «Ja, posten» und «Ja, vorbereiten»; später
+«So lassen» (Container), «Ja, ansehen» und «Ja, freigeben» (#110), «111-114 sind reviewed, bitte alles addressieren».
+
+**Was zurückkam:**
+- Review von #110 (Footer, CS 2) mit `/code-review`, als Kommentar gepostet: Konflikt mit der Leiste auf dem Handy
+  aus #105 (darum keine CI) und ein heller Streifen unter dem Footer, weil das Padding für die Leiste am `body` liegt;
+  drei Kleinigkeiten.
+- Vier PRs aus der liegengebliebenen Arbeit vom 14.12.: #111 (AGENTS.md, PROMPTS.md, README, Debt Ledger,
+  Checkliste), #112 (Architektur und UML-Diagramme), #113 (Diagramm im Threat Model, war nur in meinem Checkout),
+  #114 (Testplan-Zeile FR-18 bis FR-25, Ablauf des Bedrock-Schlüssels, Grösse des Containers). Der Debt Ledger hat jetzt dieselben
+  Nummern D-1 bis D-9 wie der Report.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jede Zeile des Debt Ledgers am Code von `main` nachgesehen. Dabei zwei eigene Fehler im Faktencheck gefunden: Das
+  Runbook sagt nirgends, was nach dem Kurs mit der App geschieht, und an `has_teams_meeting` hängen auch zwei Routen,
+  nicht nur der Job. Beides im Faktencheck korrigiert.
+- Die Aussagen im Diagramm des Threat Models im Code nachgesehen und auf GitHub gerendert.
+- Alle offenen Doku-PRs zusammen gemergt (ohne Commit, nur der Baum): keine Konflikte.
+- Der Container läuft seit 14.12. mit 0.5 vCPU / 1 GiB und `minReplicas 1`, das Runbook sagte 0.25 / 0.5 und
+  `minReplicas 0`; den Grund habe ich nirgends gefunden. Entscheid: so lassen bis zur Bewertung, steht jetzt mit dem
+  Befehl zurück im Runbook (#114).
+- #110 nach den Korrekturen von CS 2 lokal eingeloggt in Handybreite angesehen (eigene Wegwerf-Datenbank, Konten aus
+  dem lokalen Seed), dann freigegeben. Den letzten Commit von CS 2 (417a72a) nur am Code gelesen.
+- **Eigener Fehler:** Ich hatte das Ablaufdatum des Bedrock-Schlüssels als 9.2.2027 abgeschrieben; es ist 9.2.2127.
+  CS 2 hat es in den Reviews von #111 und #114 gefunden. Korrigiert in Debt Ledger (D-2, jetzt mit Löschen nach der
+  Bewertung), Runbook, Threat Model und Faktencheck. In den Reviews ausserdem: D-4 trennt jetzt Login (bis 29.5 s)
+  und andere Routen (einzelne bis 6 s), Regel 9 gilt vor jedem PR und jeder erneuten Review-Anfrage, und im Threat
+  Model stimmen die Einstiegspunkte von CS 2 wieder (#113).
+- Review von CS 2 zu #112: Die Setup-Frist gilt erst ab 36 h vor Beginn (`REMIND_AT_LEAST`), nicht ab 24 h, und
+  die Imports nach `domain/` hatte ich zu tief gezählt (4 statt 8 Module der API). Jeden Fund am Code nachgesehen,
+  die Imports mit einem AST-Durchlauf neu gezählt, alle Diagramme neu erzeugt und als Bild angesehen.

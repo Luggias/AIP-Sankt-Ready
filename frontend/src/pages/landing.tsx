@@ -7,6 +7,7 @@ import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { useMe } from "@/lib/auth"
+import { nextStep } from "@/lib/nav"
 
 const steps = [
   {
@@ -45,13 +46,8 @@ const rules = [
 ]
 
 export function LandingPage() {
-  // design review of CS 2: a logged-in student goes on where they left, not to a second profile
   const me = useMe()
-  const [to, cta] = me.data?.profile
-    ? ["/overview", "Go to your overview"]
-    : me.data
-      ? ["/onboarding", "Finish your profile"]
-      : ["/onboarding", "Create profile"]
+  const [to, cta] = nextStep(me.data)
   return (
     <div className="min-h-svh">
       <SiteHeader />
