@@ -3847,3 +3847,8 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   32 gleichzeitig 2070 MiB; mit der Grenze bei 16 und bei 32 gleichzeitig je 151 MiB.
 - Mutanten: ohne Grenze scheitern die Tests zur Grenze, ohne `release` im Login der Test zur Verbindung. Ganze Suite
   auf frisch migriertem Postgres: 1586 Tests grün, Abdeckung 96.10 %.
+- Review CS 2 zu #108: Bestätigung des Links und neues Passwort warteten mit Zeilensperre auf argon2; jetzt erst
+  ohne Sperre prüfen, dann sperren und nachsehen. Beim neuen Passwort nicht «zuerst hashen» wie vorgeschlagen, denn die
+  Route hat kein Rate Limit und hätte so für erfundene Links gehasht; ein Test prüft beides. Im Mail-Skript beginnt das
+  `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
+  nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503; als offener Entscheid in A20.

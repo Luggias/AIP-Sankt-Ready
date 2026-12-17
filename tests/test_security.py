@@ -55,7 +55,8 @@ def _at_once(call: Callable[[], object]) -> None:
         start.wait()
         call()
 
-    threads = [threading.Thread(target=caller) for _ in range(CALLERS)]
+    # daemon: a turn that is never given back must fail the test, not keep pytest from ending
+    threads = [threading.Thread(target=caller, daemon=True) for _ in range(CALLERS)]
     for thread in threads:
         thread.start()
     for thread in threads:

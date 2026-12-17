@@ -161,6 +161,31 @@ def reset(base: str, box: Mailbox, a: str, wait: timedelta) -> list[Result]:
     return [measure(box, "reset", "A", a, sent, known, wait)]
 
 
+LEFT_BEHIND: list[str] = []  # what a round could not clean up on the live app
+
+
+def clean_up(owner: httpx.Client, booker: httpx.Client, slot_id: int, start: datetime) -> None:
+    """Cancel B's booking of the test slot, if there is one, then delete the slot. The booking is
+    looked up, not taken from the answer: a booking request that timed out may have booked all the
+    same (review of #108 by CS 2). 30 days ahead, cancelling costs no point."""
+    before = len(LEFT_BEHIND)
+    try:
+        overview = booker.get("/api/overview")
+        overview.raise_for_status()
+        for entry in overview.json()["upcoming"]:
+            if entry["role"] == "booker" and datetime.fromisoformat(entry["start"]) == start:
+                cancelled = booker.post(f"/api/bookings/{entry['id']}/cancel")
+                if cancelled.status_code != 200:
+                    LEFT_BEHIND.append(f"booking {entry['id']} (cancel: {cancelled.status_code})")
+        deleted = owner.delete(f"/api/slots/{slot_id}")
+        if deleted.status_code not in (204, 404):
+            LEFT_BEHIND.append(f"slot {slot_id} (delete: {deleted.status_code})")
+    except (httpx.HTTPError, KeyError, ValueError) as error:
+        LEFT_BEHIND.append(f"slot {slot_id} and maybe its booking ({error!r})")
+    if len(LEFT_BEHIND) > before:
+        print(f"Left behind, clean up by hand: {'; '.join(LEFT_BEHIND[before:])}", file=sys.stderr)
+
+
 def booking(
     base: str, box: Mailbox, a: str, b: str, password: str, wait: timedelta
 ) -> list[Result]:
@@ -187,38 +212,30 @@ def booking(
             continue
         if slot.status_code != 201:
             sys.exit(f"Publishing the test slot answered {slot.status_code}: {slot.text}")
-        slot_id = slot.json()["id"]
-        known_a, known_b = set(box.messages(a)), set(box.messages(b))
-        sent = datetime.now(UTC)
-        booked = booker.post("/api/bookings", json={"slot_id": slot_id})
-        if booked.status_code == 409:
-            owner.delete(f"/api/slots/{slot_id}")
-            continue
-        break
-    else:
-        sys.exit("No free time for the test slot in 30 to 45 days.")
-    booking_id = booked.json()["id"] if booked.status_code == 201 else None
-    try:
-        if booking_id is None:
-            sys.exit(f"Booking answered {booked.status_code}: {booked.text}")
-        results = [
-            measure(box, "booking", "A", a, sent, known_a, wait),
-            measure(box, "booking", "B", b, sent, known_b, wait),
-        ]
-        known_a = set(box.messages(a))
-        sent = datetime.now(UTC)
-        cancelled = booker.post(f"/api/bookings/{booking_id}/cancel")
-        if cancelled.status_code != 200 or cancelled.json()["points"] != 0:
-            sys.exit(f"Cancelling answered {cancelled.status_code}: {cancelled.text}")
-        booking_id = None
-        results.append(measure(box, "cancel", "A", a, sent, known_a, wait))
-        return results
-    finally:
-        # Stopped in between (17.12.2026: Brevo answered 429): the booking was real, with mails,
-        # and a booked slot cannot be deleted. 30 days ahead, cancelling costs no point.
-        if booking_id is not None:
-            booker.post(f"/api/bookings/{booking_id}/cancel")
-        owner.delete(f"/api/slots/{slot_id}")
+        # From here on the slot exists: whatever stops the round (Brevo answering 429 as on
+        # 17.12.2026, a timeout), it is cleaned up, and a booking with it.
+        try:
+            known_a, known_b = set(box.messages(a)), set(box.messages(b))
+            sent = datetime.now(UTC)
+            booked = booker.post("/api/bookings", json={"slot_id": slot.json()["id"]})
+            if booked.status_code == 409:
+                continue  # B is busy then: next time, the slot goes in `finally`
+            if booked.status_code != 201:
+                sys.exit(f"Booking answered {booked.status_code}: {booked.text}")
+            results = [
+                measure(box, "booking", "A", a, sent, known_a, wait),
+                measure(box, "booking", "B", b, sent, known_b, wait),
+            ]
+            known_a = set(box.messages(a))
+            sent = datetime.now(UTC)
+            cancelled = booker.post(f"/api/bookings/{booked.json()['id']}/cancel")
+            if cancelled.status_code != 200 or cancelled.json()["points"] != 0:
+                sys.exit(f"Cancelling answered {cancelled.status_code}: {cancelled.text}")
+            results.append(measure(box, "cancel", "A", a, sent, known_a, wait))
+            return results
+        finally:
+            clean_up(owner, booker, slot.json()["id"], start)
+    sys.exit("No free time for the test slot in 30 to 45 days.")
 
 
 def seconds(value: timedelta | None) -> str:
@@ -249,7 +266,7 @@ def main() -> None:
         f"NFR-8: {len(results)} mails, slowest delivered after {seconds(worst).strip()}, "
         f"{'passed' if not late else f'FAILED ({len(late)} late or lost)'} (limit 2 minutes)"
     )
-    sys.exit(1 if late else 0)
+    sys.exit(1 if late or LEFT_BEHIND else 0)
 
 
 if __name__ == "__main__":

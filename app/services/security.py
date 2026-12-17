@@ -14,7 +14,8 @@ _hasher = PasswordHasher()  # argon2id with the library's current recommended pa
 # and it was killed (exit code 137, docs/reviews/nfr7-nfr8-systemtest.md); a dozen login requests
 # with any address did the same (threat model, A20). So at most this many run at once, the others
 # wait: about 300 MiB with the app itself. More would not be faster: the CPU (0.5 vCPU) is the
-# limit, not the number of threads.
+# limit, not the number of threads. A waiting request still holds its thread; callers give back
+# their connection and row locks before (app/api/auth.py), and A20 says what is left open.
 MAX_PARALLEL_HASHES = 2
 _hashing = threading.BoundedSemaphore(MAX_PARALLEL_HASHES)
 

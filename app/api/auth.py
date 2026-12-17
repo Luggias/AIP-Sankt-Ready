@@ -227,19 +227,28 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
     stranger clicks the link, and the account exists with a password the stranger does not
     know but the other person does.
     """
+    valid = (
+        PendingRegistration.token_hash == hash_token(body.token),
+        PendingRegistration.expires_at > utcnow(),
+    )
+    found = db.scalar(select(PendingRegistration.password_hash).where(*valid))
+    if found is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
+    # argon2 may wait for its turn (security.MAX_PARALLEL_HASHES): checked without the row lock
+    # and without a connection, else further clicks on the link waited in Postgres, each with a
+    # connection of the pool (review of #108 by CS 2). Then lock and look again.
+    release(db)
+    right = verify_password(found, body.password)
     pending = db.scalar(
         select(PendingRegistration)
-        .where(
-            PendingRegistration.token_hash == hash_token(body.token),
-            PendingRegistration.expires_at > utcnow(),
-        )
+        .where(*valid)
         # Postgres: a second confirm of the same link waits here until the first is done,
         # then finds nothing (review of package B).
         .with_for_update()
     )
     if pending is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
-    if not verify_password(pending.password_hash, body.password):
+    if not right:
         rate_limit.confirm_by_link.hit(pending.token_hash)
         if rate_limit.confirm_by_link.blocked(pending.token_hash):
             # Too many wrong passwords: the link is used up, the person registers again.
@@ -353,13 +362,21 @@ def request_password_reset(
 def confirm_password_reset(body: ResetConfirmIn, db: DbSession) -> None:
     """FR-24: set the new password; the link works once and logs out every device."""
     now = utcnow()
+    valid = (
+        PasswordResetToken.token_hash == hash_token(body.token),
+        PasswordResetToken.expires_at > now,
+        PasswordResetToken.used_at.is_(None),
+    )
+    # Hashed only for a valid link (this route has no rate limit, made-up links must cost no
+    # argon2), and without the row lock and a connection, since argon2 may wait for its turn
+    # (security.MAX_PARALLEL_HASHES, review of #108 by CS 2). Then lock and look again.
+    if db.scalar(select(PasswordResetToken.id).where(*valid)) is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
+    release(db)
+    password_hash = hash_password(body.password)
     reset = db.scalar(
         select(PasswordResetToken)
-        .where(
-            PasswordResetToken.token_hash == hash_token(body.token),
-            PasswordResetToken.expires_at > now,
-            PasswordResetToken.used_at.is_(None),
-        )
+        .where(*valid)
         # Postgres: a second request with the same link waits here, then finds it used
         # (review of PR #3 by CS 2: the link must work strictly once).
         .with_for_update()
@@ -367,7 +384,7 @@ def confirm_password_reset(body: ResetConfirmIn, db: DbSession) -> None:
     if reset is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
     user = db.get(User, reset.user_id)
-    user.password_hash = hash_password(body.password)
+    user.password_hash = password_hash
     reset.used_at = now
     db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
     db.commit()
