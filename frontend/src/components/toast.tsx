@@ -35,7 +35,8 @@ export function Toaster() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4"
+      // on phones above the links at the bottom (--tab-bar-space, index.css)
+      className="pointer-events-none fixed inset-x-0 bottom-[max(1.5rem,calc(var(--tab-bar-space,0rem)+0.5rem))] z-50 flex justify-center px-4"
     >
       {shown && (
         <p

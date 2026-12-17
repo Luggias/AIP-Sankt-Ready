@@ -27,7 +27,7 @@ export function SiteFooter() {
       : ["/onboarding", "Create profile"]
 
   return (
-    <footer className="mt-auto px-2 pt-12 sm:px-4 sm:pt-16">
+    <footer data-site-footer className="mt-auto px-2 pt-12 sm:px-4 sm:pt-16">
       <div className="overflow-hidden rounded-t-[2rem] bg-[var(--plum)] text-sm text-white">
         <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-10 sm:grid-cols-[1.6fr_1fr_1fr] sm:px-6 sm:pt-12">
           <div>
@@ -91,7 +91,7 @@ export function SiteFooter() {
         </div>
 
         <div className="bg-[var(--plum-deep)]">
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 pt-2 pb-6 text-white/70 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 pt-2 pb-[calc(1.5rem+var(--tab-bar-space,0rem))] text-white/70 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
             <Link
               to="/"
               className={cn(LINK, "inline-flex shrink-0 items-center gap-2 text-[1.05rem] font-medium tracking-[-0.02em] text-white")}

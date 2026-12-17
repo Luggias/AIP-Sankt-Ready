@@ -3682,3 +3682,174 @@ Seiten weit ausserhalb der Ansicht noch in diesem PR freigegeben werden sollen. 
 zurück bei Seite 1 waren 1 und 2 neu gezeichnet. Keine Fehler in der Konsole. Erst falsch gezählt: Eine nie
 gezeichnete Canvas hat 300 × 150, nicht 0; darum sah es kurz aus, als wären alle 60 gezeichnet. `tsc` und
 `oxlint` ohne neue Warnungen.
+
+## 2026-12-11: Book a slot nach Person oder nach Zeit (#101, Branch `cs1/find-by-time`)
+
+**Prompt (gekürzt):** Issue #101 von CS 2 auf einem neuen Branch umsetzen: auf «Book a slot» zwischen «By person»
+und «By time» umschalten, nach Zeit alle passenden Slots nach Tag mit der Person als kleiner Karte, die Wahl in der
+URL.
+
+**Was:**
+- `frontend/src/pages/find.tsx`: über den Ergebnissen «Show: By person / By time» (`Choices` als Radio, wie die
+  Filter). Die Wahl steht als `?view=time` in der URL; ohne Angabe gilt «By person». «Reset all filters» behält die
+  Ansicht.
+- Nach Zeit (`TimeList`): alle Slots der gefundenen Personen, nach Beginn sortiert und mit `byDay` nach Tag
+  gruppiert, mit dem Tag als Überschrift. Jede Zeile ist dieselbe `SlotRow` wie nach Person, also gleich mit
+  Buchen, eigenem Slot im Weg (#83) und Kalender-Hinweis. Statt des Tags zeigt sie die Person: Avatar, Name (öffnet
+  die Karte wie überall), Studiengang. Zuerst 20 Slots, dann je 20 mehr. Der Fokus geht danach auf den ersten
+  neuen, weil der Knopf mit den letzten verschwindet.
+- Zählzeile nach Zeit: «27 free slots from 2 students». Ist die Suche gekürzt (`truncated`, 50 Personen), heisst es
+  «Showing the slots of the first 50 students». Der Server sortiert die Personen nach ihrem frühesten Slot. Bis zum
+  frühesten Slot der 50. Person ist die Liste also vollständig, danach können Slots fehlen. Auf dem Handy heisst
+  der Sprung zu den Ergebnissen «See 27 slots».
+- Backend unverändert.
+
+**Entscheide:**
+- Standard «By person», wie heute; wer die Seite kennt, sieht nichts Neues, bis er umschaltet. Offene Frage aus
+  #101, im PR genannt.
+- Der Umschalter steht oben in der Spalte der Ergebnisse, nicht über den Filtern: Er ändert nur die Darstellung,
+  nicht die Suche.
+
+**Was ich geprüft habe:** Im Browser mit 26 Test-Slots von zwei Seed-Personen (danach gelöscht): Umschalten setzt
+und entfernt `?view=time`, Neuladen behält die Wahl, 8 Tage als Überschriften, 20 Zeilen und «Show 7 more times»,
+danach 27. Mit Enter auf «Show 7 more times» steht der Fokus auf der 21. Zeile; vorher fiel er auf die Seite
+zurück, von mir gefunden und behoben. Name öffnet die Karte, «Book» zeigt «Back» und «Confirm booking» (nicht
+gebucht). Handy (375 px): «See 27 slots», Zeilen umbrechen sauber. `tsc` und `oxlint` ohne neue Warnungen. Nicht
+geprüft: eine gekürzte Suche mit mehr als 50 Personen.
+
+**Nachtrag, gleicher PR (Wunsch CS 1):** «Show N more times» nach Person verlor den Fokus genauso, wenn der Knopf
+verschwand (seit PR #8). Beide Listen nutzen jetzt `useFocusFirstNew`: Der Fokus geht auf die erste neue Zeile, die
+Zeilen sind mit `data-slot-row` markiert (nicht jedes `li`, die Personen-Tags sind auch eines).
+
+**Code-Review vor dem PR (6 Punkte, alle hier behoben):**
+- Der Fokusring am Namen war abgeschnitten, weil die Zeile mit `truncate` (overflow hidden) gekürzt wurde. Sie
+  bricht jetzt um.
+- `useFocusFirstNew` läuft nach jedem Render. Ein Klick, nach dem keine Zeile dazukommt (gleichzeitiges Neuladen),
+  verfällt damit sofort, statt später den Fokus ohne Zutun zu verschieben.
+- Die Zeile ist nur fokussierbar, bis der Fokus sie verlässt: `tabindex` geht beim `blur` wieder weg.
+- Eine neue Suche zeigt nach Zeit wieder die ersten 20 (`key` aus den Kriterien), nicht so viele wie zuvor
+  aufgeklappt.
+- Ohne Treffer heisst es auch nach Zeit «0 students with free slots» statt «0 free slots from 0 students».
+- Pro Tag eine Überschrift, aber keine eigene Region (Landmark) mehr pro Tag.
+
+Nochmals im Browser geprüft, wieder mit Test-Slots, die danach gelöscht wurden: Ring ganz sichtbar, Fokus nach «Show
+more» in beiden Ansichten, `tabindex` nach Tab wieder weg, Sprache dazu nimmt die Liste auf 20 zurück, Track «Law»
+zeigt «0 students with free slots».
+
+**Review von CS 2 zu #103 (Approve, zwei Punkte, beide hier umgesetzt):**
+- **Gekürzte Suche nach Zeit:** Der Text sagte nur indirekt, dass Slots fehlen können. Jetzt nennt er die Grenze:
+  «All free slots before Mon 14 Dec, 14:00. Some later ones may be missing; narrow the filters to see them all.»
+  Die Grenze ist der früheste Slot der zuletzt gezeigten Person: Der Server reiht die Personen nach ihrem frühesten
+  Slot und schickt die Slots jeder Person nach Beginn sortiert (`domain/matching.py`). Davor fehlt nichts, auch
+  wenn der Server schon bei 3000 Slots abschneidet. Nach Person bleibt der Text wie bisher. Geprüft im Browser mit
+  Test-Slots (danach gelöscht) und einer im Browser auf `truncated: true` gesetzten Antwort; das Backend blieb
+  unverändert.
+- **«Closes #101»:** Die offene Frage aus #101 (Standardansicht, Test mit 3 bis 5 Studierenden) steht jetzt als
+  eigener Punkt im Plan CS 1. Der PR sagt «Part of #101», damit das Issue offen bleibt.
+
+## 2026-12-11: Prüfungen vor dem Launch: Zähl-Link, Abmelden-Link, Call über 30 Minuten (Branch `cs1/launch-checks`)
+
+**Prompt (gekürzt):** Sind wir neben #103 bereit für den Launch? Danach: QR gescannt, Zahl prüfen; für den
+Abmelden-Link eine echte Mail an die Uni-Adresse schicken und sagen, was zu tun ist; im Runbook eintragen. Zuletzt:
+«Mach den call-test hier».
+
+**Was:**
+- Stand vor dem Launch: kein offener PR ausser #103, alle offenen Issues (#91–#102) Erweiterungen, `/api/health` und
+  `/api/health/db` auf Production 200, Deploy von #89 nach grüner CI.
+- **Zähl-Link:** mit dem Befehl aus dem Runbook nur lesend in Production gelesen: `screen 2026-12-11 1` nach dem
+  Scan von CS 1. `az containerapp exec` brach ohne Terminal mit `termios.error` ab; mit `script -q /dev/null`
+  davor ging es. Im Runbook nachgetragen.
+- **Abmelden-Link:** Zuerst nur lesend geprüft, dass es ein Konto mit der HSG-Adresse gibt und es nicht gesperrt
+  ist (nur Anzahlen). Dann über `POST /api/auth/password-reset` eine Mail der App an diese Adresse ausgelöst. CS 1
+  hat sich abgemeldet, die Meldung in der Übersicht gesehen und mit «Receive e-mails again» freigegeben. Danach
+  `mail_blocked_at` leer, die Sperrliste von Brevo mit 0 Einträgen (nur `count` gelesen), und eine zweite Mail kam
+  an.
+- Runbook und Plan: beide Punkte als geprüft eingetragen.
+
+- **Call über 30 Minuten** (Case Study und Technical dauern bis 120 Minuten): Session 24 auf `sanktready.ch` mit zwei
+  Personen (Thierry und Karla), eine Seite davon im Browser-Pane von Claude Code. Claude hat die Call-Seite dort
+  um 08:30, 08:45, 08:57 und 09:02 gelesen (Teilnehmende, Art und Zeit des Ladens, Konsole). Das erste Token kam um
+  08:18; um 08:26 lud die Seite neu, nachdem das Netz kurz weg war (`ERR_INTERNET_DISCONNECTED`), und holte ein
+  neues. Von da an lief sie ohne Neuladen. Das Token lief um 08:56:05 ab, um 09:02:13 waren beide noch drin, ohne
+  neue Meldung in der Konsole. Im Pane gab es keine Kamera und kein Mikrofon: geprüft ist die Verbindung, nicht Bild
+  und Ton. ADR-0006, Runbook und Plan nachgeführt.
+
+**Nach dem Launch:** Bedrock-Schlüssel läuft am 31.12. ab (CS 2), Zoom-Rezertifizierung unter dem DPF ab 19.12.
+prüfen.
+
+## 2026-12-14: Navigation auf dem Handy unten, auf Glas (Branch `cs1/mobile-tab-bar`)
+
+**Prompt (gekürzt):** Auf dem Handy statt der Seiten-Links unter dem Logo ein schwebendes Navigationselement unten
+mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Trusted by».
+
+**Was zurückkam:**
+- `frontend/src/components/site-header.tsx`: Unter 640 px liegen die drei Links in einer schwebenden Leiste unten
+  (`TabBar`), mit Icons (`House`, `CalendarSearch`, `CalendarPlus`) und denselben Wörtern wie auf dem Laptop. Glas
+  wie «Trusted by» (`bg-white/50`, Rand `white/60`, `backdrop-blur-md`), dazu ein weicher Schatten: Der weisse Rand
+  allein ist auf einer weissen Seite nicht zu sehen. Die aktuelle Seite in den Farben des Account-Buttons. Der Header
+  ist auf dem Handy wieder eine Zeile mit Logo und Account-Button; ab 640 px bleibt alles wie bisher.
+- `frontend/src/index.css`: Solange die Leiste da ist, setzt `body:has([data-tab-bar])` die Variable
+  `--tab-bar-space` und gibt der Seite unten so viel Platz, damit der Footer frei bleibt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Ohne Anpassung wären drei Dinge unter die Leiste geraten: der Toast (24 px über dem Rand), die klebende
+  Speicher-Leiste im Profil und, eingeloggt, die Logos von «Trusted by», weil der Hero den Bildschirm füllt. Jetzt
+  steht der Toast über der Leiste, die Speicher-Leiste reicht unter sie (nichts scheint durch), und der Hero endet
+  über ihr. Alle drei lesen dafür `--tab-bar-space`; ohne Leiste ist die Variable leer und nichts ändert sich.
+- Reihenfolge wie oben auf dem Laptop (Overview, Book a slot, Publish slots).
+- Im Browser-Pane mit dem Seed-Konto von Carla auf 375 × 812: Übersicht, Book a slot (aktiver Punkt markiert,
+  Inhalt verschwommen hinter dem Glas), Footer ganz unten frei, Startseite mit «Trusted by» über der Leiste (Logos
+  enden bei 692 px, Leiste beginnt bei 738 px), Profil im Bearbeiten-Modus, Toast 92 px über dem Rand. Auf dem
+  Laptop: Links oben, keine Leiste, kein zusätzlicher Abstand, Toast bei 24 px wie vorher.
+
+**Review von CS 2 zu #105 (Approve, ein Punkt, hier umgesetzt):**
+- **Tastatur auf Android:** Chrome auf Android verkleinert beim Tippen den Viewport, die Leiste rutschte mit über die
+  Tastatur, im Profil zusammen mit der Speicher-Leiste. Jetzt verschwindet die Leiste, solange ein Feld mit Tastatur
+  den Fokus hat, und `--tab-bar-space` ist dann 0 (`index.css`). Der Vorschlag von CS 2 nahm `input`, `textarea` und
+  `select`; übernommen sind nur die Felder, die eine Tastatur öffnen: `<select>` (Slot-Vorschläge, Call-Vorschau)
+  öffnet eine Auswahl, und der Datei-Upload im Profil den Dateidialog, beide lassen die Leiste stehen. Andere
+  Checkboxen oder `contenteditable` gibt es in der App nicht.
+- Geprüft im Browser-Pane auf 375 × 812 im Profil: Fokus im Namen blendet die Leiste aus, die Speicher-Leiste hat
+  wieder ihre normale Höhe; nach Escape ist die Leiste zurück; Fokus auf dem Datei-Upload lässt sie stehen. Auf dem
+  Laptop ändert sich nichts. Eine echte Android-Tastatur gibt es im Pane nicht, das bleibt ungeprüft.
+
+## 2026-12-17: Leiste unten auf dem Handy ohne Schatten (Branch `cs1/tab-bar-no-shadow`)
+
+**Prompt (gekürzt):** Den Schatten unten bei der Mobile-Nav rausnehmen.
+
+**Was zurückkam:**
+- `frontend/src/components/site-header.tsx`: Die `TabBar` hat keinen `shadow-[…]` mehr, der Kommentar dazu ist weg.
+  Glas, Rand und die markierte aktuelle Seite bleiben.
+
+**Was ich geprüft oder korrigiert habe:**
+- Der Schatten war in #105 dafür da, die Leiste von weissen Seiten abzuheben. Ohne ihn sieht man sie dort vor allem
+  an den Icons und der markierten Seite; der weisse Rand geht auf Weiss unter. So gewollt.
+- Im Browser-Pane mit dem Seed-Konto auf 375 × 812: `box-shadow` der Leiste ist `none`, auf der Übersicht und der
+  Startseite kein Schatten mehr. Auf dem Laptop gibt es die Leiste nicht, dort ändert sich nichts.
+
+## 2026-12-17: NFR-7 und NFR-8 auf Azure, Grenze für argon2 (Branch `cs1/argon2-limit`)
+
+**Prompt (gekürzt):** NFR-7 und NFR-8 auf Azure laufen lassen; nach dem Absturz im Lasttest: «Ja, einbauen».
+
+**Was zurückkam:**
+- Läufe gegen `sanktready.ch` über ein kleines Ablaufskript; Adresse und Passwort der Testkonten habe ich selbst im
+  Terminal eingetippt. NFR-8 bestanden (höchstens 2.1 s), NFR-7 nicht: 50 Logins auf einmal liessen den Container
+  mit Exit-Code 137 beenden. Ursache: argon2 braucht 64 MiB pro Prüfung, ohne Grenze für gleichzeitige.
+- `app/services/security.py`: höchstens zwei Prüfungen gleichzeitig. `app/api/auth.py`: das Login gibt seine
+  Verbindung ab, bevor es wartet. Tests in `tests/test_security.py` und `tests/api/test_auth.py`.
+- `tests/manual/nfr8_mail_latency.py`: wartet bei 429 von Brevo, nimmt eine freie Zeit für den Testslot und storniert
+  selbst, wenn es nach dem Buchen abbricht. Protokoll, Threat Model (A20), Runbook und Testplan nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Das erste Mail-Skript brach an Brevos Grenze ab und liess eine echte Buchung zurück; vor dem zweiten Lauf storniert.
+  Die Runde direkt nach dem Aufräumen mass die Storno-Mails statt der Buchungsmails (negative Zeiten), sie zählt nicht.
+- Ursache belegt: Systemlog von Azure (137, keine fehlgeschlagene Probe), lokal 16 gleichzeitige Prüfungen 1044 MiB,
+  32 gleichzeitig 2070 MiB; mit der Grenze bei 16 und bei 32 gleichzeitig je 151 MiB.
+- Mutanten: ohne Grenze scheitern die Tests zur Grenze, ohne `release` im Login der Test zur Verbindung. Ganze Suite
+  auf frisch migriertem Postgres: 1586 Tests grün, Abdeckung 96.10 %.
+- Review CS 2 zu #108: Bestätigung des Links und neues Passwort warteten mit Zeilensperre auf argon2; jetzt erst
+  ohne Sperre prüfen, dann sperren und nachsehen. Beim neuen Passwort nicht «zuerst hashen» wie vorgeschlagen, denn die
+  Route hat kein Rate Limit und hätte so für erfundene Links gehasht; ein Test prüft beides. Im Mail-Skript beginnt das
+  `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
+  nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503. Den Stillstand bei einer Welle
+  hat CS 2 in A20 als Rest akzeptiert; ich hatte ihn ebenfalls offen lassen wollen.
