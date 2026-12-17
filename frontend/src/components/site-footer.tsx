@@ -2,6 +2,7 @@ import { Link } from "react-router"
 
 import { Logo } from "@/components/logo"
 import { RIDGE } from "@/components/ridge-progress"
+import { Button } from "@/components/ui/button"
 import { useMe } from "@/lib/auth"
 import { NAV } from "@/lib/nav"
 import { cn } from "@/lib/utils"
@@ -11,32 +12,29 @@ const LINK =
 
 /**
  * On every page except the call, so imprint and privacy policy are always one click away.
- * The band starts with the Alpstein ridge of the onboarding; on the Säntis stands the antenna of the logo.
+ * A plum band, rounded like the hero of the start page; at the bottom the Alpstein ridge of the
+ * onboarding becomes the foot of the mountain that carries the name and the HSG note.
  */
 export function SiteFooter() {
   const me = useMe()
+  // like the start page: a student goes on where they are, nobody ends at the login
+  const [to, cta] = me.data?.profile
+    ? ["/find", "Book a mock interview"]
+    : me.data
+      ? ["/onboarding", "Finish your profile"]
+      : ["/onboarding", "Create profile"]
 
   return (
-    <footer className="mt-auto pt-12 sm:pt-16">
-      <div aria-hidden="true" className="relative">
-        {/* stretched to the full width; the summit dot is HTML, so it stays round */}
-        <svg viewBox="0 -22 680 76" preserveAspectRatio="none" className="-mb-px block h-12 w-full sm:h-16">
-          <path d={`${RIDGE} L680,54 L0,54 Z`} fill="var(--plum)" />
-          <path d="M640,0 V-16" stroke="var(--plum)" strokeWidth={3} vectorEffect="non-scaling-stroke" />
-        </svg>
-        <span className="absolute top-[6.6%] left-[94.12%] size-2 -translate-1/2 rounded-full bg-[var(--dusk)]" />
-      </div>
-
-      <div className="bg-[var(--plum)] text-sm text-white">
-        <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-6 pb-10 sm:grid-cols-[1.6fr_1fr_1fr] sm:px-6">
+    <footer className="mt-auto px-2 pt-12 sm:px-4 sm:pt-16">
+      <div className="overflow-hidden rounded-t-[2rem] bg-[var(--plum)] text-sm text-white">
+        <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-10 sm:grid-cols-[1.6fr_1fr_1fr] sm:px-6 sm:pt-12">
           <div>
-            <Link to="/" className={cn(LINK, "inline-flex items-center gap-2 text-[1.05rem] font-medium tracking-[-0.02em] text-white")}>
-              <Logo className="size-6" />
-              Sankt Ready
-            </Link>
-            <p className="mt-3 max-w-xs leading-relaxed text-white/70">
-              Mock interviews between HSG students, for case, technical and fit questions.
+            <p className="max-w-xs text-2xl leading-tight tracking-[-0.03em] text-balance">
+              Practise together before it matters.
             </p>
+            <Button asChild className="mt-6 bg-white text-[var(--plum)] hover:bg-accent">
+              <Link to={to}>{cta}</Link>
+            </Button>
           </div>
           {/* the app links only for logged-in students; for everybody else they would end at the login */}
           {me.data && (
@@ -69,13 +67,30 @@ export function SiteFooter() {
             </ul>
           </nav>
         </div>
-        <div className="border-t border-white/15">
-          <div className="mx-auto flex max-w-[1200px] flex-col gap-2 px-4 py-5 text-white/70 sm:flex-row sm:justify-between sm:px-6">
+
+        <div aria-hidden="true" className="relative mt-10">
+          {/* stretched to the full width; the summit dot is HTML, so it stays round */}
+          <svg viewBox="0 -4 680 58" preserveAspectRatio="none" className="-mb-px block h-11 w-full sm:h-14">
+            <path d={`${RIDGE} L680,54 L0,54 Z`} fill="var(--plum-deep)" />
+            <path d={RIDGE} fill="none" stroke="var(--dusk)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          </svg>
+          <span className="absolute top-[6.9%] left-[94.12%] size-2 -translate-1/2 rounded-full bg-[#dcd0f0]" />
+        </div>
+
+        <div className="bg-[var(--plum-deep)]">
+          <div className="mx-auto flex max-w-[1200px] flex-col gap-3 px-4 pt-2 pb-6 text-white/70 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+            <Link
+              to="/"
+              className={cn(LINK, "inline-flex shrink-0 items-center gap-2 text-[1.05rem] font-medium tracking-[-0.02em] text-white")}
+            >
+              <Logo className="size-6" />
+              Sankt Ready
+            </Link>
             <p>
-              Sankt Ready is a student project in the course “AI for Programming” at the University of
-              St. Gallen. It is not an official HSG service.
+              A student project in the course “AI for Programming” at the University of St. Gallen.
+              It is not an official HSG service.
             </p>
-            <p className="shrink-0">© 2026 Sankt Ready</p>
+            <p className="shrink-0">© 2026</p>
           </div>
         </div>
       </div>
