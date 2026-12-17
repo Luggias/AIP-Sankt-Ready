@@ -22,14 +22,14 @@ sequenceDiagram
     participant V as clean()
     participant R as API /api/auth/register
 
-    B-->>S: Seite 1 «CV», mit Link zur Datenschutzerklärung
+    B-->>S: Seite 1 «CV»,<br/>Link zur Datenschutzerklärung
     S->>B: PDF wählen
     opt kein PDF oder über 5 MB
         B-->>S: Meldung, nichts gesendet
     end
     B->>A: POST, Body = PDF
-    Note over A: Anfrage zählen (pro IP, im Speicher),<br/>Modell-Limits nur ansehen
-    A->>D: Tagesbudget lesen (nur wenn die Limits im Speicher frei sind)
+    Note over A: Anfrage zählen (pro IP, im Speicher),<br/>Modell-Limits nur ansehen, Postgres<br/>nur, wenn die Limits im Speicher frei sind
+    A->>D: Tagesbudget lesen
     alt Limit erreicht oder Budget nicht lesbar
         A-->>B: 429
     else über 5 MB
@@ -39,10 +39,11 @@ sequenceDiagram
     else kein Schlüssel konfiguriert
         A-->>B: «unavailable»
     end
-    Note over A: Modell-Aufruf zählen, alle Limits oder keins:<br/>pro IP im Speicher, dann das Tagesbudget
-    A->>D: Tagesbudget zählen (200 pro Tag), nur wenn die Limits im Speicher frei sind
-    opt Limit erreicht (auch gleichzeitige Uploads) oder Datenbank nicht erreichbar
-        A-->>B: 429 (lehnt die Datenbank ab, nimmt die App die Zähler im Speicher zurück)
+    Note over A: Modell-Aufruf zählen, alle Limits oder keins:<br/>pro IP im Speicher, dann das Tagesbudget,<br/>nur wenn die Limits im Speicher frei sind
+    A->>D: Tagesbudget zählen (200 pro Tag)
+    opt Limit erreicht (auch gleichzeitige Uploads)<br/>oder Datenbank nicht erreichbar
+        Note over A: lehnt die Datenbank ab, nimmt die App<br/>die Zähler im Speicher zurück
+        A-->>B: 429
     end
     A->>M: Tokens zählen (ohne Inferenz)
     alt Zählen fehlgeschlagen
@@ -84,7 +85,7 @@ sequenceDiagram
 | Dateigrösse | 5 MB (Browser, `Content-Length` und beim Lesen) | `cv-upload.tsx`, `api/cv.py` |
 | Dateityp | Browser: PDF-Typ oder Endung `.pdf`; Server: `%PDF-` in den ersten 1024 Bytes | `cv-upload.tsx`, `api/cv.py` |
 | Anfragen pro IP | 150 pro Stunde, vor dem Lesen des Body | `rate_limit.py` |
-| Modell-Aufrufe | 60 pro Stunde und 80 pro Tag je IP (im Speicher), 200 pro Tag gesamt (in Postgres, Tabelle `rate_counts`, pro Stunde gezählt: die laufende Stunde und die 24 davor) | `rate_limit.py` |
+| Modell-Aufrufe | 60 pro Stunde und 80 pro Tag je IP (im Speicher), 200 pro Tag gesamt (in Postgres, in `rate_counts` als `cv`, pro Stunde gezählt: die laufende Stunde und die 24 davor) | `rate_limit.py` |
 | Eingabe | höchstens 25 000 Tokens, vorher gezählt (in der EU-Region, 15 s) | `services/cv.py` |
 | Antwort | höchstens 1 500 Tokens, Timeout 60 s je Versuch, 1 Wiederholung | `services/cv.py` |
 
@@ -96,7 +97,7 @@ sequenceDiagram
   einem Timeout) zählt nicht neu; im schlechtesten Fall kostet ein Platz zwei Aufrufe. Zu lange CVs lehnt die App vor dem
   kostenpflichtigen Aufruf ab. Die Limits pro IP leben im Speicher des Containers und beginnen nach
   einem Neustart bei null. Das Tagesbudget von 200 zählt seit der Review von PR #35 in Postgres
-  (`cv_total`, Tabelle `rate_counts`) und hält über Neustarts; ist es nicht lesbar oder die Datenbank
+  (`rate_limit.cv_total`, in `rate_counts` als `cv`) und hält über Neustarts; ist es nicht lesbar oder die Datenbank
   nicht erreichbar, gilt es als aufgebraucht (429), also kein Aufruf ohne Zählung. Was die Kosten am
   Ende begrenzt, ist das Spend Limit des AWS-Kontos. Weil AWS
   die Kosten verzögert anzeigt, kann die Rechnung bis zum Pausieren noch etwas darüber steigen
