@@ -252,6 +252,10 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
   uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
   Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
+  **Ausnahme argon2:** Jede Passwortprüfung braucht 64 MiB, solange sie läuft. Ohne Grenze reichte
+  im Lasttest vom 17.12.2026 auch 1 GiB nicht, 50 Logins auf einmal liessen den Container beenden
+  (Protokoll NFR-7, Threat Model A20). Darum laufen höchstens 2 gleichzeitig
+  (`security.MAX_PARALLEL_HASHES`), mit der App etwa 300 MiB; das passt auch in 0.5 GiB.
 - **`minReplicas 0`:** Läuft keine Anfrage, läuft auch kein Container, und es kostet nichts. Das
   monatliche Gratis-Kontingent (180 000 vCPU-Sekunden) entspricht nur etwa 8 Tagen Dauerbetrieb mit
   0.25 vCPU (0.25 × 86 400 s = 21 600 vCPU-Sekunden pro Tag). Rund um die Uhr wären es geschätzt 10–15 $
@@ -390,10 +394,13 @@ Beide laufen gegen die echte App auf `sanktready.ch`, vom eigenen Rechner aus. E
 `docs/reviews/nfr7-nfr8-systemtest.md`.
 
 **Vorbereitung (einmal):**
-1. **Testkonten:** drei Konten über das normale Onboarding, mit Plus-Adressen des eigenen HSG-Postfachs
-   (`vorname.nachname+lt1@student.unisg.ch`, `+lt2`, `+lt3`; die Bestätigungsmails landen im eigenen
-   Postfach). Alle mit demselben Passwort, nur für diesen Test. Profil so, dass die Suchen im Skript etwas
-   finden (Consulting, Deutsch und Englisch); jedes Konto veröffentlicht zwei, drei Slots.
+1. **Testkonten:** sechs Konten über das normale Onboarding, mit Plus-Adressen des eigenen HSG-Postfachs
+   (`vorname.nachname+lt1@student.unisg.ch` bis `+lt6`; die Bestätigungsmails landen im eigenen
+   Postfach, erst der Klick auf den Link legt das Konto an). Alle mit demselben Passwort, nur für diesen
+   Test. Profil so, dass die Suchen im Skript etwas finden (Consulting, Deutsch und Englisch); `+lt1` bis
+   `+lt3` veröffentlichen je zwei, drei Slots. Sechs, weil die Suche 300 pro Konto und Stunde erlaubt
+   (`searches_by_student`) und 50 Personen in 5 Minuten rund 1400-mal suchen; mit drei Konten scheitert
+   der Lasttest an 429 statt an der Zeit. Nach dem Test die Konten löschen.
 2. Locust braucht nichts im Projekt: `uvx --from locust==2.47.0 locust` lädt es beim ersten Aufruf.
 
 **NFR-7, Lasttest** (50 Personen gleichzeitig, p95 unter 2 Sekunden):
