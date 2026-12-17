@@ -1,6 +1,6 @@
 # PROMPTS.md: Prompts, die zählten, und was wir korrigiert haben
 
-Stand: 14.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs zusammengefasst. CS 1 und CS 2
+Stand: 14.12.2026, nachgeführt am 17.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs zusammengefasst. CS 1 und CS 2
 prüfen ihn vor der Abgabe.
 
 - **Werkzeug:** fast alles mit Claude Code (Desktop-App und CLI), Modell Claude Opus 5.5. BWL 1 hat die
@@ -39,7 +39,7 @@ prüfen ihn vor der Abgabe.
 | 25.11. | Thierry | Kalender-Spike, danach «… alle 3 Varianten umsetzen als Kombi» | Die HSG verbietet Studierenden das Registrieren von Apps, darum kein Microsoft Graph; stattdessen Feed, Einladungen per Mail und belegte Zeiten aus dem veröffentlichten Kalender | Richtungswechsel nach einer lesenden Abfrage im HSG-Tenant; PR #14 mit 9 Review-Runden. |
 | 30.11. | Thierry | «Fixe bitte alle Punkte in diesem PR, nicht danach oder als Issue» | Wurde Hausregel (AGENTS.md, Regel 11) | Die Runden 4–8 von #14 sind im Log nur als «Auto-fix freigegeben» quittiert (`docs/debt-ledger.md`). |
 | 30.11. | Lukas | «Vor jeder PR `/code-review` und `/security-review` in einer separaten, unabhängigen Instanz» | Fand A12: Man konnte eine fremde Person sperren lassen | Regel selbst entschieden (`58204aa`), Test nachgestellt. |
-| 1.12. | Thierry | «Zuerst herausfinden, was der Test schützt, alt und neu messen …» | Rechenzeit statt Wanduhr | Messungen nicht selbst nachgestellt (Debt Ledger). |
+| 1.12. | Thierry | «Zuerst herausfinden, was der Test schützt, alt und neu messen …» | Rechenzeit statt Wanduhr | Messungen nicht selbst nachgestellt (Debt Ledger, D-10). |
 | 1.12. | Aurel | «Ich will zuerst verstehen, wie die aktuelle Software aufgebaut ist …» | Kriterien pro Format und Track (`4ebbb1a`) | Zwei falsche Vorschläge der KI verworfen. |
 | 2.12. | Thierry | «Strukturiere das bitte in zusammenhängende und ready-to-implement Issues … frag mich alles …» | Issues #49 bis #55 | Drei Sätze im Entwurf widersprachen dem Code; die Navigation hat der Mensch anders entschieden. |
 | 8.12. | Nils | «mach einfach das was Luggias und Thierry verlangen.» | `moved_at` (`2999c3f`) | Zwei Mutationen überlebten alle Tests, weil nur eine Seite der Grenze getestet war (AGENTS.md, Regel 15). |

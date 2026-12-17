@@ -1,6 +1,6 @@
 # AGENTS.md: Hausregeln für Coding-Agents in Sankt Ready
 
-Stand: 14.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
+Stand: 14.12.2026, nachgeführt am 17.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
 Review-Protokollen (`docs/reviews/`) zusammengestellt. CS 1 und CS 2 prüfen ihn vor der Abgabe.
 
 Hier steht jede Regel, die wir einem Agent mehr als einmal sagen mussten oder die in mehreren Reviews wieder
@@ -100,8 +100,8 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 
 ## `domain/` (Module von BWL 1–3)
 
-25. In `domain/` sind nur `domain/types.py` und die Standardbibliothek erlaubt; `tests/domain/test_types.py`
-    prüft das. (aurel 19.11., `python-dateutil`; aurel 3.12., `decimal`)
+25. Ein Modul in `domain/` importiert nur andere Module aus `domain/` und eine feste Liste der
+    Standardbibliothek; `tests/domain/test_types.py` prüft das. (aurel 19.11., `python-dateutil`; aurel 3.12., `decimal`)
 26. Leg keine eigene Kopie von `domain/types.py` an. Neue Felder sind optional und haben einen Default. Hebe
     jede Änderung an `types.py` im PR für CS 1 hervor; beschliessen muss sie die Gruppe. (pr1 M3, pr12 R2;
     aurel 3.12.)
