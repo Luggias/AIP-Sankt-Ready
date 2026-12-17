@@ -219,7 +219,11 @@ Eingerichtet mit `infra/azure-setup.sh` (Schritte `base`, `core`, `deploy-id`, `
   Sessions (#55) liegen in derselben Datenbank: zusammen höchstens 2 GB, nach 7 Tagen gelöscht.
 - **Container App:** `minReplicas 0`, ausser für Demo und Lasttest (siehe unten). Bleibt im monatlichen Gratis-Kontingent.
   **Bis zur Bewertung** läuft sie aber immer, mit 0.5 vCPU / 1 GiB (Entscheid CS 1, 17.12.2026); das geht über das
-  Gratis-Kontingent hinaus.
+  Gratis-Kontingent hinaus (180 000 vCPU-Sekunden und 360 000 GiB-Sekunden, bei dieser Grösse je etwa 4 Tage).
+  Nach den Preisen für `polandcentral` kostet ein Monat dann etwa 10 $, wenn Azure die Replica meist als «idle»
+  abrechnet, und höchstens etwa 34 $, wenn alles als «active» zählt (vCPU 0.000024 $ pro Sekunde aktiv und
+  0.000003 $ im Leerlauf, Speicher 0.000003 $ pro GiB-Sekunde; Review CS 2 zu #114). Die Warnung bei 20 $ kann
+  darum anschlagen.
 - **Log Analytics:** Tageslimit 0.1 GB; die ersten 5 GB pro Monat sind gratis.
 - **Region:** alles in `polandcentral`, weil Datenverkehr zwischen Regionen extra kostet. Die Policy des Abos erlaubt nur fünf Regionen (ADR-0004).
 - **Budget-Warnungen:** Budget `sankt-ready` über 50 $; E-Mail an CS 1 bei 20 $ (40 %) und 50 $ (100 %).
@@ -255,6 +259,8 @@ Fragen aus der Review von PR #4 (CS 1), hier beantwortet, damit die Entscheide n
   liefen auch die Messungen von NFR-7 und NFR-8. Das bleibt bis zur Bewertung (Entscheid CS 1, 17.12.2026), damit
   die App ohne Kaltstart antwortet. Die Werte und Gründe unten gelten für den normalen Betrieb; zurück geht es mit
   `az containerapp update -g rg-sanktready -n ca-sanktready --cpu 0.25 --memory 0.5Gi --min-replicas 0`.
+  NFR-7 und die rund 20 s für 40 Logins (A20) sind nur auf 0.5 vCPU gemessen: nach dem Zurückstellen NFR-7
+  nochmals laufen lassen (Debt Ledger D-4).
 - **0.25 vCPU / 0.5 GiB** ist die kleinste Kombination im Consumption-Profil. FastAPI mit einem
   uvicorn-Prozess braucht im Leerlauf rund 100 MB, und für 50 Personen (NFR-7) sollte das reichen.
   Ob es reicht, zeigt der Lasttest; sonst geht es mit einem Befehl auf 0.5 vCPU / 1 GiB.
@@ -367,7 +373,8 @@ az containerapp update -g rg-sanktready -n ca-sanktready --image <vorheriges Ima
 ```
 Hat die neue Version eine Migration mitgebracht, vorher prüfen, ob die alte Version mit dem neuen Schema läuft.
 
-**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück (Ablauf des Lasttests im Abschnitt «Lasttest und Mail-Zeiten»):
+**Demo und Lasttest (NFR-7):** vorher ohne Kaltstart, danach wieder zurück (Ablauf des Lasttests im Abschnitt «Lasttest und Mail-Zeiten»).
+**Bis zur Bewertung nicht zurückstellen:** Bis dahin bleibt `minReplicas 1` (Stand 17.12.2026, Entscheid CS 1).
 ```bash
 az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 1
 az containerapp update -g rg-sanktready -n ca-sanktready --min-replicas 0
@@ -425,9 +432,11 @@ Beide laufen gegen die echte App auf `sanktready.ch`, vom eigenen Rechner aus. E
    NFR-3). Am Ende steht «NFR-7: … passed» oder «FAILED», der Exit-Code ist 1 bei p95 ≥ 2 s oder mehr als
    1 % Fehlern.
 3. Während des Laufs: Portal → Container App → Metrics, CPU und Arbeitsspeicher notieren.
-4. Danach `--min-replicas 0` und `nfr7.html` sowie `nfr7_stats.csv` zum Protokoll legen.
+4. Danach `--min-replicas 0`, aber nicht vor der Bewertung (Stand 17.12.2026: bis dahin `minReplicas 1`), und
+   `nfr7.html` sowie `nfr7_stats.csv` zum Protokoll legen.
 5. Reicht 0.25 vCPU nicht: einmal mit 0.5 vCPU / 1 GiB wiederholen
-   (`az containerapp update … --cpu 0.5 --memory 1Gi`), beide Ergebnisse ins Protokoll, danach zurück.
+   (`az containerapp update … --cpu 0.5 --memory 1Gi`), beide Ergebnisse ins Protokoll, danach zurück (auch das
+   erst nach der Bewertung).
 
 **NFR-8, Mail-Zeiten** (Mails innerhalb von 2 Minuten): erst, wenn #14 deployt ist. Vorher gibt es die Mail
 nach einer Buchung (FR-8) noch nicht. Am besten auch erst nach der Umstellung auf das SMTP-Relay von Brevo
