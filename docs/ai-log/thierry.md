@@ -3851,4 +3851,5 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   ohne Sperre prüfen, dann sperren und nachsehen. Beim neuen Passwort nicht «zuerst hashen» wie vorgeschlagen, denn die
   Route hat kein Rate Limit und hätte so für erfundene Links gehasht; ein Test prüft beides. Im Mail-Skript beginnt das
   `try` direkt nach dem Slot, das Aufräumen sucht die Buchung in der Übersicht. Die begrenzte Wartezeit (Vorschlag 4)
-  nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503; als offener Entscheid in A20.
+  nicht eingebaut: In einer Simulation des Lasttests bekämen 24 der 50 Logins 503. Den Stillstand bei einer Welle
+  hat CS 2 in A20 als Rest akzeptiert; ich hatte ihn ebenfalls offen lassen wollen.
