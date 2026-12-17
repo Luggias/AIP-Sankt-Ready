@@ -3861,7 +3861,8 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
 
 ## 2026-12-17: Review von #110, Abgabe-Doku in PRs (#111 bis #114)
 
-**Prompt (gekürzt):** «review pr 110, danach wie gehts weiter?», dann «Ja, posten» und «Ja, vorbereiten».
+**Prompt (gekürzt):** «review pr 110, danach wie gehts weiter?», dann «Ja, posten» und «Ja, vorbereiten»; später
+«So lassen» (Container), «Ja, ansehen» und «Ja, freigeben» (#110), «111-114 sind reviewed, bitte alles addressieren».
 
 **Was zurückkam:**
 - Review von #110 (Footer, CS 2) mit `/code-review`, als Kommentar gepostet: Konflikt mit der Leiste auf dem Handy
@@ -3869,7 +3870,7 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   drei Kleinigkeiten.
 - Vier PRs aus der liegengebliebenen Arbeit vom 14.12.: #111 (AGENTS.md, PROMPTS.md, README, Debt Ledger,
   Checkliste), #112 (Architektur und UML-Diagramme), #113 (Diagramm im Threat Model, war nur in meinem Checkout),
-  #114 (Testplan-Zeile FR-18 bis FR-25, Bedrock-Schlüssel bis 9.2.2027). Der Debt Ledger hat jetzt dieselben
+  #114 (Testplan-Zeile FR-18 bis FR-25, Ablauf des Bedrock-Schlüssels, Grösse des Containers). Der Debt Ledger hat jetzt dieselben
   Nummern D-1 bis D-9 wie der Report.
 
 **Was ich geprüft oder korrigiert habe:**
@@ -3878,5 +3879,13 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   nicht nur der Job. Beides im Faktencheck korrigiert.
 - Die Aussagen im Diagramm des Threat Models im Code nachgesehen und auf GitHub gerendert.
 - Alle offenen Doku-PRs zusammen gemergt (ohne Commit, nur der Baum): keine Konflikte.
-- Offen: Der Container läuft seit 14.12. mit 0.5 vCPU / 1 GiB und `minReplicas 1`, das Runbook sagt 0.25 / 0.5 und
-  `minReplicas 0`. Den Grund für die Umstellung habe ich nirgends gefunden.
+- Der Container läuft seit 14.12. mit 0.5 vCPU / 1 GiB und `minReplicas 1`, das Runbook sagte 0.25 / 0.5 und
+  `minReplicas 0`; den Grund habe ich nirgends gefunden. Entscheid: so lassen bis zur Bewertung, steht jetzt mit dem
+  Befehl zurück im Runbook (#114).
+- #110 nach den Korrekturen von CS 2 lokal eingeloggt in Handybreite angesehen (eigene Wegwerf-Datenbank, Konten aus
+  dem lokalen Seed), dann freigegeben. Den letzten Commit von CS 2 (417a72a) nur am Code gelesen.
+- **Eigener Fehler:** Ich hatte das Ablaufdatum des Bedrock-Schlüssels als 9.2.2027 abgeschrieben; es ist 9.2.2127.
+  CS 2 hat es in den Reviews von #111 und #114 gefunden. Korrigiert in Debt Ledger (D-2, jetzt mit Löschen nach der
+  Bewertung), Runbook, Threat Model und Faktencheck. In den Reviews ausserdem: D-4 trennt jetzt Login (bis 29.5 s)
+  und andere Routen (einzelne bis 6 s), Regel 9 gilt vor jedem PR und jeder erneuten Review-Anfrage, und im Threat
+  Model stimmen die Einstiegspunkte von CS 2 wieder (#113).
