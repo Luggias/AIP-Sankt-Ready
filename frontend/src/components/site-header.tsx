@@ -13,14 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
+import { NAV } from "@/lib/nav"
 import { cn } from "@/lib/utils"
-
-// The calendar is in the account menu since #50 (weekly of 2.12.2026): set up once, rarely opened.
-const NAV = [
-  { to: "/overview", label: "Overview" },
-  { to: "/find", label: "Book a slot" },
-  { to: "/slots", label: "Publish slots" },
-]
 
 export function SiteHeader() {
   const me = useMe()

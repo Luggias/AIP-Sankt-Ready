@@ -27,9 +27,9 @@ export function AppShell({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <SiteHeader />
-      <main className="mx-auto max-w-[1200px] px-4 pt-10 pb-24 sm:px-6 sm:pt-14">
+      <main className="mx-auto w-full max-w-[1200px] px-4 pt-10 pb-24 sm:px-6 sm:pt-14">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <h1 className="max-w-3xl text-title font-normal text-balance">{title}</h1>
           {aside}

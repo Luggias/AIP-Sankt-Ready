@@ -213,7 +213,7 @@ function Shell({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <SiteHeader />
       <main className="mx-auto w-full max-w-[40rem] px-4 pt-8 pb-24 sm:px-6 sm:pt-12">
         <RidgeProgress steps={STEPS} current={step} />
