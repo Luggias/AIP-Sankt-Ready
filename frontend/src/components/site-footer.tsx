@@ -1,4 +1,4 @@
-import { Link } from "react-router"
+import { Link, useLocation } from "react-router"
 
 import { Logo } from "@/components/logo"
 import { RIDGE } from "@/components/ridge-progress"
@@ -17,7 +17,9 @@ const LINK =
  */
 export function SiteFooter() {
   const me = useMe()
-  // like the start page: a student goes on where they are, nobody ends at the login
+  const { pathname } = useLocation()
+  // a student goes on where they are and nobody ends at the login; with a profile the button
+  // books (the start page sends to the overview instead, which the header already links)
   const [to, cta] = me.data?.profile
     ? ["/find", "Book a mock interview"]
     : me.data
@@ -32,14 +34,22 @@ export function SiteFooter() {
             <p className="max-w-xs text-2xl leading-tight tracking-[-0.03em] text-balance">
               Practise together before it matters.
             </p>
-            <Button asChild className="mt-6 bg-white text-[var(--plum)] hover:bg-accent">
-              <Link to={to}>{cta}</Link>
-            </Button>
+            {/* hidden while /me loads, so a student never sees "Create profile" first; gone on its own page */}
+            {to !== pathname && (
+              <Button
+                asChild
+                className={cn("mt-6 bg-white text-[var(--plum)] hover:bg-white/85", me.isPending && "invisible")}
+              >
+                <Link to={to}>{cta}</Link>
+              </Button>
+            )}
           </div>
           {/* the app links only for logged-in students; for everybody else they would end at the login */}
           {me.data && (
-            <nav aria-label="App">
-              <p className="font-medium">Practise</p>
+            <nav aria-labelledby="footer-practise">
+              <p id="footer-practise" className="font-medium">
+                Practise
+              </p>
               <ul className="mt-3 space-y-2">
                 {NAV.map((item) => (
                   <li key={item.to}>
@@ -51,8 +61,10 @@ export function SiteFooter() {
               </ul>
             </nav>
           )}
-          <nav aria-label="Legal" className="sm:col-start-3">
-            <p className="font-medium">About</p>
+          <nav aria-labelledby="footer-about" className="sm:col-start-3">
+            <p id="footer-about" className="font-medium">
+              About
+            </p>
             <ul className="mt-3 space-y-2">
               <li>
                 <Link to="/imprint" className={LINK}>
@@ -69,7 +81,8 @@ export function SiteFooter() {
         </div>
 
         <div aria-hidden="true" className="relative mt-10">
-          {/* stretched to the full width; the summit dot is HTML, so it stays round */}
+          {/* stretched to the full width; the summit dot is HTML, so it stays round. Its place is the
+              peak of RIDGE (640,0) in this viewBox: 640 / 680 and (0 + 4) / 58 */}
           <svg viewBox="0 -4 680 58" preserveAspectRatio="none" className="-mb-px block h-11 w-full sm:h-14">
             <path d={`${RIDGE} L680,54 L0,54 Z`} fill="var(--plum-deep)" />
             <path d={RIDGE} fill="none" stroke="var(--dusk)" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />

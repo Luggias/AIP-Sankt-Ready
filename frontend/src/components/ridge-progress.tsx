@@ -2,6 +2,7 @@
  * Onboarding progress drawn as the Alpstein ridge: the plum line climbs towards the Säntis
  * as the student moves through the steps. The one expressive element of the onboarding.
  */
+// The footer puts a dot on the peak (640,0) by hand: move it there too if the peak moves.
 export const RIDGE =
   "M0,46 C50,44 90,40 130,38 C180,35 210,28 260,30 C300,32 330,24 370,20 C410,16 440,22 480,18 L520,12 L560,8 L590,10 L620,4 L640,0 L660,6 L680,10"
 
