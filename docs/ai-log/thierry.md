@@ -3889,3 +3889,6 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
   Bewertung), Runbook, Threat Model und Faktencheck. In den Reviews ausserdem: D-4 trennt jetzt Login (bis 29.5 s)
   und andere Routen (einzelne bis 6 s), Regel 9 gilt vor jedem PR und jeder erneuten Review-Anfrage, und im Threat
   Model stimmen die Einstiegspunkte von CS 2 wieder (#113).
+- Review von CS 2 zu #112: Die Setup-Frist gilt erst ab 36 h vor Beginn (`REMIND_AT_LEAST`), nicht ab 24 h, und
+  die Imports nach `domain/` hatte ich zu tief gezählt (4 statt 8 Module der API). Jeden Fund am Code nachgesehen,
+  die Imports mit einem AST-Durchlauf neu gezählt, alle Diagramme neu erzeugt und als Bild angesehen.
