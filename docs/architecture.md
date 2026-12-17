@@ -594,11 +594,11 @@ Erinnerung 24 h vorher (FR-9) und das Ende einer Sperre mitten in der Zeitfolge 
 `docs/cv-upload-sequence.md`: CV-Upload von der Auswahl bis zur Registrierung, mit allen Fehlerwegen
 (FR-19 bis FR-22, NFR-5).
 
-Es ist seit dem 1.12.2026 nicht nachgeführt und weicht in zwei Punkten vom Code ab (Design ändert sich,
-nicht der Code; Datei von CS 2): Das Tagesbudget `cv_total` (200) zählt seit der Review von PR #35 in
-Postgres (`rate_counts`, `shared="cv"` in `app/services/rate_limit.py`) und überlebt einen Neustart; nur
-die Limits pro IP leben im Speicher. Ausserdem liest das Modell seit #51 auch den LinkedIn-Link aus dem CV
-(`linkedin_url` in `app/services/cv.py`).
+Es war seit dem 1.12.2026 nicht nachgeführt und wich in zwei Punkten vom Code ab; CS 2 hat es mit #115
+nachgeführt (18.12.2026, Design geändert, nicht der Code): Das Tagesbudget `cv_total` (200) zählt seit der
+Review von PR #35 in Postgres (`rate_counts`, `shared="cv"` in `app/services/rate_limit.py`) und überlebt
+einen Neustart; nur die Limits pro IP leben im Speicher. Ausserdem liest das Modell seit #51 auch den
+LinkedIn-Link aus dem CV (`linkedin_url` in `app/services/cv.py`).
 
 ---
 
