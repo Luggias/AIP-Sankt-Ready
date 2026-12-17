@@ -1,6 +1,6 @@
 # AGENTS.md: Hausregeln für Coding-Agents in Sankt Ready
 
-Stand: 14.12.2026, nachgeführt am 17.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
+Stand: 14.12.2026, nachgeführt am 17. und 18.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
 Review-Protokollen (`docs/reviews/`) zusammengestellt. CS 1 und CS 2 prüfen ihn vor der Abgabe.
 
 Hier steht jede Regel, die wir einem Agent mehr als einmal sagen mussten oder die in mehreren Reviews wieder
@@ -56,8 +56,9 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 ## Reviews
 
 9. Lass vor jedem PR und vor jeder erneuten Review-Anfrage `/code-review` und `/security-review` laufen, jedes
-   in einer frischen Instanz. Kein Fork, der übernimmt die Sicht der Autorin oder des Autors.
-   (lukas 23./24.11., 30.11.; aurel 28.11.; `docs/reviews/README.md`)
+   in einer frischen Instanz und mit einem anderen Modell als dem, das den Code geschrieben hat (Code mit
+   Opus 5.5, Review mit Fable 5.2). Kein Fork, der übernimmt die Sicht der Autorin oder des Autors.
+   (lukas 23./24.11., 30.11.; aurel 28.11.; `docs/reviews/README.md`; Präsentation 14.12., Folie 6)
 10. Leg die Befunde nummeriert vor und setz erst nach dem Entscheid des Menschen um. Sag dazu, was er von Hand
     testen soll. (thierry 22.11., 25.11. zweimal)
 11. Beheb alle Review-Punkte im selben PR, auch die kleinen und die, die der Reviewer «gern als Issue danach»
@@ -151,6 +152,13 @@ npm --prefix frontend run lint && npm --prefix frontend run build
     belegte Fälle, z. B. 2.12., 3.12., 9.12.; lukas 30.11., 2.12.)
 39. Führ Docstrings, Kommentare, Plan, Testplan, Runbook, Threat Model, Review-Protokoll und KI-Log mit dem
     Verhalten nach, vor dem Push und vor dem PR. (thierry 23.11., 29.11., 2.12.; raphael 29.11.; aurel 1.12.)
+
+## Wenn es hakt
+
+40. Nach drei gescheiterten Versuchen am selben Problem hörst du auf und fragst den Menschen. Probier nicht
+    weiter herum, umgeh keine Regel und triff keine Annahme still, gerade bei einem roten Hook, einem roten Test
+    oder einer Lücke in den Anforderungen (Regeln 5 und 27). (Präsentation 14.12., Folien 6 und 17; thierry
+    18.12.)
 
 ## Einmal gesagt, aber wichtig
 

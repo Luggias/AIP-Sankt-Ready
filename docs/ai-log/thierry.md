@@ -3892,3 +3892,40 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
 - Review von CS 2 zu #112: Die Setup-Frist gilt erst ab 36 h vor Beginn (`REMIND_AT_LEAST`), nicht ab 24 h, und
   die Imports nach `domain/` hatte ich zu tief gezählt (4 statt 8 Module der API). Jeden Fund am Code nachgesehen,
   die Imports mit einem AST-Durchlauf neu gezählt, alle Diagramme neu erzeugt und als Bild angesehen.
+
+## 2026-12-18: Review von #115, Abgleich mit der Präsentation, D-6 und zwei Regeln (Branch `cs1/abgabe-doku`)
+
+**Prompt (gekürzt):** «review pr 115», «Ja, posten»; «109 und 113 sind gemerged. was ist noch offen bis zur
+abgabe?»; «Ja, aufräumen», «stimmt das alles überein mit unserer präsentation von anfangs woche?»; danach meine
+Entscheide zu D-6, `AGENTS.md` und dem Report.
+
+**Was zurückkam:**
+- Review von #115 (Sequenzdiagramm CV-Upload, CS 2), als Kommentar gepostet: Der Inhalt stimmt mit dem Code. Die
+  Beschriftung von Schritt 11 ragt aus dem `opt`-Kasten, und das Diagramm ist 43 % breiter als vorher, was im
+  Report die Schrift verkleinert. Dazu zwei Kleinigkeiten: `cv_total` heisst in `rate_counts` `cv`, und die zwei
+  veralteten Stellen im Threat Model lassen sich gleich in #115 korrigieren.
+- Abgleich der Präsentation vom 14.12. mit dem Repo: Jede Zahl stimmt mit dem Stand vom 13.12. abends (642 Commits,
+  76 PRs, 159 Reviews, 73 Deploys, 1580 Tests). Fable 5.2 und Qwen4 stehen aber nirgends im Repo, auf GitHub
+  nennt kein PR und kein Kommentar sie, und zwei Regeln von Folie 6 fehlten in `AGENTS.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jede Aussage von #115 am Code von `main` nachgesehen: Das Budget wird nur gelesen, wenn die Limits im Speicher
+  frei sind; lehnt die Datenbank ab, nimmt die App die Zähler im Speicher zurück; gezählt werden die laufende
+  Stunde und die 24 davor; dazu `linkedin.normalize` und der Link zur Datenschutzerklärung. Das Diagramm alt und
+  neu mit der Mermaid-CLI gerendert. Die Korrektur im Threat Model probeweise mit #113 und #114 gemergt: kein
+  Konflikt.
+- Die Präsentation Folie für Folie gegen Repo und GitHub: die Zahlen mit `git rev-list` und der API von GitHub
+  zum 14.12. nachgezählt, jede Geschichte in einem KI-Log oder in der Doku gefunden (16:15907, 509 px, 3 gegen 4
+  Argumente, SYSTEM OVERRIDE, das einzelne CR, die Zahlen zu den Kalendern). Nicht im Repo prüfbar sind die
+  17 aktiven Nutzenden und die Zahlen aus der Anforderungsphase.
+- **Eigener Fehler:** D-6 im Debt Ledger sagte, Einladungen und Kalender seien nie mit echten HSG-Postfächern
+  getestet. Die Zeile kam aus `docs/calendar.md` («Offen» 2), und im Faktencheck hatte ich sie bestätigt, weil sie
+  damit übereinstimmte; die Stelle in `calendar.md` war selbst veraltet. Einladung, Update und Absage sehen wir
+  seit dem Go-live (23.11.2026) immer wieder in Outlook mit echten HSG-Konten. D-6 nennt jetzt nur noch die grossen
+  Outlook-Kalender, und «Offen» 2 ist für Outlook erledigt.
+- `AGENTS.md`: Regel 9 verlangt jetzt für die Review ein anderes Modell als für den Code, und die neue Regel 40
+  sagt, nach drei gescheiterten Versuchen den Menschen zu fragen. Beides stand auf Folie 6, aber nicht in den
+  Regeln. Gegen Regel 9 habe ich selbst verstossen: Die Reviews von #110 und #115 liefen mit Opus 5.5, dem
+  Modell, das den Code schrieb. Im Report steht darum «as a rule».
+- Die lokalen Worktrees und Branches der gemergten PRs aufgeräumt; meinen alten Entwurf des Threat Models vorher
+  als Patch gesichert.
