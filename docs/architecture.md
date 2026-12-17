@@ -3,6 +3,11 @@
 Stand: 14.12.2026 · Code-Stand: `main` bei Commit `0f53383` (#104) · Lectures: Use Case und Activity
 (L03), Komponenten (L04), Klassen und Sequenz (L05, L08)
 
+Am 17.12.2026 gegen `main` bei `9560944` (#108) geprüft: Seither änderten sich in `app/`, `domain/` und
+`migrations/` nur `app/api/auth.py` und `app/services/security.py` (höchstens zwei Passwortprüfungen
+gleichzeitig, Threat Model A20). Keine Tabelle, kein Domänentyp und keine Abhängigkeit zwischen den
+Schichten ist neu; `security.py` importiert zusätzlich nur `threading`. Die Diagramme gelten weiter.
+
 Alle Diagramme sind aus dem Code abgeleitet, nicht aus dem Plan. Jedes Element ist gegen den Code
 geprüft (Datei in Klammern) und, wo es eine gibt, gegen die FR. Die FRs selbst stehen im Bericht auf
 Overleaf; im Repo sind sie über `docs/test-plan.md` (Abdeckung nach FR) und die Kommentare im Code
