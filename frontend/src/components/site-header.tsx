@@ -1,13 +1,4 @@
-import {
-  CalendarDays,
-  CalendarPlus,
-  CalendarSearch,
-  House,
-  LogOut,
-  ShieldAlert,
-  Star,
-  UserRound,
-} from "lucide-react"
+import { CalendarDays, LogOut, ShieldAlert, Star, UserRound } from "lucide-react"
 import { useRef } from "react"
 import { Link, NavLink, useLocation, useNavigate } from "react-router"
 
@@ -22,15 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
+import { NAV } from "@/lib/nav"
 import { cn } from "@/lib/utils"
-
-// The calendar is in the account menu since #50 (weekly of 2.12.2026): set up once, rarely opened.
-// The icons show only on phones, in the bar at the bottom.
-const NAV = [
-  { to: "/overview", label: "Overview", icon: House },
-  { to: "/find", label: "Book a slot", icon: CalendarSearch },
-  { to: "/slots", label: "Publish slots", icon: CalendarPlus },
-]
 
 export function SiteHeader() {
   const me = useMe()
@@ -101,8 +85,9 @@ function TabBar() {
               className={({ isActive }) =>
                 cn(
                   "flex flex-col items-center gap-0.5 rounded-full px-2 py-1.5 text-[0.6875rem] leading-tight whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-                  // the current page in the colours of the account button
-                  isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground/70 active:bg-white/60",
+                  // the current page in the colours of the account button; the others in full ink, so they
+                  // stay readable (about 4.7:1) where the bar floats over the plum footer (review CS 1 on #110)
+                  isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground active:bg-white/60",
                 )
               }
             >
