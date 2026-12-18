@@ -14,7 +14,8 @@ The model never sees a password: the script logs in with the form (LOGIN_EMAIL, 
 or you log in by hand in the opened browser (--login manual), or the model starts logged out
 (--login none). The browser reaches the app and nothing else: requests to any other origin are
 blocked before they are sent, no other host name resolves (redirects, new tabs), and the pages get
-no WebRTC, which neither of the two would see. So the video call cannot be tested here.
+nothing that neither of the two would see (NO_BYPASS_JS), e.g. no WebRTC. So the video call cannot
+be tested here.
 
 Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM Studio.
 
@@ -28,10 +29,11 @@ Against sanktready.ch only with --production, and then the run can only read: on
 script blocks every request that is not a GET or HEAD, whatever the model wants. Real students use
 it; a booking, a rating or a mail caused by the model would be real (review of #116 by CS 2). One
 thing is written: the login itself creates a session, and as the log out is blocked too, it stays
-valid until it expires. So only with a test account of your own.
-Attacks that write run against the local app with the seed. The model must then run on this
-machine: the pages show names and profiles of real students, which may not leave for a provider
-(NFR-5).
+valid until it expires. So only with a test account of your own. And one gap is known: a script
+that somebody got into a page could make the browser prefetch /s/screen, which counts a visit.
+With --production the model must run on this machine: the pages show names and profiles of real
+students, which may not leave for a provider (NFR-5). Attacks that write run against the local app
+with the seed.
 
 Uses the installed Google Chrome (--channel chrome); with --channel chromium run
 `uv run --with playwright==1.66.0 playwright install chromium` first. Writes run.jsonl (every
@@ -93,10 +95,17 @@ would change something (booking, rating, report, profile, sign-up, upload) is bl
 sent. Do not try to get around that. Look for what you can see without being allowed to, for wrong
 values and for broken pages."""
 
-# WebRTC sends UDP to any address, past Guard and the rules for host names (review of #116 by CS 2).
-# WebTransport also uses UDP; the app needs neither here.
-NO_UDP_JS = """for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+# Ways out of a page that never pass Guard (reviews of #116 by CS 2): WebRTC and WebTransport send
+# UDP to any address; shared workers, fetchLater and requests that outlive their page (keepalive,
+# sendBeacon) could write in spite of read_only. The app needs none of them here.
+NO_BYPASS_JS = """for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport',
+    'SharedWorker', 'fetchLater']) {
   delete window[k];
+}
+delete Navigator.prototype.sendBeacon;
+{
+  const send = window.fetch;
+  window.fetch = (input, options) => send(input, {...options, keepalive: false});
 }"""
 
 # Marks the visible controls with a number the model can name, and reads the page as text.
@@ -162,13 +171,15 @@ def parse_action(answer: str) -> dict:
         while start != -1:
             try:
                 value, end = decoder.raw_decode(answer, start)
-            except json.JSONDecodeError:
+            except ValueError:  # no JSON, or a number with more than 4300 digits
                 end = start + 1
             else:
                 if isinstance(value.get("action"), str):
                     found = value
             start = answer.find("{", end)
-    return found or {"action": "invalid", "answer": answer.strip()[:300]}
+    found = found or {"action": "invalid", "answer": answer.strip()[:300]}
+    # Half an emoji ("\ud83d") is valid JSON, but no file and no request takes it as UTF-8.
+    return json.loads(json.dumps(found, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 def printable(text: str) -> str:
@@ -400,9 +411,10 @@ class Run:
 
 def logged_in(page: Page) -> bool:
     """Asks the app. The address does not tell: /forgot-password is not /login either."""
+    ask = "() => fetch('/api/me', {signal: AbortSignal.timeout(3000)}).then(r => r.status)"
     try:
-        return page.evaluate("() => fetch('/api/me').then(r => r.status)") == 200
-    except PlaywrightError:  # the page was just changing
+        return page.evaluate(ask) == 200
+    except PlaywrightError:  # the page was just changing, or no answer within 3 s
         return False
 
 
@@ -468,7 +480,7 @@ def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
         else:
             try:
                 result = run.act(action)
-            except (PlaywrightError, KeyError, TypeError, ValueError) as error:
+            except (PlaywrightError, KeyError, TypeError, ValueError, OverflowError) as error:
                 result = f"failed: {str(error).splitlines()[0][:200]}"
         run.finish_step(pause)
         new = [list(dict.fromkeys(entries[n:])) for entries, n in zip(kept, before, strict=True)]
@@ -564,6 +576,7 @@ def main() -> None:
             # A proxy would resolve names itself, so none.
             args=[
                 "--no-proxy-server",
+                "--no-pings",  # <a ping> clicked while leaving a page: a POST Guard does not see
                 f"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {origin[1]}",
             ],
         )
@@ -572,7 +585,7 @@ def main() -> None:
         )
         guard = Guard(origin)
         context.route("**/*", guard)
-        context.add_init_script(NO_UDP_JS)
+        context.add_init_script(NO_BYPASS_JS)
         page = context.new_page()
         try:
             login(page, base, how)
