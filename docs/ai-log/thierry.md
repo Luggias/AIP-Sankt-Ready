@@ -3980,6 +3980,12 @@ stimmten:
   ohne `--production` in der Datenbank und wird im Nur-lesen-Modus blockiert. Dabei fiel ein weiterer Fehler auf:
   Nach ungespeicherten Eingaben kam das Modell nicht mehr von der Seite weg. Nicht geprüft: ein Lauf mit Qwen4
   selbst und einer gegen sanktready.ch.
+- **#116, dritte Review von CS 2** (Prompt: «116 review ist da»). Drei Fehler, alle zuerst mit der alten Fassung oder am
+  echten Server nachgestellt: `/%73/screen` umging die Sperre für `/s/` und zählte einen Besuch; beim Login von Hand hing
+  die Anfrage, weil `input()` Playwright anhält; Fehler der App standen beim nächsten Schritt statt beim auslösenden.
+  Beim letzten reicht eine feste Pause nicht, das Skript wartet jetzt auch auf laufende Anfragen. Die erste Korrektur
+  des Agents brach nach einer gesperrten Adresse den ganzen Lauf ab; das fiel im Test auf und ist behoben. Geprüft
+  gegen eine böse Test-App und nur lesend gegen die lokale App mit Seed, weiterhin nicht mit Qwen4.
 
 **`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
 irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD
