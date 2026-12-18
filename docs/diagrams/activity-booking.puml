@@ -1,0 +1,138 @@
+@startuml activity-booking
+' Activity-Diagramm (L03): Buchung -> Setup -> Absage oder No-Show -> Punkte -> Sperre.
+' Abgeleitet aus domain/booking_rules.py, domain/ratings_blacklist.py, app/services/jobs.py,
+' app/api/bookings.py und app/api/ratings.py. Erklärung: docs/architecture.md, Abschnitt 4.
+' SVG: java -jar plantuml.jar -tsvg docs/diagrams/activity-booking.puml
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ActivityBackgroundColor #FFFFFF
+skinparam ActivityBorderColor #333333
+skinparam ActivityDiamondBackgroundColor #FFFFFF
+skinparam SwimlaneTitleFontStyle bold
+
+|A| Student A (sucht, bucht)
+|B| Student B (bietet den Slot an)
+|S| Sankt Ready
+|T| Tick-Job
+
+|B|
+start
+:Slot veröffentlichen (FR-4);
+|A|
+:Partner suchen (FR-5, FR-6),
+Slot buchen (FR-7);
+|S|
+if (buchbar? booking_rules.can_book:\nfrei, künftig, nicht der eigene,\nniemand gesperrt (FR-29);\nkein Zeitkonflikt, Limits eingehalten) then (nein)
+  :409 oder 403,
+  keine Buchung;
+  end
+else (ja)
+endif
+:Buchung speichern
+(höchstens eine aktive pro Slot, NFR-3,
+wer gleichzeitig bucht, erhält 409);
+:Bestätigung und Kalendereinladung
+an beide (FR-8, FR-36);
+
+fork
+  |A|
+  :Setup vorschlagen oder ändern
+  (Ort, Link oder Videocall, FR-11);
+  |S|
+  :frühere Zustimmungen löschen (FR-12);
+  |A|
+  :Setup zustimmen;
+  |B|
+  :Setup zustimmen;
+fork again
+  |T|
+  repeat
+    :alle 10 Minuten; <<timeEvent>>
+    :booking_rules.setup_status();
+    if (Status?) then (REMIND: ab 48 h vorher,\nsolange bis zur Frist noch\nREMIND_AT_LEAST (12 h) bleiben)
+      :einmal an beide erinnern;
+    elseif (CANCEL: ab 24 h vorher,\nErinnerung ging raus) then (ja)
+      :Buchung absagen, ohne Punkte
+      (SETUP_TIMEOUT), beide informieren;
+      stop
+    else (PENDING oder CONFIRMED)
+    endif
+  repeat while (Session noch nicht begonnen,\nSetup nicht von beiden bestätigt?) is (ja) not (nein)
+end fork
+note right
+  Gebucht oder verschoben weniger als 36 h
+  vor Beginn: keine Frist. Unter 24 h gibt
+  setup_status nie REMIND oder CANCEL
+  (Session 2, #57); zwischen 36 h und 24 h
+  geht keine Erinnerung mehr raus
+  (REMIND_AT_LEAST), ohne sie keine Absage.
+end note
+
+|A|
+if (A oder B sagt vor Beginn ab? (FR-10)) then (ja)
+  note left
+    Absagen geht jederzeit vor Beginn,
+    auch vor der Einigung auf das Setup;
+    nach Beginn lehnt die API ab (409).
+  end note
+  |S|
+  if (beide stimmten der Absage zu (#54)\noder mindestens 24 h vor Beginn?) then (ja)
+    :Absage ohne Punkte;
+    end
+  else (nein)
+    :1 Punkt für die absagende Person
+    (LATE_CANCELLATION);
+  endif
+else (nein)
+  |A|
+  :Session findet statt
+  (Videocall öffnet 15 min vorher);
+  if (Partner erschienen?) then (ja)
+    :beide bewerten, ab Beginn bis
+    7 Tage nach dem Ende (FR-13, FR-14);
+    stop
+  else (nein)
+    :No-Show melden, frühestens
+    15 min nach Beginn (FR-26);
+    |S|
+    if (beide hatten dem Setup zugestimmt,\nPartner nicht rechtzeitig im Call,\nSession nicht vorher beendet?) then (nein)
+      :Meldung abgelehnt
+      (normal bewerten geht);
+      end
+    else (ja)
+      :2 Punkte für den Partner (NO_SHOW),
+      datiert auf den Beginn der Session;
+    endif
+  endif
+endif
+
+|S|
+:ratings_blacklist.status():
+Punkte in Zeitfolge zählen;
+note right
+  Gegenseitiger No-Show: der erste
+  in 120 Tagen zählt nicht (Option D).
+  120 Tage ohne neuen Punkt: alle
+  Punkte verfallen (FR-30).
+end note
+if (mehr als 3 Punkte? (FR-28)) then (nein)
+  :Punkte auf der Seite
+  «Blacklist» (FR-27);
+  stop
+else (ja)
+  :gesperrt für 120 Tage: kein Buchen,
+  Veröffentlichen oder Verschieben;
+  |T|
+  :nächster Tick, spätestens 10 min; <<timeEvent>>
+  :alle künftigen Sessions der Person absagen,
+  ohne Punkte (SUSPENSION, FR-29);
+  :beide informieren, die gebuchten
+  Slots der Person zurückziehen.
+  Freie Slots bleiben, aber die Suche
+  zeigt sie nicht und Buchen lehnt ab;
+  :Ende der Sperre; <<timeEvent>>
+  :Mail «Sperre beendet» (FR-27);
+  stop
+endif
+@enduml
