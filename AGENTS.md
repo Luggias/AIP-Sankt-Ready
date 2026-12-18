@@ -176,10 +176,8 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 
 41. Jeder Commit, an dem ein Agent mitgeschrieben hat, trägt den Trailer
     `Co-Authored-By: Claude <Modell> <noreply@anthropic.com>` mit dem Modell, das ihn geschrieben hat (bei
-    uns Opus 5.5). Das gilt für alle Rollen; nur die Merge-Commits von GitHub tragen ihn nicht. Bis zum
-    18.12. trugen ihn 296 von 460 Commits auf `main` (ohne Merges): Thierry 235 von 235, Aurel 48 von 48,
-    Nils 4 von 4, Lukas 9 von 157, Raphael 0 von 16. (thierry 18.12.; vorher lukas 25.11.: kein Hinweis auf
-    Claude in Commits und PR-Kommentaren)
+    uns Opus 5.5). Das gilt für alle Rollen; nur die Merge-Commits von GitHub tragen ihn nicht.
+    (thierry 18.12.; vorher lukas 25.11.: kein Hinweis auf Claude in Commits und PR-Kommentaren)
 
 **Wo die Agents diese Datei finden:** Claude Code liest `AGENTS.md` nicht von selbst, sondern `CLAUDE.md`.
 Darum enthält `CLAUDE.md` im Repo nur die eine Zeile `@AGENTS.md` (thierry 18.12.). Andere Werkzeuge lesen
