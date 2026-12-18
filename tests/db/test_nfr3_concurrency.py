@@ -6,8 +6,9 @@ Test setup by CS 1 (package D); further test cases are BWL 2's (plan, package D)
 fixtures below: `scenario` creates an owner with one free slot and N students who are logged
 in, and `book_simultaneously` sends their requests at the same moment.
 
-Runs only with TEST_DATABASE_URL (CI sets it; locally:
-TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready).
+Runs only with TEST_DATABASE_URL (CI sets it; locally a database of its own, see the README,
+"Tests gegen Postgres":
+TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready_test).
 Unlike tests/db/test_schema.py this needs real commits from parallel connections, so the rows
 are created for real and deleted again afterwards.
 """

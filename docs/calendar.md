@@ -616,7 +616,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
 
 ## Abweichungen vom Wortlaut der FRs (für den Report)
 
-Vorschlag CS 1, von der Gruppe zu bestätigen:
+Vorschlag CS 1; seit 18.12.2026 in `docs/requirements.md` übernommen, dort gilt der Wortlaut (der eigene Feed
+steht jetzt als FR-44):
 
 > **FR-31:** The system shall let a student connect up to three external calendars (Microsoft 365/Outlook,
 > Apple/iCloud Calendar or Google Calendar) by the links of the published calendars after giving explicit
@@ -657,8 +658,10 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
    ersetzt aber den Textteil durch HTML mit Pixel, und Exchange nimmt die Notiz des Eintrags aus diesem HTML-Teil.
    Gegen das Pixel in der Notiz hilft das Relay also nicht (Runbook unter NFR-5, «Pixel in der Notiz einer
    Einladung»); vorerst nicht weiterverfolgt.
-2. **Test mit echten Postfächern:** Einladung, Update und Absage in Outlook (HSG), Gmail und Apple Mail. Für
-   #66 dazu: «Abgelehnt» in Outlook (HSG) nach dem Wechsel des TXT-Eintrags (Runbook). Die Tests bilden die
+2. **Test mit echten Postfächern:** In Outlook mit echten HSG-Konten erledigt: Einladung, Update und Absage
+   sieht CS 1 immer wieder, seit sie live sind (Einladung und Absage seit #14, 30.11.2026; verschobene Termine
+   seit #61, 7.12.2026); eigene Beobachtung, ohne Protokoll (18.12.2026). «Abgelehnt» nach dem Wechsel des
+   TXT-Eintrags für #66 seit 7.12.2026 (Runbook). Offen sind Gmail und Apple Mail. Die Tests bilden die
    Antworten von Outlook, Gmail und Apple nach. Eine echte haben wir gesehen (7.12.2026): «Abgelehnt» am iPhone
    mit dem HSG-Konto, auf eine Einladung von Gmail. Exchange schreibt sie (`PRODID`), `text/calendar` als
    Alternative ohne Anhang, `ATTENDEE` mitten in der Adresse gefaltet. Lokal bestand sie alle Prüfungen bis auf

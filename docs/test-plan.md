@@ -2,6 +2,9 @@
 
 Stand: 23.11.2026 · Verantwortlich: CS 2 (Lukas) · Grundlage für Abschnitt 5 der Reports (Tabelle 5)
 
+Der Wortlaut jeder FR/NFR steht in `docs/requirements.md`. Die Erweiterungen FR-39 bis FR-44 laufen hier unter
+ihrem Issue: FR-39 Videocall (ADR-0006), FR-40 und 41 (#54), FR-42 (#55), FR-43 (#52), FR-44 eigener Feed.
+
 Regel: **Der erwartete Wert kommt aus der FR/NFR, nicht aus dem, was der Code zurückgibt.**
 Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
 
@@ -11,7 +14,7 @@ Jeder Test nennt seine FR/NFR im Namen (`test_fr24_…`) oder im Docstring.
 |---|---|---|
 | Regression vor jedem Commit und Merge | `.githooks/pre-commit` (und `pre-merge-commit`): ruff und `pytest -x -q` auf dem **gestagten** Stand; bei Dateien unter `frontend/` auch oxlint und `tsc -b`; ohne `uv`, `node` oder `node_modules` bricht er ab, statt zu überspringen (Review PR #11); bei einem Merge zählen nur die eigenen Frontend-Dateien (Vergleich mit `MERGE_HEAD`, Review PR #20) | automatisch nach `git config core.hooksPath .githooks` |
 | Alles mit Coverage | `uv run pytest --cov` | lokal vor dem PR; in der CI bei jedem PR |
-| Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready uv run pytest` | lokal mit `docker compose up -d`; in der CI immer |
+| Auch gegen Postgres | `TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sanktready_test uv run pytest` | lokal in einer eigenen, migrierten Datenbank (README, «Tests gegen Postgres»; auf einer leeren scheitern die Tests); in der CI immer |
 | Nur ein Modul | `uv run pytest tests/domain/test_firms.py -v` | beim Bauen eines Moduls |
 
 **Coverage:** Branch-Coverage für `app/` und `domain/`, Mindestwert in `pyproject.toml`
