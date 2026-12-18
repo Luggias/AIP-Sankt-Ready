@@ -49,8 +49,8 @@ echo "pre-commit: pytest"
 # themselves without TEST_DATABASE_URL.
 uv run --locked pytest -x -q --no-cov -p no:cacheprovider
 
-# Frontend only when a file under frontend/ is staged (review of PR #6 by CS 1): lint and the
-# TypeScript check of the build. Uses the installed node_modules of the working directory.
+# Frontend only when a file under frontend/ is staged (review of PR #6 by CS 1): lint, the
+# TypeScript check of the build and the page tests (Vitest, D-3). Uses the installed node_modules of the working directory.
 # In a merge, compare with MERGE_HEAD instead of HEAD: otherwise every frontend file that main
 # changed counts as staged, and a merge of main would need node_modules even without own frontend
 # work. Against MERGE_HEAD only the own changes count; the other side has passed its own CI
@@ -67,11 +67,12 @@ if git -C "$ROOT" diff --cached --name-only "$base" | grep -q '^frontend/'; then
     exit 1
   fi
   if [ -d "$ROOT/frontend/node_modules" ]; then
-    echo "pre-commit: frontend lint and types"
+    echo "pre-commit: frontend lint, types and tests"
     ln -s "$ROOT/frontend/node_modules" frontend/node_modules
     # --force: node_modules is the real one, so its .tmp/*.tsbuildinfo is shared with the
     # working directory; never skip a check because of build info from another run.
-    (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b --force)
+    # vitest: the page tests of the onboarding (D-3), about a second
+    (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b --force && node_modules/.bin/vitest run)
   else
     # Same rule as for uv: a staged frontend change is never committed unchecked.
     echo "pre-commit: frontend/node_modules missing; run 'npm ci' in frontend/ (or commit with --no-verify)." >&2
