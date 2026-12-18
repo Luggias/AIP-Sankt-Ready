@@ -8,7 +8,9 @@ Am 17.12.2026 gegen `main` bei `9560944` (#108) geprüft: Seither änderten sich
 gleichzeitig, Threat Model A20). Keine Tabelle, kein Domänentyp und keine Abhängigkeit zwischen den
 Schichten ist neu; `security.py` importiert zusätzlich nur `threading`. Die Diagramme gelten weiter.
 Nach der Review von CS 2 zu #112 korrigiert: die Setup-Frist (Abschnitt 4), die Imports nach `domain/`
-(Abschnitt 2.1, neu gezählt auf `9560944`) und einige Kleinigkeiten.
+(Abschnitt 2.1, neu gezählt auf `9560944`) und einige Kleinigkeiten. Nach der zweiten Review (18.12.):
+Abschnitt 5 auf dem Stand von #115, `domain/testing.py` in Abschnitt 2 und 2.1, FR-25 und die Imports aus
+`app/db.py`.
 
 Alle Diagramme sind aus dem Code abgeleitet, nicht aus dem Plan. Jedes Element ist gegen den Code
 geprüft (Datei in Klammern) und, wo es eine gibt, gegen die FR. Die FRs selbst stehen im Bericht auf
@@ -49,8 +51,8 @@ SVGs liegen neben den Quellen und werden hier eingebunden.
 - Nur Use Cases, die eine Person oder der Tick-Job auslöst. Reine Regeln sind keine Use Cases und
   stehen im Activity-Diagramm: FR-14 (wer wann bewerten darf), FR-15 (Scores ab 3 Bewertungen), FR-28
   (Sperre ab mehr als 3 Punkten), FR-30 (Punkte verfallen).
-- FR-8 (Bestätigung) gehört zu «Slot buchen», FR-25 (nach dem Konto direkt zu «Publish your first
-  slots», `frontend/src/pages/confirm.tsx`) zu «Registrieren», FR-21 und FR-22 zu «CV hochladen», FR-38 (eigene
+- FR-8 (Bestätigung) gehört zu «Slot buchen», FR-25 (nach dem Konto leitet `confirm.tsx` auf
+  `/slots?welcome=1` weiter, dort steht «Now publish your first slots», `slots.tsx`) zu «Registrieren», FR-21 und FR-22 zu «CV hochladen», FR-38 (eigene
   Sessions nicht als belegt) zu «Sessions im eigenen Kalender». FR-35 gibt es nicht mehr
   (`docs/calendar.md`).
 - «Am Videocall teilnehmen» ist keine eigene FR, sondern eine Erweiterung von FR-11 (ADR-0006).
@@ -77,7 +79,7 @@ importiert). **Rot = weicht von der strengen Schichtung ab.**
 | `app/services` | 18 Module, u. a. `rules.py` (Fassade zu `domain/`), `jobs.py` (Tick), `email.py`, `cv.py`, `busy.py` | `app/repositories`, `domain/` |
 | `app/repositories` | ein Modul `app/repositories.py` (der Plan sah ein Paket vor): Zeilen ↔ frozen dataclasses | `app/models`, `domain/types.py` |
 | `app/models` | SQLAlchemy-Tabellen in `app/models/`, `app/db.py` (Engine, Session) | Postgres |
-| `domain/` | reine Python-Module der BWL-Personen: `matching.py` (BWL 1), `booking_rules.py` (BWL 2), `ratings_blacklist.py` (BWL 3), dazu `firms.py`, `programmes.py`, `semester.py`, `zones.py`, `languages.py` | `domain/types.py`, andere Module in `domain/` (z. B. `matching.py` → `firms.py`) und die Standardbibliothek |
+| `domain/` | reine Python-Module der BWL-Personen: `matching.py` (BWL 1), `booking_rules.py` (BWL 2), `ratings_blacklist.py` (BWL 3), dazu `firms.py`, `programmes.py`, `semester.py`, `zones.py`, `languages.py`, `testing.py` (Hilfen für Tests) | `domain/types.py`, andere Module in `domain/` (`matching.py` → `firms.py`, `testing.py` → `zones.py`) und die Standardbibliothek |
 | `domain/types.py` | der Vertrag zwischen App und BWL-Modulen: `Profile`, `Slot`, `Booking`, `Rating`, `Point`, die Enums, `DURATIONS`, `POINTS` | – |
 | Postgres | Postgres 16 auf Azure Database for PostgreSQL (B1ms), Schema per Alembic (`migrations/`) | – |
 
@@ -98,7 +100,7 @@ mit Code und ein leeres `__init__.py`; «von 17» zählt nur diese, `app/schemas
 | Von → nach | Module | Bewertung |
 |---|---|---|
 | `app/api` → `app/services` | 14 von 17 | wie geplant |
-| `app/api` → `app/models` | **13 von 17** importieren die Tabellen (`app.models`): auth, blacklist, bookings, calendar, call, links, profile, ratings, search, session_changes, session_files, setup, slots. `app/db.py` (Session) aus derselben Komponente importieren alle 17 | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
+| `app/api` → `app/models` | **13 von 17** importieren die Tabellen (`app.models`): auth, blacklist, bookings, calendar, call, links, profile, ratings, search, session_changes, session_files, setup, slots. `app/db.py` aus derselben Komponente importieren alle 17: 15 die Datenbank-Session (`DbSession`) und `ReleasingRoute`, `cv.py` und `firms.py` nur `ReleasingRoute` | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
 | `app/api` → `app/repositories` | **5 von 17**: blacklist, bookings, ratings, search, session_changes | Abkürzung an `app/services` vorbei |
 | `app/api` → `domain/` (ohne `types.py`) | **8**: 7 von 17 und `app/schemas.py`. Funktionen rufen auf: `ratings.py` (`validate_rating`, `point_from_rating`, `performance_of`, `scores`), `blacklist.py` (`mutual_no_shows`, `status`), `firms.py` (`tier_of`), `auth.py` (`semester.term_of`), `app/schemas.py` (`firms.normalize_firm`, `normalize_firms`, `count_tiers`). Nur Konstanten, Listen und Typen holen `bookings.py` (`NO_SHOW_DELAY`), `links.py` (`zones.ZURICH`) und `search.py` (`matching.Criteria`); dazu `blacklist.py` (`LATE_CANCELLATION`, `RATING_WINDOW`), `firms.py` (`KNOWN_FIRMS`, `PROGRAMMES`), `auth.py` (`zones.ZURICH`) und `app/schemas.py` (Sprachen, Programme, Semester, Grenzen der Bewertung) | Abkürzung an `rules.py` vorbei |
 | `app/api` → `domain/types.py` | 6 von 17, dazu `app/schemas.py` | Vertrag, für alle Schichten gedacht |
@@ -106,12 +108,12 @@ mit Code und ein leeres `__init__.py`; «von 17» zählt nur diese, `app/schemas
 | `app/services` → `app/schemas.py` | **2**: `calendar.py` (`looks_like_link`), `replies.py` (`HSG_DOMAIN`) | nach oben, nur eine Hilfsfunktion und eine Konstante |
 | `app/services` → `app/repositories` | 2: `rules.py`, `jobs.py` | wie geplant |
 | `app/services` → `app/models` | 9 | Services ohne eigenes Repository |
-| `app/services` → `domain/` (ohne `types.py`) | **7**: `rules.py` (die Regeln von BWL 1 bis 3), `cv.py` (normalisiert Firmen, Programme, Semester); nur Konstanten holen `accounts.py`, `session_files.py` (`RATING_WINDOW`), `email.py` (`zones.ZURICH`), `jobs.py` (`SetupStatus`), `practice_tips.py` (`SUB_FEEDBACK`) | wie geplant |
+| `app/services` → `domain/` (ohne `types.py`) | **7**: `rules.py` (die Regeln von BWL 1 bis 3), `cv.py` (normalisiert Firmen, Programme, Semester); nur Konstanten holen `accounts.py`, `session_files.py` (`RATING_WINDOW`), `email.py` (`zones.ZURICH`), `practice_tips.py` (`SUB_FEEDBACK`); `jobs.py` holt das Enum `SetupStatus` | wie geplant |
 | `app/services` → `domain/types.py` | 5 | Vertrag |
 | `app/repositories` → `app/models`, `domain/types.py` | 1 | wie geplant |
 | `app/repositories` → `domain/` (ohne `types.py`) | 1: `ratings_blacklist.RATING_WINDOW` | nur eine Konstante |
 | `app/models` → `domain/types.py` | 4 (die Enums als Spaltentypen), `profile.py` auch `domain/semester.py` und `domain/zones.py` | wie geplant |
-| `domain/` → `domain/` | `matching.py` → `firms.py` (`firm_key`) | erlaubt, der Test lässt `domain.*` zu |
+| `domain/` → `domain/` | `matching.py` → `firms.py` (`firm_key`), `testing.py` → `zones.py` (`ZURICH`) | erlaubt, der Test lässt `domain.*` zu |
 | `domain/` → irgendetwas ausserhalb | **0** | durch einen Test erzwungen, siehe unten |
 
 **Die Regel und wo wir abweichen**
