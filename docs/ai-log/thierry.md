@@ -3999,6 +3999,10 @@ stimmten:
 - **Review von #118** (Tests von CS 2 zu FR-21 und FR-25; Prompt: «REVIEW PR 118»): Der Agent baute 11 Fehler ein, 9 in
   die Seiten und 2 in den Server. 8 fanden die Tests, 3 nicht. Daraus wurden zwei Punkte für CS 2, freigegeben habe ich
   den PR trotzdem.
+- **Doku für die Abgabe** (Prompt: «Haben die entwurf-doks geprüft, also bitte die veralteten doku-stellen noch
+  nachführen»): `AGENTS.md`, `PROMPTS.md` und der Debt Ledger heissen nicht mehr «Entwurf»; CS 1 und CS 2 haben sie
+  gelesen. In der Checkliste kam `docs/architecture.md` noch «per PR», obwohl es seit #112 da ist. ADR-0005 nannte
+  für den Bedrock-Schlüssel noch den Ablauf 31.12.2026; richtig ist 9.2.2127, wie im Runbook.
 
 **`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
 irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD

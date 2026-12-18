@@ -1,7 +1,7 @@
 # PROMPTS.md: Prompts, die zählten, und was wir korrigiert haben
 
-Stand: 14.12.2026, nachgeführt am 17.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs zusammengefasst. CS 1 und CS 2
-prüfen ihn vor der Abgabe.
+Stand: 14.12.2026, nachgeführt am 17.12.2026. Von Claude Code (Opus 5.5) aus den KI-Logs zusammengefasst, vor der
+Abgabe von CS 1 und CS 2 geprüft.
 
 - **Werkzeug:** fast alles mit Claude Code (Desktop-App und CLI), Modell Claude Opus 5.5. BWL 1 hat die
   ersten Tests mit Claude im Chat geschrieben.

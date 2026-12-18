@@ -38,11 +38,11 @@ als Bearer-Token, kein `boto3`). Die App startet nicht, wenn `CV_MODEL` kein `eu
   Kostengrenze geht vor, die Studierenden füllen von Hand aus (FR-22).
 - Den serverseitigen Fallback der Anthropic API gibt es auf Bedrock nicht. Lehnt das Modell ab, heisst
   das «unavailable».
-- Schlüssel und Konto liegen bei CS 2, das Secret in Azure setzt CS 1. Nach der Präsentation den
-  Schlüssel löschen (Ablauf 31.12.2026).
+- Schlüssel und Konto liegen bei CS 2, das Secret in Azure setzt CS 1. Nach der Bewertung den
+  Schlüssel löschen: Er gilt bis 9.2.2127, läuft also praktisch nicht ab (Debt Ledger D-2).
 - Welches Modell, entscheidet auch AWS: Das neue Konto hat nur «reduced quotas», die neuesten Modelle
   (Sonnet 5.5, Sonnet 5, Haiku 5.5) sind gesperrt. Darum Sonnet 4.6 (3.30 $ / 16.50 $ pro Million Tokens
-  im EU-Profil); Haiku 4.5 liefe auch. Sonnet 5.5 ist im Support-Fall angefragt; der Wechsel ist nur
-  `CV_MODEL`.
+  im EU-Profil); Haiku 4.5 liefe auch. Die Grösse (Zahl der Parameter) veröffentlicht Anthropic nicht.
+  Sonnet 5.5 ist im Support-Fall angefragt; der Wechsel ist nur `CV_MODEL`.
 - CountTokens zählt für Sonnet 4.6 in Stockholm (mit IAM-Anmeldung geprüft, 25.11.2026). Erneut prüfen:
   ob es auch den API-Schlüssel annimmt (erster Aufruf mit echtem Schlüssel).

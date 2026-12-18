@@ -1,7 +1,7 @@
 # AGENTS.md: Hausregeln für Coding-Agents in Sankt Ready
 
-Stand: 14.12.2026, nachgeführt am 17. und 18.12.2026. **Entwurf:** von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
-Review-Protokollen (`docs/reviews/`) zusammengestellt. CS 1 und CS 2 prüfen ihn vor der Abgabe.
+Stand: 14.12.2026, nachgeführt am 17. und 18.12.2026. Von Claude Code (Opus 5.5) aus den KI-Logs (`docs/ai-log/`) und den
+Review-Protokollen (`docs/reviews/`) zusammengestellt, vor der Abgabe von CS 1 und CS 2 geprüft.
 
 Hier steht jede Regel, die wir einem Agent mehr als einmal sagen mussten oder die in mehreren Reviews wieder
 als Befund kam. In Klammern steht die Herkunft, damit sich jede Regel nachprüfen lässt. Die Namen der Logs
