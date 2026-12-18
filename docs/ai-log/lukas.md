@@ -1,8 +1,10 @@
 # KI-Log: Lukas (CS 2)
 
-Ein Eintrag pro Arbeitsschritt mit dem Agent. Werkzeug durchgehend: **Claude Code** in der Desktop-App
-(Modell Claude Opus 5.5), mit den Skills `/code-review` und `claude-api`. Nachgetragen am 26.11.2026 aus den
-Commits, PRs und dem Verlauf der Sitzungen; Prompts gekürzt.
+Ein Eintrag pro Arbeitsschritt mit dem Agent. Werkzeug durchgehend: **Claude Code** in der Desktop-App, mit
+den Skills `/code-review` und `claude-api`. Geplant, verteilt und meist reviewt hat **Claude Fable 5.2**
+(Effort hoch) als Orchestrator; den Code schrieben Unter-Sessions mit **Claude Opus 5.5** (Effort mittel).
+Darum nennen die zehn Commits mit Trailer (23. bis 25.11.) Opus 5.5 (Nachtrag vom 18.12.2026, siehe unten).
+Nachgetragen am 26.11.2026 aus den Commits, PRs und dem Verlauf der Sitzungen; Prompts gekürzt.
 
 ---
 
@@ -957,3 +959,23 @@ seine Shell-Einrichtung in den PATH legt. Lukas wies darauf hin; mit `eval "$(fn
 
 **Gelernt:** Eine Längengrenze muss nach der Normalisierung gelten, die der Server speichert, nicht davor; SQLite
 in den Tests prüft `String(40)` gar nicht.
+
+---
+
+## 2026-12-18: Nachtrag, Fable 5.2 als Orchestrator
+
+**Anlass:** Review von #111. Thierry trug in seinem KI-Log nach, dass bei CS 1 und CS 2 Claude Fable 5.2 als
+Orchestrator plante und verteilte und in der Regel reviewte. Mein Log sagte bis heute «durchgehend Opus 5.5»;
+das war unvollständig.
+
+**Was stimmt:** Seit dem 23.11.2026 plante Fable 5.2 (Effort hoch) die Arbeit und verteilte sie an
+Unter-Sessions mit Opus 5.5 (Effort mittel), die den Code schrieben und committeten. Reviewt hat in der Regel
+Fable 5.2, also ein anderes Modell als das, das den Code schrieb (später als Regel 9 in `AGENTS.md`
+festgehalten, #111); auch die frischen Agenten für die unabhängigen Reviews startete Fable. Das gilt ohne
+Ausnahme, auch für die Arbeit vom 17./18.12.: #110 und #115 sowie die Reviews von #107, #108, #109, #111, #112,
+#113, #114 und #116 plante und reviewte Fable 5.2; was dort an Code und Doku entstand, schrieb Opus 5.5.
+Seit dem 18.12. trägt jeder meiner Commits mit Agent den Trailer mit dem Modell (Regel 41 in `AGENTS.md`,
+gemeinsam mit CS 1 entschieden); die früheren Commits ausser den zehn vom 23. bis 25.11. tragen keinen.
+
+**Gelernt:** Das Log muss auch das Werkzeug über dem Agent nennen, nicht nur das Modell in den Commits. Sonst
+widersprechen sich die Logs im Team.
