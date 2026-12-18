@@ -658,7 +658,8 @@ FR-35 gibt es nicht mehr (CS 1, 25.11.2026).
    Gegen das Pixel in der Notiz hilft das Relay also nicht (Runbook unter NFR-5, «Pixel in der Notiz einer
    Einladung»); vorerst nicht weiterverfolgt.
 2. **Test mit echten Postfächern:** In Outlook mit echten HSG-Konten erledigt: Einladung, Update und Absage
-   sehen wir seit dem Go-live (23.11.2026) immer wieder (CS 1, 18.12.2026), «Abgelehnt» nach dem Wechsel des
+   sieht CS 1 immer wieder, seit sie live sind (Einladung und Absage seit #14, 30.11.2026; verschobene Termine
+   seit #61, 7.12.2026); eigene Beobachtung, ohne Protokoll (18.12.2026). «Abgelehnt» nach dem Wechsel des
    TXT-Eintrags für #66 seit 7.12.2026 (Runbook). Offen sind Gmail und Apple Mail. Die Tests bilden die
    Antworten von Outlook, Gmail und Apple nach. Eine echte haben wir gesehen (7.12.2026): «Abgelehnt» am iPhone
    mit dem HSG-Konto, auf eine Einladung von Gmail. Exchange schreibt sie (`PRODID`), `text/calendar` als

@@ -6,7 +6,8 @@ Review-Protokollen (`docs/reviews/`) zusammengestellt. CS 1 und CS 2 prüfen ihn
 Hier steht jede Regel, die wir einem Agent mehr als einmal sagen mussten oder die in mehreren Reviews wieder
 als Befund kam. In Klammern steht die Herkunft, damit sich jede Regel nachprüfen lässt. Die Namen der Logs
 sind `thierry`, `lukas`, `raphael`, `nils` und `aurel` (`docs/ai-log/<name>.md`), die Daten sind die
-Überschriften der Einträge. `prN` verweist auf das Review-Protokoll in `docs/reviews/`.
+Überschriften der Einträge. `prN` verweist auf das Review-Protokoll in `docs/reviews/`. Zwei Regeln mussten wir
+nicht wiederholen: Regel 40 kommt aus unserem Aufbau (Präsentation), Regel 41 ist ein Entscheid vom 18.12.2026.
 
 ## Projekt in Kürze
 

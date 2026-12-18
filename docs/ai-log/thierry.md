@@ -3920,8 +3920,9 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
   17 aktiven Nutzenden und die Zahlen aus der Anforderungsphase.
 - **Eigener Fehler:** D-6 im Debt Ledger sagte, Einladungen und Kalender seien nie mit echten HSG-Postfächern
   getestet. Die Zeile kam aus `docs/calendar.md` («Offen» 2), und im Faktencheck hatte ich sie bestätigt, weil sie
-  damit übereinstimmte; die Stelle in `calendar.md` war selbst veraltet. Einladung, Update und Absage sehen wir
-  seit dem Go-live (23.11.2026) immer wieder in Outlook mit echten HSG-Konten. D-6 nennt jetzt nur noch die grossen
+  damit übereinstimmte; die Stelle in `calendar.md` war selbst veraltet. Einladung, Update und Absage sehe ich immer
+  wieder in Outlook mit echten HSG-Konten, seit sie live sind (Einladung und Absage seit #14, 30.11.; verschobene
+  Termine seit #61, 7.12.); ein Protokoll dazu gibt es nicht. D-6 nennt jetzt nur noch die grossen
   Outlook-Kalender, und «Offen» 2 ist für Outlook erledigt.
 - `AGENTS.md`: Regel 9 verlangt jetzt für die Review ein anderes Modell als für den Code, und die neue Regel 40
   sagt, nach drei gescheiterten Versuchen den Menschen zu fragen. Beides stand auf Folie 6, aber nicht in den
@@ -3941,9 +3942,10 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
   Welche Funde von Qwen4 kamen, ist nicht festgehalten, und das Skript ging verloren.
 - Das Skript neu erstellt (Branch `cs1/hostile-user`): `tests/manual/hostile_user.py`. Jeder Schritt zeigt dem
   Modell die Seite als Text mit nummerierten Bedienelementen; es antwortet mit einer Aktion als JSON. Jede Antwort
-  ab 500 und jeder Fehler in der Konsole ist ein Fund für sich. Das Passwort sieht das Modell nie, es kann nur
-  Pfade der App öffnen, und ohne `--production` läuft das Skript nur gegen diesen Rechner. Mit `--production`
-  muss das Modell lokal laufen, weil die Seiten Namen und Profile echter Studierender zeigen (NFR-5).
+  ab 500 und jeder Fehler in der Konsole ist ein Fund für sich. Das Passwort sieht das Modell nie, und
+  ohne `--production` läuft das Skript nur gegen diesen Rechner. Mit `--production` muss das Modell lokal laufen,
+  weil die Seiten Namen und Profile echter Studierender zeigen (NFR-5). Dass das Modell nur Pfade der App öffnen
+  kann, stimmte in der ersten Fassung nicht (siehe unten).
 - Geprüft lokal gegen eine Wegwerf-Datenbank, mit einem Ersatz-Modell, das feste Antworten gibt (nicht Qwen4):
   Login über das Formular, Profil bearbeiten und HTML tippen, ein Pfad nach aussen abgelehnt, ein neuer Tab nach
   aussen geschlossen, 404 als Ablehnung an das Modell, 502 bei gestoppter API als Fund, eine ungültige Antwort und
@@ -3960,3 +3962,21 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
 - `CLAUDE.md` mit der einen Zeile `@AGENTS.md`, damit Claude Code die Regeln lädt; Regel 7 angepasst.
 - `.python-version` mit `3.13`: CI, Hook und Klon laufen jetzt auf der Version von Produktion (D-11
   abgetragen).
+
+**Zweite Review von CS 2 zu #111 und Review zu #116** (Prompt: «Ja, alle»). Alle Punkte am Code nachgeprüft, alle
+stimmten:
+- **#111:** Das Datum bei D-6 war falsch («seit dem Go-live, 23.11.»; Einladungen gibt es erst seit #14). 39 von 57
+  Testdateien statt 40 von 63. Der Debt Ledger hatte nie 15 oder 14 «offene» Zeilen; offen war nur ein Teil davon.
+  D-12 abgetragen: CS 2 hat die Pflicht-Checks im Ruleset eingetragen.
+- **#116, eigener Fehler:** Ich hatte geschrieben, das Modell könne nur Pfade der App öffnen. `urljoin` machte aus
+  `/http://evil.com` aber `evil.com`, und ein Klick nach aussen wurde erst zurückgenommen, als die Anfrage schon
+  weg war. Geprüft hatte ich nur `//evil.example`. Jetzt blockiert das Skript jede Anfrage an eine fremde Herkunft,
+  bevor sie rausgeht, und im Browser löst sich kein anderer Name auf (Weiterleitungen).
+- **#116, Produktion nur lesend:** Das Verbot stand nur im Prompt. Jetzt blockiert das Skript nach dem Login jede
+  Anfrage ausser GET und HEAD. Dazu strengere Adressen, kein Proxy, kein Cloud-Modell mit `--production`, Funde auch
+  nach einem Abbruch und `alert` als Fund.
+- **Geprüft (vom Agent):** gegen eine absichtlich böse Test-App mit einem zweiten Server als fremder Adresse. Das
+  alte Skript erreichte ihn 12-mal, das neue nie. Gegen die lokale App mit Seed: Dieselbe Änderung am Profil landet
+  ohne `--production` in der Datenbank und wird im Nur-lesen-Modus blockiert. Dabei fiel ein weiterer Fehler auf:
+  Nach ungespeicherten Eingaben kam das Modell nicht mehr von der Seite weg. Nicht geprüft: ein Lauf mit Qwen4
+  selbst und einer gegen sanktready.ch.
