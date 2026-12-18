@@ -175,7 +175,8 @@ REMIND_AT_LEAST = timedelta(hours=12)
 def setup_status(booking: Booking, now: datetime) -> SetupStatus:
     """FR-12 (BWL 2): confirmed once both agreed; otherwise remind from 48 h and cancel from 24 h
     before the start. Bookings made less than 24 h before the start have no deadline
-    (Session 2, 24.11.2026), nor sessions moved then (#57)."""
+    (Session 2, 24.11.2026), nor sessions moved then (#57). In effect it is 36 h: the tick
+    (jobs.py) and the setup page add at least 12 h for the reminder (REMIND_AT_LEAST above)."""
     return booking_rules.setup_status(booking, now)
 
 
