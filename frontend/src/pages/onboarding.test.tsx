@@ -44,6 +44,8 @@ async function createAccount() {
 }
 
 const registrations = (calls: ReturnType<typeof fakeApi>) => calls.filter((c) => c.path === "/auth/register")
+/** Everything that could store something: any call but GET, whatever the path (review of #118 by CS 1). Only fetch is replaced; the app sends nothing another way. */
+const writes = (calls: ReturnType<typeof fakeApi>) => calls.filter((c) => c.method !== "GET").map((c) => c.path)
 
 /** FR-25: no field for a date or a time, and no word about slots, on the current step. */
 function asksNoSlots() {
@@ -73,7 +75,7 @@ test("FR-21, FR-25: from the CV step on, suggestions are only filled in, and no 
   asksNoSlots() // "Check your profile"
   await userEvent.click(await screen.findByRole("button", { name: "Confirm profile" }))
   asksNoSlots() // "Account"
-  expect(registrations(calls)).toEqual([]) // the CV step and the steps after it saved nothing
+  expect(writes(calls)).toEqual(["/cv/suggestions"]) // the CV is only read: the steps after it saved nothing
 
   await createAccount()
   expect(registrations(calls)[0].body).toMatchObject({ profile: SUGGESTED })
@@ -84,7 +86,7 @@ test("FR-21: nothing is sent before the student confirms, then exactly the confi
 
   expect(await screen.findByText("Anna Muster")).toBeInTheDocument()
   await userEvent.click(screen.getByRole("button", { name: "Confirm profile" }))
-  expect(registrations(calls)).toEqual([]) // confirming the values creates nothing yet
+  expect(writes(calls)).toEqual([]) // confirming the values creates nothing yet, under no path
 
   await createAccount()
   expect(registrations(calls)).toEqual([

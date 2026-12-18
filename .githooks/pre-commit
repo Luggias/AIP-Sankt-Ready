@@ -71,7 +71,7 @@ if git -C "$ROOT" diff --cached --name-only "$base" | grep -q '^frontend/'; then
     ln -s "$ROOT/frontend/node_modules" frontend/node_modules
     # --force: node_modules is the real one, so its .tmp/*.tsbuildinfo is shared with the
     # working directory; never skip a check because of build info from another run.
-    # vitest: the page tests of the onboarding (D-3), about a second
+    # vitest: the page tests (D-3), about two seconds
     (cd frontend && node_modules/.bin/oxlint && node_modules/.bin/tsc -b --force && node_modules/.bin/vitest run)
   else
     # Same rule as for uv: a staged frontend change is never committed unchecked.
