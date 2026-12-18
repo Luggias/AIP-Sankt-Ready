@@ -3986,6 +3986,11 @@ stimmten:
   Beim letzten reicht eine feste Pause nicht, das Skript wartet jetzt auch auf laufende Anfragen. Die erste Korrektur
   des Agents brach nach einer gesperrten Adresse den ganzen Lauf ab; das fiel im Test auf und ist behoben. Geprüft
   gegen eine böse Test-App und nur lesend gegen die lokale App mit Seed, weiterhin nicht mit Qwen4.
+- **#116, vierte Review von CS 2:** WebRTC ging am Schutz vorbei (nachgestellt: ein UDP-Paket kam an, auch aus einem
+  iframe und einem neuen Fenster); die Seiten bekommen es nicht mehr. Das Login von Hand galt schon nach einem Klick auf
+  «Forgot password» als erledigt. Der Vorschlag, auf die Antwort von `GET /api/me` zu warten, hätte nie geendet: Nach dem
+  Login fragt die App sie nicht ab (an der lokalen App geprüft). Das Skript fragt jetzt selbst. Funde stehen in
+  Codeblöcken, damit ein Bild mit Daten aus einer Prompt Injection Text bleibt.
 
 **`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
 irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD
@@ -3999,6 +4004,11 @@ mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer
   aus Session 2 (48 h vorher erinnern, erst 24 h vorher absagen), die NFR-Tabelle hatte die Spalte gar nicht. Der Agent
   hat darauf alle FR und NFR noch einmal Satz für Satz mit dem SRD verglichen und weitere Änderungen markiert (FR-11,
   16, 20, 23). D-13 und die Checkliste (42 statt 36 Zeilen) stimmten seit den Pflicht-Checks nicht mehr. Regel 41 gilt
-  jetzt auch für CS 2; Merge-Commits sind ausgenommen, unsere eigenen trugen den Trailer nicht.
+  jetzt auch für CS 2; Merge-Commits ohne eigene Änderung sind ausgenommen.
 - **Beim Review von #117 aufgefallen:** Oben stand «darum nennen alle Commits Opus 5.5». Das war falsch, viele nennen kein
   Modell; richtig ist: Jeder Trailer nennt Opus 5.5 (gezählt).
+- **Vierte Review von CS 2 zu #111, drei eigene Fehler:** Der Agent schrieb «unsere eigenen Merges trugen den Trailer nicht»,
+  hatte aber nur die vom 18.12. angesehen; auf `main` tragen ihn 57 Merges, 53 davon meine (nachgezählt). Bei FR-12 stand
+  auf die Review davor «rebuilt in Session 2» und «the mark confirmed is gone». Beides war übertrieben und ungeprüft
+  übernommen: Session 2 liess die 48 h und 24 h, wie sie waren, und die Startseite sagt weiter «confirmed». Bei FR-13
+  fehlte, was «engagement» heisst, obwohl das Formular es zeigt. Dazu bei NFR-5 die Kontaktadresse als dritte Ausnahme.
