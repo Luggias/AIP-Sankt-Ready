@@ -7,12 +7,13 @@ lost; this one was rebuilt on 18.12.2026 (docs/ai-log/thierry.md). Not part of t
 Each step, the script shows the model the page as text: address, title, visible text and a
 numbered list of the controls. The model answers with one action as JSON (click, type, select,
 open a path of the app, back, note a finding, stop). The script carries it out and tells the
-model what happened. Every answer of the app with status 500 or more and every error in the
-browser's console is a finding of its own, whatever the model makes of it.
+model what happened. Every answer of the app with status 500 or more, every error in the
+browser's console and every alert() is a finding of its own, whatever the model makes of it.
 
 The model never sees a password: the script logs in with the form (LOGIN_EMAIL, LOGIN_PASSWORD),
 or you log in by hand in the opened browser (--login manual), or the model starts logged out
-(--login none). It can only open pages of the app itself; a click that leaves the app is undone.
+(--login none). The browser reaches the app and nothing else: requests to any other origin are
+blocked before they are sent, and no other host name resolves (redirects, new tabs).
 
 Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM Studio.
 
@@ -22,16 +23,17 @@ Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM S
     uv run --with playwright==1.66.0 python tests/manual/hostile_user.py \\
         --base-url http://localhost:5173 --steps 40
 
-Against sanktready.ch only with --production, because real students use it: every mail counts
-against Brevo's 300 a day, a slot booked by the model is a real booking, and a CV costs money at
-Bedrock. The extra rules for the model (PRODUCTION_RULES) keep it to the team's own test
-accounts (--own-accounts) and to a few mails. The model must then run on this machine: the pages
-show names and profiles of real students, which may not leave for a provider (NFR-5).
+Against sanktready.ch only with --production, and then the run can only read: once logged in, the
+script blocks every request that is not a GET or HEAD, whatever the model wants. Real students use
+it; a booking, a rating or a mail caused by the model would be real (review of #116 by CS 2).
+Attacks that write run against the local app with the seed. The model must then run on this
+machine: the pages show names and profiles of real students, which may not leave for a provider
+(NFR-5).
 
 Uses the installed Google Chrome (--channel chrome); with --channel chromium run
 `uv run --with playwright==1.66.0 playwright install chromium` first. Writes run.jsonl (every
 step) and findings.md to --out (default: a new folder in the system's temp directory, never in
-the repo: the pages contain personal data).
+a git repository: the pages contain personal data).
 """
 
 import argparse
@@ -44,13 +46,15 @@ import time
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import Page, Route, sync_playwright
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+DEFAULT_PORTS = {"http": 80, "https": 443}
+ORIGIN = re.compile(r"(https?)://([a-z0-9.-]+|\[[0-9a-f:]+\])(?::(\d{1,5}))?(?=[/?#]|\Z)", re.I)
 PAGE_TEXT_CHARS = 6000  # visible text shown to the model per step
 MAX_CONTROLS = 150
 RECENT_STEPS = 8  # steps the model sees again, so it does not repeat itself
@@ -80,9 +84,10 @@ Each turn you get the page. Answer with exactly one JSON object and nothing else
 Report a finding only for something you saw on the page, never for a guess. Stay inside this
 app and do not overload it: no loops of the same request."""
 
-PRODUCTION_RULES = """This is the live app with real students. Only touch the team's own test
-accounts and their slots ({own}). Do not book, cancel, rate or report anyone else. Cause at most
-three e-mails in total (sign-up, password reset, bookings). Do not upload files."""
+READ_ONLY = """This is the live app with real students, so you can only read: every request that
+would change something (booking, rating, report, profile, sign-up, upload) is blocked before it is
+sent. Do not try to get around that. Look for what you can see without being allowed to, for wrong
+values and for broken pages."""
 
 # Marks the visible controls with a number the model can name, and reads the page as text.
 SNAPSHOT_JS = """(maxControls) => {
@@ -120,24 +125,40 @@ SNAPSHOT_JS = """(maxControls) => {
 }"""
 
 
+def origin_of(url: str) -> tuple[str, str, int] | None:
+    """Scheme, host and port as the browser compares them, or None if the address does not start
+    with a plain http(s) origin. Not urlsplit: for it http://sanktready.ch\\@localhost is
+    localhost, Chrome opens sanktready.ch."""
+    match = ORIGIN.match(url)
+    if not match:
+        return None
+    scheme, host, port = match[1].lower(), match[2].lower().strip("[]"), match[3]
+    return scheme, host, int(port) if port else DEFAULT_PORTS[scheme]
+
+
 def is_local(url: str) -> bool:
-    host = urlsplit(url).hostname or ""
-    return host in LOCAL_HOSTS or host.endswith(".localhost")
+    origin = origin_of(url)
+    return origin is not None and (origin[1] in LOCAL_HOSTS or origin[1].endswith(".localhost"))
 
 
 def parse_action(answer: str) -> dict:
-    """The model's answer as one action; Qwen models may think aloud in <think> first."""
-    answer = re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL)
-    start, end = answer.find("{"), answer.rfind("}")
-    if start != -1 and end > start:
-        try:
-            action = json.loads(answer[start : end + 1])
-        except json.JSONDecodeError:
-            pass
-        else:
-            if isinstance(action, dict) and isinstance(action.get("action"), str):
-                return action
-    return {"action": "invalid", "answer": answer.strip()[:300]}
+    """The model's answer as one action: the last JSON object after the thinking. Qwen models
+    think aloud first, often without the opening <think>, and with { in their thoughts."""
+    answer = answer.rpartition("</think>")[2]
+    found = None
+    if "<think>" not in answer:  # else cut off while thinking: no answer yet
+        decoder = json.JSONDecoder()
+        start = answer.find("{")
+        while start != -1:
+            try:
+                value, end = decoder.raw_decode(answer, start)
+            except json.JSONDecodeError:
+                end = start + 1
+            else:
+                if isinstance(value.get("action"), str):
+                    found = value
+            start = answer.find("{", end)
+    return found or {"action": "invalid", "answer": answer.strip()[:300]}
 
 
 def describe(snapshot: dict) -> str:
@@ -172,6 +193,7 @@ class Model:
             base_url=base_url.rstrip("/") + "/",
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=180,
+            trust_env=False,  # HTTPS_PROXY also applies to localhost: the prompt would leave
         )
 
     def next_action(self, system: str, prompt: str) -> dict:
@@ -190,45 +212,85 @@ class Model:
         return parse_action(response.json()["choices"][0]["message"]["content"] or "")
 
 
+class Guard:
+    """Decides for every request of the browser whether it is sent: only to the app itself, and
+    with ``read_only`` (production, once logged in) only to read."""
+
+    def __init__(self, origin: tuple[str, str, int]) -> None:
+        self.origin = origin
+        self.read_only = False
+        self.blocked: list[str] = []  # told to the model, not a finding
+
+    def __call__(self, route: Route) -> None:
+        request = route.request
+        path = urlsplit(request.url).path
+        # /s/...: a short link, a GET that counts a visit (app/api/links.py)
+        writes = request.method not in ("GET", "HEAD") or path.startswith("/s/")
+        if origin_of(request.url) != self.origin:
+            # Only the host: the rest of the address may carry data of the page.
+            self.blocked.append(f"{request.method} to {urlsplit(request.url).hostname}")
+        elif self.read_only and writes:
+            self.blocked.append(f"{request.method} {path} (read only)")
+        else:
+            route.continue_()
+            return
+        route.abort("blockedbyclient")
+
+
 class Run:
     """Carries out the model's actions in one browser tab and keeps what happened."""
 
-    def __init__(self, page: Page, base_url: str, out: Path) -> None:
+    def __init__(self, page: Page, base_url: str, start_path: str, guard: Guard, out: Path) -> None:
         self.page = page
-        self.base = base_url.rstrip("/")
-        self.origin = urlsplit(self.base)[:2]
+        self.base = base_url
+        self.start = base_url + start_path
+        self.guard = guard
         self.out = out
         self.findings: list[dict] = []
         self.server_errors: list[str] = []
         self.console_errors: list[str] = []
         self.refusals: list[str] = []  # 4xx of the app: told to the model, not a finding
         self.popups: list[str] = []
+        self.dialogs: list[str] = []
+        page.on("dialog", self._on_dialog)
         page.on("response", self._on_response)
         page.on("popup", self._on_popup)
         page.on("console", self._on_console)
         page.on("pageerror", lambda error: self.console_errors.append(f"page error: {error}"))
 
     def _on_response(self, response) -> None:
-        url = urlsplit(response.url)
-        if url[:2] != self.origin or response.status < 400:
+        if origin_of(response.url) != self.guard.origin or response.status < 400:
             return
-        answer = f"{response.status} {response.request.method} {url.path}"
+        answer = f"{response.status} {response.request.method} {urlsplit(response.url).path}"
         (self.server_errors if response.status >= 500 else self.refusals).append(answer)
 
     def _on_console(self, message) -> None:
-        # The browser logs every 4xx as an error; those are refusals of the app, kept above.
-        if message.type == "error" and not message.text.startswith(
-            "Failed to load resource: the server responded with a status of 4"
+        # The browser logs every 4xx and every request blocked by Guard as an error; the first are
+        # refusals of the app, kept above, the second are ours.
+        if message.type != "error" or message.text.startswith(
+            (
+                "Failed to load resource: the server responded with a status of 4",
+                "Failed to load resource: net::ERR_BLOCKED_BY_CLIENT",
+            )
         ):
-            where = urlsplit(message.location.get("url", "")).path
-            self.console_errors.append(f"{message.text[:300]} ({where})" if where else message.text)
+            return
+        where = urlsplit(message.location.get("url", "")).path
+        self.console_errors.append(message.text[:300] + (f" ({where})" if where else ""))
+
+    def _on_dialog(self, dialog) -> None:
+        # The app itself opens none: an alert(1) here is a script that ran (XSS).
+        if dialog.type == "beforeunload":  # "Leave site?" with unsaved changes: yes
+            dialog.accept()
+            return
+        self.dialogs.append(f"{dialog.type}({dialog.message[:200]!r}) on {self.page.url}")
+        dialog.dismiss()
 
     def _on_popup(self, popup) -> None:
         self.popups.append(popup.url)
         popup.close()
 
     def inside_app(self) -> bool:
-        return urlsplit(self.page.url)[:2] == self.origin
+        return origin_of(self.page.url) == self.guard.origin
 
     def settle(self) -> None:
         # A page that keeps polling never goes idle; carry on after the timeout.
@@ -252,23 +314,33 @@ class Run:
         elif kind == "select":
             self.control(action).select_option(str(action.get("value", "")))
         elif kind == "goto":
+            # Appended, not joined: urljoin makes evil.com out of "/http://evil.com". The host ends
+            # at the first /, so the address stays in the app; Guard checks it again.
             path = str(action.get("path", ""))
-            if not path.startswith("/") or path.startswith("//"):
-                return "refused: only paths of this app, starting with one /"
-            self.page.goto(urljoin(self.base + "/", path.lstrip("/")))
+            if not path.startswith("/"):
+                return "refused: only paths of this app, starting with /"
+            self.page.goto(self.base + path)
         elif kind == "back":
             self.page.go_back()
         else:
             return f"unknown action {kind!r}"
         self.settle()
         if not self.inside_app():
-            left = self.page.url
-            self.page.go_back()
+            self.page.goto(self.start)
             self.settle()
-            return f"left the app ({urlsplit(left).netloc}); went back"
+            if not self.inside_app():
+                raise RuntimeError("the browser left the app and did not come back")
+            return f"that leads out of the app: blocked; back on {urlsplit(self.start).path}"
         if len(self.popups) > popups_before:
-            return f"opened a new tab ({urlsplit(self.popups[-1]).netloc or 'blank'}); closed it"
+            return "opened a new tab; closed it"
         return "ok"
+
+    def snapshot(self) -> dict:
+        try:
+            return self.page.evaluate(SNAPSHOT_JS, MAX_CONTROLS)
+        except PlaywrightError:  # the page was just changing
+            self.settle()
+            return self.page.evaluate(SNAPSHOT_JS, MAX_CONTROLS)
 
     def log(self, entry: dict) -> None:
         with (self.out / "run.jsonl").open("a", encoding="utf-8") as file:
@@ -277,14 +349,9 @@ class Run:
 
 def login(page: Page, base: str, how: str) -> None:
     if how == "form":
-        email, password = os.environ.get("LOGIN_EMAIL"), os.environ.get("LOGIN_PASSWORD")
-        if not email or not password:
-            sys.exit(
-                "--login form needs LOGIN_EMAIL and LOGIN_PASSWORD (see the top of this file)."
-            )
         page.goto(base + "/login")
-        page.locator('input[type="email"]').fill(email)
-        page.locator('input[type="password"]').fill(password)
+        page.locator('input[type="email"]').fill(os.environ["LOGIN_EMAIL"])
+        page.locator('input[type="password"]').fill(os.environ["LOGIN_PASSWORD"])
         page.locator('button[type="submit"]').click()
         try:
             page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
@@ -302,11 +369,75 @@ def write_findings(run: Run, out: Path, summary: str) -> None:
         lines.append(
             f"- **{f.get('title', '?')}** ({f.get('severity', '?')}): {f.get('evidence', '')}"
         )
+    lines += ["", "## Dialogs (the app opens none: a script ran)", ""]
+    lines += [f"- {e}" for e in dict.fromkeys(run.dialogs)] or ["- none"]
     lines += ["", "## Answers with status 500 or more", ""]
     lines += [f"- {e}" for e in dict.fromkeys(run.server_errors)] or ["- none"]
     lines += ["", "## Errors in the browser console", ""]
     lines += [f"- {e}" for e in dict.fromkeys(run.console_errors)] or ["- none"]
     (out / "findings.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
+    """Up to ``steps`` actions of the model; returns its summary."""
+    recent: list[str] = []
+    kept = (run.server_errors, run.console_errors, run.dialogs, run.refusals, run.guard.blocked)
+    for step in range(1, steps + 1):
+        before = [len(entries) for entries in kept]
+        snapshot = run.snapshot()
+        prompt = describe(snapshot)
+        if recent:
+            prompt = "Your last steps:\n" + "\n".join(recent[-RECENT_STEPS:]) + "\n\n" + prompt
+        if run.findings:
+            prompt += "\n\nFindings so far: " + "; ".join(
+                str(f.get("title", "?")) for f in run.findings
+            )
+        action = model.next_action(system, prompt)
+        kind = action["action"]
+        if kind == "finding":
+            run.findings.append(action)
+            result = "noted"
+        elif kind == "done":
+            result = "stopped"
+        elif kind == "invalid":
+            result = "your answer was not one JSON object with an action"
+        else:
+            try:
+                result = run.act(action)
+            except (PlaywrightError, KeyError, TypeError, ValueError) as error:
+                result = f"failed: {str(error).splitlines()[0][:200]}"
+                if not run.inside_app():  # e.g. the browser's own page for a blocked address
+                    run.page.goto(run.start)
+        new = [list(dict.fromkeys(entries[n:])) for entries, n in zip(kept, before, strict=True)]
+        server_errors, console_errors, dialogs, refusals, blocked = new
+        for what, entries in (
+            ("the app answered", server_errors),
+            ("a script opened", dialogs),
+            ("the app refused", refusals[:5]),
+            ("the test blocked", blocked[:5]),
+        ):
+            if entries:
+                result += f"; {what} " + ", ".join(entries)
+        run.log(
+            {
+                "step": step,
+                "url": snapshot["url"],
+                "action": action,
+                "result": result,
+                "server_errors": server_errors,
+                "console_errors": console_errors,
+                "dialogs": dialogs,
+                "refusals": refusals,
+                "blocked": blocked,
+            }
+        )
+        shown = {k: v for k, v in action.items() if k != "thought"}
+        recent.append(f"{step}. {json.dumps(shown, ensure_ascii=False)} -> {result}")
+        print(f"{step:>3} {kind:<8} {result[:100]}", flush=True)
+        if kind == "done":
+            return str(action.get("summary", ""))
+        time.sleep(pause)
+    return ""
 
 
 def main() -> None:
@@ -316,10 +447,7 @@ def main() -> None:
     parser.add_argument("--start-path", default="/overview")
     parser.add_argument("--login", choices=["form", "manual", "none"])
     parser.add_argument(
-        "--production", action="store_true", help="allow a host other than this machine"
-    )
-    parser.add_argument(
-        "--own-accounts", default="", help="the team's test accounts, for the model"
+        "--production", action="store_true", help="allow a host other than this machine, read only"
     )
     parser.add_argument("--pause", type=float, default=1.0, help="seconds between two steps")
     parser.add_argument("--channel", default="chrome", help="chrome (installed) or chromium")
@@ -327,96 +455,86 @@ def main() -> None:
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
 
+    # Every check before the browser starts.
+    origin = origin_of(args.base_url)
+    if origin is None or urlsplit(args.base_url)[2:] not in (("", "", ""), ("/", "", "")):
+        sys.exit("--base-url must be a plain address like http://localhost:5173, without a path.")
     base = args.base_url.rstrip("/")
+    if not args.start_path.startswith("/"):
+        sys.exit("--start-path must start with /.")
     model_url = os.environ.get("QWEN_BASE_URL", "")
     model_name = os.environ.get("QWEN_MODEL", "")
     if not model_url or not model_name:
         sys.exit("Set QWEN_BASE_URL and QWEN_MODEL (see the top of this file).")
-    system = SYSTEM
-    if not is_local(base):
+    if origin_of(model_url) is None:
+        sys.exit("QWEN_BASE_URL must be a plain address like http://localhost:11434/v1.")
+    read_only = not is_local(base)
+    if read_only:
         if not args.production:
             sys.exit(
                 f"{base} is not this machine: only with --production (see the top of this file)."
             )
         if not is_local(model_url):
             sys.exit("With --production the model must run on this machine (NFR-5).")
-        if not args.own_accounts:
-            sys.exit("With --production name the team's test accounts with --own-accounts.")
-        system += "\n\n" + PRODUCTION_RULES.format(own=args.own_accounts)
+        if "cloud" in model_name.lower():  # Ollama passes these on, although it runs here
+            sys.exit("With --production no cloud model, also not through Ollama (NFR-5).")
     how = args.login or ("form" if os.environ.get("LOGIN_EMAIL") else "none")
-    out = args.out or Path(tempfile.mkdtemp(prefix=f"hostile-{datetime.now():%Y%m%d-%H%M}-"))
-    out.mkdir(parents=True, exist_ok=True)
+    if how == "form" and not (os.environ.get("LOGIN_EMAIL") and os.environ.get("LOGIN_PASSWORD")):
+        sys.exit("--login form needs LOGIN_EMAIL and LOGIN_PASSWORD (see the top of this file).")
+    if args.out:
+        out = args.out.resolve()
+        if any((folder / ".git").exists() for folder in (out, *out.parents)):
+            sys.exit("--out is inside a git repository; the pages contain personal data.")
+        out.mkdir(parents=True, exist_ok=True)
+    else:
+        out = Path(tempfile.mkdtemp(prefix=f"hostile-{datetime.now():%Y%m%d-%H%M}-"))
     model = Model(model_url, model_name, os.environ.get("QWEN_API_KEY", "none"))
+    system = SYSTEM + ("\n\n" + READ_ONLY if read_only else "")
 
+    failed = False
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
-            channel=args.channel, headless=not (args.headed or how == "manual")
+            channel=args.channel,
+            headless=not (args.headed or how == "manual"),
+            # Guard does not see where a redirect leads; without a name no other host is reached.
+            # A proxy would resolve names itself, so none.
+            args=[
+                "--no-proxy-server",
+                f"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE {origin[1]}",
+            ],
         )
-        context = browser.new_context(viewport={"width": 1280, "height": 900})
+        context = browser.new_context(
+            viewport={"width": 1280, "height": 900}, service_workers="block"
+        )
+        guard = Guard(origin)
+        context.route("**/*", guard)
         page = context.new_page()
         login(page, base, how)
-        run = Run(page, base, out)
-        page.goto(base + args.start_path)
-        run.settle()
-
-        recent: list[str] = []
+        guard.read_only = read_only
+        run = Run(page, base, args.start_path, guard, out)
         summary = ""
-        for step in range(1, args.steps + 1):
-            before = (len(run.server_errors), len(run.console_errors), len(run.refusals))
-            snapshot = page.evaluate(SNAPSHOT_JS, MAX_CONTROLS)
-            prompt = describe(snapshot)
-            if recent:
-                prompt = "Your last steps:\n" + "\n".join(recent[-RECENT_STEPS:]) + "\n\n" + prompt
-            if run.findings:
-                prompt += "\n\nFindings so far: " + "; ".join(
-                    f.get("title", "?") for f in run.findings
-                )
-            action = model.next_action(system, prompt)
-            kind = action["action"]
-            if kind == "finding":
-                run.findings.append(action)
-                result = "noted"
-            elif kind == "done":
-                summary = str(action.get("summary", ""))
-                result = "stopped"
-            elif kind == "invalid":
-                result = "your answer was not one JSON object with an action"
-            else:
-                try:
-                    result = run.act(action)
-                except (PlaywrightError, KeyError, TypeError, ValueError) as error:
-                    result = f"failed: {str(error).splitlines()[0][:200]}"
-            new_server = run.server_errors[before[0] :]
-            new_console = run.console_errors[before[1] :]
-            new_refusals = list(dict.fromkeys(run.refusals[before[2] :]))[:5]
-            if new_server:
-                result += "; the app answered " + ", ".join(new_server)
-            if new_refusals:
-                result += "; the app refused " + ", ".join(new_refusals)
-            run.log(
-                {
-                    "step": step,
-                    "url": snapshot["url"],
-                    "action": action,
-                    "result": result,
-                    "server_errors": new_server,
-                    "refusals": new_refusals,
-                    "console_errors": new_console,
-                }
-            )
-            shown = {k: v for k, v in action.items() if k != "thought"}
-            recent.append(f"{step}. {json.dumps(shown, ensure_ascii=False)} -> {result}")
-            print(f"{step:>3} {kind:<8} {result[:100]}", flush=True)
-            if kind == "done":
-                break
-            time.sleep(args.pause)
-        browser.close()
+        try:
+            page.goto(run.start)
+            run.settle()
+            summary = play(run, model, system, args.steps, args.pause)
+        except KeyboardInterrupt:
+            summary = "Stopped with Ctrl-C."
+        except Exception as error:  # the findings so far are worth more than a clean end
+            failed = True
+            summary = f"Stopped by an error: {type(error).__name__}: {str(error)[:300]}"
+            print(summary, file=sys.stderr)
+        finally:
+            write_findings(run, out, summary)
+        with suppress(PlaywrightError):
+            browser.close()
 
-    write_findings(run, out, summary)
     print(
-        f"\n{len(run.findings)} findings of the model, {len(set(run.server_errors))} answers with "
-        f"status 500 or more, {len(set(run.console_errors))} console errors. Written to {out}"
+        f"\n{len(run.findings)} findings of the model, {len(set(run.dialogs))} dialogs, "
+        f"{len(set(run.server_errors))} answers with status 500 or more, "
+        f"{len(set(run.console_errors))} console errors. Written to {out}"
     )
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
