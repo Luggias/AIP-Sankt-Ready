@@ -3991,6 +3991,14 @@ stimmten:
   «Forgot password» als erledigt. Der Vorschlag, auf die Antwort von `GET /api/me` zu warten, hätte nie geendet: Nach dem
   Login fragt die App sie nicht ab (an der lokalen App geprüft). Das Skript fragt jetzt selbst. Funde stehen in
   Codeblöcken, damit ein Bild mit Daten aus einer Prompt Injection Text bleibt.
+- **#116, fünfte Review von CS 2:** SharedWorker gingen am Schutz vorbei und konnten trotz «nur lesend» schreiben
+  (nachgestellt). Der Agent hat darauf weitere Wege durchprobiert und drei gefunden, die in der Review nicht standen:
+  `fetchLater`, `keepalive` und `sendBeacon` beim Verlassen der Seite, `<a ping>`. Alle vier sind zu, im Test kam kein
+  POST mehr an. Offen bleibt ein Prefetch von `/s/screen` durch ein fremdes Skript, er verfälscht nur den Zähler.
+  Ungültige Zahlen und halbe Emojis des Modells beenden den Lauf nicht mehr. Geprüft nur gegen die Test-App.
+- **Review von #118** (Tests von CS 2 zu FR-21 und FR-25; Prompt: «REVIEW PR 118»): Der Agent baute 11 Fehler ein, 9 in
+  die Seiten und 2 in den Server. 8 fanden die Tests, 3 nicht. Daraus wurden zwei Punkte für CS 2, freigegeben habe ich
+  den PR trotzdem.
 
 **`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
 irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD
