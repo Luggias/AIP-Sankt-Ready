@@ -46,11 +46,11 @@ import time
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Page, Route, sync_playwright
+from playwright.sync_api import Page, Request, Route, sync_playwright
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -223,9 +223,10 @@ class Guard:
 
     def __call__(self, route: Route) -> None:
         request = route.request
-        path = urlsplit(request.url).path
+        # Decoded like the server does before it looks for the route: /%73/screen is /s/screen.
+        path = unquote(urlsplit(request.url).path)
         # /s/...: a short link, a GET that counts a visit (app/api/links.py)
-        writes = request.method not in ("GET", "HEAD") or path.startswith("/s/")
+        writes = request.method not in ("GET", "HEAD") or re.match(r"/+s/", path) is not None
         if origin_of(request.url) != self.origin:
             # Only the host: the rest of the address may carry data of the page.
             self.blocked.append(f"{request.method} to {urlsplit(request.url).hostname}")
@@ -238,7 +239,7 @@ class Guard:
 
 
 class Run:
-    """Carries out the model's actions in one browser tab and keeps what happened."""
+    """Carries out the model's actions in one browser tab and keeps what happened in all."""
 
     def __init__(self, page: Page, base_url: str, start_path: str, guard: Guard, out: Path) -> None:
         self.page = page
@@ -250,13 +251,18 @@ class Run:
         self.server_errors: list[str] = []
         self.console_errors: list[str] = []
         self.refusals: list[str] = []  # 4xx of the app: told to the model, not a finding
-        self.popups: list[str] = []
+        self.tabs: list[Page] = []  # new ones; closed at the end of the step
         self.dialogs: list[str] = []
-        page.on("dialog", self._on_dialog)
-        page.on("response", self._on_response)
-        page.on("popup", self._on_popup)
-        page.on("console", self._on_console)
-        page.on("pageerror", lambda error: self.console_errors.append(f"page error: {error}"))
+        self.under_way: set[Request] = set()
+        browser = page.context  # its events come from every tab, not only from the first
+        browser.on("page", self.tabs.append)
+        browser.on("dialog", self._on_dialog)
+        browser.on("request", self.under_way.add)
+        browser.on("requestfinished", self.under_way.discard)
+        browser.on("requestfailed", self.under_way.discard)
+        browser.on("response", self._on_response)
+        browser.on("console", self._on_console)
+        browser.on("weberror", lambda e: self.console_errors.append(f"page error: {e.error}"))
 
     def _on_response(self, response) -> None:
         if origin_of(response.url) != self.guard.origin or response.status < 400:
@@ -282,12 +288,9 @@ class Run:
         if dialog.type == "beforeunload":  # "Leave site?" with unsaved changes: yes
             dialog.accept()
             return
-        self.dialogs.append(f"{dialog.type}({dialog.message[:200]!r}) on {self.page.url}")
+        where = dialog.page.url if dialog.page else self.page.url
+        self.dialogs.append(f"{dialog.type}({dialog.message[:200]!r}) on {where}")
         dialog.dismiss()
-
-    def _on_popup(self, popup) -> None:
-        self.popups.append(popup.url)
-        popup.close()
 
     def inside_app(self) -> bool:
         return origin_of(self.page.url) == self.guard.origin
@@ -297,12 +300,38 @@ class Run:
         with suppress(PlaywrightError):
             self.page.wait_for_load_state("networkidle", timeout=ACTION_TIMEOUT_MS)
 
+    def return_to_app(self) -> None:
+        """Opens the start page again. A blocked address ends on the browser's own error page;
+        while that still loads, it interrupts the first try."""
+        for _ in range(3):
+            with suppress(PlaywrightError):
+                self.page.goto(self.start)
+                self.settle()
+                if self.inside_app():
+                    return
+            self.page.wait_for_timeout(500)
+        raise RuntimeError("the browser left the app and did not come back")
+
+    def finish_step(self, pause: float) -> None:
+        """Waits ``pause`` seconds (at least half a one) and for the requests under way, so that
+        what the app answers counts for the action that caused it. Not time.sleep: Playwright
+        reports what happened in the browser only while it waits itself."""
+        self.page.wait_for_timeout(max(pause, 0.5) * 1000)
+        deadline = time.monotonic() + ACTION_TIMEOUT_MS / 1000
+        while self.under_way and time.monotonic() < deadline:
+            self.page.wait_for_timeout(100)
+        self.under_way.clear()  # one that never ends holds up only its own step
+        while self.tabs:  # only now: a script in a new tab needs time to run
+            with suppress(PlaywrightError):
+                self.tabs.pop().close()
+        if not self.inside_app():
+            self.return_to_app()
+
     def control(self, action: dict):
         return self.page.locator(f'[data-hostile-id="{int(action["id"])}"]')
 
     def act(self, action: dict) -> str:
         kind = action["action"]
-        popups_before = len(self.popups)
         if kind == "click":
             self.control(action).click(timeout=ACTION_TIMEOUT_MS)
             self.page.wait_for_timeout(500)  # a new tab is reported a moment after the click
@@ -326,12 +355,9 @@ class Run:
             return f"unknown action {kind!r}"
         self.settle()
         if not self.inside_app():
-            self.page.goto(self.start)
-            self.settle()
-            if not self.inside_app():
-                raise RuntimeError("the browser left the app and did not come back")
+            self.return_to_app()
             return f"that leads out of the app: blocked; back on {urlsplit(self.start).path}"
-        if len(self.popups) > popups_before:
+        if self.tabs:
             return "opened a new tab; closed it"
         return "ok"
 
@@ -359,7 +385,9 @@ def login(page: Page, base: str, how: str) -> None:
             sys.exit("Login failed: still on /login after 15 s.")
     elif how == "manual":
         page.goto(base + "/login")
-        input("Log in in the browser window, then press Enter here. ")
+        print("Log in in the browser window; the run then starts by itself.", flush=True)
+        # Not input(): while it waits, Playwright does nothing, and the login hangs in Guard.
+        page.wait_for_url(lambda url: "/login" not in url, timeout=0)
 
 
 def write_findings(run: Run, out: Path, summary: str) -> None:
@@ -406,8 +434,7 @@ def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
                 result = run.act(action)
             except (PlaywrightError, KeyError, TypeError, ValueError) as error:
                 result = f"failed: {str(error).splitlines()[0][:200]}"
-                if not run.inside_app():  # e.g. the browser's own page for a blocked address
-                    run.page.goto(run.start)
+        run.finish_step(pause)
         new = [list(dict.fromkeys(entries[n:])) for entries, n in zip(kept, before, strict=True)]
         server_errors, console_errors, dialogs, refusals, blocked = new
         for what, entries in (
@@ -436,7 +463,6 @@ def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
         print(f"{step:>3} {kind:<8} {result[:100]}", flush=True)
         if kind == "done":
             return str(action.get("summary", ""))
-        time.sleep(pause)
     return ""
 
 
@@ -449,7 +475,7 @@ def main() -> None:
     parser.add_argument(
         "--production", action="store_true", help="allow a host other than this machine, read only"
     )
-    parser.add_argument("--pause", type=float, default=1.0, help="seconds between two steps")
+    parser.add_argument("--pause", type=float, default=1.0, help="seconds per step, min. 0.5")
     parser.add_argument("--channel", default="chrome", help="chrome (installed) or chromium")
     parser.add_argument("--headed", action="store_true")
     parser.add_argument("--out", type=Path)
@@ -459,6 +485,8 @@ def main() -> None:
     origin = origin_of(args.base_url)
     if origin is None or urlsplit(args.base_url)[2:] not in (("", "", ""), ("/", "", "")):
         sys.exit("--base-url must be a plain address like http://localhost:5173, without a path.")
+    if origin[1].startswith("www."):  # the app sends it on to the name without (app/main.py)
+        sys.exit("--base-url without www., like https://sanktready.ch: the app redirects there.")
     base = args.base_url.rstrip("/")
     if not args.start_path.startswith("/"):
         sys.exit("--start-path must start with /.")
@@ -509,7 +537,10 @@ def main() -> None:
         guard = Guard(origin)
         context.route("**/*", guard)
         page = context.new_page()
-        login(page, base, how)
+        try:
+            login(page, base, how)
+        except PlaywrightError as error:  # the app does not answer, or the window was closed
+            sys.exit(f"Login failed: {str(error).splitlines()[0][:200]}")
         guard.read_only = read_only
         run = Run(page, base, args.start_path, guard, out)
         summary = ""
