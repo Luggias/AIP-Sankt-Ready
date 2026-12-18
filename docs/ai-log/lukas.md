@@ -1127,6 +1127,27 @@ im Hero.
   das Threat Model gleich mitnehmen. Die Breite konnte ich nicht selbst messen; CS 1 mass sie mit der
   Mermaid-CLI.
 
+## 2026-12-18: #118 D-3, eigene Tests für FR-21 und FR-25
+
+**Prompt (gekürzt):** > D-3 starten / > (Auswahl) API-Tests + Vitest klein / > Ja, PR öffnen / > bitte fixe
+alles von thierry und poste ohne nochmal mit mir rücksprache zu halten
+
+**Was zurückkam:** Vier API-Tests (`tests/api/test_onboarding_confirm.py`) und Vitest mit jsdom im Frontend:
+Seitentests für Onboarding, Bestätigen und die Begrüssung auf «Publish slots», `fetch` pro Test ersetzt.
+`npm test` in der CI und im Pre-commit-Hook. Nach der Review von CS 1: alle Aufrufe ausser GET statt nur
+`/auth/register`, der Test auf die Begrüssung, `*.test.ts` mitgezählt, README, Testplan, D-3 abgetragen,
+D-14 und Checkliste nachgeführt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Den Umfang entschieden (API-Tests und kleines Vitest statt Playwright) und den PR freigegeben.
+- Geprüft haben vom Agent beauftragte, unabhängige Instanzen: Code-Review mit Mutationen (zwei Mutationen
+  wurden rot, sieben kleine Funde eingearbeitet), Security-Review der 65 neuen Pakete (alle dev, keine
+  Install-Skripte, nichts im Bundle). Selbst nachgestellt habe ich die Mutationen nicht.
+- CS 1 fand mit 11 Mutationen drei, die grün blieben: ein Speichern unter anderem Pfad (2) und eine Seite
+  «Publish slots» ohne Aufforderung (1). Beide Lücken sind jetzt mit Tests zu; je eine Mutation dieser Art
+  hat der Agent danach nachgestellt, beide werden rot.
+- Die Antwort an CS 1 postet der Agent ohne Rücksprache, auf meinen Auftrag hin.
+
 ---
 
 ## 2026-12-18: Nachtrag, Fable 5.2 als Orchestrator

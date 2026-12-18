@@ -10,7 +10,7 @@ Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 | Fachlogik (BWL 1–3) | reines Python, nur Standardbibliothek | `domain/` |
 | Backend | FastAPI, SQLAlchemy 2, Alembic, Postgres | `app/`, `migrations/` |
 | Frontend | Vite, React, TypeScript, Tailwind v4, shadcn/ui | `frontend/` |
-| Tests | pytest | `tests/` |
+| Tests | pytest; Seiten im Frontend mit Vitest | `tests/`, `frontend/src/**/*.test.tsx` |
 | Deployment | Docker-Image, Azure Container Apps, GitHub Actions | `Dockerfile`, `infra/`, `.github/workflows/` |
 | Doku | Anforderungen (`docs/requirements.md`), Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs, Debt Ledger | `docs/` |
 | Arbeit mit dem Agent | Hausregeln, wichtige Prompts | `AGENTS.md`, `PROMPTS.md` |
@@ -98,8 +98,8 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 - **Regressionstests vor jedem Commit:** einmal pro Klon `git config core.hooksPath .githooks`.
   Danach laufen ruff und alle Tests bei jedem `git commit` und jedem `git merge`, und zwar auf genau dem gestagten Stand
   (eine temporäre Kopie; ungestagte Änderungen zählen nicht). Bei Dateien unter `frontend/` kommen
-  oxlint und der TypeScript-Check dazu. Schlägt etwas fehl, wird nicht committet. Fehlt `uv` (oder bei
-  Frontend-Dateien `node` oder `frontend/node_modules`), bricht der Hook ebenfalls ab, statt still zu
+  oxlint, der TypeScript-Check und die Seitentests (Vitest) dazu. Schlägt etwas fehl, wird nicht
+  committet. Fehlt `uv` (oder bei Frontend-Dateien `node` oder `frontend/node_modules`), bricht der Hook ebenfalls ab, statt still zu
   überspringen; im Notfall einmal `git commit --no-verify` (die CI prüft trotzdem alles). Bei einem Merge
   zählen nur die eigenen Frontend-Dateien, nicht die von `main`: Wer nur im Backend arbeitet, braucht für
   einen Merge von `main` kein `npm ci`.
@@ -123,5 +123,6 @@ TEST_DATABASE_URL=postgresql+psycopg://sanktready:sanktready@localhost:5433/sank
 uv run ruff check . && uv run ruff format .     # Python linten und formatieren
 uv run alembic revision --autogenerate -m "…"   # Migration nach Modelländerung
 npm --prefix frontend run lint                  # Frontend linten
+npm --prefix frontend test                      # Seitentests im Frontend (Vitest)
 npx --prefix frontend shadcn@latest add dialog  # shadcn-Komponente hinzufügen (in frontend/)
 ```

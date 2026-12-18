@@ -62,6 +62,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test # D-3: page tests (Vitest)
       - run: npm run build
 
   secrets:
