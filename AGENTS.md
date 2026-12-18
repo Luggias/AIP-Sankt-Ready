@@ -47,9 +47,11 @@ npm --prefix frontend run lint && npm --prefix frontend run build
    will, macht einen WIP-Commit. (thierry 30.11., 1.12.; raphael 3.12.)
 6. Pushe, poste und kommentiere erst, wenn der Mensch den Entwurf gesehen und freigegeben hat. (lukas
    23.11.; aurel 28.11., 3.12.)
-7. Lass keine Spuren der Agent-Arbeit im Repo: keine persönliche `CLAUDE.md` (dafür gibt es
-   `CLAUDE.local.md` in `.git/info/exclude`), keine Anweisungen an den Agent in Skripten des Teams, keine
-   lokalen Hilfsskripte wie `seed_local.py`. (pr12 R3; pr4 T4, «Tell Claude to continue…»; thierry 23.11.)
+7. Lass keine Spuren der Agent-Arbeit im Repo: keine persönliche `CLAUDE.md` (die im Repo enthält nur
+   `@AGENTS.md`; Persönliches gehört in `CLAUDE.local.md` in `.git/info/exclude`), keine Anweisungen an den
+   Agent in Skripten des Teams, keine lokalen Hilfsskripte wie `seed_local.py`. Der Trailer
+   `Co-Authored-By` ist keine solche Spur, sondern Pflicht (Regel 41). (pr12 R3; pr4 T4, «Tell Claude to
+   continue…»; thierry 23.11.)
 8. Der KI-Log jeder Person liegt eingecheckt in `docs/ai-log/<name>.md`, nie in `.gitignore`. Bei einem
    Konflikt im Log bleiben beide Einträge. (pr1 M4, pr12 R4; aurel 1.12.)
 
@@ -170,12 +172,15 @@ npm --prefix frontend run lint && npm --prefix frontend run build
 - Rechnen gehört in den Code, nicht in den Prompt des CV-Modells (lukas 25.11., Semester).
 - Bei einem mehrdeutigen Wunsch fragst du nach, statt zu raten (lukas 2.12.).
 
-## Offen
+## Entschieden am 18.12.2026
 
-- **Claude als Co-Autor in Commits:** Lukas verlangt keinen Hinweis auf Claude in Commits und
-  PR-Kommentaren (lukas 25.11.). Den Trailer `Co-Authored-By: Claude` tragen (ohne Merge-Commits, Stand
-  `0f53383`): Thierry 218 von 218 Commits, Lukas 9 von 148, Aurel 48 von 48, Nils 4 von 4, Raphael 0 von 15.
-  CS 1 und CS 2 entscheiden, was gilt.
-- **Wo die Agents diese Datei finden:** Claude Code liest `AGENTS.md` nicht von selbst, sondern `CLAUDE.md`.
-  Eine `CLAUDE.md` mit der einen Zeile `@AGENTS.md` würde die Regeln laden. Das ist ein Entscheid von CS 1
-  und CS 2 (siehe Regel 7: Persönliches gehört weiter in `CLAUDE.local.md`).
+41. Jeder Commit, an dem ein Agent mitgeschrieben hat, trägt den Trailer
+    `Co-Authored-By: Claude <Modell> <noreply@anthropic.com>` mit dem Modell, das ihn geschrieben hat (bei
+    uns Opus 5.5). Das gilt für alle Rollen; nur die Merge-Commits von GitHub tragen ihn nicht. Bis zum
+    18.12. trugen ihn 296 von 460 Commits auf `main` (ohne Merges): Thierry 235 von 235, Aurel 48 von 48,
+    Nils 4 von 4, Lukas 9 von 157, Raphael 0 von 16. (thierry 18.12.; vorher lukas 25.11.: kein Hinweis auf
+    Claude in Commits und PR-Kommentaren)
+
+**Wo die Agents diese Datei finden:** Claude Code liest `AGENTS.md` nicht von selbst, sondern `CLAUDE.md`.
+Darum enthält `CLAUDE.md` im Repo nur die eine Zeile `@AGENTS.md` (thierry 18.12.). Andere Werkzeuge lesen
+`AGENTS.md` direkt.

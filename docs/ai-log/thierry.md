@@ -3951,3 +3951,12 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
   die Produktion greifen, bevor ein Browser startet. Der erste Lauf zeigte zwei Lücken im Skript, beide behoben:
   Felder in einem gesperrten `<fieldset>` galten nicht als gesperrt, und ein Link in einen neuen Tab blieb
   unbemerkt. Nicht geprüft: ein Lauf mit Qwen4 selbst.
+
+**Drei offene Entscheide gefällt** (Checkliste Punkt 5):
+- Trailer `Co-Authored-By: Claude` in jedem Commit mit Agent, für alle Rollen (jetzt Regel 41 in
+  `AGENTS.md`). Beim Nachzählen fiel mein eigener Fehler auf: Ich hatte für den Report «every commit names
+  the model that wrote it» vorgeschlagen und dabei nur die Commits mit Trailer gezählt. Auf `main` tragen ihn
+  296 von 460 Commits ohne Merges (Lukas 9 von 157, Raphael 0 von 16). Korrigiert im Faktencheck.
+- `CLAUDE.md` mit der einen Zeile `@AGENTS.md`, damit Claude Code die Regeln lädt; Regel 7 angepasst.
+- `.python-version` mit `3.13`: CI, Hook und Klon laufen jetzt auf der Version von Produktion (D-11
+  abgetragen).

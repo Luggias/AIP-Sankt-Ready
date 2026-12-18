@@ -28,8 +28,8 @@ uv run pytest
 
 ### Variante 2: lokal
 
-Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node 24, Docker. Python ab 3.12 holt uv bei Bedarf
-selbst; Produktion läuft auf 3.13.
+Voraussetzungen: [uv](https://docs.astral.sh/uv/), Node 24, Docker. Python 3.13 (aus `.python-version`)
+holt uv bei Bedarf selbst; Produktion läuft auf derselben Version.
 
 ```bash
 cp .env.example .env
