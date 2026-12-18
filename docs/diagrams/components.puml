@@ -1,0 +1,85 @@
+@startuml components
+' Komponentendiagramm Sankt Ready (L04): die echten Abhängigkeiten im Code, gezählt mit einem
+' AST-Durchlauf über app/ und domain/ (14.12.2026), auch die Abkürzungen. Rot: weicht von der
+' strengen Schichtung ab. Erklärung: docs/architecture.md, Abschnitt 2.
+' SVG: java -jar plantuml.jar -tsvg docs/diagrams/components.puml
+skinparam componentStyle uml2
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 11
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #333333
+  BackgroundColor<<gekauft>> #E8E8E8
+  BorderColor<<gekauft>> #777777
+}
+skinparam node {
+  BorderColor #555555
+}
+skinparam database {
+  BackgroundColor #FFFFFF
+}
+
+node "Browser der Studierenden" {
+  component "SPA\n(frontend/: React, TanStack Query)" as SPA
+}
+
+node "Azure Container Apps (Poland Central)" <<gekauft>> {
+  component "Tick-Job\n(Container Apps Job,\ncron */10 * * * *)" as Tick <<gekauft>>
+  node "Container: ein uvicorn-Prozess (ADR-0001)" {
+    interface "HTTP/JSON /api/*\n(Session-Cookie)" as IApi
+    interface "POST /internal/tick\n(X-Tick-Secret)" as ITick
+    interface "POST /api/calendar/replies\n(Webhook, DKIM)" as IReplies
+    interface "GET /api/feed/{token}.ics" as IFeed
+    component "app/api\n(17 Router-Module, schemas.py,\nauth.py, main.py)" as Api
+    component "app/services\n(18 Module, u. a. rules.py\nals Fassade zu domain/)" as Services
+    component "app/repositories\n(repositories.py:\nORM ↔ domain-Typen)" as Repos
+    component "app/models\n(SQLAlchemy-Tabellen, db.py)" as Models
+    component "domain/\n(BWL 1–3: matching, booking_rules,\nratings_blacklist; nur domain/\nund Standardbibliothek)" as Domain
+    interface "domain/types.py\n(Vertrag: frozen dataclasses, Enums)" as Types
+  }
+}
+
+database "Postgres 16\n(Azure Database for PostgreSQL,\nB1ms; Schema per Alembic)" as Pg
+
+component "Amazon Bedrock EU\n(Claude liest den CV;\nservices/cv.py, ADR-0005)" as Bedrock <<gekauft>>
+component "Brevo\n(Mail-API und Sperrliste;\nservices/email.py, mail_blocks.py)" as Brevo <<gekauft>>
+component "Zoom Video SDK\n(Server DE/NL; ADR-0006)" as Zoom <<gekauft>>
+component "Forward Email\n(MX der Domain)" as Forward <<gekauft>>
+component "Kalender der Studierenden\n(Outlook, Google, Apple):\nveröffentlichte .ics-Feeds,\ngelesen von services/busy.py" as Cal <<gekauft>>
+
+IApi -down- Api
+Api -right- ITick
+IReplies -down- Api
+IFeed -down- Api
+Domain -down- Types
+
+SPA .down.> IApi : fetch
+Tick .left.> ITick
+Forward .down.> IReplies
+Cal .down.> IFeed : abonniert
+
+Api .down.> Services : 14 von 17
+Api .down.> Models #red : 13 von 17 (app.models;\ndb.py alle 17; Abkürzung)
+Api .down.> Repos #red : 5 von 17\n(Abkürzung)
+Api .down.> Domain #red : 7 von 17 und schemas.py:\nFunktionen und Konstanten\ndirekt
+Api .down.> Types : 6 von 17\nund schemas.py
+Services .up.> Api #red : jobs.py → api/setup.py;\ncalendar.py, replies.py\n→ schemas.py (nach oben)
+Services .down.> Repos : rules.py, jobs.py
+Services .down.> Models : 9 Module
+Services .down.> Domain : 7 Module,\nu. a. rules.py
+Services .down.> Types
+Repos .down.> Models
+Repos .down.> Types
+Repos .down.> Domain : RATING_WINDOW
+Models .down.> Types : Enums
+Models .down.> Domain : profile.py:\nsemester, zones
+Models .down.> Pg : SQL (psycopg)
+
+Services .right.> Bedrock : HTTPS
+Services .right.> Brevo : HTTPS
+Services .right.> Cal : HTTPS
+SPA .right.> Zoom : WebRTC; Token\nsigniert von video_call.py
+@enduml
