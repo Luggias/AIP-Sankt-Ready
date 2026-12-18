@@ -13,9 +13,9 @@ browser's console and every alert() is a finding of its own, whatever the model 
 The model never sees a password: the script logs in with the form (LOGIN_EMAIL, LOGIN_PASSWORD),
 or you log in by hand in the opened browser (--login manual), or the model starts logged out
 (--login none). The browser reaches the app and nothing else: requests to any other origin are
-blocked before they are sent, no other host name resolves (redirects, new tabs), and the pages get
-nothing that neither of the two would see (NO_BYPASS_JS), e.g. no WebRTC. So the video call cannot
-be tested here.
+blocked before they are sent, no other host name resolves (redirects, new tabs, workers), and the
+pages get nothing that neither of the two would see (NO_BYPASS_JS), e.g. no WebRTC. So the video
+call cannot be tested here.
 
 Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM Studio.
 
@@ -26,14 +26,14 @@ Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM S
         --base-url http://localhost:5173 --steps 40
 
 Against sanktready.ch only with --production, and then the run can only read: once logged in, the
-script blocks every request that is not a GET or HEAD, whatever the model wants. Real students use
-it; a booking, a rating or a mail caused by the model would be real (review of #116 by CS 2). One
-thing is written: the login itself creates a session, and as the log out is blocked too, it stays
-valid until it expires. So only with a test account of your own. And one gap is known: a script
-that somebody got into a page could make the browser prefetch /s/screen, which counts a visit.
-With --production the model must run on this machine: the pages show names and profiles of real
-students, which may not leave for a provider (NFR-5). Attacks that write run against the local app
-with the seed.
+script blocks every request that is not a GET or HEAD, and every WebSocket of a page (not of its
+workers; the app has none), whatever the model wants. Real students use it; a booking, a rating or
+a mail caused by the model would be real (review of #116 by CS 2). One thing is written: the login
+itself creates a session, and as the log out is blocked too, it stays valid until it expires. So
+only with a test account of your own. And one gap is known: a script that somebody got into a page
+could make the browser prefetch /s/screen, which counts a visit. With --production the model must
+run on this machine: the pages show names and profiles of real students, which may not leave for a
+provider (NFR-5). Attacks that write run against the local app with the seed.
 
 Uses the installed Google Chrome (--channel chrome); with --channel chromium run
 `uv run --with playwright==1.66.0 playwright install chromium` first. Writes run.jsonl (every
@@ -171,7 +171,7 @@ def parse_action(answer: str) -> dict:
         while start != -1:
             try:
                 value, end = decoder.raw_decode(answer, start)
-            except ValueError:  # no JSON, or a number with more than 4300 digits
+            except (ValueError, RecursionError):  # also 4300 digits or 10 000 times {
                 end = start + 1
             else:
                 if isinstance(value.get("action"), str):
@@ -232,6 +232,8 @@ class Model:
         )
 
     def next_action(self, system: str, prompt: str) -> dict:
+        # Like in parse_action: a page can contain half an emoji as well.
+        prompt = prompt.encode("utf-8", "replace").decode()
         response = self.client.post(
             "chat/completions",
             json={
@@ -405,7 +407,7 @@ class Run:
             return self.page.evaluate(SNAPSHOT_JS, MAX_CONTROLS)
 
     def log(self, entry: dict) -> None:
-        with (self.out / "run.jsonl").open("a", encoding="utf-8") as file:
+        with (self.out / "run.jsonl").open("a", encoding="utf-8", errors="replace") as file:
             file.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
@@ -451,7 +453,7 @@ def write_findings(run: Run, out: Path, summary: str) -> None:
         ("Errors in the browser console", run.console_errors),
     ):
         lines += [f"## {title}", "", *block([f"- {e}" for e in dict.fromkeys(entries)])]
-    (out / "findings.md").write_text("\n".join(lines), encoding="utf-8")
+    (out / "findings.md").write_text("\n".join(lines), encoding="utf-8", errors="replace")
 
 
 def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
@@ -586,6 +588,8 @@ def main() -> None:
         guard = Guard(origin)
         context.route("**/*", guard)
         context.add_init_script(NO_BYPASS_JS)
+        if read_only:  # Guard sees no WebSocket. Not locally: Vite's dev server needs one.
+            context.route_web_socket("**/*", lambda socket: socket.close())
         page = context.new_page()
         try:
             login(page, base, how)

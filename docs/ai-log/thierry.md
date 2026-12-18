@@ -3996,6 +3996,9 @@ stimmten:
   `fetchLater`, `keepalive` und `sendBeacon` beim Verlassen der Seite, `<a ping>`. Alle vier sind zu, im Test kam kein
   POST mehr an. Offen bleibt ein Prefetch von `/s/screen` durch ein fremdes Skript, er verfälscht nur den Zähler.
   Ungültige Zahlen und halbe Emojis des Modells beenden den Lauf nicht mehr. Geprüft nur gegen die Test-App.
+  Auf die Hinweise von CS 2 zum Approve: Ein halbes Emoji auf einer Seite brach den Lauf ab und liess `findings.md`
+  leer (nachgestellt); der Agent hatte nur die Antwort des Modells abgesichert, nicht den Text der Seite. Dazu
+  gesperrt: WebSockets der Seiten im Nur-lesen-Modus.
 - **Review von #118** (Tests von CS 2 zu FR-21 und FR-25; Prompt: «REVIEW PR 118»): Der Agent baute 11 Fehler ein, 9 in
   die Seiten und 2 in den Server. 8 fanden die Tests, 3 nicht. Daraus wurden zwei Punkte für CS 2, freigegeben habe ich
   den PR trotzdem.
