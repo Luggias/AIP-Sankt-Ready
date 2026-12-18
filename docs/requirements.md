@@ -4,7 +4,7 @@ Status: 18.12.2026 · group work · in English, because the reports quote it
 
 This is the full list of requirements, in the wording of the app **as built**. It is based on the group's
 requirements document (SRD), which itself is not in this repository. Where the app differs from the SRD, the
-column «Changed since the SRD» says what changed and where it was decided. Each requirement was compared with
+column «Changed since the SRD» says what changed and where it was decided («–»: nothing). Each requirement was compared with
 the code on 18.12.2026, with Claude Code.
 
 - **Which test checks which requirement:** `docs/test-plan.md`, section «Abdeckung nach FR/NFR».
@@ -31,33 +31,33 @@ the code on 18.12.2026, with Claude Code.
 | ID | Requirement | Feature | Changed since the SRD |
 |---|---|---|---|
 | FR-4 | The system shall let a student publish time slots with date, start time, one interview format, a duration allowed for that format, meeting format (online or in person), one of their target tracks and at least one of their languages, and delete their own slots that are not booked. Allowed are 90 or 120 minutes for a case study, 60, 90 or 120 for a technical interview, and 30, 45, 60 or 90 for a personal fit interview. | 5 | Format and durations per slot (Session 2; 120 minutes since 10.12.); track and languages per slot (#49) |
-| FR-5 | The system shall list the students who have a free slot of a chosen track, interview format and at least one chosen language, optionally filtered by programme, minimum semester, minimum GPA category, internship tier and target firm, each with their scores of FR-15, sorted by the earliest fitting slot. | 4 | The slot decides instead of the profile (#49, #56); filter by target firm; the three scores of FR-15 instead of one «reliability score» |
+| FR-5 | The system shall list the students who have a free slot of a chosen track, interview format and at least one chosen language, optionally filtered by programme, minimum semester, minimum GPA category, internship tier and target firm, each with their scores of FR-15, sorted by the earliest fitting slot. | 4 | The slot decides instead of the profile (#49, #56); semester and GPA category are a minimum instead of an exact value; several languages; filter by target firm; order by the earliest slot; the three scores of FR-15 instead of one «reliability score» |
 | FR-6 | The system shall show in the search results only students who have at least one free future slot that fits the search, and never the searching student. | 4 | «That fits the search» added (#56) |
 
 ### Booking
 
 | ID | Requirement | Feature | Changed since the SRD |
 |---|---|---|---|
-| FR-7 | The system shall let a student book a free future slot of another student and then no longer show that slot to anyone else. | 5 | Wording only |
+| FR-7 | The system shall let a student book a free future slot of another student and then no longer show that slot to anyone else. | 5 | «Future» added: a slot that has started cannot be booked |
 | FR-8 | The system shall send a confirmation e-mail to both students when a slot is booked. | 5 | – |
 | FR-9 | The system shall send both students a reminder e-mail 24 hours before the session, unless it was booked less than 24 hours before the start. | 5 | Exception for bookings at short notice (30.11.) |
-| FR-10 | The system shall let either student cancel a booking before its start and record a cancellation less than 24 hours before the start as a late cancellation (1 blacklist point), unless both students agreed to the cancellation. | 5, 7 | No point if both agree (#57) |
+| FR-10 | The system shall let either student cancel a booking before its start and record a cancellation less than 24 hours before the start as a late cancellation (1 blacklist point), unless both students agreed to the cancellation. | 5, 7 | «Before its start» added; no point if both agree (#57) |
 
 ### Session setup
 
 | ID | Requirement | Feature | Changed since the SRD |
 |---|---|---|---|
-| FR-11 | The system shall let both students agree on the interview focus, the meeting format (online with a meeting link or the app's video call of FR-39, or in person with a place) and any preparation. Once both have agreed and the session starts within 24 hours, a change shall apply only after the other student has accepted it. | 6 | Video call (ADR-0006); agreed setup frozen in the last 24 hours (threat model, A12) |
-| FR-12 | The system shall remind both students 48 hours before a session if they have not both agreed to the setup, and cancel the booking without points for anyone if they still have not both agreed 24 hours before the start, provided the reminder was sent. Sessions booked or moved less than 36 hours before the start shall have no such deadline. | 6 | Session 2 said 24 hours; it is 36, because the reminder must go out at least 12 hours before the deadline (`REMIND_AT_LEAST`, review of PR #14); moved sessions (#57) |
+| FR-11 | The system shall let both students agree on the interview focus, the meeting format (online with a meeting link or the app's video call of FR-39, or in person with a place) and any preparation. Once both have agreed and the session starts within 24 hours, a change shall apply only after the other student has accepted it. | 6 | Meeting link and place are part of the setup; video call (ADR-0006); agreed setup frozen in the last 24 hours (threat model, A12) |
+| FR-12 | The system shall remind both students 48 hours before a session if they have not both agreed to the setup, and cancel the booking without points for anyone if they still have not both agreed 24 hours before the start, provided the reminder was sent. Sessions booked or moved less than 36 hours before the start shall have no such deadline. | 6 | Rebuilt in Session 2 (`docs/session-2-decisions.md`, section 3): the SRD cancelled 48 hours before the start and marked an agreed booking as «confirmed». Now the app reminds at 48 hours and cancels at 24, only if it has reminded; the mark «confirmed» is gone, the page says «Setup agreed». New as well: no deadline for sessions at short notice. Session 2 said 24 hours for these; it is 36, because the reminder must go out at least 12 hours before the deadline (`REMIND_AT_LEAST`, review of PR #14); moved sessions (#57) |
 
 ### Ratings and feedback
 
 | ID | Requirement | Feature | Changed since the SRD |
 |---|---|---|---|
-| FR-13 | The system shall ask both students, after the session, to rate each other from 1 to 5 on punctuality, engagement and preparation, and to fill in a feedback sheet with the criteria of the session's interview format and the other student's target track, with optional written feedback. The performance rating is the mean of the sheet. | 7 | Feedback sheet (#36); performance from the sheet (#58) |
+| FR-13 | The system shall ask both students, after the session, to rate each other from 1 to 5 on punctuality, engagement and preparation, and to fill in a feedback sheet with the criteria of the session's interview format and the other student's target track, with optional written feedback. The performance rating is the mean of the sheet. | 7 | «After the session» instead of «after the scheduled end», see FR-14; feedback sheet (#36); performance from the sheet instead of a number of its own (#58) |
 | FR-14 | The system shall accept one rating per student per session, only from its two participants and only from the start of the session until 7 days after its scheduled end. | 7 | From the start instead of the end, because interviews often end early (25.11.) |
 | FR-15 | The system shall show each student's punctuality, engagement and preparation score, the average of the ratings they received and can see themselves (FR-16), once at least three exist. | 7 | Only ratings already visible under FR-16 count |
-| FR-16 | The system shall show performance ratings, the feedback sheet and written feedback only to the student they are about, and only after that student has submitted their own rating or 7 days have passed. | 7 | The second condition is new, so that nobody answers a bad rating with a bad one (review of package G) |
+| FR-16 | The system shall show performance ratings, the feedback sheet and written feedback only to the student they are about, and only after that student has submitted their own rating or 7 days have passed. | 7 | The second condition is new, so that nobody answers a bad rating with a bad one (review of package G); feedback sheet (#36) |
 | FR-17 | The system shall show each student their upcoming bookings, past sessions and the feedback they received. | 2 | – |
 
 ### Onboarding with CV upload
@@ -66,10 +66,10 @@ the code on 18.12.2026, with Claude Code.
 |---|---|---|---|
 | FR-18 | The system shall let a student go through onboarding without an account and ask for the e-mail address of FR-1 only as the last step. | New | – |
 | FR-19 | The system shall let a student upload one CV as a PDF file of at most 5 MB as the first onboarding step, and let them skip this step. | New | Also possible later, on the profile page |
-| FR-20 | The system shall derive from the uploaded CV suggested values for the profile fields of FR-3 and show them preselected. | New | Firms instead of numbers per tier (FR-3b) |
+| FR-20 | The system shall derive from the uploaded CV suggested values for the profile fields of FR-3 and show them preselected. | New | The fields follow FR-3: firms instead of numbers per tier (FR-3b), no interview formats |
 | FR-21 | The system shall let the student confirm or change every suggested value and save the profile only after the student has confirmed it. | New | – |
 | FR-22 | The system shall show the profile fields without preselection if no CV was uploaded, the file could not be read, the model is not available, or no value could be derived for a field. | New | «The model is not available» added |
-| FR-23 | The system shall keep a confirmed profile until the confirmation link of FR-2 is used, then create the account with this profile, and delete a profile whose link was not used within 24 hours. | New, 1 | – |
+| FR-23 | The system shall keep a confirmed profile until the confirmation link of FR-2 is used, then create the account with this profile, and delete a profile whose link was not used within 24 hours. | New, 1 | «Used» instead of «clicked», because of the password in FR-2 |
 | FR-24 | The system shall let a student choose a password of at least 10 characters together with the e-mail address in the last onboarding step, log in with HSG address and password, and reset a forgotten password via a link sent to the HSG address. | New, 1 | – |
 | FR-25 | The system shall not ask for time slots during onboarding and shall ask the student to publish slots (FR-4) right after the account is created. | New, 5 | – |
 
@@ -116,16 +116,16 @@ e-mail that the session still takes place, and can have the entry sent again; a 
 
 ## Non-functional requirements
 
-| ID | Quality | Requirement | How it is checked |
-|---|---|---|---|
-| NFR-1 | Access control | The system shall return no content to a visitor without a confirmed login, except on a fixed list of public routes: registration, confirmation, login, logout, password reset, the lists of programmes and firms for the sign-up form, CV suggestions before the account exists (FR-19), the calendar feed with its secret link (FR-44), the webhook for replies to invitations, the background job with its own secret, the short link of the posters, health checks, and the pages of the front end. | `tests/api/test_access_control.py`: every protected route answers 401 without a login; a second test fails if a route becomes public unnoticed |
-| NFR-2 | Privacy | The system shall show performance ratings and written feedback to 0 users other than the student rated. | A third student calls every GET route without an id in its path; no response contains them |
-| NFR-3 | Consistency | The system shall create 0 double bookings of a slot, even when several students book it at the same moment. | 20 simultaneous requests against Postgres: exactly one booking; a partial unique index enforces it |
-| NFR-4 | Integrity | The system shall never change or delete a submitted rating on a student's request. Exception: deleting one's own account (FR-43) empties the ratings received. | The author and the rated student try to edit and delete a rating: refused; a test over all routes |
-| NFR-5 | Data protection | The system shall store personal data only on servers in Switzerland or the EU, and the repository shall contain no real student data and no password or key. | Runbook and ADR-0004 (Azure, Poland Central); the app starts only with an EU profile and an EU region for the CV; gitleaks in the CI. Accepted exceptions: the video call (Zoom, ADR-0006) and replies to the app's mails (Forward Email) send data to the USA (`docs/threat-model.md`) |
-| NFR-6 | Usability | A first-time user shall register, complete a profile and book a session in under 15 minutes without help. | Planned: acceptance test with 5 HSG students outside the group, at least 4 in time. There is no record of it in this repository |
-| NFR-7 | Performance | The system shall answer 95 % of page requests in under 2 seconds with 50 simultaneous users. | Load test on Azure on 17.12.2026: passed over all requests, after a fix; the login alone was slower (`docs/reviews/nfr7-nfr8-systemtest.md`) |
-| NFR-8 | Timeliness | The system shall send the booking confirmation to both students within 2 minutes of the booking. | Measured on Azure on 17.12.2026: passed (same record) |
+| ID | Quality | Requirement | Changed since the SRD | How it is checked |
+|---|---|---|---|---|
+| NFR-1 | Access control | The system shall return no content to a visitor without a confirmed login, except on a fixed list of public routes: registration, confirmation, login, logout, password reset, the lists of programmes and firms for the sign-up form, CV suggestions before the account exists (FR-19), the calendar feed with its secret link (FR-44), the webhook for replies to invitations, the background job with its own secret, the short link of the posters, health checks, and the pages of the front end. | A fixed list of routes instead of «landing, registration and login pages»: the CV upload without an account (FR-18, FR-19), the feed, the webhook and the background job came later | `tests/api/test_access_control.py`: every protected route answers 401 without a login; a second test fails if a route becomes public unnoticed |
+| NFR-2 | Privacy | The system shall show performance ratings and written feedback to 0 users other than the student rated. | – | A third student calls every GET route without an id in its path; no response contains them |
+| NFR-3 | Consistency | The system shall create 0 double bookings of a slot, even when several students book it at the same moment. | – | 20 simultaneous requests against Postgres: exactly one booking; a partial unique index enforces it |
+| NFR-4 | Integrity | The system shall never change or delete a submitted rating on a student's request. Exception: deleting one's own account (FR-43) empties the ratings received. | The exception for a deleted account (#52) | The author and the rated student try to edit and delete a rating: refused; a test over all routes |
+| NFR-5 | Data protection | The system shall store personal data only on servers in Switzerland or the EU, and the repository shall contain no real student data and no password or key. Exceptions, both in the USA: connection and usage data of the video call (Zoom, FR-39) and the replies to the app's mails, which Forward Email passes on. | The two exceptions (ADR-0006, #48; accepted in `docs/threat-model.md`) | Runbook and ADR-0004 (Azure, Poland Central); the app starts only with an EU profile and an EU region for the CV; gitleaks in the CI |
+| NFR-6 | Usability | A first-time user shall register, complete a profile and book a session in under 15 minutes without help. | – | Planned: acceptance test with 5 HSG students outside the group, at least 4 in time. There is no record of it in this repository |
+| NFR-7 | Performance | The system shall answer 95 % of page requests in under 2 seconds with 50 simultaneous users. | – | Load test on Azure on 17.12.2026: passed over all requests, after a fix; the login alone was slower (`docs/reviews/nfr7-nfr8-systemtest.md`) |
+| NFR-8 | Timeliness | The system shall send the booking confirmation to both students within 2 minutes of the booking. | – | Measured on Azure on 17.12.2026: passed (same record) |
 
 ## In the proposal, but not in the app
 

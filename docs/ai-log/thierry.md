@@ -3933,8 +3933,8 @@ Entscheide zu D-6, `AGENTS.md` und dem Report.
 
 **Nachgetragen: Fable 5.2 und Qwen4** (stand auf den Folien 6 und 7 der Präsentation, aber in keinem KI-Log):
 - Von Beginn an plante und verteilte bei CS 1 und CS 2 Claude Fable 5.2 (Effort hoch) als Orchestrator jede
-  Arbeit. Den Code schrieben Unter-Sessions mit Opus 5.5 (Effort mittel) in eigenen Worktrees; darum nennen alle
-  Commits Opus 5.5. Reviewt hat in der Regel Fable 5.2, nicht das Modell, das den Code schrieb. Ausnahme ist diese
+  Arbeit. Den Code schrieben Unter-Sessions mit Opus 5.5 (Effort mittel) in eigenen Worktrees; darum nennt
+  jeder Trailer Opus 5.5. Reviewt hat in der Regel Fable 5.2, nicht das Modell, das den Code schrieb. Ausnahme ist diese
   Session (Faktencheck, NFR-7 und NFR-8 auf Azure, Reviews von #110 und #115, PRs #109 und #111 bis #114): Sie
   lief direkt mit Opus 5.5, ohne Fable darüber.
 - Qwen4 hat über Playwright gegen sanktready.ch eine feindliche Studentin gespielt und so Bugs und offene Lücken
@@ -3989,3 +3989,10 @@ mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer
   (Akzeptanztest) gibt es im Repo keinen Beleg, so steht es jetzt da.
 - **Annahme des Agents, von der Gruppe zu bestätigen:** FR-40 (neue Zeit oder Absage vorschlagen), FR-41 (früher
   beenden) und FR-44 (eigener Feed). Die Nummern stammen aus dem Report, der sie nur grob nennt.
+- **Dritte Review von CS 2 zu #111:** Die Spalte «Changed since the SRD» war unvollständig. Bei FR-12 fehlte der Umbau
+  aus Session 2 (48 h vorher erinnern, erst 24 h vorher absagen), die NFR-Tabelle hatte die Spalte gar nicht. Der Agent
+  hat darauf alle FR und NFR noch einmal Satz für Satz mit dem SRD verglichen und weitere Änderungen markiert (FR-11,
+  16, 20, 23). D-13 und die Checkliste (42 statt 36 Zeilen) stimmten seit den Pflicht-Checks nicht mehr. Regel 41 gilt
+  jetzt auch für CS 2; Merge-Commits sind ausgenommen, unsere eigenen trugen den Trailer nicht.
+- **Beim Review von #117 aufgefallen:** Oben stand «darum nennen alle Commits Opus 5.5». Das war falsch, viele nennen kein
+  Modell; richtig ist: Jeder Trailer nennt Opus 5.5 (gezählt).
