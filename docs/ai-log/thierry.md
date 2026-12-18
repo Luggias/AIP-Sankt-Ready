@@ -3892,3 +3892,123 @@ mit Overview, Publish und Book, mit Icons und im gleichen Glas-Stil wie «Truste
 - Review von CS 2 zu #112: Die Setup-Frist gilt erst ab 36 h vor Beginn (`REMIND_AT_LEAST`), nicht ab 24 h, und
   die Imports nach `domain/` hatte ich zu tief gezählt (4 statt 8 Module der API). Jeden Fund am Code nachgesehen,
   die Imports mit einem AST-Durchlauf neu gezählt, alle Diagramme neu erzeugt und als Bild angesehen.
+
+## 2026-12-18: Review von #115, Abgleich mit der Präsentation, D-6 und zwei Regeln (Branch `cs1/abgabe-doku`)
+
+**Prompt (gekürzt):** «review pr 115», «Ja, posten»; «109 und 113 sind gemerged. was ist noch offen bis zur
+abgabe?»; «Ja, aufräumen», «stimmt das alles überein mit unserer präsentation von anfangs woche?»; danach meine
+Entscheide zu D-6, `AGENTS.md` und dem Report.
+
+**Was zurückkam:**
+- Review von #115 (Sequenzdiagramm CV-Upload, CS 2), als Kommentar gepostet: Der Inhalt stimmt mit dem Code. Die
+  Beschriftung von Schritt 11 ragt aus dem `opt`-Kasten, und das Diagramm ist 43 % breiter als vorher, was im
+  Report die Schrift verkleinert. Dazu zwei Kleinigkeiten: `cv_total` heisst in `rate_counts` `cv`, und die zwei
+  veralteten Stellen im Threat Model lassen sich gleich in #115 korrigieren.
+- Abgleich der Präsentation vom 14.12. mit dem Repo: Jede Zahl stimmt mit dem Stand vom 13.12. abends (642 Commits,
+  76 PRs, 159 Reviews, 73 Deploys, 1580 Tests). Fable 5.2 und Qwen4 stehen aber nirgends im Repo, auf GitHub
+  nennt kein PR und kein Kommentar sie, und zwei Regeln von Folie 6 fehlten in `AGENTS.md`.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jede Aussage von #115 am Code von `main` nachgesehen: Das Budget wird nur gelesen, wenn die Limits im Speicher
+  frei sind; lehnt die Datenbank ab, nimmt die App die Zähler im Speicher zurück; gezählt werden die laufende
+  Stunde und die 24 davor; dazu `linkedin.normalize` und der Link zur Datenschutzerklärung. Das Diagramm alt und
+  neu mit der Mermaid-CLI gerendert. Die Korrektur im Threat Model probeweise mit #113 und #114 gemergt: kein
+  Konflikt.
+- Die Präsentation Folie für Folie gegen Repo und GitHub: die Zahlen mit `git rev-list` und der API von GitHub
+  zum 14.12. nachgezählt, jede Geschichte in einem KI-Log oder in der Doku gefunden (16:15907, 509 px, 3 gegen 4
+  Argumente, SYSTEM OVERRIDE, das einzelne CR, die Zahlen zu den Kalendern). Nicht im Repo prüfbar sind die
+  17 aktiven Nutzenden und die Zahlen aus der Anforderungsphase.
+- **Eigener Fehler:** D-6 im Debt Ledger sagte, Einladungen und Kalender seien nie mit echten HSG-Postfächern
+  getestet. Die Zeile kam aus `docs/calendar.md` («Offen» 2), und im Faktencheck hatte ich sie bestätigt, weil sie
+  damit übereinstimmte; die Stelle in `calendar.md` war selbst veraltet. Einladung, Update und Absage sehe ich immer
+  wieder in Outlook mit echten HSG-Konten, seit sie live sind (Einladung und Absage seit #14, 30.11.; verschobene
+  Termine seit #61, 7.12.); ein Protokoll dazu gibt es nicht. D-6 nennt jetzt nur noch die grossen
+  Outlook-Kalender, und «Offen» 2 ist für Outlook erledigt.
+- `AGENTS.md`: Regel 9 verlangt jetzt für die Review ein anderes Modell als für den Code, und die neue Regel 40
+  sagt, nach drei gescheiterten Versuchen den Menschen zu fragen. Beides stand auf Folie 6, aber nicht in den
+  Regeln. Gegen Regel 9 habe ich selbst verstossen: Die Reviews von #110 und #115 liefen mit Opus 5.5, dem
+  Modell, das den Code schrieb. Im Report steht darum «as a rule».
+- Die lokalen Worktrees und Branches der gemergten PRs aufgeräumt; meinen alten Entwurf des Threat Models vorher
+  als Patch gesichert.
+
+**Nachgetragen: Fable 5.2 und Qwen4** (stand auf den Folien 6 und 7 der Präsentation, aber in keinem KI-Log):
+- Von Beginn an plante und verteilte bei CS 1 und CS 2 Claude Fable 5.2 (Effort hoch) als Orchestrator jede
+  Arbeit. Den Code schrieben Unter-Sessions mit Opus 5.5 (Effort mittel) in eigenen Worktrees; darum nennt
+  jeder Trailer Opus 5.5. Reviewt hat in der Regel Fable 5.2, nicht das Modell, das den Code schrieb. Ausnahme ist diese
+  Session (Faktencheck, NFR-7 und NFR-8 auf Azure, Reviews von #110 und #115, PRs #109 und #111 bis #114): Sie
+  lief direkt mit Opus 5.5, ohne Fable darüber.
+- Qwen4 hat über Playwright gegen sanktready.ch eine feindliche Studentin gespielt und so Bugs und offene Lücken
+  gefunden. Das Modell lief lokal auf meinem Mac; was es auf den Seiten sah, ging an keinen Anbieter (NFR-5).
+  Welche Funde von Qwen4 kamen, ist nicht festgehalten, und das Skript ging verloren.
+- Das Skript neu erstellt (Branch `cs1/hostile-user`): `tests/manual/hostile_user.py`. Jeder Schritt zeigt dem
+  Modell die Seite als Text mit nummerierten Bedienelementen; es antwortet mit einer Aktion als JSON. Jede Antwort
+  ab 500 und jeder Fehler in der Konsole ist ein Fund für sich. Das Passwort sieht das Modell nie, und
+  ohne `--production` läuft das Skript nur gegen diesen Rechner. Mit `--production` muss das Modell lokal laufen,
+  weil die Seiten Namen und Profile echter Studierender zeigen (NFR-5). Dass das Modell nur Pfade der App öffnen
+  kann, stimmte in der ersten Fassung nicht (siehe unten).
+- Geprüft lokal gegen eine Wegwerf-Datenbank, mit einem Ersatz-Modell, das feste Antworten gibt (nicht Qwen4):
+  Login über das Formular, Profil bearbeiten und HTML tippen, ein Pfad nach aussen abgelehnt, ein neuer Tab nach
+  aussen geschlossen, 404 als Ablehnung an das Modell, 502 bei gestoppter API als Fund, eine ungültige Antwort und
+  `<think>` vor dem JSON. Das Passwort steht in keinem Prompt und in keiner Datei des Laufs. Die Schranken für
+  die Produktion greifen, bevor ein Browser startet. Der erste Lauf zeigte zwei Lücken im Skript, beide behoben:
+  Felder in einem gesperrten `<fieldset>` galten nicht als gesperrt, und ein Link in einen neuen Tab blieb
+  unbemerkt. Nicht geprüft: ein Lauf mit Qwen4 selbst.
+
+**Drei offene Entscheide gefällt** (Checkliste Punkt 5):
+- Trailer `Co-Authored-By: Claude` in jedem Commit mit Agent, für alle Rollen (jetzt Regel 41 in
+  `AGENTS.md`). Beim Nachzählen fiel mein eigener Fehler auf: Ich hatte für den Report «every commit names
+  the model that wrote it» vorgeschlagen und dabei nur die Commits mit Trailer gezählt. Auf `main` tragen ihn
+  296 von 460 Commits ohne Merges (Lukas 9 von 157, Raphael 0 von 16). Korrigiert im Faktencheck.
+- `CLAUDE.md` mit der einen Zeile `@AGENTS.md`, damit Claude Code die Regeln lädt; Regel 7 angepasst.
+- `.python-version` mit `3.13`: CI, Hook und Klon laufen jetzt auf der Version von Produktion (D-11
+  abgetragen).
+
+**Zweite Review von CS 2 zu #111 und Review zu #116** (Prompt: «Ja, alle»). Alle Punkte am Code nachgeprüft, alle
+stimmten:
+- **#111:** Das Datum bei D-6 war falsch («seit dem Go-live, 23.11.»; Einladungen gibt es erst seit #14). 39 von 57
+  Testdateien statt 40 von 63. Der Debt Ledger hatte nie 15 oder 14 «offene» Zeilen; offen war nur ein Teil davon.
+  D-12 abgetragen: CS 2 hat die Pflicht-Checks im Ruleset eingetragen.
+- **#116, eigener Fehler:** Ich hatte geschrieben, das Modell könne nur Pfade der App öffnen. `urljoin` machte aus
+  `/http://evil.com` aber `evil.com`, und ein Klick nach aussen wurde erst zurückgenommen, als die Anfrage schon
+  weg war. Geprüft hatte ich nur `//evil.example`. Jetzt blockiert das Skript jede Anfrage an eine fremde Herkunft,
+  bevor sie rausgeht, und im Browser löst sich kein anderer Name auf (Weiterleitungen).
+- **#116, Produktion nur lesend:** Das Verbot stand nur im Prompt. Jetzt blockiert das Skript nach dem Login jede
+  Anfrage ausser GET und HEAD. Dazu strengere Adressen, kein Proxy, kein Cloud-Modell mit `--production`, Funde auch
+  nach einem Abbruch und `alert` als Fund.
+- **Geprüft (vom Agent):** gegen eine absichtlich böse Test-App mit einem zweiten Server als fremder Adresse. Das
+  alte Skript erreichte ihn 12-mal, das neue nie. Gegen die lokale App mit Seed: Dieselbe Änderung am Profil landet
+  ohne `--production` in der Datenbank und wird im Nur-lesen-Modus blockiert. Dabei fiel ein weiterer Fehler auf:
+  Nach ungespeicherten Eingaben kam das Modell nicht mehr von der Seite weg. Nicht geprüft: ein Lauf mit Qwen4
+  selbst und einer gegen sanktready.ch.
+- **#116, dritte Review von CS 2** (Prompt: «116 review ist da»). Drei Fehler, alle zuerst mit der alten Fassung oder am
+  echten Server nachgestellt: `/%73/screen` umging die Sperre für `/s/` und zählte einen Besuch; beim Login von Hand hing
+  die Anfrage, weil `input()` Playwright anhält; Fehler der App standen beim nächsten Schritt statt beim auslösenden.
+  Beim letzten reicht eine feste Pause nicht, das Skript wartet jetzt auch auf laufende Anfragen. Die erste Korrektur
+  des Agents brach nach einer gesperrten Adresse den ganzen Lauf ab; das fiel im Test auf und ist behoben. Geprüft
+  gegen eine böse Test-App und nur lesend gegen die lokale App mit Seed, weiterhin nicht mit Qwen4.
+- **#116, vierte Review von CS 2:** WebRTC ging am Schutz vorbei (nachgestellt: ein UDP-Paket kam an, auch aus einem
+  iframe und einem neuen Fenster); die Seiten bekommen es nicht mehr. Das Login von Hand galt schon nach einem Klick auf
+  «Forgot password» als erledigt. Der Vorschlag, auf die Antwort von `GET /api/me` zu warten, hätte nie geendet: Nach dem
+  Login fragt die App sie nicht ab (an der lokalen App geprüft). Das Skript fragt jetzt selbst. Funde stehen in
+  Codeblöcken, damit ein Bild mit Daten aus einer Prompt Injection Text bleibt.
+
+**`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
+irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD
+mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer Spalte, was sich geändert hat.
+- **Dabei gefunden:** FR-12 im Report sagt 24 h, im Code sind es 36 h (`REMIND_AT_LEAST`). FR-32 sagte «read only the
+  busy times»; der Link von Google enthält aber auch Titel, die App speichert sie nur nicht. Für NFR-6
+  (Akzeptanztest) gibt es im Repo keinen Beleg, so steht es jetzt da.
+- **Annahme des Agents, von der Gruppe zu bestätigen:** FR-40 (neue Zeit oder Absage vorschlagen), FR-41 (früher
+  beenden) und FR-44 (eigener Feed). Die Nummern stammen aus dem Report, der sie nur grob nennt.
+- **Dritte Review von CS 2 zu #111:** Die Spalte «Changed since the SRD» war unvollständig. Bei FR-12 fehlte der Umbau
+  aus Session 2 (48 h vorher erinnern, erst 24 h vorher absagen), die NFR-Tabelle hatte die Spalte gar nicht. Der Agent
+  hat darauf alle FR und NFR noch einmal Satz für Satz mit dem SRD verglichen und weitere Änderungen markiert (FR-11,
+  16, 20, 23). D-13 und die Checkliste (42 statt 36 Zeilen) stimmten seit den Pflicht-Checks nicht mehr. Regel 41 gilt
+  jetzt auch für CS 2; Merge-Commits ohne eigene Änderung sind ausgenommen.
+- **Beim Review von #117 aufgefallen:** Oben stand «darum nennen alle Commits Opus 5.5». Das war falsch, viele nennen kein
+  Modell; richtig ist: Jeder Trailer nennt Opus 5.5 (gezählt).
+- **Vierte Review von CS 2 zu #111, drei eigene Fehler:** Der Agent schrieb «unsere eigenen Merges trugen den Trailer nicht»,
+  hatte aber nur die vom 18.12. angesehen; auf `main` tragen ihn 57 Merges, 53 davon meine (nachgezählt). Bei FR-12 stand
+  auf die Review davor «rebuilt in Session 2» und «the mark confirmed is gone». Beides war übertrieben und ungeprüft
+  übernommen: Session 2 liess die 48 h und 24 h, wie sie waren, und die Startseite sagt weiter «confirmed». Bei FR-13
+  fehlte, was «engagement» heisst, obwohl das Formular es zeigt. Dazu bei NFR-5 die Kontaktadresse als dritte Ausnahme.

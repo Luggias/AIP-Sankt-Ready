@@ -55,10 +55,10 @@ SVGs liegen neben den Quellen und werden hier eingebunden.
   `/slots?welcome=1` weiter, dort steht «Now publish your first slots», `slots.tsx`) zu «Registrieren», FR-21 und FR-22 zu «CV hochladen», FR-38 (eigene
   Sessions nicht als belegt) zu «Sessions im eigenen Kalender». FR-35 gibt es nicht mehr
   (`docs/calendar.md`).
-- «Am Videocall teilnehmen» ist keine eigene FR, sondern eine Erweiterung von FR-11 (ADR-0006).
-- Nicht gezeigt, weil ohne FR: Konto löschen (#52), Dateien zur Vorbereitung (#55), neue Zeit oder
-  Absage im Einvernehmen vorschlagen und früher beenden (#54). Sie sind gebaut und getestet
-  (`docs/test-plan.md`).
+- «Am Videocall teilnehmen» ist eine Erweiterung von FR-11 (ADR-0006), in `docs/requirements.md` FR-39.
+- Nicht gezeigt, weil nach dem SRD dazugekommen: neue Zeit oder Absage im Einvernehmen vorschlagen (#54,
+  FR-40), früher beenden (#54, FR-41), Dateien zur Vorbereitung (#55, FR-42) und Konto löschen (#52, FR-43).
+  Sie sind gebaut und getestet (`docs/test-plan.md`).
 
 ---
 
