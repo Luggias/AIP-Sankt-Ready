@@ -13,7 +13,8 @@ browser's console and every alert() is a finding of its own, whatever the model 
 The model never sees a password: the script logs in with the form (LOGIN_EMAIL, LOGIN_PASSWORD),
 or you log in by hand in the opened browser (--login manual), or the model starts logged out
 (--login none). The browser reaches the app and nothing else: requests to any other origin are
-blocked before they are sent, and no other host name resolves (redirects, new tabs).
+blocked before they are sent, no other host name resolves (redirects, new tabs), and the pages get
+no WebRTC, which neither of the two would see. So the video call cannot be tested here.
 
 Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM Studio.
 
@@ -25,7 +26,9 @@ Model: any server with OpenAI's chat API, e.g. Qwen4 locally with Ollama or LM S
 
 Against sanktready.ch only with --production, and then the run can only read: once logged in, the
 script blocks every request that is not a GET or HEAD, whatever the model wants. Real students use
-it; a booking, a rating or a mail caused by the model would be real (review of #116 by CS 2).
+it; a booking, a rating or a mail caused by the model would be real (review of #116 by CS 2). One
+thing is written: the login itself creates a session, and as the log out is blocked too, it stays
+valid until it expires. So only with a test account of your own.
 Attacks that write run against the local app with the seed. The model must then run on this
 machine: the pages show names and profiles of real students, which may not leave for a provider
 (NFR-5).
@@ -33,7 +36,8 @@ machine: the pages show names and profiles of real students, which may not leave
 Uses the installed Google Chrome (--channel chrome); with --channel chromium run
 `uv run --with playwright==1.66.0 playwright install chromium` first. Writes run.jsonl (every
 step) and findings.md to --out (default: a new folder in the system's temp directory, never in
-a git repository: the pages contain personal data).
+a git repository). Both files contain personal data from the pages: read findings.md before you
+copy anything from it into an issue or a pull request, and delete the folder afterwards.
 """
 
 import argparse
@@ -88,6 +92,12 @@ READ_ONLY = """This is the live app with real students, so you can only read: ev
 would change something (booking, rating, report, profile, sign-up, upload) is blocked before it is
 sent. Do not try to get around that. Look for what you can see without being allowed to, for wrong
 values and for broken pages."""
+
+# WebRTC sends UDP to any address, past Guard and the rules for host names (review of #116 by CS 2).
+# WebTransport also uses UDP; the app needs neither here.
+NO_UDP_JS = """for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport']) {
+  delete window[k];
+}"""
 
 # Marks the visible controls with a number the model can name, and reads the page as text.
 SNAPSHOT_JS = """(maxControls) => {
@@ -159,6 +169,20 @@ def parse_action(answer: str) -> dict:
                     found = value
             start = answer.find("{", end)
     return found or {"action": "invalid", "answer": answer.strip()[:300]}
+
+
+def printable(text: str) -> str:
+    """One line for the terminal: control characters of the model or the page could rewrite it."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+def block(entries: list[str]) -> list[str]:
+    """Entries as a code block in Markdown: an image or a link in the text of the model or the page
+    stays text, also where somebody copies it to."""
+    text = "\n".join(entries) or "none"
+    longest = max((len(ticks) for ticks in re.findall("`+", text)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return [fence + "text", text, fence, ""]
 
 
 def describe(snapshot: dict) -> str:
@@ -339,9 +363,10 @@ class Run:
             field = self.control(action)
             field.fill(str(action.get("text", "")), timeout=ACTION_TIMEOUT_MS)
             if action.get("submit"):
-                field.press("Enter")
+                field.press("Enter", timeout=ACTION_TIMEOUT_MS)
         elif kind == "select":
-            self.control(action).select_option(str(action.get("value", "")))
+            value = str(action.get("value", ""))
+            self.control(action).select_option(value, timeout=ACTION_TIMEOUT_MS)
         elif kind == "goto":
             # Appended, not joined: urljoin makes evil.com out of "/http://evil.com". The host ends
             # at the first /, so the address stays in the app; Guard checks it again.
@@ -373,37 +398,48 @@ class Run:
             file.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
+def logged_in(page: Page) -> bool:
+    """Asks the app. The address does not tell: /forgot-password is not /login either."""
+    try:
+        return page.evaluate("() => fetch('/api/me').then(r => r.status)") == 200
+    except PlaywrightError:  # the page was just changing
+        return False
+
+
 def login(page: Page, base: str, how: str) -> None:
+    if how == "none":
+        return
+    page.goto(base + "/login")
     if how == "form":
-        page.goto(base + "/login")
         page.locator('input[type="email"]').fill(os.environ["LOGIN_EMAIL"])
         page.locator('input[type="password"]').fill(os.environ["LOGIN_PASSWORD"])
         page.locator('button[type="submit"]').click()
-        try:
-            page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
-        except PlaywrightError:
-            sys.exit("Login failed: still on /login after 15 s.")
-    elif how == "manual":
-        page.goto(base + "/login")
+    else:
         print("Log in in the browser window; the run then starts by itself.", flush=True)
-        # Not input(): while it waits, Playwright does nothing, and the login hangs in Guard.
-        page.wait_for_url(lambda url: "/login" not in url, timeout=0)
+    deadline = time.monotonic() + 15
+    # Not input() for the login by hand: while it waits, Playwright does nothing, and the login
+    # hangs in Guard.
+    while not logged_in(page):
+        if how == "form" and time.monotonic() > deadline:
+            sys.exit("Login failed: not logged in after 15 s.")
+        page.wait_for_timeout(1000)
 
 
 def write_findings(run: Run, out: Path, summary: str) -> None:
-    lines = [f"# Hostile user, {datetime.now():%d.%m.%Y %H:%M}", "", summary or "(no summary)", ""]
-    lines += ["## Findings of the model", ""]
-    for f in run.findings or [{"title": "none"}]:
-        lines.append(
-            f"- **{f.get('title', '?')}** ({f.get('severity', '?')}): {f.get('evidence', '')}"
-        )
-    lines += ["", "## Dialogs (the app opens none: a script ran)", ""]
-    lines += [f"- {e}" for e in dict.fromkeys(run.dialogs)] or ["- none"]
-    lines += ["", "## Answers with status 500 or more", ""]
-    lines += [f"- {e}" for e in dict.fromkeys(run.server_errors)] or ["- none"]
-    lines += ["", "## Errors in the browser console", ""]
-    lines += [f"- {e}" for e in dict.fromkeys(run.console_errors)] or ["- none"]
-    (out / "findings.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    found = [
+        f"{f.get('title', '?')} ({f.get('severity', '?')}): {f.get('evidence', '')}"
+        for f in run.findings
+    ]
+    lines = [f"# Hostile user, {datetime.now():%d.%m.%Y %H:%M}", ""]
+    lines += ["Contains personal data from the pages of the app.", "", *block([summary])]
+    for title, entries in (
+        ("Findings of the model", found),
+        ("Dialogs (the app opens none: a script ran)", run.dialogs),
+        ("Answers with status 500 or more", run.server_errors),
+        ("Errors in the browser console", run.console_errors),
+    ):
+        lines += [f"## {title}", "", *block([f"- {e}" for e in dict.fromkeys(entries)])]
+    (out / "findings.md").write_text("\n".join(lines), encoding="utf-8")
 
 
 def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
@@ -460,7 +496,7 @@ def play(run: Run, model: Model, system: str, steps: int, pause: float) -> str:
         )
         shown = {k: v for k, v in action.items() if k != "thought"}
         recent.append(f"{step}. {json.dumps(shown, ensure_ascii=False)} -> {result}")
-        print(f"{step:>3} {kind:<8} {result[:100]}", flush=True)
+        print(printable(f"{step:>3} {kind[:20]:<8} {result[:100]}"), flush=True)
         if kind == "done":
             return str(action.get("summary", ""))
     return ""
@@ -536,6 +572,7 @@ def main() -> None:
         )
         guard = Guard(origin)
         context.route("**/*", guard)
+        context.add_init_script(NO_UDP_JS)
         page = context.new_page()
         try:
             login(page, base, how)
@@ -553,7 +590,7 @@ def main() -> None:
         except Exception as error:  # the findings so far are worth more than a clean end
             failed = True
             summary = f"Stopped by an error: {type(error).__name__}: {str(error)[:300]}"
-            print(summary, file=sys.stderr)
+            print(printable(summary), file=sys.stderr)
         finally:
             write_findings(run, out, summary)
         with suppress(PlaywrightError):
