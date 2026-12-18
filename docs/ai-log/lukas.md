@@ -960,6 +960,173 @@ seine Shell-Einrichtung in den PATH legt. Lukas wies darauf hin; mit `eval "$(fn
 **Gelernt:** Eine Längengrenze muss nach der Normalisierung gelten, die der Server speichert, nicht davor; SQLite
 in den Tests prüft `String(40)` gar nicht.
 
+## 2026-12-07/08: #70 Ratings-Seite, Performance aus dem Feedback-Sheet (#53)
+
+**Prompt (gekürzt):** > Start #53 / > was hast du alles in ratings eingebaut? es wäre besonders nützlich für den
+user einzublenden in welchen bereichen er noch nicht so stark ist (zB math oder structure) mit einer
+empfehlung… / > thierry hat auch 70 reviewed. bitte implementiere die proposed changes und merge danach
+
+**Was zurückkam:** Rückfragen zu Chart, Mittelwert und Tipps (entschieden: Recharts, mit #74 wieder entfernt;
+ein Chart mit vier Linien, Mittelwert über alle Bewertungen, feste Tipps pro Punkt, Anzeige in Overview und
+Book a slot), dann `performance_of` mit Migration (`NUMERIC(2,1)`), die Seite `/ratings` mit «How points
+work» und den Übungshinweis (`work-on.tsx`).
+
+**Was ich geprüft oder korrigiert habe:**
+- Review CS 1 (ein blockierender, drei kleine Punkte): Der Übungshinweis setzte nur das Format, nicht den
+  Track; eine Regel von BWL 2 war kopiert statt aufgerufen; `rating_errors` erkannte eine Meldung am
+  Wortlaut. Behoben in `2d31669`, danach Approve.
+- Nach dem Merge drei Punkte von BWL 2 (Reset nach FR-30, veralteter Testplan, ein Test verglich Code mit
+  Code).
+
+## 2026-12-08: #71 PDFs in der Vorbereitung einer Session (#55)
+
+**Prompt (gekürzt):** > bitte fahre mit #51 und #55 fort / > Zähler in der Overview. Bitte füge diese aber in
+einem schönen und minimalistischen Design hinzu. / > bitte direkt pushen
+
+**Was zurückkam:** Tabelle `session_files` (PDF in der DB, SHA-256), Routen unter
+`/api/bookings/{id}/files`, Prüfung auf `%PDF-`, eigener Abschnitt «Files», Zähler in der Overview.
+
+**Was ich geprüft oder korrigiert habe:**
+- Auf meinen Wunsch ohne vorherige Code- und Security-Review gepusht. CS 1 fand danach zwei blockierende
+  Punkte: keine Grenze pro Person (jetzt 50 MB) und die Migration am selben Kopf wie #70. Dazu Plätze pro
+  Person (jetzt 3), Dateiname im Log und Text.
+- BWL 2 approvte vor dem Merge mit vier Punkten, unter anderem, dass `CASCADE` mit #52 nie greift.
+
+**Gelernt:** Die Review vor dem Push überspringen spart keine Zeit; die Funde kommen dann von CS 1.
+
+## 2026-12-08: #73 Konto löschen, Punkte bleiben über die Adresse (#52)
+
+**Prompt (gekürzt):** > #52 starten / > hört sich gut an, fahre fort / > wir haben ein review auf #73
+erhalten / [sinngemäss: Tests im Hintergrund nicht abwarten, PR öffnen]
+
+**Was zurückkam:** Rückfragen (entschieden: nur No-Shows melden, Bewertungen ohne Text behalten, PDFs sofort
+löschen, «Your partner», Punkte mit Nachfolger behalten), dann `DELETE /api/me` mit Sperre nach fünf
+Versuchen, HMAC der Adresse für die behaltenen Punkte, geleerte statt gelöschte Bewertungen.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die CI war rot («Multiple head revisions»), weil #72 schon auf `main` war und seine Migration am selben
+  Kopf hing; ich hatte die CI vor der Anfrage zur Re-Review nicht angesehen. CS 1 hat die Migration selbst
+  umgehängt (`7d3880c`).
+- Review CS 1: Die Bewertung eines gelöschten Kontos war sofort sichtbar (FR-16; die Ausnahme
+  `rater_deleted` ist gestrichen); dazu Blacklist nach dem Neuregistrieren und ein Satzanfang.
+
+## 2026-12-08: #74 Design-Review CS 2
+
+**Prompt (gekürzt):** > …bitte schlage vor wie wir das design überall verbessern können… you are a senior apple
+designer. please iterate as long until you are proud of your work / > Ja, Chips und Icons. / > nein bitte
+packe den UI review in einen PR / > warum sieht dieses design so aus und nicht so wie bei dir im draft?
+
+**Was zurückkam:** Ein Entwurf als Mockup, dann Status-Chips (due, done, waiting) mit Icons, Toasts, die
+nächste Session oben, kleine Grafiken und die Blacklist als Berg.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die Gipfel sahen in der App nicht aus wie im Entwurf; das kam erst mit #75 in Ordnung, weil GitHub vor
+  dem letzten Push gemergt hatte.
+- Review CS 1 (zwei blockierende, fünf kleine Punkte): Eine laufende Session war nicht mehr erreichbar,
+  «Rate by» ohne Uhrzeit, FR-15 fehlte, `_rate_until` doppelt.
+
+## 2026-12-08/09: #75 UI-Feedback-Runde
+
+**Prompt (gekürzt):** > das design für die reccommendation gefällt mir noch nicht ganz… riesen feld… bzgl.
+blacklist points etwas invasive… / > bitte frage bei thierry an ob er rating-anfragen mit einem (x) button und
+double confirm entfernen lassen würde / > bitte pushe die changes doch sofort.
+
+**Was zurückkam:** Rückfragen (entschieden: «Work on» erst unter 4.0, eigener Dialog beim Löschen,
+aufklappbare Zeilen, Tipp als Karte, Punkte als Chip mit Popover), dann `FOCUS_BELOW`, Partnerkarte überall
+(`PersonCardOut`), Profil gesperrt.
+
+**Was ich geprüft oder korrigiert habe:** Review CS 1: Die Partnerkarte zeigte Daten auch nach dem Ende der
+Session (blockierend), dazu der Fokus zweimal und `FOCUS_MIN_SCORES`. Behoben in `f3bcdd4`.
+
+## 2026-12-08/09: #77 Offener Vorschlag in der Übersicht (#54), Kalender-Seite
+
+**Prompt (gekürzt):** > ich habe auf propose to cancel geklickt… ist dies gewollt? / > bitte überlege dir wie
+man die calendar page noch hilfreicher, schöner und besser machen kann… / > Leave it for Thierry
+
+**Was zurückkam:** `BookingOut.proposal`, Mail bei einer Ablehnung, kein zweites «Propose to cancel», die
+Kalender-Seite mit Status-Karten und einer Wochenansicht (`GET /api/calendar/week`).
+
+**Was ich geprüft oder korrigiert habe:**
+- Der Agent meldete zwei Funde (Mail-Limit bei der Ablehnung, ein gleicher zweiter Vorschlag); ich liess sie
+  für CS 1 liegen, und genau diese kamen als seine Punkte 1 (blockierend) und 2 zurück.
+- Bei Punkt 1 wich ich von seinem Vorschlag ab (eigene Art `decline`); CS 1 bestätigte die Abweichung.
+
+**Gelernt:** Was der Agent schon gefunden hat, beheben, statt es für die Review liegen zu lassen.
+
+## 2026-12-10: #83 Suche zeigt den eigenen Slot oder die Session im Weg
+
+**Prompt (gekürzt):** > ein freund von mir hat sich frisch einen account erstellt… konnte dies nicht machen,
+weil er mir gesagt hat, dass ich überschneidende slots habe… / > …wir sollten einen besseren hinweis
+publishen, welcher ev sogar auf den eigenen slot verlinkt. / > offer swap in place with double confirm.
+
+**Was zurückkam:** `FreeSlotOut.own_clash` in der Suche, ein Hinweis mit Link in `find.tsx` und das Ersetzen
+des eigenen offenen Slots beim Buchen, mit doppelter Bestätigung.
+
+**Was ich geprüft oder korrigiert habe:** CS 1 fand nichts Blockierendes und schlug einen Test für den
+Wettlauf auf Postgres (`test_nfr3_concurrency.py`) und eine sichtbare Pause vor; danach
+`aria-disabled` statt `disabled`, damit der Fokus bleibt.
+
+## 2026-12-10: #84 Brevo-Mails mit eigenem HTML-Teil
+
+**Prompt (gekürzt):** > was hat es mit diesem extrem komischen link im kalendereintrag auf sich? können wir den
+nicht entfernen? / > Ja, prüfen / > Ja, umsetzen / > Eigener Branch
+
+**Was zurückkam:** Recherche: Brevo schreibt den Tracking-Link in den Textteil, und das Pixel lässt sich nur im
+Enterprise-Plan abschalten. Lösung: ein eigener HTML-Teil (`html_body()` in `app/services/email.py`), damit
+die Kalendernotiz den Textteil ohne Link zeigt.
+
+**Was ich geprüft oder korrigiert habe:**
+- Die eigene Code-Review fand, dass die Gmail-App Zeilenumbrüche ignoriert (jetzt `<br>`).
+- CS 1: Im Runbook stand bei NFR-5 «Tracking» falsch; Einrückung als `&nbsp;`.
+
+## 2026-12-10/11: #89 Session-Seite: «End session for both», PDF-Vorschau
+
+**Prompt (gekürzt):** > findest du end session ist da richtig platziert? könnten wir noch ein icon/farbe
+hinzufügen? lass bitte noch eine eingebaute pdf preview… / > merge den PR, wenn Thierry approved hat
+
+**Was zurückkam:** Der Knopf im Banner des Calls, rot mit `PhoneOff`; eine PDF-Vorschau mit pdf.js im Dialog.
+
+**Was ich geprüft oder korrigiert habe:** Die eigene Review fand, dass die Legacy-Ausgabe von pdf.js nötig
+ist. CS 1 fand den Speicher der Canvas in Safari und committete selbst einen zweiten IntersectionObserver.
+
+## 2026-12-10: #90 ESC verlässt Textfelder, Tab ergänzt den LinkedIn-Link
+
+**Prompt (gekürzt):** > …ESC macht genau gar nichts in unseren textfeldern. wenn man im linkedin textfeld ist
+und tab drückt, sollte es die URL bis https://www.linkedin.com/in/ vervollständigen
+
+**Was zurückkam:** Rückfragen (entschieden: Escape verlässt nur den Fokus, und zwar überall), dann die beiden
+Tastenkürzel.
+
+**Was ich geprüft oder korrigiert habe:** Die eigene Review fand, dass Escape in Comboboxen den Text verwarf.
+CS 1 approvte mit einem Punkt: Screenreader sollen hören, was Tab im LinkedIn-Feld tut.
+
+## 2026-12-17: #110 Footer: Plum-Band mit dem Alpstein-Kamm
+
+**Prompt (gekürzt):** > bitte schlage drei neue drafts für einen schöneren/besseren footer vor / > mir gefallen
+alle drei vorschläge nicht besonders gut… erstelle drei neue vorschläge / > …verwende den spruche "Practise
+together before it matters."… eröffne einen PR und assigne thierry
+
+**Was zurückkam:** Zwei Runden mit je drei Entwürfen, dann ein Plum-Band mit dem Bergkamm (`RIDGE`), die Farbe
+`--plum-deep` und `nextStep()` in `lib/nav.ts`, damit der Knopf im Footer zum nächsten Schritt führt.
+
+**Was ich geprüft oder korrigiert habe:** Drei Runden eigene Code- und Security-Review. CS 1 fand einen
+Konflikt mit `main` (keine CI), einen hellen Streifen auf dem Handy, Kontrast, Fokus und den Fehlerfall von
+`/me` (diese Änderung in `e434392` bewusst zurückgenommen); entschieden: Der Knopf verhält sich wie der
+im Hero.
+
+## 2026-12-17: #115 D-15, Sequenzdiagramm CV-Upload nachgeführt
+
+**Prompt (gekürzt):** > Ja, D-15 machen / > Ja, PR öffnen
+
+**Was zurückkam:** `docs/cv-upload-sequence.md` auf dem Stand des Codes: das Tagesbudget in Postgres
+(`rate_counts`), der Link zur Datenschutzerklärung, `clean()` mit dem LinkedIn-Link.
+
+**Was ich geprüft oder korrigiert habe:**
+- Jede Aussage gegen den Code; Mermaid mit dem Parser geprüft (ein `;` im Text brach das Diagramm zweimal).
+- CS 1 prüfte jede Aussage am Code und fand: Beschriftung ragt aus dem Rahmen, das Diagramm ist 43 % breiter,
+  das Threat Model gleich mitnehmen. Die Breite konnte ich nicht selbst messen; CS 1 mass sie mit der
+  Mermaid-CLI.
+
 ---
 
 ## 2026-12-18: Nachtrag, Fable 5.2 als Orchestrator
@@ -971,11 +1138,11 @@ das war unvollständig.
 **Was stimmt:** Seit dem 23.11.2026 plante Fable 5.2 (Effort hoch) die Arbeit und verteilte sie an
 Unter-Sessions mit Opus 5.5 (Effort mittel), die den Code schrieben und committeten. Reviewt hat in der Regel
 Fable 5.2, also ein anderes Modell als das, das den Code schrieb (später als Regel 9 in `AGENTS.md`
-festgehalten, #111); auch die frischen Agenten für die unabhängigen Reviews startete Fable. Das gilt ohne
-Ausnahme, auch für die Arbeit vom 17./18.12.: #110 und #115 sowie die Reviews von #107, #108, #109, #111, #112,
+festgehalten, #111); auch die frischen Agenten für die unabhängigen Reviews startete Fable. Für die Arbeit
+vom 17./18.12. gilt dasselbe: #110 und #115 sowie die Reviews von #107, #108, #109, #111, #112,
 #113, #114 und #116 plante und reviewte Fable 5.2; was dort an Code und Doku entstand, schrieb Opus 5.5.
-Seit dem 18.12. trägt jeder meiner Commits mit Agent den Trailer mit dem Modell (Regel 41 in `AGENTS.md`,
-gemeinsam mit CS 1 entschieden); die früheren Commits ausser den zehn vom 23. bis 25.11. tragen keinen.
+Seit Regel 41 in `AGENTS.md` (18.12., gemeinsam mit CS 1 entschieden) trägt jeder meiner Commits mit Agent
+den Trailer mit dem Modell; die früheren Commits ausser den zehn vom 23. bis 25.11. tragen keinen.
 
 **Gelernt:** Das Log muss auch das Werkzeug über dem Agent nennen, nicht nur das Modell in den Commits. Sonst
 widersprechen sich die Logs im Team.
