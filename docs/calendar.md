@@ -616,7 +616,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
 
 ## Abweichungen vom Wortlaut der FRs (für den Report)
 
-Vorschlag CS 1, von der Gruppe zu bestätigen:
+Vorschlag CS 1; seit 18.12.2026 in `docs/requirements.md` übernommen, dort gilt der Wortlaut (der eigene Feed
+steht jetzt als FR-44):
 
 > **FR-31:** The system shall let a student connect up to three external calendars (Microsoft 365/Outlook,
 > Apple/iCloud Calendar or Google Calendar) by the links of the published calendars after giving explicit

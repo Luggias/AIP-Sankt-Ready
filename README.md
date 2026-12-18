@@ -12,7 +12,7 @@ Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 | Frontend | Vite, React, TypeScript, Tailwind v4, shadcn/ui | `frontend/` |
 | Tests | pytest | `tests/` |
 | Deployment | Docker-Image, Azure Container Apps, GitHub Actions | `Dockerfile`, `infra/`, `.github/workflows/` |
-| Doku | Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs, Debt Ledger | `docs/` |
+| Doku | Anforderungen (`docs/requirements.md`), Plan, Architekturentscheide (ADR), Runbook, Reviews, KI-Logs, Debt Ledger | `docs/` |
 | Arbeit mit dem Agent | Hausregeln, wichtige Prompts | `AGENTS.md`, `PROMPTS.md` |
 
 ## Schnellstart

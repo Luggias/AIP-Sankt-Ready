@@ -3980,3 +3980,12 @@ stimmten:
   ohne `--production` in der Datenbank und wird im Nur-lesen-Modus blockiert. Dabei fiel ein weiterer Fehler auf:
   Nach ungespeicherten Eingaben kam das Modell nicht mehr von der Seite weg. Nicht geprüft: ein Lauf mit Qwen4
   selbst und einer gegen sanktready.ch.
+
+**`docs/requirements.md`** (Prompt: die FR-Tabelle aus dem SRD, das Proposal und zwei Fassungen des Reports, «Hilft dir
+irgendwas davon weiter?»). Der Report verweist auf diese Datei, es gab sie nicht. Der Agent hat die 39 FR des SRD
+mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer Spalte, was sich geändert hat.
+- **Dabei gefunden:** FR-12 im Report sagt 24 h, im Code sind es 36 h (`REMIND_AT_LEAST`). FR-32 sagte «read only the
+  busy times»; der Link von Google enthält aber auch Titel, die App speichert sie nur nicht. Für NFR-6
+  (Akzeptanztest) gibt es im Repo keinen Beleg, so steht es jetzt da.
+- **Annahme des Agents, von der Gruppe zu bestätigen:** FR-40 (neue Zeit oder Absage vorschlagen), FR-41 (früher
+  beenden) und FR-44 (eigener Feed). Die Nummern stammen aus dem Report, der sie nur grob nennt.
