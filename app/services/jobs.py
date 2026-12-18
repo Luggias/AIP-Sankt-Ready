@@ -82,8 +82,9 @@ def delete_expired(db: Session, now: datetime) -> dict[str, int]:
 def setup_deadlines(db: Session, now: datetime, mailer: EmailSender) -> dict[str, int]:
     """FR-12: sessions starting within 48 h whose setup both have not agreed to yet. BWL 2's
     setup_status decides: REMIND -> one mail to both (once), CANCEL -> the booking is cancelled
-    without points and both are told. Bookings made less than 24 h before the start have no
-    deadline (Session 2), nor sessions moved then (#57, ``moved_at``).
+    without points and both are told. Bookings made less than 36 h before the start have no
+    deadline: 24 h (Session 2) plus at least 12 h for the reminder (rules.REMIND_AT_LEAST, below);
+    nor sessions moved then (#57, ``moved_at``).
 
     Only a booking whose reminder went out is cancelled (review of PR #8): if the job did not run
     in the 24 hours before the deadline (an outage, or bookings older than the job), nobody was
