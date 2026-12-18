@@ -13,9 +13,9 @@ Abschnitt 5 auf dem Stand von #115, `domain/testing.py` in Abschnitt 2 und 2.1, 
 `app/db.py`.
 
 Alle Diagramme sind aus dem Code abgeleitet, nicht aus dem Plan. Jedes Element ist gegen den Code
-geprüft (Datei in Klammern) und, wo es eine gibt, gegen die FR. Die FRs selbst stehen im Bericht auf
-Overleaf; im Repo sind sie über `docs/test-plan.md` (Abdeckung nach FR) und die Kommentare im Code
-belegt. Das Sequenzdiagramm gibt es schon: `docs/cv-upload-sequence.md`.
+geprüft (Datei in Klammern) und, wo es eine gibt, gegen die FR. Die FRs selbst stehen in
+`docs/requirements.md`, belegt sind sie über `docs/test-plan.md` (Abdeckung nach FR) und die Kommentare
+im Code. Das Sequenzdiagramm gibt es schon: `docs/cv-upload-sequence.md`.
 
 | Diagramm | Format | Quelle | Export für Slides |
 |---|---|---|---|

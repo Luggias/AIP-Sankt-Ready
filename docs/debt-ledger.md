@@ -1,8 +1,8 @@
 # Debt Ledger
 
-Stand: 17.12.2026, `main` nach #108 (`9560944`); D-3 und D-14 nachgeführt am 18.12.2026 (#118). **Entwurf:** von Claude Code (Opus 5.5) zusammengestellt, aus dem
+Stand: 17.12.2026, `main` nach #108 (`9560944`); D-3 und D-14 nachgeführt am 18.12.2026 (#118). Von Claude Code (Opus 5.5) zusammengestellt, aus dem
 Clean-Clone-Test vom 14.12.2026, der Prüfung der Branch-Regel, den KI-Logs, den Reviews und dem Systemtest vom
-17.12.2026. CS 1 und CS 2 prüfen ihn.
+17.12.2026. Vor der Abgabe von CS 1 und CS 2 geprüft.
 
 D-1 bis D-9 stehen mit denselben Nummern im Report (Tabelle «Debt ledger»); D-10 bis D-16 stehen nur hier. Inzwischen abgetragen: D-3, D-11, D-12 und D-15.
 
