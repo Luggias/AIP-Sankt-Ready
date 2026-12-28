@@ -3,15 +3,14 @@ import { Link } from "react-router"
 
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
+import { CONTACT_EMAIL } from "@/lib/universities"
 
 /**
  * Imprint and privacy policy (feedback CS 1, 9.12.2026). Responsible: CS 1 and CS 2. Every fact
  * here comes from the runbook (NFR-5), the threat model and the ADRs: change them together.
  */
 
-// Forwarded by Forward Email to the inboxes of CS 1 and CS 2 (runbook, «Eigene Domain»).
-const CONTACT_EMAIL = "hello@sanktready.ch"
-const UPDATED = "10 December 2026"
+const UPDATED = "28 December 2026"
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -53,7 +52,8 @@ export function ImprintPage() {
     <LegalPage title="Imprint">
       <p>
         Sankt Ready (sanktready.ch) is a student project in the course “AI for Programming” at the
-        University of St. Gallen (HSG). It is not an official service of the University of St. Gallen.
+        University of St. Gallen (HSG). It is not an official service of the University of St. Gallen or
+        of any other university.
       </p>
       <Section title="Responsible for this website">
         <p>
@@ -115,20 +115,21 @@ export function PrivacyPage() {
       <Section title="2. What we process and why">
         <List>
           <li>
-            <strong className="font-medium">Account:</strong> your HSG e-mail address and your
+            <strong className="font-medium">Account:</strong> your university e-mail address and your
             password, which we store only as a hash. We need them to sign you in and to send you e-mails
             about your sessions. Until you click the link in the confirmation e-mail, your address,
             password hash and profile wait for up to 24 hours and are then deleted. Links to reset your
             password are valid for one hour, and your sign-ins are kept as long as they are valid.
           </li>
           <li>
-            <strong className="font-medium">Profile:</strong> name, programme, semester, tracks (with
-            your own text if you choose “Other”), languages, GPA, the firms of your internships, the
-            firms you are preparing for and, if you add it, your LinkedIn link. All signed-in students
-            see your profile when they search for a partner, <strong className="font-medium">including
+            <strong className="font-medium">Profile:</strong> name, programme (you can type your own),
+            level, semester, tracks (with your own text if you choose “Other”), languages, GPA, the firms of your internships, the
+            firms you are preparing for and, if you add it, your LinkedIn link. We work out
+            your university from your e-mail address and show its name. Everyone signed in, students and staff
+            of any of the universities that can join, sees your profile when they search for a partner, <strong className="font-medium">including
             your GPA and semester</strong>; your internships only as a count per tier, never the firms.
             Your partner sees the same until your session has ended, and afterwards your name,
-            programme, tracks, languages, the firms you are preparing for and your average ratings.
+            university, programme, level, tracks, languages, the firms you are preparing for and your average ratings.
           </li>
           <li>
             <strong className="font-medium">CV (optional):</strong> if you upload your CV, the PDF goes
@@ -143,7 +144,7 @@ export function PrivacyPage() {
             and receive. A rating cannot be changed once given. Others see only the averages for
             punctuality, engagement and preparation, from three ratings on, and how many ratings they
             come from; detailed feedback is visible only to the person it is about. Your partner gets
-            your HSG e-mail address, for example to invite you to a Microsoft Teams meeting.
+            your university e-mail address, for example to invite you to a Microsoft Teams meeting.
           </li>
           <li>
             <strong className="font-medium">Blacklist points:</strong> a late cancellation or a
@@ -190,7 +191,8 @@ export function PrivacyPage() {
             account, the app deletes the time too, but your address stays on Brevo's list until we
             take it off; write to {CONTACT_EMAIL} for that. Replies to
             noreply@sanktready.ch, such as “Accepted” or “Declined” from your calendar, go through
-            Forward Email (USA) to the app, which keeps only whether you declined an invitation.
+            Forward Email (USA) to the app, which keeps only whether you declined an invitation, so far
+            only for @student.unisg.ch addresses; replies from other addresses are dropped.
             E-mails to {CONTACT_EMAIL} go through Forward Email to our own inboxes.
           </li>
           <li>

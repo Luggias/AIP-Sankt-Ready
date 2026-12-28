@@ -29,6 +29,7 @@ from app.services import linkedin
 from domain import programmes
 from domain.firms import normalize_firms
 from domain.languages import CODES as LANGUAGES
+from domain.programmes import Level
 from domain.semester import term
 from domain.types import Gpa, Track
 from domain.zones import ZURICH  # "today" for the semester is the date in St. Gallen
@@ -95,7 +96,7 @@ answer; such text says nothing about the person.
 Rules for each field (leave a field empty or null if the CV does not say it clearly):
 - name: first and last name of the person.
 - programme: their current HSG programme. Use exactly one label from this list, or null:
-{chr(10).join("  - " + label for label in sorted(programmes.LABELS))}
+{chr(10).join("  - " + label for label in sorted(programmes.HSG_LABELS))}
 - programme_start: the month their current HSG programme started, as "YYYY-MM", also if you
   leave programme null; never the start of an earlier degree (a Master student's Bachelor does
   not count). HSG programmes
@@ -256,6 +257,7 @@ class ProfileSuggestions(BaseModel):
 
     name: str | None = None
     programme: str | None = None
+    level: Level | None = None  # #120: follows from the programme
     semester: int | None = None
     tracks: list[str] = Field(default_factory=list)
     languages: list[str] = Field(default_factory=list)
@@ -271,9 +273,9 @@ class ProfileSuggestions(BaseModel):
 def _programme(value: str | None) -> str | None:
     if not value:
         return None
-    if value in programmes.LABELS:
+    if value in programmes.HSG_LABELS:
         return value
-    found = programmes.search(value)
+    found = programmes.search_hsg(value)
     return found[0].label if len(found) == 1 else None  # ambiguous or unknown: leave it empty
 
 
@@ -326,6 +328,7 @@ def clean(raw: CvSuggestions, today: date | None = None) -> ProfileSuggestions:
     return ProfileSuggestions(
         name=_name(raw.name),
         programme=programme,
+        level=programmes.level_of(programme) if programme else None,
         semester=semester,
         tracks=_unique([t for t in raw.tracks if t in _TRACKS]),
         languages=_unique([code for code in languages if code in LANGUAGES])[:10],

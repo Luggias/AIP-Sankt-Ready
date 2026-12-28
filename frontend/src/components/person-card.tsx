@@ -3,7 +3,7 @@ import { Fragment, type PointerEvent, type ReactNode, useEffect, useRef, useStat
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { formatTiers } from "@/lib/firms"
 import { languageName } from "@/lib/languages"
-import { GPAS } from "@/lib/profile"
+import { GPAS, programmeLabel } from "@/lib/profile"
 import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
 import { type Person, type PersonCard, trackLabel } from "@/lib/slots"
 
@@ -107,8 +107,9 @@ function CardBody({ person }: { person: PersonCard }) {
       <div>
         <p className="font-medium">{person.name}</p>
         <p className="text-muted-foreground">
-          {person.programme}, semester {person.semester}
+          {programmeLabel(person)}, semester {person.semester}
         </p>
+        {person.university && <p className="text-muted-foreground">{person.university}</p>}
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
         <Row term="Tracks">{person.tracks.map((t) => trackLabel(t, person.other_track)).join(", ")}</Row>

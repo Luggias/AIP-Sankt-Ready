@@ -17,6 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { errorMessage } from "@/lib/auth"
 import { callHref, callPhase, useNow } from "@/lib/call"
 import { sourceName, useCalendar } from "@/lib/calendar"
+import { programmeLabel } from "@/lib/profile"
 import { atStart, firstName, label, type Session, useOverview } from "@/lib/slots"
 import { dateTile, formatDay, formatMoment, formatShortDate, formatTimeRange } from "@/lib/time"
 
@@ -195,7 +196,7 @@ function NextSession({ session }: { session: Session }) {
         <Avatar name={session.partner.name} />
         <p className="min-w-0 text-sm text-muted-foreground">
           {session.role === "booker" ? "With" : "Booked by"}{" "}
-          <PartnerName person={session.partner} />, {session.partner.programme}
+          <PartnerName person={session.partner} />, {programmeLabel(session.partner)}
         </p>
       </div>
       {/* FR-15: the partner's averages, as in the search (review of #74 by CS 1) */}

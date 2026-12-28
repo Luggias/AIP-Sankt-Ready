@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
-import { type Gpa, ME, type Me, type ProfileDraft } from "@/lib/auth"
+import { type Gpa, type Level, ME, type Me, type ProfileDraft } from "@/lib/auth"
 
 /* Rules and choices of the profile (FR-3), shared by the onboarding and the profile page. */
 
@@ -11,6 +11,23 @@ export const GPAS: { value: Gpa | "none"; label: string }[] = [
   { value: "<5.0", label: "Below 5.0" },
   { value: "none", label: "Prefer not to say" },
 ]
+
+// #120
+export const LEVELS: { value: Level; label: string }[] = [
+  { value: "bachelor", label: "Bachelor" },
+  { value: "master", label: "Master" },
+  { value: "phd", label: "PhD" },
+  { value: "other", label: "Other" },
+]
+
+/** #120: "Data Science (Master)" for a typed programme; those of the list name their level. */
+export function programmeLabel(p: { programme: string; level?: Level | null }): string {
+  const level = LEVELS.find((l) => l.value === p.level && l.value !== "other")?.label
+  if (!level || p.programme === "Assessment Year" || p.programme.toLowerCase().includes(level.toLowerCase())) {
+    return p.programme
+  }
+  return `${p.programme} (${level})`
+}
 
 export type ProfileErrors = Record<string, string>
 
@@ -44,7 +61,12 @@ export function validateAbout(p: ProfileDraft): ProfileErrors {
   const e: ProfileErrors = {}
   if (p.name.trim().split(/\s+/).length < 2) e.name = "Enter your full name: first and last name."
   else if (!isAName(p.name)) e.name = NOT_A_NAME
-  if (!p.programme) e.programme = "Choose your programme from the list."
+  // as the server counts: spaces collapsed, NFC, code points
+  const programme = p.programme.trim().split(/\s+/).join(" ").normalize("NFC")
+  if (!programme) e.programme = "Choose your programme or type it."
+  else if ([...programme].length > PROGRAMME_MAX) e.programme = `At most ${PROGRAMME_MAX} characters.`
+  else if (!isAProgramme(programme)) e.programme = NOT_A_PROGRAMME
+  if (!p.level) e.level = "Choose your level."
   if (p.semester === null || !Number.isInteger(p.semester) || p.semester < 1 || p.semester > 20) {
     e.semester = "Enter a semester from 1 to 20."
   }
@@ -62,6 +84,16 @@ export function isATrackName(typed: string): boolean {
   // no phone number or code on the card: at most 4 digits in the whole text, at least one letter
   if ((text.match(/[0-9]/g)?.length ?? 0) > 4 || !/\p{L}/u.test(text)) return false
   return text.normalize("NFKC") === text && isAName(text.replace(/[0-9&/]/g, "a"))
+}
+
+// #120, the rule of app/services/names.py is_a_programme: a track name, with "," and brackets.
+const PROGRAMME_MAX = 120
+const NOT_A_PROGRAMME =
+  "Use letters, spaces and ' - & / , ( ) for the programme, at most 4 digits, and no dots within a word (BSc, not B.Sc.)."
+
+export function isAProgramme(typed: string): boolean {
+  const text = typed.normalize("NFC")
+  return text.normalize("NFKC") === text && isATrackName(text.replace(/[(),]/g, ""))
 }
 
 export function validateGoals(p: ProfileDraft): ProfileErrors {

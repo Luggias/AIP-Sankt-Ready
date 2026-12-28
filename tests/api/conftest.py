@@ -93,6 +93,7 @@ def client(engine, outbox: Outbox) -> Iterator[TestClient]:
 PROFILE = {
     "name": "Anna Muster",
     "programme": "Master in Strategy and International Management (SIM)",
+    "level": "master",
     "semester": 3,
     "tracks": ["consulting"],
     "languages": ["de", "en"],

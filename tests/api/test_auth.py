@@ -13,15 +13,25 @@ from app.db import get_db, utcnow
 from app.services import jobs
 from tests.api.conftest import PASSWORD, PROFILE, Outbox, confirm, register, sign_up
 
-# --- FR-1: HSG addresses only ------------------------------------------------------------
+# --- FR-1: addresses of the universities on the list ------------------------------------
 
 
 @pytest.mark.parametrize(
     "email",
-    ["anna@gmail.com", "anna@unisg.ch", "anna@student.unisg.ch.evil.com", "@student.unisg.ch"],
+    [
+        "anna@gmail.com",
+        "anna@student.unisg.ch.evil.com",
+        "anna@student.example.com",
+        "anna@alumni.unisg.ch",
+        "@student.unisg.ch",
+        "anna muster@student.unisg.ch",
+        "anna@evil.com@student.unisg.ch",
+    ],
 )
-def test_fr1_registration_needs_an_hsg_student_address(client: TestClient, email: str):
-    assert register(client, email).status_code == 422
+def test_fr1_registration_needs_an_address_of_a_university(client: TestClient, email: str):
+    response = register(client, email)
+    assert response.status_code == 422
+    assert "your university" in response.text or "before the @" in response.text
 
 
 def test_fr1_address_is_case_insensitive_and_stored_lower_case(
@@ -103,10 +113,10 @@ def test_fr3_name_must_be_a_full_name(client: TestClient):
     assert "full name" in response.text
 
 
-def test_fr3_programme_must_come_from_the_hsg_list(client: TestClient):
-    response = register(client, profile=PROFILE | {"programme": "MA Something"})
+def test_fr3_a_typed_programme_must_not_be_a_link(client: TestClient):
+    response = register(client, profile=PROFILE | {"programme": "See evil.ch"})
     assert response.status_code == 422
-    assert "from the list" in response.text
+    assert "for the programme" in response.text
 
 
 def test_fr3b_tiers_come_from_the_internship_firms(client: TestClient, outbox: Outbox):

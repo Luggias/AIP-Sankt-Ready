@@ -64,7 +64,10 @@ def test_fr3b_tiers_follow_the_firms_on_the_server(anna: TestClient):
     "change",
     [
         {"name": "Anna"},  # FR-3: first and last name
-        {"programme": "Underwater Basket Weaving"},  # only from the list
+        {"programme": "See https://evil.ch"},  # typed since #120, but no link
+        {"programme": "x" * 121},
+        {"level": "professor"},
+        {"university": "ETH Zurich"},  # #120: from the address, never typed in
         {"semester": 0},
         {"semester": 21},
         {"tracks": []},

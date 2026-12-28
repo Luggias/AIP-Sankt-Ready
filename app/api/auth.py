@@ -27,7 +27,7 @@ from app.schemas import (
     RegisterIn,
     ResetConfirmIn,
     ResetRequestIn,
-    normalize_hsg_email,
+    normalize_university_email,
 )
 from app.services import accounts, rate_limit
 from app.services.email import (
@@ -45,6 +45,7 @@ from app.services.security import (
     new_token,
     verify_password,
 )
+from domain import programmes, universities
 from domain import semester as hsg
 from domain.zones import ZURICH
 
@@ -62,6 +63,12 @@ WRONG_CONFIRM_PASSWORD = "This is not the password you chose when you signed up.
 def _link(path: str, **params: str) -> str:
     base = get_settings().app_base_url.rstrip("/")
     return f"{base}{path}?{urlencode(params)}" if params else f"{base}{path}"
+
+
+def _account_of(db: Session, email: str) -> User | None:
+    """The account of an address, also under the other address of the same mailbox (#120, ETH):
+    one person, one account (uq_users_mailbox)."""
+    return db.scalar(select(User).where(User.email.in_(universities.same_mailbox(email))))
 
 
 TOO_MANY_MAILS = "Too many e-mails. Try again in an hour."
@@ -88,6 +95,7 @@ def _check_mail_limits(request: Request, email: str, *, reset: bool = False) -> 
 
     The request holds no connection here: require_login gave it back (auth._session_user), and
     blocked() can wait up to 5 s for the pool of the budgets (fourth review of PR #35 by CS 2)."""
+    email = universities.mailbox(email)  # both addresses of one ETH inbox count together (#120)
     ip = rate_limit.client_ip(request)
     own = rate_limit.mails_by_account_and_ip.blocked(f"{email}|{ip}")
     if own or rate_limit.mails_by_ip.blocked(ip):
@@ -103,6 +111,7 @@ def _check_mail_limits(request: Request, email: str, *, reset: bool = False) -> 
 
 
 def _count_for(request: Request, to: str) -> None:
+    to = universities.mailbox(to)  # as in _check_mail_limits
     ip = rate_limit.client_ip(request)
     rate_limit.mails_by_account_and_ip.hit(f"{to}|{ip}")
     rate_limit.mails_by_account.hit(to)
@@ -174,6 +183,7 @@ def me_out(user: User, profile: Profile | None) -> MeOut:
     return MeOut(
         id=user.id,
         email=user.email,
+        university=profile.university if profile else None,
         profile=ProfileOut.model_validate(profile) if profile else None,
         mail_blocked_at=user.mail_blocked_at,
     )
@@ -188,14 +198,15 @@ def register(body: RegisterIn, request: Request, db: DbSession, mailer: Mailer) 
     # argon2 for every address, so the time of the answer does not tell that one has an account
     # (second review of PR #35 by CS 2); before the query, so no connection waits for it (third)
     password_hash = hash_password(body.password)
-    if db.scalar(select(User.id).where(User.email == body.email)) is not None:
+    if _account_of(db, body.email) is not None:
         release(db)  # nothing held while the mail is counted and sent (db.release)
         mail = already_registered_mail(body.email, _link("/login"), _link("/forgot-password"))
         _send(request, mailer, mail, body.email)
         return Accepted()
 
     # A second registration before confirming replaces the first one (new link, new 24 h).
-    db.execute(delete(PendingRegistration).where(PendingRegistration.email == body.email))
+    same = universities.same_mailbox(body.email)
+    db.execute(delete(PendingRegistration).where(PendingRegistration.email.in_(same)))
     token, token_hash = new_token()
     db.add(
         PendingRegistration(
@@ -257,16 +268,26 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
         db.rollback()  # release the row lock
         raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_CONFIRM_PASSWORD)
-    if db.scalar(select(User.id).where(User.email == pending.email)) is not None:
+    university = universities.of_email(pending.email)
+    # no university: taken off the list within the 24 h of the link
+    if university is None or _account_of(db, pending.email) is not None:
         db.delete(pending)
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK)
 
     user = User(email=pending.email, password_hash=pending.password_hash)
     db.add(user)
-    db.flush()
-    data = ProfileOut.model_validate(pending.profile).model_dump(mode="json")
-    profile = Profile(student_id=user.id, **data)
+    try:
+        db.flush()
+    except IntegrityError:  # the other address of the same mailbox was confirmed in parallel
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, INVALID_LINK) from None
+    answers = pending.profile
+    if "level" not in answers:  # registered before #120: a programme of the HSG list
+        known = programmes.level_of(answers["programme"]) or programmes.Level.OTHER
+        answers = answers | {"level": known.value}
+    data = ProfileOut.model_validate(answers).model_dump(mode="json")
+    profile = Profile(student_id=user.id, university_key=university.key, **data)
     # The semester was entered at registration, up to 24 h ago: it counts from then, also when a
     # new HSG semester began in between (#18).
     profile.semester_term = hsg.term_of(pending.created_at.astimezone(ZURICH).date())
@@ -286,8 +307,9 @@ def confirm(body: ConfirmIn, response: Response, db: DbSession) -> MeOut:
 @router.post("/auth/login")
 @public
 def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> MeOut:
-    """FR-24: log in with HSG address and password."""
-    email = body.email.strip().lower()
+    """FR-24: log in with the address of the university and the password."""
+    # one key for both forms of an ETH address (universities.mailbox), so guesses count together
+    email = universities.mailbox(body.email)
     ip = rate_limit.client_ip(request)
     # Keyed by address and IP: a stranger guessing passwords locks only their own machine,
     # never the student (review of package B). See app/services/rate_limit.py.
@@ -301,7 +323,7 @@ def login(body: LoginIn, request: Request, response: Response, db: DbSession) ->
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in 15 minutes."
         )
 
-    user = db.scalar(select(User).where(User.email == email))
+    user = _account_of(db, email)
     # The check may wait for a turn (security.MAX_PARALLEL_HASHES): with 50 logins at once, each
     # holding its connection, the 15 of the pool were gone for every other request too.
     release(db)
@@ -339,12 +361,14 @@ def request_password_reset(
     in time: the request only reads and counts, the link is written and sent after the answer
     (_send_reset_link)."""
     try:
-        email = normalize_hsg_email(body.email)
+        email = normalize_university_email(body.email)
     except ValueError:
         return Accepted()
     if not _check_mail_limits(request, email, reset=True):
         return Accepted()
-    user_id = db.scalar(select(User.id).where(User.email == email))
+    user = _account_of(db, email)
+    # to the address of the account: at ETH it may be the other form of the one typed here
+    user_id, to = (user.id, user.email) if user else (None, email)
     release(db)  # nothing held while the mail is counted (db.release)
     # Counted for every address (review of PR #35 by CS 2): otherwise the budget, and the 3 per
     # hour of one address, ran out only for addresses with an account, and the answers told which
@@ -353,7 +377,7 @@ def request_password_reset(
     counted = rate_limit.try_hit_all(*OPEN_ACCOUNT_MAILS)
     _count_for(request, email)
     if user_id is not None:
-        later.add_task(_send_reset_link, db.get_bind(), mailer, user_id, email, counted)
+        later.add_task(_send_reset_link, db.get_bind(), mailer, user_id, to, counted)
     return Accepted()
 
 

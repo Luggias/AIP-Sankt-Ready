@@ -21,13 +21,13 @@ from pydantic import (
 from app.services import linkedin, names
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
-from domain import languages, programmes
+from domain import languages, programmes, universities
 from domain import semester as hsg
 from domain.firms import count_tiers, normalize_firm, normalize_firms
+from domain.programmes import Level
 from domain.ratings_blacklist import SUB_COMMENT_MAX, SUB_FEEDBACK
 from domain.types import DURATIONS, Format, Gpa, Reason, Track
 
-HSG_DOMAIN = "@student.unisg.ch"  # FR-1
 _LOCAL_PART = re.compile(r"^[a-z0-9._%+-]+$")
 
 Text120 = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -44,16 +44,25 @@ def _known_language(code: str) -> str:
 Language = Annotated[str, AfterValidator(_known_language)]  # ISO 639-1, e.g. "de"
 
 
-def normalize_hsg_email(value: str) -> str:
-    """FR-1: only @student.unisg.ch, in any capitalisation; stored in lower case (CHECK in DB)."""
+NOT_A_UNIVERSITY = "Use the e-mail address of your university. This one is not on our list."
+NOT_AN_ADDRESS = (
+    "Check the part before the @: only letters without accents, digits and . _ % + - are possible."
+)
+
+
+def normalize_university_email(value: str) -> str:
+    """FR-1 (#120): only addresses of the universities in domain/universities.py, in any
+    capitalisation; stored in lower case (CHECK in DB)."""
     email = value.strip().lower()
-    local, _, domain = email.rpartition("@")
-    if "@" + domain != HSG_DOMAIN or not local or not _LOCAL_PART.match(local):
-        raise ValueError(f"Use your HSG address ending in {HSG_DOMAIN}.")
+    local = email.rpartition("@")[0]
+    if universities.of_email(email) is None:
+        raise ValueError(NOT_A_UNIVERSITY)
+    if not _LOCAL_PART.fullmatch(local):
+        raise ValueError(NOT_AN_ADDRESS)
     return email
 
 
-HsgEmail = Annotated[str, Field(max_length=254)]
+UniversityEmail = Annotated[str, Field(max_length=254)]
 Password = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)]
 
 
@@ -68,6 +77,10 @@ NOT_A_TRACK_NAME = (
     "Use letters, spaces and ' - & / for the track, at most 4 digits; a dot only at the end of a"
     " word."
 )
+NOT_A_PROGRAMME = (  # #120, the rule of names.is_a_programme
+    "Use letters, spaces and ' - & / , ( ) for the programme, at most 4 digits, and no dots within"
+    " a word (BSc, not B.Sc.)."
+)
 
 
 class _ProfileFields(BaseModel):
@@ -78,7 +91,8 @@ class _ProfileFields(BaseModel):
     """
 
     name: Text120
-    programme: Text120  # one of domain.programmes.LABELS
+    programme: Text120  # a label of domain.programmes or typed (#120)
+    level: Level  # #120; follows from the programme if that is one of the labels
     semester: int = Field(ge=hsg.FIRST, le=hsg.LAST)
     tracks: list[Track] = Field(min_length=1)
     languages: list[Language] = Field(min_length=1, max_length=10)
@@ -114,6 +128,8 @@ class ProfileIn(_ProfileFields):
 
     model_config = ConfigDict(extra="forbid")
 
+    level: Level | None = None  # None only on the way in, see _level_of_a_known_programme
+
     @field_validator("name")
     @classmethod
     def _full_name(cls, value: str) -> str:
@@ -130,10 +146,23 @@ class ProfileIn(_ProfileFields):
 
     @field_validator("programme")
     @classmethod
-    def _known_programme(cls, value: str) -> str:
-        if value not in programmes.LABELS:
-            raise ValueError("Choose your programme from the list.")
-        return value
+    def _programme(cls, value: str) -> str:
+        text = unicodedata.normalize("NFC", " ".join(value.split()))
+        if len(text) > 120:  # after NFC, as for the name
+            raise ValueError("Use at most 120 characters for your programme.")
+        if not names.is_a_programme(text):
+            raise ValueError(NOT_A_PROGRAMME)
+        return text
+
+    @model_validator(mode="after")
+    def _level_of_a_known_programme(self) -> "ProfileIn":
+        """What the server knows, it does not take from the client: a Master is no Bachelor. So
+        the level is only needed for a typed programme, and a page opened before #120, which
+        sends none, still works (it only has programmes of the list)."""
+        self.level = programmes.level_of(self.programme) or self.level
+        if self.level is None:
+            raise ValueError("Choose your level.")
+        return self
 
     @field_validator("other_track")
     @classmethod
@@ -204,17 +233,24 @@ class ProgrammeOut(BaseModel):
     label: str
     abbreviation: str
     aliases: list[str]
+    level: Level
+    universities: list[str]  # short names, e.g. ["ETH", "UZH"]
+
+
+class UniversityOut(BaseModel):
+    name: str
+    domains: list[str]
 
 
 class RegisterIn(BaseModel):
-    email: HsgEmail
+    email: UniversityEmail
     password: Password
     profile: ProfileIn
 
     @field_validator("email")
     @classmethod
-    def _hsg_only(cls, value: str) -> str:
-        return normalize_hsg_email(value)
+    def _universities_only(cls, value: str) -> str:
+        return normalize_university_email(value)
 
 
 class ConfirmIn(BaseModel):
@@ -249,6 +285,8 @@ class ResetConfirmIn(BaseModel):
 class MeOut(BaseModel):
     id: int
     email: str
+    # #120: from the address, so not part of the profile the student edits
+    university: str | None = None
     profile: ProfileOut | None
     # Brevo drops our mails to the address since then (app/services/mail_blocks.py)
     mail_blocked_at: AwareDatetime | None = None
@@ -305,6 +343,8 @@ class PersonOut(BaseModel):
     id: int
     name: str
     programme: str
+    level: Level | None = None  # #120; None only for a deleted account
+    university: str = ""  # #120: its name, "" only for a deleted account
     tracks: list[str]
     languages: list[str]
     target_firms: list[str]  # what they are preparing for (optional, may be empty)

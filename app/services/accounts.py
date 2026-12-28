@@ -53,6 +53,7 @@ from app.models import (
     User,
 )
 from app.services import rules
+from domain import universities
 from domain.ratings_blacklist import RATING_WINDOW
 
 DELETED_NAME = "Deleted account"
@@ -61,10 +62,11 @@ DELETED_NAME = "Deleted account"
 def email_key(email: str) -> str:
     """An HMAC with the server's key, not a plain SHA-256: HSG addresses are easy to guess
     (firstname.lastname@student.unisg.ch), and a hash of each guess would find them. Without a
-    «+tag»: the HSG mail delivers first.last+x@ to first.last@ (security review of #52). A new
-    SECRET_KEY forgets the kept points (docs/runbook.md)."""
+    «+tag»: the HSG mail delivers first.last+x@ to first.last@ (security review of #52), and in one
+    form for the two addresses of ETH (#120, universities.mailbox). A new SECRET_KEY forgets the
+    kept points (docs/runbook.md)."""
     key = hmac.new(get_settings().secret_key.encode(), b"kept-points", hashlib.sha256).digest()
-    local, _, domain = email.strip().lower().partition("@")
+    local, _, domain = universities.mailbox(email).partition("@")
     canonical = f"{local.split('+', 1)[0]}@{domain}"
     return hmac.new(key, canonical.encode(), hashlib.sha256).hexdigest()
 

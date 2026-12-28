@@ -10,13 +10,15 @@ import { RidgeProgress } from "@/components/ridge-progress"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
+import { UniversityList } from "@/components/university-list"
 import { api } from "@/lib/api"
 import { errorMessage, MIN_PASSWORD, type ProfileDraft as Profile } from "@/lib/auth"
 import { countTiers, formatTiers, useFirms } from "@/lib/firms"
 import { languageName } from "@/lib/languages"
 import { loadDraft, saveDraft } from "@/lib/onboarding-draft"
-import { GPAS, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
+import { GPAS, programmeLabel, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
 import { trackLabel } from "@/lib/slots"
+import { universityOf, useUniversities } from "@/lib/universities"
 
 /*
  * FR-18 to FR-25: onboarding without an account; e-mail and password only in the last step.
@@ -27,11 +29,11 @@ import { trackLabel } from "@/lib/slots"
  */
 
 const STEPS = ["CV", "About you", "Interviews", "Background", "Check", "Account"]
-const HSG_DOMAIN = "@student.unisg.ch"
 
 const EMPTY: Profile = {
   name: "",
   programme: "",
+  level: null,
   semester: null, // FR-22: no preselection (review of PR #3 by CS 2)
   tracks: [],
   languages: [],
@@ -144,7 +146,7 @@ export function OnboardingPage() {
           <dl className="divide-y border-y">
             <Summary label="Full name" onEdit={() => setStep(1)}>{profile.name}</Summary>
             <Summary label="Programme" onEdit={() => setStep(1)}>
-              {profile.programme}, semester {profile.semester}
+              {programmeLabel(profile)}, semester {profile.semester}
             </Summary>
             <Summary label="Languages" onEdit={() => setStep(1)}>
               {profile.languages.map(languageName).join(", ")}
@@ -189,7 +191,7 @@ const INTROS: (string | undefined)[] = [
   "Search shows you students with the same goal.",
   "Optional, but it helps others pick a partner at their level.",
   "Change anything that is not right. We save your profile only after you confirm it.",
-  "Only HSG students can join. We send a link to confirm your address.",
+  "You join with the e-mail address of your university. We send a link to confirm it.",
 ]
 
 function validate(step: number, p: Profile): Record<string, string> {
@@ -294,7 +296,18 @@ function AccountStep({
     onSuccess: () => onSent(email.trim().toLowerCase()),
   })
 
-  const emailError = !email.trim().toLowerCase().endsWith(HSG_DOMAIN) ? `Use your HSG address ending in ${HSG_DOMAIN}.` : undefined
+  // Without the list (not loaded), the server alone decides.
+  const universities = useUniversities().data ?? []
+  const university = universityOf(email, universities)
+  const typed = /^[^@\s]+@[^@\s]+$/.test(email.trim())
+  const notListed = typed && universities.length > 0 && !university
+  const emailError = !typed
+    ? "Enter the e-mail address of your university."
+    : notListed
+      ? "This address is not from a university on our list."
+      : /[^a-z0-9._%+-]/i.test(email.trim().split("@")[0]) // as the server checks it (app/schemas.py)
+        ? "Check the part before the @: only letters without accents, digits and . _ % + - are possible."
+        : undefined
   const passwordError = password.length < MIN_PASSWORD ? `Use at least ${MIN_PASSWORD} characters.` : undefined
   const repeatError = repeat !== password ? "The passwords do not match." : undefined
 
@@ -308,14 +321,16 @@ function AccountStep({
   return (
     <form className="grid gap-6" onSubmit={submit} noValidate>
       <Field
-        label="HSG e-mail"
+        label="University e-mail"
         type="email"
         autoComplete="username"
-        placeholder={`firstname.lastname${HSG_DOMAIN}`}
+        placeholder="name@student.unisg.ch"
+        hint={university && `Others see your university: ${university.name}.`}
         value={email}
         error={touched ? emailError : undefined}
         onChange={(e) => setEmail(e.target.value)}
       />
+      <UniversityList universities={universities} open={touched && notListed} />
       <Field
         label="Password"
         type="password"

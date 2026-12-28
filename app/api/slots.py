@@ -60,6 +60,8 @@ def person(
         id=profile.student_id,
         name=profile.name,
         programme=profile.programme,
+        level=profile.level,
+        university=profile.university,
         tracks=profile.tracks,
         languages=profile.languages,
         target_firms=profile.target_firms,

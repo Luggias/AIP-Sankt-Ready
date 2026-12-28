@@ -36,7 +36,7 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout
       title="Reset your password"
-      intro="Enter your HSG address. We send you a link to choose a new password."
+      intro="Enter your university address. We send you a link to choose a new password."
     >
       <form
         className="grid gap-5"
@@ -46,7 +46,7 @@ export function ForgotPasswordPage() {
         }}
       >
         <Field
-          label="HSG e-mail"
+          label="University e-mail"
           type="email"
           autoComplete="username"
           value={email}

@@ -5,9 +5,9 @@
  * FR-25 (D-3): no step of the onboarding asks for time slots (confirm.test.tsx: the slots come
  * right after the account).
  */
-import { screen } from "@testing-library/react"
+import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 
 import { OnboardingPage } from "@/pages/onboarding"
 import { fakeApi } from "@/test/server"
@@ -17,6 +17,7 @@ import { renderPage } from "@/test/render"
 const SUGGESTED = {
   name: "Anna Muster",
   programme: "Master in Strategy and International Management (SIM)",
+  level: "master",
   semester: 3,
   tracks: ["consulting"],
   languages: ["de", "en"],
@@ -36,7 +37,7 @@ function atCheckStep() {
 }
 
 async function createAccount() {
-  await userEvent.type(screen.getByLabelText("HSG e-mail"), "anna.muster@student.unisg.ch")
+  await userEvent.type(screen.getByLabelText("University e-mail"), "anna.muster@student.unisg.ch")
   await userEvent.type(screen.getByLabelText("Password"), "correct horse battery")
   await userEvent.type(screen.getByLabelText("Repeat password"), "correct horse battery")
   await userEvent.click(screen.getByRole("button", { name: "Create account" }))
@@ -116,4 +117,138 @@ test("FR-21: a suggestion the student changes is sent as changed", async () => {
 
   expect(registrations(calls)).toHaveLength(1)
   expect(registrations(calls)[0].body).toMatchObject({ profile: { ...SUGGESTED, name: "Anna Beispiel" } })
+})
+
+/* #120: students of other universities */
+
+const PROGRAMMES = [
+  { label: "Master in Data Science", abbreviation: "", aliases: [], level: "master", universities: ["ETH", "UZH"] },
+  { label: "Bachelor in Computer Science", abbreviation: "", aliases: ["Informatik"], level: "bachelor", universities: ["ETH"] },
+  { label: "Joint Medical Master (JMM)", abbreviation: "JMM", aliases: ["Medicine"], level: "master", universities: ["HSG"] },
+  { label: "Master in Computer Science", abbreviation: "", aliases: ["Informatik"], level: "master", universities: ["ETH"] },
+]
+const UNIVERSITIES = [
+  { domains: ["unisg.ch", "student.unisg.ch"], name: "University of St. Gallen (HSG)" },
+  { domains: ["ethz.ch", "student.ethz.ch"], name: "ETH Zurich" },
+]
+
+/** Open the onboarding at `step`, with no programme and no level yet. */
+function at(step: number, profile: object = { ...SUGGESTED, programme: "", level: null }) {
+  sessionStorage.setItem("sankt-ready:onboarding", JSON.stringify({ step, profile }))
+  const calls = fakeApi({
+    "/firms": { body: [] },
+    "/programmes": { body: PROGRAMMES },
+    "/universities": { body: UNIVERSITIES },
+    "POST /auth/register": { status: 202, body: {} },
+  })
+  renderPage("/onboarding", "/onboarding", <OnboardingPage />)
+  return calls
+}
+const draft = () => JSON.parse(sessionStorage.getItem("sankt-ready:onboarding") ?? "{}").profile
+const next = () => userEvent.click(screen.getByRole("button", { name: "Continue" }))
+
+test("#120: a programme of the list shows who offers it and brings its level", async () => {
+  at(1)
+  await userEvent.type(await screen.findByLabelText("Programme"), "data sc")
+  const option = await screen.findByRole("option")
+  expect(within(option).getByText("ETH, UZH")).toBeInTheDocument()
+  await userEvent.click(option)
+  expect(screen.queryByRole("group", { name: "Level" })).not.toBeInTheDocument()
+  expect(draft()).toMatchObject({ programme: "Master in Data Science", level: "master" })
+})
+
+test("#120: any other programme can be typed, and then the level is asked for", async () => {
+  at(1)
+  await userEvent.type(await screen.findByLabelText("Programme"), "  Politics,  Philosophy{Enter}")
+  expect(screen.getByLabelText("Full name")).toBeInTheDocument() // the level is missing: still on this step
+  expect(screen.getByText("Choose your level.")).toBeInTheDocument()
+  await userEvent.click(screen.getByLabelText("PhD"))
+  expect(draft()).toMatchObject({ programme: "Politics, Philosophy", level: "phd" })
+  await next()
+  expect(screen.getByRole("heading", { name: "What you practise for" })).toBeInTheDocument()
+})
+
+test.each(["Medicine", "Informatik", "JMM", "Data Science"])("#120: %s stays as typed, with Tab and with Enter", async (typed) => {
+  at(1)
+  const field = await screen.findByLabelText("Programme")
+  await userEvent.type(field, typed)
+  await screen.findByRole("listbox") // there are suggestions, none of them picked
+  await userEvent.tab()
+  expect(draft()).toMatchObject({ programme: typed, level: null })
+  await userEvent.clear(field)
+  await userEvent.type(field, `${typed}{Enter}`)
+  expect(draft()).toMatchObject({ programme: typed, level: null })
+})
+
+test("#120: the arrow keys pick a suggestion, and a full label counts as picked", async () => {
+  at(1)
+  const field = await screen.findByLabelText("Programme")
+  await userEvent.type(field, "computer{ArrowDown}{ArrowDown}{Enter}")
+  expect(draft()).toMatchObject({ programme: "Master in Computer Science", level: "master" })
+  await userEvent.clear(field)
+  await userEvent.type(field, "computer{ArrowUp}{Enter}")
+  expect(draft()).toMatchObject({ programme: "Master in Computer Science" })
+  await userEvent.clear(field)
+  await userEvent.type(field, "bachelor in computer science")
+  await userEvent.tab()
+  expect(draft()).toMatchObject({ programme: "Bachelor in Computer Science", level: "bachelor" })
+})
+
+test("#120: the level of a suggestion does not stay for a typed programme, one's own choice does", async () => {
+  at(1, { ...SUGGESTED, programme: "Master in Data Science" })
+  const field = await screen.findByLabelText("Programme")
+  await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Level" })).not.toBeInTheDocument())
+  await userEvent.clear(field)
+  await userEvent.type(field, "Sociology")
+  await userEvent.tab()
+  expect(draft()).toMatchObject({ programme: "Sociology", level: null })
+  await userEvent.click(screen.getByLabelText("PhD"))
+  await userEvent.type(field, " and Law")
+  await userEvent.tab()
+  expect(draft()).toMatchObject({ programme: "Sociology and Law", level: "phd" })
+})
+
+test("#120: a draft from before the level is dropped, not kept half filled", async () => {
+  const { level: _, ...old } = SUGGESTED
+  at(4, old)
+  expect(await screen.findByRole("heading", { name: "Start with your CV" })).toBeInTheDocument()
+  expect(draft()).toMatchObject({ name: "", programme: "" })
+})
+
+test("#120: an umlaut before the @ gets its own message", async () => {
+  at(5, SUGGESTED)
+  await screen.findByText("Which universities can join?")
+  await userEvent.type(screen.getByLabelText("University e-mail"), "jürg@ethz.ch")
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }))
+  expect(screen.getByText(/before the @/)).toBeInTheDocument()
+})
+
+test("#120: a link is no programme", async () => {
+  at(1, { ...SUGGESTED, programme: "See evil.ch" })
+  await screen.findByLabelText("Programme")
+  await next()
+  expect(screen.getByText(/no dots within a word/)).toBeInTheDocument()
+})
+
+test("#120: an address of another domain shows who can join, and sends nothing", async () => {
+  const calls = at(5, SUGGESTED)
+  await screen.findByText("Which universities can join?")
+  const email = screen.getByLabelText("University e-mail")
+  for (const wrong of ["anna@gmail.com", "anna@myethz.ch", "anna@ethz.ch.evil.com", "anna@alumni.ethz.ch", "anna@vseth.ethz.ch"]) {
+    await userEvent.clear(email)
+    await userEvent.type(email, wrong)
+    await userEvent.click(screen.getByRole("button", { name: "Create account" }))
+    expect(screen.getByText("This address is not from a university on our list.")).toBeInTheDocument()
+  }
+  expect(screen.getByText("ETH Zurich").closest("details")).toHaveAttribute("open")
+  expect(registrations(calls)).toHaveLength(0)
+
+  await userEvent.clear(email)
+  await userEvent.type(email, "amuster@student.ethz.ch")
+  expect(screen.getByText("Others see your university: ETH Zurich.")).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText("Password"), "correct horse battery")
+  await userEvent.type(screen.getByLabelText("Repeat password"), "correct horse battery")
+  await userEvent.click(screen.getByRole("button", { name: "Create account" }))
+  await screen.findByText("Check your inbox")
+  expect(registrations(calls)[0].body).toMatchObject({ email: "amuster@student.ethz.ch" })
 })

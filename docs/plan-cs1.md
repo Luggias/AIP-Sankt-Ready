@@ -92,7 +92,7 @@ Commits mit FR-Nummer, z. B. `FR-24: login with HSG address`. Kleine Commits, da
 - [x] Review von PR #2 dokumentiert (`docs/reviews/2026-11-22-pr2-skeleton.md`), 4 wichtige Befunde und 3 eigene Punkte behoben, ADR-003
 
 ### B: Login und Onboarding-Abschluss · Branch `cs1/auth` (kritischer Pfad) · erledigt (PR offen)
-- [x] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal)
+- [x] FR-1: Registrierung nur mit `@student.unisg.ch` (Gross- und Kleinschreibung egal); seit #120 Adressen aller Universitäten der Liste
 - [x] FR-2, FR-23: Bestätigungslink, danach Account samt Profil anlegen; nach 24 h löschen (`app/services/jobs.py`, `POST /internal/tick`)
 - [x] FR-24: Passwort mit mindestens 10 Zeichen, Login, Logout, Passwort zurücksetzen
 - [x] NFR-1: Alle Routen sind standardmässig geschützt (globale Dependency), öffentlich nur, was mit `@public` markiert ist. Ein Test geht alle Router durch und erwartet bei jeder geschützten Route 401.
@@ -344,6 +344,13 @@ Offen (Stand 25.11.2026, nachgeführt 09.12.2026):
   Auf dem Laptop bleibt alles wie bisher. Solange ein Feld mit Tastatur den Fokus hat, ist die Leiste weg (Review CS 2
   zu #105: Chrome auf Android schob sie sonst über die Tastatur). Seit 17.12.2026 ohne Schatten (Branch
   `cs1/tab-bar-no-shadow`).
+- [ ] **App für alle Universitäten öffnen** (#120, CS 1, ab 28.12.2026), in drei PRs:
+  1. Branch `cs1/all-universities`: Registrierung mit den Adressen der Liste, Universität aus der Adresse, Stufe,
+     Studiengang als Freitext mit Vorschlägen von HSG, ETH und UZH, Migration, Texte, Datenschutzerklärung.
+  2. Suche: Filter nach Universität und Stufe, Text im Studiengang. Bis dahin filtert «Programmes» nur nach den
+     Vorschlägen, ein getippter Studiengang lässt sich nicht filtern.
+  3. CV-Upload und Antworten auf Einladungen für andere Universitäten. Bis dahin schlägt der CV nur Studiengänge der
+     HSG vor, und ein «Abgelehnt» von einer anderen Universität wertet die App nicht aus.
 - ~~**Merge-Reihenfolge auf `main`**~~ (Stand 25.11.2026; erledigt, alle gemergt, Stand 1.12.2026): erledigt #2, #3, #4 (über #9), #10, #6, #5. Danach, in dieser Reihenfolge:
   1. ~~#8 (Paket E mit Format pro Slot und FR-12)~~: gemergt (25.11.2026).
   2. #11 (BWL 2, `booking_rules`), **gemergt 29.11.2026**: von CS 1 freigegeben, aber vor Session 2 geschrieben. Nach #8 hat sie einen Konflikt in `domain/booking_rules.py` (Probe-Merge 25.11.2026) und braucht `Slot.format` und `Booking.booked_at` in den Tests sowie die Regel «keine Frist bei Buchungen weniger als 24 h vorher» in `setup_status`. Danach sollte sie die Ersatzlogik in `app/services/rules.py` ersetzen: `rules.setup_status` ruft seit dem Merge `booking_rules.setup_status` auf, die Ersatzlogik darunter läuft nicht mehr. Die Fristen kamen erst in #45 aus dem Modul statt aus einer Kopie (B4 im Protokoll). Eigen bleibt nur `REMIND_AT_LEAST` aus den Reviews von #14, im Tick (`jobs.py`) und auf der Seite des Setups (`api/setup.py`); Review von #45 durch CS 2.

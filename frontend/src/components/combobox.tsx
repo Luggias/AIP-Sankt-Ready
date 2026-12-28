@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 /*
  * Two search fields with a suggestion list, following the ARIA combobox pattern
  * (arrow keys move through the list, Enter picks, Escape closes):
- * - SearchSelect: pick exactly one option (programme).
+ * - SearchSelect: one value, picked from the list or, with allowFree, typed (programme, #120).
  * - TagInput: several values as pills inside the field (firms, languages). Values are
  *   separated by comma or Enter; text that is still typed is kept when the field loses focus.
  */
@@ -113,13 +113,14 @@ function Listbox({
   )
 }
 
-function useListKeys(count: number, onPick: (index: number) => void, onClose: () => void) {
-  const [active, setActive] = useState(0)
+/** `first`: the option marked before any arrow key, -1 for none; then Enter picks nothing. */
+function useListKeys(count: number, onPick: (index: number) => void, onClose: () => void, first = 0) {
+  const [active, setActive] = useState(first)
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (!count) return false
     if (event.key === "ArrowDown") setActive((a) => (a + 1) % count)
-    else if (event.key === "ArrowUp") setActive((a) => (a - 1 + count) % count)
-    else if (event.key === "Enter") onPick(Math.min(active, count - 1))
+    else if (event.key === "ArrowUp") setActive((a) => (a <= 0 ? count - 1 : a - 1))
+    else if (event.key === "Enter" && active >= 0) onPick(Math.min(active, count - 1))
     else if (event.key === "Escape") onClose()
     else return false
     event.preventDefault()
@@ -135,6 +136,7 @@ export function SearchSelect({
   options,
   value,
   onChange,
+  allowFree = false,
   placeholder,
 }: {
   label: ReactNode
@@ -143,6 +145,7 @@ export function SearchSelect({
   options: Option[]
   value: string
   onChange: (value: string) => void
+  allowFree?: boolean
   placeholder?: string
 }) {
   const id = useId()
@@ -155,7 +158,22 @@ export function SearchSelect({
     onChange(option.value)
     setQuery(null)
   }
-  const keys = useListKeys(results.length, (i) => pick(results[i]), () => setQuery(null))
+  /** Typed without picking: take the option it names, or with allowFree the text itself. Then only
+   *  a full label counts: "Medicine" or "BWL" name one suggestion, but may mean the programme of
+   *  another university (review of #120). */
+  function commit(text: string) {
+    if (allowFree) {
+      const typed = text.trim().replace(/\s+/g, " ")
+      onChange(options.find((o) => fold(o.label) === fold(typed))?.value ?? typed)
+    } else {
+      const match = text && (exact(options, text) ?? (results.length === 1 ? results[0] : undefined))
+      if (match) onChange(match.value)
+    }
+    setQuery(null)
+  }
+  // With allowFree nothing is marked at first, so Enter keeps what was typed.
+  const first = allowFree ? -1 : 0
+  const keys = useListKeys(results.length, (i) => pick(results[i]), () => setQuery(null), first)
 
   return (
     <FieldShell id={id} label={label} hint={hint} error={error}>
@@ -165,7 +183,7 @@ export function SearchSelect({
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-autocomplete="list"
-        aria-activedescendant={open ? `${id}-list-${keys.active}` : undefined}
+        aria-activedescendant={open && keys.active >= 0 ? `${id}-list-${keys.active}` : undefined}
         aria-invalid={error ? true : undefined}
         aria-describedby={[hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
         autoComplete="off"
@@ -173,7 +191,7 @@ export function SearchSelect({
         value={query ?? selected?.label ?? value}
         onChange={(e) => {
           setQuery(e.target.value)
-          keys.setActive(0)
+          keys.setActive(first)
         }}
         onKeyDown={(e) => {
           if (keys.onKeyDown(e)) return
@@ -182,14 +200,12 @@ export function SearchSelect({
           if (e.key === "Escape" && query !== null) {
             e.preventDefault()
             setQuery(null)
+          } else if (e.key === "Enter" && allowFree && query !== null) {
+            if (open) e.preventDefault() // closes the list; without one, the form is sent next
+            commit(query)
           }
         }}
-        onBlur={() => {
-          // Typed an exact name or abbreviation without picking: take it. Otherwise keep the old value.
-          const match = query && (exact(options, query) ?? (results.length === 1 ? results[0] : undefined))
-          if (match) onChange(match.value)
-          setQuery(null)
-        }}
+        onBlur={() => query !== null && commit(query)}
         className="h-11 w-full rounded-xl border border-input bg-background px-4 text-base outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm"
       />
       {open && <Listbox id={`${id}-list`} options={results} active={keys.active} onPick={pick} />}

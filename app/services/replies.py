@@ -20,7 +20,8 @@ student only if all of this holds, in this order:
 - the mail has a ``text/calendar`` part of its own (not in an attachment or a forwarded mail) with
   METHOD:REPLY, one VEVENT and one ATTENDEE, and its UID has the form of a booking of this app
   (``calendar.uid``);
-- the ATTENDEE is an HSG address (FR-1: every account has one), it declined, the From header is that
+- the ATTENDEE is an address of HSG students (replies from other universities are dropped until
+  their signatures are checked too, #120), it declined, the From header is that
   same address, and no header that says how to read the body comes twice;
 - the raw mail carries a valid DKIM signature of ``student.unisg.ch`` or of ``unisg.ch`` (HSG's
   Microsoft 365 signs as the domain of the address), which covers From, Content-Type, MIME-Version
@@ -63,11 +64,12 @@ from sqlalchemy.orm import Session
 
 from app.db import release
 from app.models import Booking, BookingStatus, Slot
-from app.schemas import HSG_DOMAIN
 from app.services import calendar, rate_limit, rules
 from app.services.email import EmailSender, entry_declined_mail
 
 log = logging.getLogger(__name__)
+
+HSG_DOMAIN = "@student.unisg.ch"  # the only one whose replies count so far (#120)
 
 # Bytes of one webhook call. Forward Email's JSON holds the mail more than once (raw, headers,
 # headerLines, text, html); a reply from Microsoft 365 is some 20 KB, most of it headers, so its

@@ -11,7 +11,7 @@ import { PartnerName } from "@/components/person-card"
 import { toast } from "@/components/toast"
 import { Button } from "@/components/ui/button"
 import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
-import { firmKey, firmOptions, useFirms, useProgrammes } from "@/lib/firms"
+import { firmKey, firmOptions, programmeOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGES, languageName } from "@/lib/languages"
 import {
   type Criteria,
@@ -23,6 +23,7 @@ import {
   useBook,
   useSearch,
 } from "@/lib/slots"
+import { programmeLabel } from "@/lib/profile"
 import { byDay, formatDay, formatMoment, formatShortDate, formatTimeRange } from "@/lib/time"
 import { PracticeHint } from "@/components/work-on"
 
@@ -258,11 +259,6 @@ function Filters({
     value: code,
     label: languageName(code),
   }))
-  const programmeOptions = (programmes.data ?? []).map((p) => ({
-    value: p.label,
-    label: p.label,
-    keywords: [p.abbreviation, ...p.aliases],
-  }))
 
   return (
     <section aria-label="Filters" className="grid content-start gap-7">
@@ -312,7 +308,7 @@ function Filters({
               label="Programmes"
               hint="Shows students in any of them. Separate with a comma or Enter."
               placeholder="Any programme, e.g. MBF"
-              options={programmeOptions}
+              options={programmeOptions(programmes.data)}
               allowFree={false}
               value={criteria.programmes}
               onChange={(chosen) => update({ programmes: chosen })}
@@ -562,7 +558,8 @@ function SlotRow({
             <Avatar name={person.name} />
             {/* wraps instead of truncating: overflow would cut off the name's focus ring (review of #101) */}
             <p className="min-w-0">
-              <PartnerName person={person} />, {person.programme}
+              <PartnerName person={person} />, {programmeLabel(person)}
+              {person.university && `, ${person.university}`}
             </p>
           </div>
         )}

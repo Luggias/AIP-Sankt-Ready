@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { errorMessage, type Profile, type ProfileDraft, useMe } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
-import { changedFields, GPAS, useSaveProfile, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
+import { changedFields, GPAS, LEVELS, useSaveProfile, validateAbout, validateBackground, validateGoals } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /**
@@ -47,6 +47,7 @@ function draftOf(p: Profile): ProfileDraft {
   return {
     name: p.name,
     programme: p.programme,
+    level: p.level,
     semester: p.semester,
     tracks: p.tracks,
     languages: p.languages,
@@ -254,6 +255,7 @@ function Section({
 const LABELS: Record<keyof ProfileDraft, string> = {
   name: "Full name",
   programme: "Programme",
+  level: "Level",
   semester: "Semester",
   tracks: "Tracks",
   languages: "Languages",
@@ -268,6 +270,7 @@ function show(key: keyof ProfileDraft, value: ProfileDraft[keyof ProfileDraft]):
   if (value === null || value === "" || (Array.isArray(value) && value.length === 0)) return "–"
   if (key === "languages") return (value as string[]).map(languageName).join(", ")
   if (key === "tracks") return (value as string[]).map((t) => TRACKS.find((o) => o.value === t)?.label ?? t).join(", ")
+  if (key === "level") return LEVELS.find((o) => o.value === value)?.label ?? String(value)
   if (key === "gpa") return GPAS.find((o) => o.value === value)?.label ?? String(value)
   return Array.isArray(value) ? value.join(", ") : String(value)
 }

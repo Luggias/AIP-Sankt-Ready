@@ -36,6 +36,7 @@ from app.main import create_app
 from app.services import busy, rate_limit, rules
 from app.services.email import get_email_sender
 from app.services.security import new_token
+from domain.programmes import Level
 from domain.types import Format
 
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
@@ -94,6 +95,8 @@ def scenario(engine, request) -> Iterator[Scenario]:
                     student_id=user.id,
                     name=f"Student {user.id}",
                     programme="Master in Banking and Finance (MBF)",
+                    level=Level.MASTER,
+                    university_key="unisg.ch",
                     semester=1,
                     tracks=["consulting"],
                     languages=["en"],

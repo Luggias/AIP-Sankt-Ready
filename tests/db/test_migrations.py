@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from domain import semester as hsg
+from domain.programmes import HSG_LABELS, level_of
 from domain.types import Track
 from domain.zones import ZURICH
 
@@ -609,6 +610,72 @@ def test_18_existing_profiles_count_their_semester_from_today(monkeypatch):
                 )
             ).all()
         assert "semester_term" not in columns
+
+
+@pytest.mark.skipif(not POSTGRES_URL, reason="needs TEST_DATABASE_URL (Postgres)")
+def test_120_existing_profiles_get_the_hsg_and_the_level_of_their_programme(monkeypatch):
+    """#120: before, everyone was at the HSG, with a programme of its list; nothing else changes.
+    Checked with every label of the list of that time, against domain/programmes.py."""
+    with own_schema(monkeypatch) as (config, in_schema):
+        command.upgrade(config, "e7d2a5c9f3b1")
+        labels = [*sorted(HSG_LABELS), "BWL"]
+        with in_schema.begin() as db:
+            for i, label in enumerate(labels):
+                db.execute(
+                    text(
+                        "WITH u AS (INSERT INTO users (email, password_hash) VALUES (:email, 'x') "
+                        "RETURNING id) INSERT INTO profiles (student_id, name, programme, "
+                        "semester, semester_term, tracks, languages, internships_tier1, "
+                        "internships_tier2, internships_tier3, internship_firms, target_firms) "
+                        "SELECT id, 'X', :label, 3, 4053, '[]', '[]', 0, 0, 0, '[]', '[]' FROM u"
+                    ),
+                    {"email": f"s{i}@student.unisg.ch", "label": label},
+                )
+        command.upgrade(config, "a4d9c6e1f7b3")
+        with in_schema.connect() as db:
+            rows = db.execute(text("SELECT programme, university, level, semester FROM profiles"))
+            found = {row.programme: (row.university, row.level, row.semester) for row in rows}
+        expected = {label: ("unisg.ch", level_of(label).value, 3) for label in HSG_LABELS}
+        assert found == expected | {"BWL": ("unisg.ch", "other", 3)}
+        with pytest.raises(IntegrityError), in_schema.begin() as db:
+            db.execute(text("UPDATE profiles SET level = 'professor'"))
+        # The version before still runs while the new one starts (runbook): it knows neither column.
+        with in_schema.begin() as db:
+            db.execute(
+                text(
+                    "WITH u AS (INSERT INTO users (email, password_hash) VALUES "
+                    "('old@student.unisg.ch', 'x') RETURNING id) INSERT INTO profiles (student_id, "
+                    "name, programme, semester, semester_term, tracks, languages, "
+                    "internships_tier1, internships_tier2, internships_tier3, internship_firms, "
+                    "target_firms) SELECT id, 'X', 'Old code', 3, 4053, '[]', '[]', 0, 0, 0, "
+                    "'[]', '[]' FROM u"
+                )
+            )
+            row = db.execute(
+                text("SELECT university, level FROM profiles WHERE programme = 'Old code'")
+            ).one()
+        assert tuple(row) == ("unisg.ch", "other")
+        # One account per ETH mailbox, also when two confirm at the same moment.
+        with pytest.raises(IntegrityError), in_schema.begin() as db:
+            db.execute(
+                text(
+                    "INSERT INTO users (email, password_hash) VALUES ('a@ethz.ch', 'x'), "
+                    "('a@student.ethz.ch', 'x')"
+                )
+            )
+
+        command.downgrade(config, "e7d2a5c9f3b1")
+        with in_schema.connect() as db:
+            kept = set(db.scalars(text("SELECT programme FROM profiles")))
+            columns = db.scalars(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = current_schema() AND table_name = 'profiles'"
+                )
+            ).all()
+        assert kept == {*labels, "Old code"}
+        assert not {"level", "university"} & set(columns)
+        command.upgrade(config, "head")
 
 
 @contextmanager

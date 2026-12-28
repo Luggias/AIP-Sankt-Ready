@@ -13,7 +13,7 @@ const LINK =
 /**
  * On every page except the call, so imprint and privacy policy are always one click away.
  * A plum band, rounded like the hero of the start page; at the bottom the Alpstein ridge of the
- * onboarding becomes the foot of the mountain that carries the name and the HSG note.
+ * onboarding becomes the foot of the mountain that carries the name and the note on the HSG.
  */
 export function SiteFooter() {
   const me = useMe()
@@ -101,7 +101,7 @@ export function SiteFooter() {
             </Link>
             <p>
               A student project in the course “AI for Programming” at the University of St. Gallen.
-              It is not an official HSG service.
+              It is not an official service of any university.
             </p>
             <p className="shrink-0">© 2026</p>
           </div>
