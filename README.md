@@ -107,8 +107,8 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 
 ## Tests gegen Postgres
 
-`uv run pytest` überspringt ohne `TEST_DATABASE_URL` die 49 Tests, die Postgres brauchen: NFR-3
-(Doppelbuchung), Migrationen und Schema. Die CI lässt sie immer laufen. Lokal laufen sie in einer eigenen,
+`uv run pytest` überspringt ohne `TEST_DATABASE_URL` die 56 Tests, die Postgres brauchen: NFR-3
+(Doppelbuchung), Nachrichten (#91), Migrationen und Schema. Die CI lässt sie immer laufen. Lokal laufen sie in einer eigenen,
 migrierten Datenbank (auf einer leeren schlagen sie fehl, und die Entwicklungsdaten bleiben so unberührt):
 
 ```bash

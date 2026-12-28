@@ -18,7 +18,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.services import linkedin, names
+from app.services import linkedin, names, partners
 from app.services.email import visible_text
 from app.services.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from domain import languages, programmes
@@ -877,3 +877,69 @@ class OverviewOut(BaseModel):
 
 
 BookingOut.model_rebuild()  # BookingOut.received refers to ReceivedRatingOut, defined later
+
+
+class PartnerMessageIn(BaseModel):
+    """#91: a message to a former partner, cleaned as it is stored (services/partners.py)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # a raw limit first, so cleaning never works on megabytes; "e" and its accent count as two here
+    text: Annotated[str, StringConstraints(max_length=10 * partners.MAX_LENGTH)]
+
+    @field_validator("text")
+    @classmethod
+    def _as_shown(cls, value: str) -> str:
+        text = partners.clean(value)
+        if not text:
+            raise ValueError(partners.EMPTY)
+        if len(text) > partners.MAX_LENGTH:
+            raise ValueError(partners.TOO_LONG)
+        return text
+
+
+class PartnerReadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    up_to: int = Field(ge=1, le=2**31 - 1)  # id of the newest message the page showed
+
+
+class PartnerMessageOut(BaseModel):
+    id: int
+    mine: bool
+    text: str
+    sent_at: datetime
+
+
+class PartnerOut(BaseModel):
+    """#91: one line of «Partners»."""
+
+    person: PersonOut
+    sessions: int
+    last_session: datetime
+    last_message: PartnerMessageOut | None
+    unread: int
+
+
+class PartnerSessionOut(BaseModel):
+    id: int
+    start: datetime
+    duration_minutes: int
+    format: Format
+    track: Track | None
+    files: int  # PDFs still there (#55: 7 days)
+
+
+class PartnerThreadOut(BaseModel):
+    """#91: the page of one partner."""
+
+    person: PersonOut
+    cannot_write: str | None  # why there is no field to write, else None
+    sessions: list[PartnerSessionOut]  # oldest first, all of them
+    messages: list[PartnerMessageOut]  # oldest first, one page
+    earlier: bool  # there are older messages
+    unread: int
+
+
+class UnreadOut(BaseModel):
+    unread: int

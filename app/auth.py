@@ -21,6 +21,7 @@ from app.models import AuthSession, User
 from app.services.security import hash_token, new_token
 
 SESSION_COOKIE = "sr_session"
+PLEASE_LOG_IN = "Please log in."
 
 
 def public(endpoint):
@@ -65,13 +66,13 @@ def require_login(request: Request, user: OptionalUser) -> None:
     if is_public(request.scope.get("endpoint")):
         return
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, PLEASE_LOG_IN)
 
 
 def current_user(user: OptionalUser) -> User:
     """For protected routes: the logged-in user (``require_login`` already ran)."""
     if user is None:  # only reachable if a protected route was wrongly marked @public
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, PLEASE_LOG_IN)
     return user
 
 

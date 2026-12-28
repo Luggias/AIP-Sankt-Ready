@@ -1,6 +1,6 @@
 # Requirements of Sankt Ready
 
-Status: 18.12.2026 · group work · in English, because the reports quote it
+Status: 18.12.2026, FR-45 added on 28.12.2026 · group work · in English, because the reports quote it
 
 This is the full list of requirements, in the wording of the app **as built**. It is based on the group's
 requirements document (SRD), which itself is not in this repository. Where the app differs from the SRD, the
@@ -8,8 +8,8 @@ column «Changed since the SRD» says what changed and where it was decided («�
 the code on 18.12.2026, with Claude Code.
 
 - **Which test checks which requirement:** `docs/test-plan.md`, section «Abdeckung nach FR/NFR».
-- **Count:** 45 functional requirements: FR-1 to FR-38 without FR-35, plus FR-3a and FR-3b (39), and six
-  extensions, FR-39 to FR-44. Eight non-functional requirements.
+- **Count:** 46 functional requirements: FR-1 to FR-38 without FR-35, plus FR-3a and FR-3b (39), and seven
+  extensions, FR-39 to FR-45 (FR-45 came after the submission of 18.12.2026). Eight non-functional requirements.
 - **Features** are the seven of the project proposal of 6 October 2026: (1) HSG-exclusive access, (2) personal
   profiles, (3) multi-track preparation, (4) partner matching, (5) booking tool, (6) guided session setup,
   (7) mutual ratings and feedback. «New» means added after the proposal.
@@ -99,7 +99,7 @@ the code on 18.12.2026, with Claude Code.
 ### Extensions
 
 Built after the SRD. In the code, the tests and the other documents they run under the issue or decision in the
-last column; the numbers FR-39 to FR-44 were given for the reports.
+last column; the numbers FR-39 to FR-44 were given for the reports, FR-45 continues them.
 
 | ID | Requirement | Feature | Source and tests |
 |---|---|---|---|
@@ -109,6 +109,7 @@ last column; the numbers FR-39 to FR-44 were given for the reports.
 | FR-42 | The system shall let each of the two students add up to three PDF files of at most 5 MB to a session until it is over, show them only to these two students, and delete them 7 days after the end. | New, 6 | #55; `tests/api/test_session_files.py` |
 | FR-43 | The system shall let a student delete their account after entering the password again. It shall cancel their future sessions as in FR-10 and delete the profile, the calendar data, their files, and the scores and texts of the ratings they received. Blacklist points that still count shall apply again if the same address registers again. | New, 2 | #52; `tests/api/test_delete_account.py` |
 | FR-44 | The system shall offer each student a private link to a calendar feed of their sessions, to which their calendar program can subscribe as an alternative to the invitations of FR-36. | New, 5 | `docs/calendar.md`; `tests/api/test_calendar_feed.py` |
+| FR-45 | The system shall list for each student the partners of their past sessions, with these sessions, and let the two exchange text messages of at most 1,000 characters, at most 100 per student and 24 hours (messages deleted with a recipient's account no longer count). A session counts if it was not cancelled, is over and nobody reported a no-show. A suspended student can read but not write. Deleting an account (FR-43) deletes the messages of both. | New, 4 | #91; `tests/api/test_partners.py` |
 
 Built as well, without a number of its own: a student who declines an invitation in their calendar gets an
 e-mail that the session still takes place, and can have the entry sent again; a reply never cancels a session

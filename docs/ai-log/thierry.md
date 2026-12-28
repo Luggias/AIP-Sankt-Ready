@@ -1,6 +1,7 @@
 # KI-Log: Thierry (CS 1)
 
-Vorlage: `_template.md`. Werkzeug in allen Einträgen bisher: Claude Code (Desktop-App), Modell Claude Opus 5.5.
+Vorlage: `_template.md`. Werkzeug in allen Einträgen bisher: Claude Code (Desktop-App), Modell Claude Opus 5.5
+(ab 28.12.2026 Claude Opus 5.6).
 
 ---
 
@@ -4027,3 +4028,30 @@ mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer
   auf die Review davor «rebuilt in Session 2» und «the mark confirmed is gone». Beides war übertrieben und ungeprüft
   übernommen: Session 2 liess die 48 h und 24 h, wie sie waren, und die Startseite sagt weiter «confirmed». Bei FR-13
   fehlte, was «engagement» heisst, obwohl das Formular es zeigt. Dazu bei NFR-5 die Kontaktadresse als dritte Ausnahme.
+
+## 2026-12-28: «Partners» mit Nachrichten (#91, Branch `cs1/partners`)
+
+**Prompt (gekürzt):** «wo kann ich anfangen zu implementieren, wenn ich diese beiden neuen issues so schnell wie möglich
+haben will?» (gemeint: #119 und #120), danach «Ja, #91 beginnen». #119 baut auf dem eigenen Chat (#94) auf und der auf #91.
+
+**Meine Entscheide:** Gesperrte Studierende lesen, schreiben aber nicht. Blockieren kommt erst mit #95; bis dahin steht die
+Lücke als akzeptiert im Threat Model.
+
+**Was zurückkam:** Tabelle `partner_messages` mit Migration, fünf Routen, zwei Seiten, ein Zähler in der Navigation. Tests
+zuerst, dazu Gegenproben.
+- **Annahme im Issue falsch:** #91 ging davon aus, dass CASCADE die Nachrichten mit dem Konto löscht. Die Zeile in `users`
+  bleibt seit #52 aber stehen. `accounts.erase` löscht sie jetzt ausdrücklich, in beide Richtungen.
+- **Beim Testen gefunden:** Ein halbes Emoji in irgendeinem Textfeld gab 500 statt 422, in der ganzen App, weil die
+  Fehlerantwort die Eingabe wiederholt. Behoben in `app/main.py`.
+- **Vier Tests des Agents waren zu schwach:** Vier Gegenproben blieben grün (fremde Nachrichten als gelesen markieren, eine
+  Seite genau voll, Sperre nur auf der empfangenden Person). Die Tests sind nachgeschärft, danach waren alle rot.
+- **Zwei unabhängige Reviews** (Claude Sonnet 5.6, je eine frische Instanz), elf Befunde. Prompt: «Alle beheben. Aber bei 1
+  die regel lassen». Behoben sind unter anderem: Wer in einem zweiten Tab schrieb, während das eigene Konto gelöscht
+  wurde, liess eine Nachricht zurück; löschten zwei Partner gleichzeitig, brach eine Löschung ab; aus einer Tabelle
+  kopierte Zeiten verloren den Abstand; beim Lesen älterer Nachrichten sprang die Ansicht, und die neue galt als gelesen.
+- **Eigener Fehler des Agents bei der Korrektur für halbe Emojis:** Die Fehlerantwort wurde bis dreimal so gross wie die
+  Eingabe. Sie wiederholt die Eingabe jetzt gar nicht mehr, auch kein Passwort.
+- **Punkt 1, meine Entscheidung gegen den Vorschlag:** Es zählt weiter jede Session wie im Issue, auch ohne vereinbartes
+  Setup oder wenn sie jemand gleich beendet. Von der Gruppe zu bestätigen, steht im Threat Model.
+- **Geprüft (vom Agent):** alle Tests, die Migration auf einem frischen Postgres hinauf, hinunter und wieder hinauf, und
+  im Browser mit zwei Testkonten, auch bei 375 px.

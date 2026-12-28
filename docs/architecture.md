@@ -57,7 +57,8 @@ SVGs liegen neben den Quellen und werden hier eingebunden.
   (`docs/calendar.md`).
 - «Am Videocall teilnehmen» ist eine Erweiterung von FR-11 (ADR-0006), in `docs/requirements.md` FR-39.
 - Nicht gezeigt, weil nach dem SRD dazugekommen: neue Zeit oder Absage im Einvernehmen vorschlagen (#54,
-  FR-40), früher beenden (#54, FR-41), Dateien zur Vorbereitung (#55, FR-42) und Konto löschen (#52, FR-43).
+  FR-40), früher beenden (#54, FR-41), Dateien zur Vorbereitung (#55, FR-42), Konto löschen (#52, FR-43)
+  und Nachrichten an frühere Partner (#91, FR-45).
   Sie sind gebaut und getestet (`docs/test-plan.md`).
 
 ---
@@ -75,8 +76,8 @@ importiert). **Rot = weicht von der strengen Schichtung ab.**
 | Komponente | Inhalt | Gedacht als Abhängigkeit nach unten |
 |---|---|---|
 | SPA | `frontend/` (React, Vite); vom Container als statische Dateien ausgeliefert, läuft im Browser | nur `/api/*` |
-| `app/api` | 17 Router-Module in `app/api/`, dazu `app/schemas.py` (Pydantic), `app/auth.py`, `app/main.py` | `app/services` |
-| `app/services` | 18 Module, u. a. `rules.py` (Fassade zu `domain/`), `jobs.py` (Tick), `email.py`, `cv.py`, `busy.py` | `app/repositories`, `domain/` |
+| `app/api` | 18 Router-Module in `app/api/`, dazu `app/schemas.py` (Pydantic), `app/auth.py`, `app/main.py` | `app/services` |
+| `app/services` | 19 Module, u. a. `rules.py` (Fassade zu `domain/`), `jobs.py` (Tick), `email.py`, `cv.py`, `busy.py` | `app/repositories`, `domain/` |
 | `app/repositories` | ein Modul `app/repositories.py` (der Plan sah ein Paket vor): Zeilen ↔ frozen dataclasses | `app/models`, `domain/types.py` |
 | `app/models` | SQLAlchemy-Tabellen in `app/models/`, `app/db.py` (Engine, Session) | Postgres |
 | `domain/` | reine Python-Module der BWL-Personen: `matching.py` (BWL 1), `booking_rules.py` (BWL 2), `ratings_blacklist.py` (BWL 3), dazu `firms.py`, `programmes.py`, `semester.py`, `zones.py`, `languages.py`, `testing.py` (Hilfen für Tests) | `domain/types.py`, andere Module in `domain/` (`matching.py` → `firms.py`, `testing.py` → `zones.py`) und die Standardbibliothek |
@@ -93,21 +94,22 @@ Kalender-Feeds (`app/services/busy.py` liest sie per HTTPS).
 ### 2.1 Die echten Abhängigkeiten
 
 Gezählt am 14.12.2026 mit einem AST-Durchlauf über alle Imports in `app/` und `domain/`, auch Imports
-in Funktionen; am 17.12.2026 auf `9560944` nachgezählt (Review CS 2 zu #112). `app/api` hat 17 Module
-mit Code und ein leeres `__init__.py`; «von 17» zählt nur diese, `app/schemas.py`, `app/auth.py` und
+in Funktionen; am 17.12.2026 auf `9560944` nachgezählt (Review CS 2 zu #112), am
+28.12.2026 mit #91 nachgeführt. `app/api` hat 18 Module
+mit Code und ein leeres `__init__.py`; «von 18» zählt nur diese, `app/schemas.py`, `app/auth.py` und
 `app/main.py` (in derselben Komponente) sind gesondert genannt.
 
 | Von → nach | Module | Bewertung |
 |---|---|---|
-| `app/api` → `app/services` | 14 von 17 | wie geplant |
-| `app/api` → `app/models` | **13 von 17** importieren die Tabellen (`app.models`): auth, blacklist, bookings, calendar, call, links, profile, ratings, search, session_changes, session_files, setup, slots. `app/db.py` aus derselben Komponente importieren alle 17: 15 die Datenbank-Session (`DbSession`) und `ReleasingRoute`, `cv.py` und `firms.py` nur `ReleasingRoute` | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
-| `app/api` → `app/repositories` | **5 von 17**: blacklist, bookings, ratings, search, session_changes | Abkürzung an `app/services` vorbei |
-| `app/api` → `domain/` (ohne `types.py`) | **8**: 7 von 17 und `app/schemas.py`. Funktionen rufen auf: `ratings.py` (`validate_rating`, `point_from_rating`, `performance_of`, `scores`), `blacklist.py` (`mutual_no_shows`, `status`), `firms.py` (`tier_of`), `auth.py` (`semester.term_of`), `app/schemas.py` (`firms.normalize_firm`, `normalize_firms`, `count_tiers`). Nur Konstanten, Listen und Typen holen `bookings.py` (`NO_SHOW_DELAY`), `links.py` (`zones.ZURICH`) und `search.py` (`matching.Criteria`); dazu `blacklist.py` (`LATE_CANCELLATION`, `RATING_WINDOW`), `firms.py` (`KNOWN_FIRMS`, `PROGRAMMES`), `auth.py` (`zones.ZURICH`) und `app/schemas.py` (Sprachen, Programme, Semester, Grenzen der Bewertung) | Abkürzung an `rules.py` vorbei |
-| `app/api` → `domain/types.py` | 6 von 17, dazu `app/schemas.py` | Vertrag, für alle Schichten gedacht |
+| `app/api` → `app/services` | 15 von 18 | wie geplant |
+| `app/api` → `app/models` | **14 von 18** importieren die Tabellen (`app.models`): auth, blacklist, bookings, calendar, call, links, partners, profile, ratings, search, session_changes, session_files, setup, slots. `app/db.py` aus derselben Komponente importieren alle 18: 16 die Datenbank-Session (`DbSession`) und `ReleasingRoute`, `cv.py` und `firms.py` nur `ReleasingRoute` | Abkürzung: Die Route baut ihre SQL-Abfrage selbst |
+| `app/api` → `app/repositories` | **5 von 18**: blacklist, bookings, ratings, search, session_changes | Abkürzung an `app/services` vorbei |
+| `app/api` → `domain/` (ohne `types.py`) | **8**: 7 von 18 und `app/schemas.py`. Funktionen rufen auf: `ratings.py` (`validate_rating`, `point_from_rating`, `performance_of`, `scores`), `blacklist.py` (`mutual_no_shows`, `status`), `firms.py` (`tier_of`), `auth.py` (`semester.term_of`), `app/schemas.py` (`firms.normalize_firm`, `normalize_firms`, `count_tiers`). Nur Konstanten, Listen und Typen holen `bookings.py` (`NO_SHOW_DELAY`), `links.py` (`zones.ZURICH`) und `search.py` (`matching.Criteria`); dazu `blacklist.py` (`LATE_CANCELLATION`, `RATING_WINDOW`), `firms.py` (`KNOWN_FIRMS`, `PROGRAMMES`), `auth.py` (`zones.ZURICH`) und `app/schemas.py` (Sprachen, Programme, Semester, Grenzen der Bewertung) | Abkürzung an `rules.py` vorbei |
+| `app/api` → `domain/types.py` | 6 von 18, dazu `app/schemas.py` | Vertrag, für alle Schichten gedacht |
 | `app/services` → `app/api` | **1**: `jobs.py` importiert `has_teams_meeting` aus `app/api/setup.py` | **nach oben** |
 | `app/services` → `app/schemas.py` | **2**: `calendar.py` (`looks_like_link`), `replies.py` (`HSG_DOMAIN`) | nach oben, nur eine Hilfsfunktion und eine Konstante |
 | `app/services` → `app/repositories` | 2: `rules.py`, `jobs.py` | wie geplant |
-| `app/services` → `app/models` | 9 | Services ohne eigenes Repository |
+| `app/services` → `app/models` | 10 | Services ohne eigenes Repository |
 | `app/services` → `domain/` (ohne `types.py`) | **7**: `rules.py` (die Regeln von BWL 1 bis 3), `cv.py` (normalisiert Firmen, Programme, Semester); nur Konstanten holen `accounts.py`, `session_files.py` (`RATING_WINDOW`), `email.py` (`zones.ZURICH`), `practice_tips.py` (`SUB_FEEDBACK`); `jobs.py` holt das Enum `SetupStatus` | wie geplant |
 | `app/services` → `domain/types.py` | 5 | Vertrag |
 | `app/repositories` → `app/models`, `domain/types.py` | 1 | wie geplant |
@@ -443,6 +445,10 @@ vorschlägt), ebenso `SessionFile` (`uploader_id`), `Booking` (`cancelled_by`, `
 `KeptPoints` (`successor_id`, das neueste Konto derselben Adresse, SET NULL).
 Sie fehlen im Bild, damit es lesbar bleibt.
 
+`PartnerMessage` (`partner_messages`, #91, 28.12.2026) ist in den Bildern noch nicht gezeichnet: Text, `created_at`,
+`read_at` und zwei Fremdschlüssel auf `users` (`sender_id`, `recipient_id`, CASCADE). Sie hängt nicht an einer
+Buchung; ob die zwei sich schreiben dürfen, prüft `app/services/partners.py` bei jeder Anfrage an ihren Sessions.
+
 **Konto, Kalender, Betrieb**
 
 ```mermaid
@@ -543,8 +549,8 @@ einer Review; «Vorschlag» heisst: noch nicht von der Gruppe entschieden.
 | A6 | `ratings`, `points`: «nur das Schema» | `ratings` mit vier Scores (`performance` mit einer Dezimale, #58), Feedback, Feedbackbogen (`track`, `sub_feedback`, #36), unique pro Buchung und Rater (FR-14); `points` wie geplant | **Design** (beschlossen) | FR-13 als Feedbackbogen (#36, #53) |
 | A7 | (kein Eintrag) | `points` hat keinen Unique-Constraint auf (Person, Grund, Buchung), den `ratings_blacklist.py` empfiehlt | **Vorschlag: Code** ergänzen, nach der Abgabe | Heute verhindern andere Regeln Duplikate: Eine Buchung wird nur einmal abgesagt (gesperrte Zeile, Status), ein No-Show-Punkt entsteht nur mit einem Rating (unique pro Rater und Buchung). Ein Constraint wäre die zweite Sicherung |
 | A8 | Kalender-Tabellen «erst nach Session 2» | `calendar_settings`, `calendar_sources` (bis 3, #50), `busy_times`, `availability_windows` | **Design** ergänzen (beschlossen) | FR-31 bis FR-34, FR-36 bis FR-38; nur der Feed, kein Login bei Microsoft oder Google (`docs/calendar.md`) |
-| A9 | (nicht im Entwurf) | `kept_points` (#52), `suspension_notices` (FR-27), `pending_notices` und `rate_counts` (Review PR #35), `call_joins` (A12), `session_files` (#55), `link_visits` | **Design** ergänzen (beschlossen) | je ein Issue oder eine Review; `rate_counts`, weil Zähler im Speicher bei Scale-to-zero verloren gehen |
-| A10 | Abschnitt 2: `app/repositories/` als Paket; Schichten API → Services → Repositories (nur über die Struktur) | ein Modul `app/repositories.py`; 13 von 17 Router-Modulen nutzen `app/models` direkt, 5 `app/repositories` (Abschnitt 2.1) | **Design** beschreiben, wie es ist (Vorschlag) | Umbauen vor der Abgabe wäre riskant und bringt keine Funktion; die Abweichung ist hier dokumentiert |
+| A9 | (nicht im Entwurf) | `kept_points` (#52), `suspension_notices` (FR-27), `pending_notices` und `rate_counts` (Review PR #35), `call_joins` (A12), `session_files` (#55), `link_visits`, `partner_messages` (#91) | **Design** ergänzen (beschlossen) | je ein Issue oder eine Review; `rate_counts`, weil Zähler im Speicher bei Scale-to-zero verloren gehen |
+| A10 | Abschnitt 2: `app/repositories/` als Paket; Schichten API → Services → Repositories (nur über die Struktur) | ein Modul `app/repositories.py`; 14 von 18 Router-Modulen nutzen `app/models` direkt, 5 `app/repositories` (Abschnitt 2.1) | **Design** beschreiben, wie es ist (Vorschlag) | Umbauen vor der Abgabe wäre riskant und bringt keine Funktion; die Abweichung ist hier dokumentiert |
 | A11 | Abschnitt 2: Services liegen unter der API (nur über die Struktur) | `app/services/jobs.py` importiert `has_teams_meeting` aus `app/api/setup.py` | **Vorschlag: Code** (klein, Abschnitt 7) | Eine reine Funktion am falschen Ort; Verschieben ändert kein Verhalten |
 | A12 | «`domain/types.py` gilt so, wie im Aufteilungsentwurf beschlossen» | seither geändert: `Profile` ohne Formate, `Slot.format`, `Slot.track`, `Slot.languages`, `Booking.booked_at`, `Booking.moved_at`, `Rating.performance` als float, `DURATIONS` | **Design** (beschlossen) | jede Änderung nur mit der Gruppe (Kopf von `types.py`): Session 2 und PR #8 (`booked_at` für die FR-12-Frist), #49, #57, #58; 120 Minuten für Case und Technical seit 10.12.2026 |
 

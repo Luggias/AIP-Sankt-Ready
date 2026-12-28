@@ -14,6 +14,8 @@ import { BlacklistPage } from "@/pages/blacklist"
 import { CalendarPage } from "@/pages/calendar"
 import { FindPage } from "@/pages/find"
 import { OverviewPage } from "@/pages/overview"
+import { PartnerPage } from "@/pages/partner"
+import { PartnersPage } from "@/pages/partners"
 import { ProfilePage } from "@/pages/profile"
 import { RatePage } from "@/pages/rate"
 import { RatingsPage } from "@/pages/ratings"
@@ -44,6 +46,8 @@ const router = createBrowserRouter([
   { path: "/overview", element: <RequireAuth><OverviewPage /></RequireAuth> },
   { path: "/find", element: <RequireAuth><FindPage /></RequireAuth> },
   { path: "/sessions/:id", element: <RequireAuth><SessionPage /></RequireAuth> },
+  { path: "/partners", element: <RequireAuth><PartnersPage /></RequireAuth> },
+  { path: "/partners/:id", element: <RequireAuth><PartnerPage /></RequireAuth> },
   { path: "/calendar", element: <RequireAuth><CalendarPage /></RequireAuth> },
   { path: "/sessions/:id/rate", element: <RequireAuth><RatePage /></RequireAuth> },
   { path: "/ratings", element: <RequireAuth><RatingsPage /></RequireAuth> },

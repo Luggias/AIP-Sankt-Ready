@@ -11,7 +11,7 @@ import { SiteHeader } from "@/components/site-header"
 
 // Forwarded by Forward Email to the inboxes of CS 1 and CS 2 (runbook, «Eigene Domain»).
 const CONTACT_EMAIL = "hello@sanktready.ch"
-const UPDATED = "10 December 2026"
+const UPDATED = "28 December 2026"
 
 function LegalPage({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -165,6 +165,12 @@ export function PrivacyPage() {
             a session. Only you and your partner can download them.
           </li>
           <li>
+            <strong className="font-medium">Messages (optional):</strong> after a session you and your
+            partner can write to each other under “Partners”. We store the text, when it was sent and when
+            it was read; your partner sees the text and the time, but not whether you read theirs. The app
+            shows messages only to the two of you, and we send no e-mails about them.
+          </li>
+          <li>
             <strong className="font-medium">Video call (optional):</strong> the call in the app uses
             the Zoom Video SDK. Audio, video, screen sharing and chat go through Zoom servers in Germany
             and the Netherlands and are not recorded. Zoom Communications (USA) also receives
@@ -261,6 +267,11 @@ export function PrivacyPage() {
           <li>
             Files for a session: until 7 days after the session; at once if it is cancelled.
           </li>
+          <li>
+            Messages between partners: until one of the two deletes their account; then all messages between
+            them are deleted, for both. If a no-show report leaves the two without a past session, the app no longer
+            shows the messages, but they stay stored until then.
+          </li>
           <li>Busy times of your calendars: only the next four weeks, read again every 10 minutes.</li>
           <li>
             Server logs: 30 days. Brevo keeps its log of sent e-mails for one month; Forward Email keeps
@@ -269,7 +280,7 @@ export function PrivacyPage() {
           <li>
             When you delete your account (on your profile page), your coming sessions are cancelled;
             less than 24 hours before a session this gives a blacklist point as usual. Your profile,
-            free slots, calendars and files are deleted. Of the ratings you received, the scores and the
+            free slots, calendars, files and all messages you sent or received are deleted. Of the ratings you received, the scores and the
             feedback are deleted; that a rating was given, and a no-show report, stay. Past sessions and
             the ratings you gave stay for your partners, shown as “Deleted account”. A keyed hash of your
             address stays while your points count, and until 7 days after your last session, when a

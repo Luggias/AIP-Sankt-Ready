@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { LOGOUT_FROM_MENU, type Me, useMe } from "@/lib/auth"
 import { NAV } from "@/lib/nav"
+import { useUnread } from "@/lib/partners"
 import { cn } from "@/lib/utils"
 
 export function SiteHeader() {
@@ -45,6 +46,7 @@ export function SiteHeader() {
                 }
               >
                 {item.label}
+                {item.to === "/partners" && <Unread className="ml-1.5" />}
               </NavLink>
             ))}
           </nav>
@@ -84,7 +86,7 @@ function TabBar() {
               to={to}
               className={({ isActive }) =>
                 cn(
-                  "flex flex-col items-center gap-0.5 rounded-full px-2 py-1.5 text-[0.6875rem] leading-tight whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  "relative flex flex-col items-center gap-0.5 rounded-full px-2 py-1.5 text-[0.6875rem] leading-tight whitespace-nowrap transition-colors focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
                   // the current page in the colours of the account button; the others in full ink, so they
                   // stay readable (about 4.7:1) where the bar floats over the plum footer (review CS 1 on #110)
                   isActive ? "bg-accent/85 font-medium text-accent-foreground" : "text-foreground active:bg-white/60",
@@ -93,11 +95,29 @@ function TabBar() {
             >
               <Icon aria-hidden className="size-5" />
               {label}
+              {to === "/partners" && <Unread className="absolute top-0.5 left-1/2 ml-1" />}
             </NavLink>
           </li>
         ))}
       </ul>
     </nav>
+  )
+}
+
+/** #91: how many messages of partners are unread; nothing without any. */
+function Unread({ className }: { className?: string }) {
+  const n = useUnread().data?.unread ?? 0
+  if (!n) return null
+  return (
+    <span
+      className={cn(
+        "inline-grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[0.625rem] leading-none font-semibold text-primary-foreground tabular-nums",
+        className,
+      )}
+    >
+      <span aria-hidden>{n > 99 ? "99+" : n}</span>
+      <span className="sr-only"> ({n} unread)</span>
+    </span>
   )
 }
 
@@ -151,7 +171,7 @@ function AccountMenu({ me }: { me: Me }) {
           <UserRound />
           Profile
         </DropdownMenuItem>
-        {/* #53, decision Lukas 8.12.2026: the ratings under the profile, so the main links stay three */}
+        {/* #53, decision Lukas 8.12.2026: the ratings under the profile, so the main links stay few (four since #91) */}
         <DropdownMenuItem onSelect={() => go("/ratings")}>
           <Star />
           Ratings
@@ -161,7 +181,7 @@ function AccountMenu({ me }: { me: Me }) {
           <CalendarDays />
           Calendar
         </DropdownMenuItem>
-        {/* FR-27: one's points; in the menu, so the main links stay short on phones. */}
+        {/* FR-27: one's points; in the menu, so the four main links fit on phones. */}
         <DropdownMenuItem onSelect={() => go("/blacklist")}>
           <ShieldAlert />
           Blacklist
