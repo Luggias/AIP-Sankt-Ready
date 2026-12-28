@@ -89,7 +89,8 @@ der Hinweis bei Konflikten (FR-34) stehen auf «Publish slots» (`/slots`, #49, 
     1. ein eigener `text/calendar`-Teil der Mail (nicht in einem Anhang und nicht in einer weitergeleiteten
        Mail, `message/*`) mit `METHOD:REPLY`, einem Termin und genau einem `ATTENDEE`, die UID in der Form
        einer Buchung dieser App;
-    2. `ATTENDEE` eine HSG-Adresse (FR-1: jedes Konto hat eine), «Abgelehnt», `From` dieselbe Adresse;
+    2. `ATTENDEE` eine Adresse auf `@student.unisg.ch`, «Abgelehnt», `From` dieselbe Adresse; Antworten von anderen
+       Universitäten (Konten seit #120) verwirft die App, bis sie auch deren Signaturen prüft;
     3. eine gültige **DKIM-Signatur** von `student.unisg.ch` oder `unisg.ch` (Microsoft 365 der HSG signiert
        mit der Domain der Adresse, Schlüssel `selector1`/`selector2`, 1024 Bit) über `From`, `Content-Type`,
        `MIME-Version` und den ganzen Text (kein `l=`). Microsoft 365 der HSG signiert

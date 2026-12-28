@@ -56,7 +56,7 @@ POINTS = {Reason.LATE_CANCELLATION: 1, Reason.NO_SHOW: 2}  # FR-10, FR-26
 @dataclass(frozen=True)
 class Profile:  # FR-3
     student_id: int
-    programme: str  # HSG programme, bachelor or master (was "major", renamed after review)
+    programme: str  # of the list or typed (#120) (was "major", renamed after review)
     semester: int
     tracks: frozenset[Track]
     # No formats: the format belongs to each slot (Session 2, 24.11.2026).

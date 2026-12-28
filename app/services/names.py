@@ -92,3 +92,18 @@ def is_a_track_name(text: str) -> bool:
     if digits > MAX_TRACK_DIGITS or not any(c.isalpha() for c in text):
         return False
     return is_a_name("".join("a" if c in _TRACK_SIGNS else c for c in text))
+
+
+# A programme the student types (#120), e.g. "MSc Finance, Minor in Law" or "Economics (MEcon)":
+# the rule of the track above, with "," and brackets as well, so every label of
+# domain/programmes.py keeps to it. Still no ":" and no dot within a word: no link, no address.
+_PROGRAMME_SIGNS = set("(),")
+
+
+def is_a_programme(text: str) -> bool:
+    """True if ``text`` (in NFC, spaces collapsed) keeps to the rule of a track name, with ","
+    and brackets allowed as well."""
+    if unicodedata.normalize("NFKC", text) != text:  # before the signs are taken out below
+        return False
+    # taken out, not made a space: "evil(.)ch" is refused like "evil.ch"
+    return is_a_track_name("".join(c for c in text if c not in _PROGRAMME_SIGNS))

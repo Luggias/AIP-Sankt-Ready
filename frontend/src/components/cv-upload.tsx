@@ -25,6 +25,7 @@ interface CvOut {
   suggestions: {
     name: string | null
     programme: string | null
+    level: ProfileDraft["level"] // #120: comes with the programme
     semester: number | null
     tracks: ProfileDraft["tracks"]
     languages: string[]
@@ -40,6 +41,7 @@ function filled(s: CvOut["suggestions"]): CvSuggestions {
   const out: CvSuggestions = {}
   if (s.name) out.name = s.name
   if (s.programme) out.programme = s.programme
+  if (s.level) out.level = s.level
   if (s.semester) out.semester = s.semester
   if (s.tracks.length) out.tracks = s.tracks
   if (s.languages.length) out.languages = s.languages

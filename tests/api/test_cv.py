@@ -16,9 +16,11 @@ from app.services.cv import (
     CvSuggestions,
     CvTooLong,
     CvUnavailable,
+    clean,
     get_cv_extractor,
     semester_from_start,
 )
+from domain.programmes import Level
 from domain.zones import ZURICH
 
 START = f"{datetime.now(ZURICH).year - 4}-09"  # four years ago in September
@@ -81,6 +83,7 @@ def test_fr20_valid_values_come_back_as_suggestions(client, use_extractor):
     s = body["suggestions"]
     assert s["name"] == "Anna Muster"
     assert s["programme"] == "Master in Banking and Finance (MBF)"
+    assert s["level"] == "master"  # #120
     assert s["semester"] == 3
     assert s["tracks"] == ["investment_banking", "consulting"]
     assert s["languages"] == ["de", "en", "pt"]
@@ -136,6 +139,7 @@ def test_fr22_no_values_means_empty_suggestions(client, use_extractor):
     assert body["suggestions"] == {
         "name": None,
         "programme": None,
+        "level": None,  # #120
         "semester": None,
         "tracks": [],
         "languages": [],
@@ -335,3 +339,10 @@ def test_35_the_budget_of_the_cv_is_counted_outside_the_event_loop(
     use_extractor(FakeExtractor(GOOD))
     assert upload(client).status_code == 200
     assert len(in_loop) >= 2 and not any(in_loop)  # the early checks and the binding one
+
+
+def test_120_the_cv_step_reads_hsg_programmes_only_so_far():
+    """The list of the profile also has ETH and UZH programmes since #120. Here they would make
+    this name ambiguous and leave the field empty for an HSG student."""
+    found = clean(CvSuggestions(programme="Master in Computer Science"))
+    assert (found.programme, found.level) == ("Master in Computer Science (MCS)", Level.MASTER)

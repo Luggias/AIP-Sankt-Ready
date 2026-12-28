@@ -72,7 +72,9 @@ def test_a3_faked_forwarded_entries_do_not_reset_the_upload_limit(
     "injected",
     [
         {"gpa": "6.0"},  # not on the HSG scale
-        {"programme": "PhD in Hacking"},  # not in the list
+        {"programme": "PhD at evil.ch"},  # typed since #120, but no link
+        {"level": "professor"},
+        {"university": "ETH Zurich"},  # #120: from the address, never typed in
         {"semester": 99},
         {"tracks": ["admin"]},
         {"languages": ["<script>"]},

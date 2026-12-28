@@ -7,12 +7,14 @@ import { forgetCallDevices } from "@/lib/call"
 
 export type Track = "consulting" | "law" | "investment_banking" | "private_equity" | "other"
 export type Format = "case_study" | "technical" | "personal_fit"
+export type Level = "bachelor" | "master" | "phd" | "other" // #120
 export type Gpa = "5.5+" | "5.0-5.49" | "<5.0"
 
 /** What the student fills in and confirms (FR-21); the CV upload of CS 2 pre-fills it. */
 export interface ProfileDraft {
   name: string
-  programme: string // label from GET /api/programmes
+  programme: string // a label from GET /api/programmes or typed (#120)
+  level: Level | null // #120: null until chosen; follows from a programme of the list
   semester: number | null // null until entered: no preselection without a CV (FR-22)
   tracks: Track[]
   languages: string[] // ISO 639-1 codes
@@ -25,6 +27,7 @@ export interface ProfileDraft {
 
 export interface Profile extends ProfileDraft {
   semester: number
+  level: Level
   internships_tier1: number
   internships_tier2: number
   internships_tier3: number
@@ -33,6 +36,7 @@ export interface Profile extends ProfileDraft {
 export interface Me {
   id: number
   email: string
+  university: string | null // #120: its name, from the address, so not part of the profile form
   profile: Profile | null
   mail_blocked_at: string | null // Brevo drops our e-mails to the address since then (app/services/mail_blocks.py)
 }

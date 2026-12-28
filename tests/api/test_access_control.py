@@ -19,6 +19,7 @@ EXPECTED_PUBLIC = {
     ("GET", "/api/health/db"),
     ("GET", "/api/firms"),
     ("GET", "/api/programmes"),
+    ("GET", "/api/universities"),  # #120: whose addresses may register
     ("POST", "/api/auth/register"),
     ("POST", "/api/auth/confirm"),
     ("POST", "/api/auth/login"),

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, ForeignKey, String
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -15,10 +15,19 @@ class User(Base):
     (RESTRICT), and the others' history and scores stay as they were."""
 
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("email = lower(email)", name="email_lower_case"),)
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="email_lower_case"),
+        # #120: one account per mailbox at ETH, also if both of its addresses are confirmed at the
+        # same moment; the rule of domain.universities.mailbox, for the database.
+        Index(
+            "uq_users_mailbox",
+            text("replace(email, '@student.ethz.ch', '@ethz.ch')"),
+            unique=True,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # @student.unisg.ch; None once deleted (#52), so the address can register again
+    # of a university (domain/universities.py); None once deleted (#52), so it can register again
     email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = created_at()

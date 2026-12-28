@@ -27,15 +27,15 @@ export function LoginPage() {
       intro={
         params.get("reset") === "done"
           ? "Your password is changed. Log in with the new one."
-          : "Use your HSG address and your Sankt Ready password."
+          : "Use your university address and your Sankt Ready password."
       }
     >
       <form onSubmit={submit} className="grid gap-5" noValidate>
         <Field
-          label="HSG e-mail"
+          label="University e-mail"
           type="email"
           autoComplete="username"
-          placeholder="firstname.lastname@student.unisg.ch"
+          placeholder="name@student.unisg.ch"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           required

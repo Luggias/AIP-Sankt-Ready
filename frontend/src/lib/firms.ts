@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 
 import type { Option } from "@/components/combobox"
 import { api } from "@/lib/api"
+import type { Level } from "@/lib/auth"
 
 export interface Firm {
   name: string
@@ -11,8 +12,10 @@ export interface Firm {
 
 export interface Programme {
   label: string
-  abbreviation: string
+  abbreviation: string // "" if none is in use
   aliases: string[]
+  level: Level // #120
+  universities: string[] // #120: short names, e.g. ["ETH", "UZH"]
 }
 
 const SUFFIXES = new Set(["ag", "gmbh", "sa", "llp", "llc", "inc", "ltd", "plc", "co", "company", "and", "und"])
@@ -31,6 +34,16 @@ export function useFirms() {
 
 export function useProgrammes() {
   return useQuery({ queryKey: ["programmes"], queryFn: () => api<Programme[]>("/programmes"), staleTime: Infinity })
+}
+
+/** Programmes as suggestions, with the universities that offer them on the right (#120). */
+export function programmeOptions(programmes: Programme[] = []): Option[] {
+  return programmes.map((p) => ({
+    value: p.label,
+    label: p.label,
+    keywords: [p.abbreviation, ...p.aliases].filter(Boolean),
+    hint: p.universities.join(", "),
+  }))
 }
 
 export function firmOptions(firms: Firm[] = [], withTier = false): Option[] {

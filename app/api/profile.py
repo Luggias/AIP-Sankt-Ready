@@ -1,6 +1,6 @@
 """Edit one's own profile after the onboarding (CS 2, package P). FR-3, FR-3a, FR-3b.
 
-The same rules as in the registration (``ProfileIn``): full name, programme from the list,
+The same rules as in the registration (``ProfileIn``): full name, programme and its level,
 semester 1-20, at least one track and language. Tier counts are never accepted; the server
 derives them from the internship firms (FR-3b), as when the account was created. The page
 sends the semester only when the student changed it (``ProfileUpdate``).
@@ -23,6 +23,7 @@ from app.schemas import DeleteAccountIn, MeOut, ProfileOut, ProfileUpdate
 from app.services import accounts, rate_limit
 from app.services.mail_blocks import BrevoBlocklist, get_blocklist
 from app.services.security import verify_password
+from domain import universities
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["profile"], route_class=ReleasingRoute)
@@ -43,7 +44,8 @@ def update_profile(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> MeO
     if keep_semester:
         del data["semester"]
     if profile is None:  # every confirmed account has one; kept safe for old test data
-        profile = Profile(student_id=user.id, **data)
+        found = universities.of_email(user.email or "")
+        profile = Profile(student_id=user.id, university_key=found.key if found else "", **data)
         db.add(profile)
     else:
         for field, value in data.items():

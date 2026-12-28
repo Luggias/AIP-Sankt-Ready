@@ -2,11 +2,11 @@ import { type KeyboardEvent, useMemo, useState } from "react"
 
 import { SearchSelect, TagInput } from "@/components/combobox"
 import { Choices, Field } from "@/components/form"
-import type { Gpa, ProfileDraft } from "@/lib/auth"
-import { countTiers, firmKey, firmOptions, formatTiers, useFirms, useProgrammes } from "@/lib/firms"
+import type { Gpa, Level, ProfileDraft } from "@/lib/auth"
+import { countTiers, firmKey, firmOptions, formatTiers, programmeOptions, useFirms, useProgrammes } from "@/lib/firms"
 import { COMMON_LANGUAGE_OPTIONS, COMMON_LANGUAGES, OTHER_LANGUAGE_OPTIONS } from "@/lib/languages"
 import { linkedinCompletion } from "@/lib/linkedin"
-import { GPAS } from "@/lib/profile"
+import { GPAS, LEVELS } from "@/lib/profile"
 import { TRACKS } from "@/lib/slots"
 
 /*
@@ -26,13 +26,11 @@ interface FieldsProps {
   err: (key: string) => string | undefined
 }
 
-/** Name, programme, semester and languages. */
+/** Name, programme, level, semester and languages. */
 export function AboutFields({ profile, update, err }: FieldsProps) {
   const programmes = useProgrammes()
-  const programmeOptions = useMemo(
-    () => (programmes.data ?? []).map((p) => ({ value: p.label, label: p.label, keywords: [p.abbreviation, ...p.aliases] })),
-    [programmes.data],
-  )
+  const options = useMemo(() => programmeOptions(programmes.data), [programmes.data])
+  const levelOf = (label: string) => programmes.data?.find((p) => p.label === label)?.level
   return (
     <>
       <Field
@@ -45,13 +43,29 @@ export function AboutFields({ profile, update, err }: FieldsProps) {
       />
       <SearchSelect
         label="Programme"
-        hint="Search by name or abbreviation, e.g. MBF or Business Administration."
+        hint="Search by name or abbreviation, e.g. MBF or Computer Science, and pick it. Not in the list? Type it in English."
         placeholder="Start typing your programme"
-        options={programmeOptions}
+        options={options}
+        allowFree
         value={profile.programme}
         error={err("programme")}
-        onChange={(programme) => update({ programme })}
+        // The level of a suggestion goes with it; one the student chose stays while they retype.
+        onChange={(programme) =>
+          update({ programme, level: levelOf(programme) ?? (levelOf(profile.programme) ? null : profile.level) })
+        }
       />
+      {/* #120: a programme of the list has its level, so the question is only for a typed one; and
+          while the level is missing, e.g. typed before the list was loaded */}
+      {profile.programme && !(levelOf(profile.programme) && profile.level) && (
+        <Choices
+          legend="Level"
+          multiple={false}
+          options={LEVELS}
+          value={profile.level ? [profile.level] : []}
+          error={err("level")}
+          onChange={([level]) => update({ level: level as Level })}
+        />
+      )}
       <Field
         label="Current semester"
         hint="Goes up by one each February and August. Change it after a break or when you start a new programme."
@@ -142,7 +156,7 @@ export function BackgroundFields({ profile, update, err, locked = false }: Field
   return (
     <>
       <Choices
-        legend="GPA on the HSG scale"
+        legend="GPA on the Swiss scale"
         hint={ON_THE_CARD}
         multiple={false}
         options={GPAS}

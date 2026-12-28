@@ -4027,3 +4027,52 @@ mit dem Code verglichen und in den Wortlaut der gebauten App gebracht, mit einer
   auf die Review davor «rebuilt in Session 2» und «the mark confirmed is gone». Beides war übertrieben und ungeprüft
   übernommen: Session 2 liess die 48 h und 24 h, wie sie waren, und die Startseite sagt weiter «confirmed». Bei FR-13
   fehlte, was «engagement» heisst, obwohl das Formular es zeigt. Dazu bei NFR-5 die Kontaktadresse als dritte Ausnahme.
+
+---
+
+## 2026-12-28: App für alle Universitäten, erster PR zu #120 (Branch `cs1/all-universities`)
+
+Modell ab hier: Claude Opus 5.6.
+
+**Prompts:** «Erstelle zwei Issues … das ganze Tool für alle E-Mail-Adressen und Unis öffnen», «Frag mich noch wichtige
+Dinge, bevor wir die Issues publishen», «Wo kann ich anfangen, wenn ich diese beiden Issues so schnell wie möglich haben
+will?», «Ja, anfangen».
+
+**Was zurückkam:** die Issues #119 und #120 nach zwei Fragerunden, dann der erste von drei PRs: Liste der Universitäten,
+Universität aus der Adresse, Stufe, Studiengang als Freitext mit Vorschlägen von ETH und UZH, Migration, Texte,
+Datenschutzerklärung und Threat Model.
+
+**Was ich entschieden habe:** nur Universitäten der Liste (zuerst wollte ich «stud» oder «student» in der Domain gelten
+lassen; damit könnte sich jede Person mit eigener Domain Konten machen), Mitarbeitende sind ok, ein Pool für alle,
+Notenskala bleibt, Stufe ist Pflicht, zuerst mit den heutigen Gratis-Limits öffnen und beobachten.
+
+**Annahmen des Agents, von mir bestätigt:** `name@ethz.ch` und `name@student.ethz.ch` sind ein Postfach (aus einer Broschüre
+der ETH, nicht getestet). Bei einem Studiengang der Liste fragt die App die Stufe nicht, sie steht im Namen.
+
+**Fehler / Debugging:**
+- `evil(.)ch` ging als Studiengang durch, weil der Agent Klammern durch Leerzeichen ersetzte; sein eigener Test fand es.
+- Die Limits für Mails zählten die beiden Adressen der ETH getrennt, obwohl er sie für ein Postfach hält; beim Lesen des
+  Diffs gefunden, Test zuerst rot.
+- Gegenprobe mit 23 eingebauten Fehlern auf Kopien: 22 fanden die Tests, einen nicht (der CV-Schritt hätte ETH-Studiengänge
+  mitgelesen); Test ergänzt. Dessen erste Gegenprobe war rot wegen eines fehlenden Imports, also aus dem falschen Grund,
+  und wurde wiederholt.
+- Im Browser fehlte die Universität in «By person», in «By time» stand sie.
+
+**Nachtrag, Alumni** (Prompt: «Ja sperren Alumnis»): Beim Schreiben des Threat Models sah der Agent im DNS nach, dass vier
+Universitäten Mails für `alumni.…` annehmen, und fragte. Vor dem Sperren prüfte er alle zwölf: Es sind zehn, die UNIL
+nutzt auch `alumnil`. Gesperrt ist darum jeder Teil der Subdomain mit «alumn».
+
+**Reviews vor dem PR** (`/code-review` und `/security-review`, je eine frische Instanz mit Sonnet 5.6; mit Fable 5.2 ging es
+nicht, dafür fehlte Guthaben): zusammen 11 Punkte, alle vom Agent am Code nachgeprüft, die wichtigsten nachgestellt.
+
+**Was ich entschieden habe:** nur noch genau aufgezählte Mail-Domains statt aller Subdomains; bestehende Nutzende werden nicht
+eigens informiert; alte Entwürfe des Onboardings werden verworfen; alles andere wie vorgeschlagen beheben.
+
+**Was dabei herauskam:**
+- Die Sperre für «alumn» von oben war zu schwach: Die Alumni der EPFL haben `a3.epfl.ch`, und Vereine der ETH haben eigene
+  Mail-Domains. Die Domains der Studierenden hat der Agent über die Websuche auf den Seiten der
+  Universitäten und im DNS nachgeschaut, nicht mit echten Postfächern getestet.
+- Eigene Fehler des Agents: Das Login fand von zwei Konten der ETH immer nur das eine. Die Migration hielt sich nicht ans Runbook
+  (die alte Version läuft beim Deploy weiter und konnte keine Profile anlegen). Eine offene Seite von vor dem Deploy bekam 422.
+  «Medicine» wurde beim Verlassen des Felds zum Master der HSG.
+- Abkürzungen übernimmt das Feld auch nicht mehr von selbst: «BWL» tippt auch jemand von der UZH.

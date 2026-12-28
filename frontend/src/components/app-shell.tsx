@@ -9,6 +9,7 @@ import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import type { Format, Track } from "@/lib/auth"
 import { languageName } from "@/lib/languages"
+import { programmeLabel } from "@/lib/profile"
 import { formatScore, RATED_FIELDS, type Scores } from "@/lib/ratings"
 import { label, type Person, type PersonCard, trackLabel } from "@/lib/slots"
 import { formatDay, formatMoment, formatTimeRange, HOME_ZONE, isAbroad } from "@/lib/time"
@@ -142,7 +143,8 @@ export function PersonSummary({ prefix, person }: { prefix?: string; person: Per
     <div className="mt-1 grid gap-1.5 text-sm text-muted-foreground">
       <p>
         {prefix && `${prefix} `}
-        <PartnerName person={person} />, {person.programme}
+        <PartnerName person={person} />, {programmeLabel(person)}
+        {person.university && `, ${person.university}`}
       </p>
       {person.target_firms.length > 0 && <p>Preparing for {person.target_firms.join(", ")}</p>}
       {person.scores && <ScoreLine scores={person.scores} count={person.ratings_count} />}

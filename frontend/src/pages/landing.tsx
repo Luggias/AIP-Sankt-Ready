@@ -61,7 +61,7 @@ export function LandingPage() {
           <div className="hero-copy relative mx-auto flex min-h-[calc(100svh-5rem-var(--tab-bar-space,0rem))] max-w-5xl sm:min-h-[min(84svh,820px)] flex-col items-center px-6 pt-[clamp(4rem,13vh,9rem)] pb-32 text-center text-[#1d1a20] sm:pb-28">
             <h1 className="text-display font-normal text-balance">Practise together before it matters.</h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-pretty text-[#1d1a20]/75">
-              Sankt Ready pairs HSG students for mock interviews. Take turns on case, technical or
+              Sankt Ready pairs students for mock interviews. Take turns on case, technical or
               fit questions, then give each other honest feedback.
             </p>
             <div className="mt-9 flex flex-col items-center gap-4 sm:flex-row">
@@ -75,7 +75,7 @@ export function LandingPage() {
               </Button>
               {me.isSuccess && !me.data && (
                 <span className="rounded-full border border-white/60 bg-white/35 px-4 py-2 text-sm backdrop-blur-md">
-                  Only with an @student.unisg.ch address
+                  With your address from HSG, ETH, UZH and more
                 </span>
               )}
             </div>

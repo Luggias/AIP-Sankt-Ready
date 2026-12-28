@@ -1,6 +1,6 @@
 # Sankt Ready
 
-Mock-Interviews unter HSG-Studierenden: Partner finden, Termin buchen, gegenseitig Feedback geben.
+Mock-Interviews unter Studierenden von HSG, ETH, UZH und weiteren Schweizer Universitäten: Partner finden, Termin buchen, gegenseitig Feedback geben.
 Gruppenprojekt im Kurs «AI for Programming», Universität St. Gallen, HS 2026.
 
 **Live:** https://sanktready.ch (Azure, Region Poland Central; Betrieb: `docs/runbook.md`)
@@ -43,8 +43,8 @@ npm --prefix frontend run dev                   # Frontend auf http://localhost:
 
 - `.env` ist Pflicht: Ohne `SECRET_KEY` und `TICK_SECRET` startet die App nicht (absichtlich, damit
   auf Azure kein Secret unbemerkt fehlt). Die Werte aus `.env.example` reichen lokal.
-- Erstes Konto: unter http://localhost:5173 mit einer beliebigen Adresse auf `@student.unisg.ch`
-  registrieren. Der Bestätigungslink kommt in Mailpit an, lokal geht keine Mail nach draussen.
+- Erstes Konto: unter http://localhost:5173 mit einer beliebigen Adresse einer Universität der
+  Liste (`domain/universities.py`), z. B. `@student.unisg.ch`, registrieren. Der Bestätigungslink kommt in Mailpit an, lokal geht keine Mail nach draussen.
 - Die Warnung von npm zu den Install-Skripten von `fsevents` kann man ignorieren: Build und Dev-Server
   laufen ohne sie.
 - Aufräumen: `docker compose down` stoppt Postgres und Mailpit, die Daten bleiben. `docker compose down -v`
@@ -107,7 +107,7 @@ Der Container führt beim Start die Migrationen aus und liefert API und Frontend
 
 ## Tests gegen Postgres
 
-`uv run pytest` überspringt ohne `TEST_DATABASE_URL` die 49 Tests, die Postgres brauchen: NFR-3
+`uv run pytest` überspringt ohne `TEST_DATABASE_URL` die 50 Tests, die Postgres brauchen: NFR-3
 (Doppelbuchung), Migrationen und Schema. Die CI lässt sie immer laufen. Lokal laufen sie in einer eigenen,
 migrierten Datenbank (auf einer leeren schlagen sie fehl, und die Entwicklungsdaten bleiben so unberührt):
 

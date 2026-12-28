@@ -3,7 +3,7 @@ import { useState } from "react"
 import { useNavigate } from "react-router"
 
 import { ApiError, api } from "@/lib/api"
-import { errorMessage, type Format, type Gpa, type Track, useMe } from "@/lib/auth"
+import { errorMessage, type Format, type Gpa, type Level, type Track, useMe } from "@/lib/auth"
 import type { ReceivedRating, Scores } from "@/lib/ratings"
 
 /** #52: the name the server gives a deleted account; in a sentence it is «your partner». */
@@ -16,6 +16,8 @@ export interface Person {
   id: number
   name: string
   programme: string
+  level?: Level | null // #120
+  university?: string // #120: its name; "" for a deleted account
   tracks: string[]
   languages: string[]
   target_firms: string[]

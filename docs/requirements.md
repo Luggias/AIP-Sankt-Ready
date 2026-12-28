@@ -1,6 +1,6 @@
 # Requirements of Sankt Ready
 
-Status: 18.12.2026 · group work · in English, because the reports quote it
+Status: 18.12.2026, FR-1, FR-3, FR-3a and FR-24 updated on 28.12.2026 (#120) · group work · in English, because the reports quote it
 
 This is the full list of requirements, in the wording of the app **as built**. It is based on the group's
 requirements document (SRD), which itself is not in this repository. Where the app differs from the SRD, the
@@ -20,10 +20,10 @@ the code on 18.12.2026, with Claude Code.
 
 | ID | Requirement | Feature | Changed since the SRD |
 |---|---|---|---|
-| FR-1 | The system shall accept a registration only with an e-mail address ending in «@student.unisg.ch», in any capitalisation. | 1 | Capitalisation added |
+| FR-1 | The system shall accept a registration only with an e-mail address of a university on its list (`domain/universities.py`: HSG, ETH, UZH and nine other Swiss universities, each with its exact mail domains, so without those of alumni, associations and institutes), in any capitalisation, and shall name the listed universities in the sign-up form. | 1 | Capitalisation added; before #120 (28.12.2026) only «@student.unisg.ch» |
 | FR-2 | The system shall activate an account only after the student has opened the confirmation link sent to that address and entered the password chosen at registration. | 1 | Password added, so that the link alone is not enough (review of PR #3) |
-| FR-3 | The system shall let a student create and edit a profile with name, programme at HSG, current semester, target tracks (consulting, law, investment banking, private equity, other), GPA category (FR-3a), internship experience (FR-3b) and languages, and optionally the firms they are preparing for and a LinkedIn link. | 2, 3 | «Programme» instead of «major»; target firms; the interview format moved to the slot, FR-4 (all Session 2, 24.11.); LinkedIn and a name for the track «other» (#51); the semester goes up by itself each February and August (#18) |
-| FR-3a | The system shall let a student choose one of three GPA categories on the HSG grading scale (5.5 and above, 5.0 to 5.49, below 5.0) or not state it. | 2 | Stating it is optional |
+| FR-3 | The system shall let a student create and edit a profile with name, programme (suggested or typed), level (Bachelor, Master, PhD, other), current semester, target tracks (consulting, law, investment banking, private equity, other), GPA category (FR-3a), internship experience (FR-3b) and languages, and optionally the firms they are preparing for and a LinkedIn link. | 2, 3 | «Programme» instead of «major»; target firms; the interview format moved to the slot, FR-4 (all Session 2, 24.11.); LinkedIn and a name for the track «other» (#51); the semester goes up by itself each February and August (#18); programme no longer only from the HSG list, level, and the university shown from the address (#120) |
+| FR-3a | The system shall let a student choose one of three GPA categories on the Swiss grading scale (5.5 and above, 5.0 to 5.49, below 5.0) or not state it. | 2 | Stating it is optional; «Swiss» instead of «HSG» scale, it is the same (#120) |
 | FR-3b | The system shall let a student name the firms of their internships and derive from them the number of internships per tier, one per firm: Tier 1 and Tier 2 from a fixed list of firms (`domain/firms.py`), Tier 3 for every other firm. | 2, 4 | The student names firms instead of typing numbers per tier |
 
 ### Availability and matching
@@ -70,7 +70,7 @@ the code on 18.12.2026, with Claude Code.
 | FR-21 | The system shall let the student confirm or change every suggested value and save the profile only after the student has confirmed it. | New | – |
 | FR-22 | The system shall show the profile fields without preselection if no CV was uploaded, the file could not be read, the model is not available, or no value could be derived for a field. | New | «The model is not available» added |
 | FR-23 | The system shall keep a confirmed profile until the confirmation link of FR-2 is used, then create the account with this profile, and delete a profile whose link was not used within 24 hours. | New, 1 | «Used» instead of «clicked», because of the password in FR-2 |
-| FR-24 | The system shall let a student choose a password of at least 10 characters together with the e-mail address in the last onboarding step, log in with HSG address and password, and reset a forgotten password via a link sent to the HSG address. | New, 1 | – |
+| FR-24 | The system shall let a student choose a password of at least 10 characters together with the e-mail address in the last onboarding step, log in with the university address and password, and reset a forgotten password via a link sent to that address. | New, 1 | – |
 | FR-25 | The system shall not ask for time slots during onboarding and shall ask the student to publish slots (FR-4) right after the account is created. | New, 5 | – |
 
 ### Blacklist
@@ -118,7 +118,7 @@ e-mail that the session still takes place, and can have the entry sent again; a 
 
 | ID | Quality | Requirement | Changed since the SRD | How it is checked |
 |---|---|---|---|---|
-| NFR-1 | Access control | The system shall return no content to a visitor without a confirmed login, except on a fixed list of public routes: registration, confirmation, login, logout, password reset, the lists of programmes and firms for the sign-up form, CV suggestions before the account exists (FR-19), the calendar feed with its secret link (FR-44), the webhook for replies to invitations, the background job with its own secret, the short link of the posters, health checks, and the pages of the front end. | A fixed list of routes instead of «landing, registration and login pages»: the CV upload without an account (FR-18, FR-19), the feed, the webhook and the background job came later | `tests/api/test_access_control.py`: every protected route answers 401 without a login; a second test fails if a route becomes public unnoticed |
+| NFR-1 | Access control | The system shall return no content to a visitor without a confirmed login, except on a fixed list of public routes: registration, confirmation, login, logout, password reset, the lists of programmes, firms and universities for the sign-up form, CV suggestions before the account exists (FR-19), the calendar feed with its secret link (FR-44), the webhook for replies to invitations, the background job with its own secret, the short link of the posters, health checks, and the pages of the front end. | A fixed list of routes instead of «landing, registration and login pages»: the CV upload without an account (FR-18, FR-19), the feed, the webhook and the background job came later | `tests/api/test_access_control.py`: every protected route answers 401 without a login; a second test fails if a route becomes public unnoticed |
 | NFR-2 | Privacy | The system shall show performance ratings and written feedback to 0 users other than the student rated. | – | A third student calls every GET route without an id in its path; no response contains them |
 | NFR-3 | Consistency | The system shall create 0 double bookings of a slot, even when several students book it at the same moment. | – | 20 simultaneous requests against Postgres: exactly one booking; a partial unique index enforces it |
 | NFR-4 | Integrity | The system shall never change or delete a submitted rating on a student's request. Exception: deleting one's own account (FR-43) empties the ratings received. | The exception for a deleted account (#52) | The author and the rated student try to edit and delete a rating: refused; a test over all routes |

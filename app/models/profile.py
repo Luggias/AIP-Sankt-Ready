@@ -8,6 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base, utcnow
 from app.models._columns import Json, str_enum, updated_at
 from domain import semester as hsg
+from domain import universities
+from domain.programmes import Level
 from domain.types import Gpa
 from domain.zones import ZURICH
 
@@ -26,7 +28,12 @@ class Profile(Base):
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     name: Mapped[str] = mapped_column(String(120))
-    programme: Mapped[str] = mapped_column(String(120))  # bachelor or master programme
+    programme: Mapped[str] = mapped_column(String(120))  # suggested or typed (#120)
+    level: Mapped[Level] = mapped_column(str_enum(Level, "level"), server_default="other")  # #120
+    # #120: key of domain/universities.py, set from the address when the account is created and
+    # never by the student; the name to show is ``university`` below. The two defaults are only for
+    # the version before #120, which runs on while a new one starts (runbook): it knew the HSG only.
+    university_key: Mapped[str] = mapped_column("university", String(40), server_default="unisg.ch")
     # The semester as the student entered it, and the HSG semester it was right in
     # (domain.semester); read and set it as ``semester`` below, which counts on by itself (#18).
     semester_entered: Mapped[int] = mapped_column("semester", SmallInteger)
@@ -48,6 +55,10 @@ class Profile(Base):
     other_track: Mapped[str | None] = mapped_column(String(40), nullable=True)
     linkedin_url: Mapped[str | None] = mapped_column(String(400), nullable=True)
     updated_at: Mapped[datetime] = updated_at()
+
+    @property
+    def university(self) -> str:
+        return universities.name_of(self.university_key)
 
     @property
     def semester(self) -> int:

@@ -8,12 +8,11 @@ export function loadDraft(empty: Profile, steps: number): { step: number; profil
     const raw = sessionStorage.getItem(DRAFT_KEY)
     if (raw) {
       const draft = JSON.parse(raw)
-      // Keep only fields the form knows: a draft from an older version must not send
-      // removed fields (the server rejects unknown ones).
-      const saved = Object.fromEntries(
-        Object.entries(draft.profile ?? {}).filter(([key]) => key in empty),
-      ) as Partial<Profile>
-      return { step: Math.min(Number(draft.step) || 0, steps - 1), profile: { ...empty, ...saved } }
+      // A draft of another version of the form, with a field missing or removed since, is
+      // dropped: half filled, it stood still on a step without saying why (review of #120).
+      const fields = (profile: object) => Object.keys(profile).sort().join()
+      if (fields(draft.profile) === fields(empty))
+        return { step: Math.min(Number(draft.step) || 0, steps - 1), profile: draft.profile }
     }
   } catch {
     // storage blocked or broken draft: start fresh
