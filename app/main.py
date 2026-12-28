@@ -5,6 +5,8 @@ import re
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -19,6 +21,7 @@ from app.api import (
     health,
     internal,
     links,
+    partners,
     profile,
     ratings,
     search,
@@ -70,6 +73,7 @@ ROUTERS = [
     ("/api", setup.router),
     ("/api", session_changes.router),
     ("/api", session_files.router),
+    ("/api", partners.router),
     ("/api", calendar.router),
     ("/api", call.router),
     ("/internal", internal.router),
@@ -137,6 +141,14 @@ def create_app() -> FastAPI:
         # Links with tokens (/confirm?token=…) must not leak to other sites via the Referer.
         response.headers.setdefault("Referrer-Policy", "same-origin")
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
+        """FastAPI's own answer without the input. It repeated a password or a large body, and
+        half an emoji ("\\ud83d", valid in JSON) has no UTF-8, so the refusal of any such text
+        became a 500 (found with #91)."""
+        errors = [{k: v for k, v in e.items() if k != "input"} for e in error.errors()]
+        return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
 
     for prefix, router in ROUTERS:
         app.include_router(router, prefix=prefix)

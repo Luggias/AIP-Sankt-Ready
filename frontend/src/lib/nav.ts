@@ -1,4 +1,4 @@
-import { CalendarPlus, CalendarSearch, House } from "lucide-react"
+import { CalendarPlus, CalendarSearch, House, MessagesSquare } from "lucide-react"
 
 import type { Me } from "@/lib/auth"
 
@@ -9,6 +9,7 @@ export const NAV = [
   { to: "/overview", label: "Overview", icon: House },
   { to: "/find", label: "Book a slot", icon: CalendarSearch },
   { to: "/slots", label: "Publish slots", icon: CalendarPlus },
+  { to: "/partners", label: "Partners", icon: MessagesSquare }, // #91, with the unread messages
 ]
 
 /**

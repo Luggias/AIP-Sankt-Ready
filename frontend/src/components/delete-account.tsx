@@ -40,8 +40,8 @@ export function DeleteAccount() {
         Delete account
       </h2>
       <p className="text-sm text-muted-foreground">
-        Your profile, calendars, the files you added and the scores and feedback you received are deleted, and your coming
-        sessions are cancelled.
+        Your profile, calendars, messages, the files you added and the scores and feedback you received are deleted, and
+        your coming sessions are cancelled.
       </p>
       <Button variant="destructive" onClick={() => change(true)}>
         <Trash2 aria-hidden />
@@ -60,6 +60,7 @@ export function DeleteAccount() {
                     session, this gives a blacklist point as usual.
                   </li>
                   <li>Your profile, free slots, calendars and the files you added to sessions are deleted.</li>
+                  <li>All messages between you and your partners are deleted, for them as well.</li>
                   <li>
                     The scores and feedback of the ratings you received are deleted; that a rating was given, and a
                     no-show report, stay.

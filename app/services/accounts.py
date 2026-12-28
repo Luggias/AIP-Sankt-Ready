@@ -40,6 +40,7 @@ from app.models import (
     CalendarSettings,
     CalendarSource,
     KeptPoints,
+    PartnerMessage,
     PasswordResetToken,
     PendingNotice,
     Point,
@@ -107,6 +108,15 @@ def withdraw_free_slots(db: Session, uid: int, now: datetime) -> None:
     )
 
 
+def _delete_messages(db: Session, uid: int) -> None:
+    """#91: the messages of both, so nothing of the two is left with «Deleted account». Locked by
+    id first: two partners who delete their accounts at the same moment delete the same rows, and
+    in two orders that was a deadlock (reviews of #91)."""
+    own = or_(PartnerMessage.sender_id == uid, PartnerMessage.recipient_id == uid)
+    db.execute(select(PartnerMessage.id).where(own).order_by(PartnerMessage.id).with_for_update())
+    db.execute(delete(PartnerMessage).where(own))
+
+
 def erase(db: Session, user: User, now: datetime) -> None:
     """Everything of the account except what others still need. The caller cancelled the coming
     sessions first (FR-10, with mail and point) and commits."""
@@ -126,6 +136,7 @@ def erase(db: Session, user: User, now: datetime) -> None:
         (SessionFile, SessionFile.uploader_id),  # #55: also those of past sessions
     ]:
         db.execute(delete(model).where(column == uid))
+    _delete_messages(db, uid)
     withdraw_free_slots(db, uid, now)  # again: the caller did it, this keeps erase whole
     # ratings received: emptied, not deleted (code review of #52): the row says the partner rated
     # this session (FR-14, one rating each), so no no-show can follow a rating. Scores, text and

@@ -23,6 +23,7 @@ from app.models.booking import (
 )
 from app.models.calendar import AvailabilityWindow, BusyTime, CalendarSettings, CalendarSource
 from app.models.limits import LinkVisit, RateCount
+from app.models.partner_message import PartnerMessage
 from app.models.profile import Profile
 from app.models.rating import Point, Rating, SuspensionNotice
 from app.models.session_file import SessionFile
@@ -41,6 +42,7 @@ __all__ = [
     "KeptPoints",
     "LinkVisit",
     "NoticeKind",
+    "PartnerMessage",
     "PasswordResetToken",
     "PendingNotice",
     "PendingRegistration",
